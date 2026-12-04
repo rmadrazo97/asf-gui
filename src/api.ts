@@ -1,94 +1,114 @@
-// Response shapes of the four read-only /v1 actions the console calls, mirroring the row types
-// of the factory's @asf/api package (core/packages/api). Only the fields the console reads are
-// listed; keep them in sync with that package. Every field the console can live without is
-// optional, so a missing field degrades to "—" instead of breaking a view.
-import type { ItemState, RunState, Route, Tier, WaitKind } from './data.ts'
+// Response shapes of the four read-only /v1 actions the console calls, as served by the live
+// factory (@asf/api, core/packages/api). Top-level fields follow what the live service returns;
+// nested fields the console does not depend on are optional, so a missing field degrades to "—"
+// instead of breaking a view. The live API carries no route, agent, steps, run list, agents,
+// event feed, config file text or modules: the console shows those as unavailable in Live mode.
 
-export type StepState = 'done' | 'running' | 'failed' | 'pending' | 'skipped'
+/* ---------- /v1/status ---------- */
 
-export interface StepRow {
-  step: string
-  state: StepState
-  startedAt?: string | null
-  endedAt?: string | null
-  note?: string | null
+/** One component check. `status` is the factory's own word for it (ok, warn, fail, off, …). */
+export interface HealthCheck {
+  status: string
+  detail?: string | null
+  message?: string | null
+  reason?: string | null
 }
 
-export interface OpenItemRow {
+export const HEALTH_COMPONENTS = ['postgres', 'vm', 'harnessPin', 'config', 'ciCheck', 'export', 'localMode'] as const
+export type HealthComponent = (typeof HEALTH_COMPONENTS)[number]
+
+export type StatusHealth = { [K in HealthComponent]: HealthCheck } & {
+  extraUsageOffConfirmedAt: string | null
+}
+
+export interface StatusItem {
   key: string
   app: string
+  state: string
+  reason: string | null
   title: string | null
-  state: ItemState
-  route: Route | null
-  runState: RunState | null
-  waitKind: WaitKind | null
-  agent: string | null
+  runState: string | null
+  waitKind: string | null
+  tier: string | null
   prNumber: number | null
-  reviewTier: Tier | null
-  tierReason?: string | null
-  failReason?: string | null
+  prUrl: string | null
   updatedAt: string
-  steps?: StepRow[]
-}
-
-export interface RunListRow {
-  runId: string
-  itemKey: string | null
-  agent: string
-  step: string
-  state: RunState
-  startedAt: string | null
-  endedAt: string | null
-  costUsd: number | null
-  isolation: string
-  egress: string
-}
-
-export interface AgentRow {
-  name: string
-  description: string
-  state: 'idle' | 'running' | 'waiting' | 'scheduled'
-  note?: string | null
-}
-
-export type StatusLevel = 'ok' | 'warn' | 'fail' | 'off' | 'info'
-
-export interface StatusLine {
-  name: string
-  level: StatusLevel
-  value: string
-  detail?: string | null
+  origin: string | null
+  isolation: string | null
+  egress: string | null
+  containment: string | null
+  deniedEgress: number | string[] | null
+  modelRoute: string | null
+  spendUsd: number | null
+  reportedUsd: number | null
+  wouldAutoMerge: boolean | null
+  autoMergeBlockers: string[] | null
 }
 
 export interface StatusResponse {
-  owner: string
-  app: string
-  mode: string
-  harness?: string | null
-  pack?: string | null
-  dailyRuns?: { used: number; limit: number } | null
-  lines: StatusLine[]
-  items: OpenItemRow[]
-  runs: RunListRow[]
-  agents: AgentRow[]
+  kind: string
+  health: StatusHealth
+  paused: boolean
+  pauseReason: string | null
+  dailyRuns: { used: number; cap: number }
+  liveStep: unknown
+  items: StatusItem[]
+  autoMerge: unknown
 }
 
-export type NeedsYouKind = 'accept' | 'answer' | 'review' | 'raised'
+/* ---------- /v1/needs-you ---------- */
 
-export interface NeedsYouRow {
-  kind: NeedsYouKind
-  itemKey: string
-  /** Absent for agent-raised items by design: the console shows no title for them. */
+export interface RunPrRow {
+  kind: 'run-pr'
+  key: string
+  app?: string | null
   title?: string | null
-  detail?: string | null
-  command: string
   prNumber?: number | null
-  reviewTier?: Tier | null
+  prUrl?: string | null
+  tier?: string | null
+  wouldAutoMerge?: boolean | null
+  autoMergeBlockers?: string[] | null
 }
+
+export interface FailedRunRow {
+  kind: 'failed-run'
+  key: string
+  app?: string | null
+  title?: string | null
+  reason?: string | null
+  step?: string | null
+  runId?: string | null
+  failedAt?: string | null
+}
+
+export interface SessionBranchRow {
+  kind: 'session-branch'
+  key?: string | null
+  app?: string | null
+  branch?: string | null
+  prNumber?: number | null
+  prUrl?: string | null
+  updatedAt?: string | null
+}
+
+/** Any other kind the factory may add later; shown generically. */
+export interface OtherNeedRow {
+  kind: string
+  key?: string | null
+  [field: string]: unknown
+}
+
+export type NeedsYouRow = RunPrRow | FailedRunRow | SessionBranchRow | OtherNeedRow
 
 export interface NeedsYouResponse {
   rows: NeedsYouRow[]
+  briefsTotal: number
+  openSessionPrs: number
+  sessionLane: unknown
+  raisedTotal: number
 }
+
+/* ---------- /v1/digest ---------- */
 
 export interface HeartbeatRow {
   metric: string
@@ -100,31 +120,30 @@ export interface HeartbeatRow {
   trend?: number[] | null
 }
 
-export interface EventRow {
-  at: string
-  kind: string
-  text: string
-}
-
 export interface DigestResponse {
+  window: unknown
   heartbeat: HeartbeatRow[]
-  events: EventRow[]
+  localMode: unknown
+  [field: string]: unknown
 }
 
-export interface ConfigFileRow {
-  path: string
-  text: string
-}
+/* ---------- /v1/config ---------- */
 
-export interface ModuleRow {
-  id: string
-  what: string
-  on: boolean
-  switch: string
+export interface ConfigApp {
+  name: string
+  [field: string]: unknown
 }
 
 export interface ConfigResponse {
-  appliedSha: string | null
-  files: ConfigFileRow[]
-  modules: ModuleRow[]
+  controlRepo: unknown
+  owner: { login: string; [field: string]: unknown }
+  appliedCommit: string | null
+  lastFailedCommit: string | null
+  problems: unknown[]
+  apps: ConfigApp[]
+  runner: { harnessVersion: string; [field: string]: unknown }
+  lanes: unknown
+  dailyRunCap: number | null
+  pack: { ref: string; [field: string]: unknown }
+  sandbox: unknown
 }
