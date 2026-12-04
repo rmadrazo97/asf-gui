@@ -1,0 +1,153 @@
+// Sample data, shaped like the factory's /v1 API (status, needs-you, digest, config).
+// The console shows it until it can read the live service; every screen says "Sample data".
+
+export type ItemState = 'created' | 'triaged' | 'queued' | 'running' | 'in_review' | 'merged' | 'failed' | 'cancelled';
+export type RunState = 'queued' | 'running' | 'waiting' | 'done' | 'failed' | 'cancelled';
+export type WaitKind = 'ci' | 'review' | 'answer' | 'accept' | 'level';
+export type Route = 'direct' | 'brief' | 'spec' | 'program';
+export type Tier = 'approve-merge' | 'full-review';
+export type StepMark = 'ok' | 'run' | 'bad' | 'todo';
+
+export interface Step { name: string; mark: StepMark; took: string; note: string }
+export interface Item {
+  key: string; title: string; state: ItemState; run: RunState; route: Route; agent: string;
+  pr: number | null; tier: Tier | null; tierReason?: string; wait: WaitKind | null; reason?: string;
+  updated: string; steps: Step[];
+}
+export interface Need { kind: 'accept' | 'answer' | 'review' | 'raised'; key: string; text: string; cmd: string; sev: 'warn' | 'accent' | 'bad' }
+export interface RunRow { id: string; key: string; agent: string; step: string; state: RunState; took: string; cost: string; isolation: string; egress: string }
+export interface Agent { name: string; does: string; state: 'idle' | 'running' | 'waiting' | 'scheduled'; note: string }
+export interface Heart { label: string; value: string; note: string; trend: number[] | null }
+export type Tone = 'ok' | 'warn' | 'acc' | 'mute';
+export interface HealthLine { name: string; tone: Tone; value: string; detail: string }
+export interface Module { id: string; what: string; on: boolean; switch: string }
+
+const s = (name: string, mark: StepMark, took = '', note = ''): Step => ({ name, mark, took, note });
+
+export const APP = 'asf-gui';
+export const OWNER = 'rmadrazo97';
+
+export const ITEMS: Item[] = [
+  { key: 'GH-14', title: 'Skeleton: overview page reads /v1/status', state: 'running', run: 'running', route: 'spec', agent: 'core:build', pr: null, tier: null, wait: null, updated: '2 min ago',
+    steps: [s('triage', 'ok', '38 s', 'route spec · 3 criteria'), s('spec', 'ok', '4 min', 'specs/GH-14/SPEC.md committed'), s('accept', 'ok', '', 'accepted by you in the terminal'), s('build', 'run', '11 min so far', 'core:build on tier/coding-mid'), s('verify', 'todo'), s('review brief', 'todo')] },
+  { key: 'GH-13', title: 'Add noindex header and a visible "not launched" banner', state: 'in_review', run: 'waiting', route: 'direct', agent: 'core:verify', pr: 31, tier: 'approve-merge', wait: 'review', updated: '18 min ago',
+    steps: [s('triage', 'ok', '21 s', 'route direct'), s('build', 'ok', '6 min', '2 files, +41 −3'), s('verify', 'ok', '2 min', 'factory/verify green'), s('review brief', 'ok', '', 'tier approve-merge: one click')] },
+  { key: 'GH-12', title: 'Work board groups items by state', state: 'triaged', run: 'waiting', route: 'brief', agent: 'core:triage', pr: null, tier: null, wait: 'accept', updated: '41 min ago',
+    steps: [s('triage', 'ok', '44 s', 'route brief · brief drafted'), s('accept', 'run', '', 'waiting for you'), s('build', 'todo')] },
+  { key: 'GH-11', title: 'Health page renders factory status lines', state: 'in_review', run: 'waiting', route: 'brief', agent: 'core:verify', pr: 30, tier: 'full-review', tierReason: 'too-many-lines', wait: 'ci', updated: '1 h ago',
+    steps: [s('triage', 'ok', '29 s', 'route brief'), s('build', 'ok', '14 min', '9 files, +412 −20'), s('verify', 'run', '', 'waiting for CI')] },
+  { key: 'GH-10', title: 'Spec: read-only API client with fixed fields', state: 'running', run: 'waiting', route: 'spec', agent: 'core:spec', pr: null, tier: null, wait: 'answer', updated: '2 h ago',
+    steps: [s('triage', 'ok', '33 s', 'route spec'), s('spec', 'run', '', '2 questions parked: factory answer GH-10')] },
+  { key: 'GH-9', title: 'Pin Playwright for the one end-to-end test', state: 'queued', run: 'queued', route: 'direct', agent: 'core:build', pr: null, tier: null, wait: null, updated: '2 h ago',
+    steps: [s('triage', 'ok', '19 s', 'route direct'), s('build', 'todo', '', 'queued behind GH-14 (one live step)')] },
+  { key: 'GH-8', title: 'CI fix: lint fails on generated types', state: 'failed', run: 'failed', reason: 'checks', route: 'direct', agent: 'core:build', pr: 29, tier: null, wait: null, updated: '5 h ago',
+    steps: [s('triage', 'ok', '22 s', 'route direct'), s('build', 'ok', '7 min'), s('verify', 'bad', '3 min', 'reason checks: lint still red after 2 fix rounds')] },
+  { key: 'GH-7', title: 'Onboard asf-gui (level 2)', state: 'merged', run: 'done', route: 'program', agent: 'core:onboard', pr: 27, tier: 'full-review', wait: null, updated: 'yesterday',
+    steps: [s('onboard', 'ok', '22 min', 'two pull requests'), s('merge', 'ok', '', 'merged by you')] },
+  { key: 'GH-6', title: 'AGENTS.md: install, build and test commands', state: 'merged', run: 'done', route: 'direct', agent: 'core:build', pr: 26, tier: 'approve-merge', wait: null, updated: 'yesterday',
+    steps: [s('build', 'ok', '4 min'), s('merge', 'ok', '', 'merged after your approval')] },
+];
+
+export const NEEDS: Need[] = [
+  { kind: 'accept', key: 'GH-12', text: 'Accept the brief for "Work board groups items by state"', cmd: 'factory accept GH-12', sev: 'warn' },
+  { kind: 'answer', key: 'GH-10', text: '2 questions parked on the spec for the API client', cmd: 'factory answer GH-10', sev: 'warn' },
+  { kind: 'review', key: 'GH-13', text: 'Approve and merge pull request #31 (tier approve-merge)', cmd: 'gh pr review 31 --approve', sev: 'accent' },
+  { kind: 'raised', key: 'GH-15', text: 'Agent-raised by security:scanner · evidence checked · private', cmd: 'factory accept GH-15', sev: 'bad' },
+];
+
+export const RUNS: RunRow[] = [
+  { id: 'r-0412', key: 'GH-14', agent: 'core:build', step: 'build', state: 'running', took: '11 min', cost: '—', isolation: 'poc-vm', egress: 'open' },
+  { id: 'r-0411', key: 'GH-13', agent: 'core:verify', step: 'verify', state: 'done', took: '2 min', cost: '$0.41', isolation: 'poc-vm', egress: 'open' },
+  { id: 'r-0410', key: 'GH-11', agent: 'core:build', step: 'build', state: 'done', took: '14 min', cost: '$1.92', isolation: 'poc-vm', egress: 'open' },
+  { id: 'r-0409', key: 'GH-10', agent: 'core:spec', step: 'spec', state: 'waiting', took: '6 min', cost: '$0.77', isolation: 'poc-vm', egress: 'open' },
+  { id: 'r-0408', key: '—', agent: 'core:context-review', step: 'schedule', state: 'done', took: '40 s', cost: '$0.00', isolation: 'poc-vm', egress: 'open' },
+  { id: 'r-0407', key: 'GH-8', agent: 'core:build', step: 'fix', state: 'failed', took: '3 min', cost: '$0.58', isolation: 'poc-vm', egress: 'open' },
+];
+
+export const AGENTS: Agent[] = [
+  { name: 'core:triage', does: 'Sizes each request and picks the route', state: 'idle', note: '9 runs this week' },
+  { name: 'core:spec', does: 'Writes SPEC.md, parks up to five questions', state: 'waiting', note: '3 runs' },
+  { name: 'core:build', does: 'Builds on factory/** branches', state: 'running', note: '12 runs' },
+  { name: 'core:verify', does: 'Runs checks and writes the review brief', state: 'idle', note: '8 runs' },
+  { name: 'core:onboard', does: 'Onboards a repo, drafts AGENTS.md', state: 'idle', note: '1 run' },
+  { name: 'core:context-review', does: 'Curator: proposes removals of stale context', state: 'scheduled', note: 'nightly 03:17 UTC' },
+];
+
+export const EVENTS: [string, string, string][] = [
+  ['14:02', 'run.started', 'GH-14 build on core:build'],
+  ['13:51', 'brief.accepted', 'GH-14 accepted in your terminal'],
+  ['13:44', 'review.brief', 'GH-13 → tier approve-merge'],
+  ['13:40', 'ci.green', 'factory/verify on PR #31'],
+  ['13:12', 'item.raised', 'GH-15 by security:scanner (private)'],
+  ['12:37', 'question.parked', 'GH-10 asks 2 questions'],
+  ['11:58', 'run.failed', 'GH-8 reason checks'],
+  ['03:17', 'schedule.fired', 'lane context → core:context-review'],
+];
+
+export const HEART: Heart[] = [
+  { label: 'changes released', value: '6', note: 'merged, not released', trend: [1, 0, 2, 1, 0, 1, 1] },
+  { label: 'lead time, median', value: '3.4 h', note: '9 events', trend: [6, 5.2, 4.8, 4.1, 3.9, 3.6, 3.4] },
+  { label: 'change fail rate', value: '0%', note: 'reverts only', trend: [0, 0, 0, 0, 0, 0, 0] },
+  { label: 'merge rate', value: '75%', note: '8 events', trend: [50, 60, 60, 66, 70, 75, 75] },
+  { label: 'model cost / accepted change', value: '$1.38', note: 'harness-reported, at list price, not a bill', trend: [2.1, 1.9, 1.7, 1.6, 1.5, 1.4, 1.38] },
+  { label: 'health-gate trips', value: '—', note: 'not measured', trend: null },
+];
+
+export const HEALTH: HealthLine[] = [
+  { name: 'mode', tone: 'warn', value: 'LOCAL MODE', detail: 'seat route; owner’s own repos only; off: no microVM (poc-vm), open egress, claude login in the same VM' },
+  { name: 'postgres', tone: 'ok', value: 'ok', detail: 'unix socket, no TCP listener' },
+  { name: 'vm', tone: 'ok', value: 'ok', detail: 'Lima VM asf running' },
+  { name: 'harness pin', tone: 'ok', value: 'ok', detail: 'pinned 2.1.336, found 2.1.336' },
+  { name: 'config', tone: 'ok', value: 'ok', detail: 'applied 4c1e9a07b2d3' },
+  { name: 'ci check', tone: 'ok', value: 'ok', detail: 'asf-gui' },
+  { name: 'extra usage', tone: 'ok', value: 'off', detail: 'confirmed 2026-12-04' },
+  { name: 'export', tone: 'mute', value: 'off', detail: 'Langfuse not configured' },
+  { name: 'factory', tone: 'ok', value: 'running', detail: '' },
+  { name: 'daily runs', tone: 'acc', value: '4/10', detail: '' },
+  { name: 'live step', tone: 'acc', value: 'GH-14 build', detail: 'one live step at a time' },
+];
+
+export const FILES: Record<string, string> = {
+  '.factory/factory.yaml': `# the control repo's whole configuration; applied only from main after you merge
+spec:
+  apps:
+    asf-gui: { repo: ., triggers: [request] }
+  lanes:
+    attended: { maxOpenPRs: 2 }
+    context:  { triggers: [schedule], agent: core:context-review, maxOpenPRs: 1 }
+  packs:
+    core: { git: https://github.com/rmadrazo97/asf-pack-core, ref: v0.8.0 }`,
+  '.factory/policies/local.yaml': `spec:
+  packs: { allow: ["https://github.com/rmadrazo97/asf-pack-core"] }
+  apps:
+    asf-gui: { triggers: [request, schedule] }
+  ceilings:
+    tools: []          # add raise to let a scan open a private request`,
+  '.factory/models.yaml': `plan: seat            # your Claude subscription seat; no API key
+tiers:
+  tier/coding-mid: claude-opus-5-5   # write-once`,
+  '.factory/factory.lock': `core  https://github.com/rmadrazo97/asf-pack-core  v0.8.0
+      sha256:9f2c…e41a  # never move a locked tag`,
+  '~/.config/asf/service.yaml · deploy': `# on your machine, 0600; names files, never a secret value
+deploy:
+  mode: local
+  clientWork: false
+  tracker:
+    adapter: github-issues
+    repo: { owner: rmadrazo97, name: factory-tracker }
+    label: factory
+    keyPrefix: GH`,
+};
+
+export const MODULES: Module[] = [
+  { id: 'ACC', what: 'Accept screen', on: false, switch: 'deploy.accept' },
+  { id: 'ASK', what: 'Ask your context', on: false, switch: 'deploy.ask' },
+  { id: 'TRG', what: 'Schedules', on: true, switch: 'deploy.schedules' },
+  { id: 'CUR', what: 'Curator', on: true, switch: 'lane context' },
+  { id: 'NPR', what: 'New-product pack', on: false, switch: 'packs.new-product' },
+  { id: 'SEC', what: 'Scheduled scan', on: false, switch: 'packs.security' },
+  { id: 'MAP', what: 'Multi-app', on: false, switch: 'apps.<n>.path' },
+  { id: 'CHT', what: 'Team chat', on: false, switch: 'deploy.chat' },
+  { id: 'SHD', what: 'Shadowing', on: false, switch: 'on your machine' },
+  { id: 'PRS', what: 'Presidio', on: false, switch: 'deploy.redactor' },
+];
