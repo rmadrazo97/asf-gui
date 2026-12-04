@@ -1,5 +1,5 @@
 // Sample data, shaped like the factory's /v1 API (status, needs-you, digest, config).
-// The console shows it until it can read the live service; every screen says "Sample data".
+// The console shows it whenever it can't read the live service; every screen then says "Sample data".
 
 export type ItemState = 'created' | 'triaged' | 'queued' | 'running' | 'in_review' | 'merged' | 'failed' | 'cancelled';
 export type RunState = 'queued' | 'running' | 'waiting' | 'done' | 'failed' | 'cancelled';
@@ -10,7 +10,7 @@ export type StepMark = 'ok' | 'run' | 'bad' | 'todo';
 
 export interface Step { name: string; mark: StepMark; took: string; note: string }
 export interface Item {
-  key: string; title: string; state: ItemState; run: RunState; route: Route; agent: string;
+  key: string; title: string; state: ItemState; run: RunState | null; route: Route | null; agent: string;
   pr: number | null; tier: Tier | null; tierReason?: string; wait: WaitKind | null; reason?: string;
   updated: string; steps: Step[];
 }
@@ -18,7 +18,7 @@ export interface Need { kind: 'accept' | 'answer' | 'review' | 'raised'; key: st
 export interface RunRow { id: string; key: string; agent: string; step: string; state: RunState; took: string; cost: string; isolation: string; egress: string }
 export interface Agent { name: string; does: string; state: 'idle' | 'running' | 'waiting' | 'scheduled'; note: string }
 export interface Heart { label: string; value: string; note: string; trend: number[] | null }
-export type Tone = 'ok' | 'warn' | 'acc' | 'mute';
+export type Tone = 'ok' | 'warn' | 'bad' | 'acc' | 'mute';
 export interface HealthLine { name: string; tone: Tone; value: string; detail: string }
 export interface Module { id: string; what: string; on: boolean; switch: string }
 
@@ -151,3 +151,16 @@ export const MODULES: Module[] = [
   { id: 'SHD', what: 'Shadowing', on: false, switch: 'on your machine' },
   { id: 'PRS', what: 'Presidio', on: false, switch: 'deploy.redactor' },
 ];
+
+/** Everything the six views show; filled from sample data or, when connected, from the live /v1 API. */
+export interface ConsoleData {
+  owner: string; app: string; pack: string; harness: string; dailyRuns: string; applied: string;
+  items: Item[]; needs: Need[]; runs: RunRow[]; agents: Agent[]; events: [string, string, string][];
+  heart: Heart[]; health: HealthLine[]; files: Record<string, string>; modules: Module[];
+}
+
+export const SAMPLE: ConsoleData = {
+  owner: OWNER, app: APP, pack: 'v0.8.0', harness: 'claude 2.1.336', dailyRuns: '4/10', applied: '4c1e9a07b2d3',
+  items: ITEMS, needs: NEEDS, runs: RUNS, agents: AGENTS, events: EVENTS,
+  heart: HEART, health: HEALTH, files: FILES, modules: MODULES,
+};

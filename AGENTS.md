@@ -20,14 +20,20 @@ Node 24, pnpm (CI pins pnpm 11.1.3).
 - Install: `pnpm install --frozen-lockfile`
 - Lint: `pnpm lint` (oxlint)
 - Build (type-check + bundle): `pnpm build`
-- Run locally: `pnpm dev` → `http://127.0.0.1:5174` (loopback only, `strictPort`)
-- Tests: none yet. Add Vitest for logic you write; keep `pnpm build` and `pnpm lint` green.
+- Tests: `pnpm test` (Vitest); keep `pnpm build` and `pnpm lint` green.
+- Run: `pnpm start` builds, then serves the app and the `/v1` proxy on `http://127.0.0.1:5174`.
+- Dev: `pnpm dev:proxy` (proxy on `127.0.0.1:5175`) and `pnpm dev` (Vite on `127.0.0.1:5174`,
+  proxies `/v1` to 5175). Token file: `~/.config/asf/api-token`, or the path in `ASF_API_TOKEN_FILE`.
 
 ## Layout
 
 - `src/App.tsx`: shell (rail, status strip), the six views, the item drawer; hash routing
   (`#overview`, `#work`, `#runs`, `#needs`, `#config`, `#health`).
-- `src/data.ts`: types and **sample data** shaped like the factory's `/v1` API.
+- `src/data.ts`: view types and **sample data**, shown whenever the factory can't be reached.
+- `src/api.ts`: `/v1` response types mirrored from `@asf/api`; `src/live.ts`: fetch every 15 s
+  and map them onto the views.
+- `server/`: the local proxy (node:http, no dependency). Forwards only POST `/v1/status`,
+  `/v1/needs-you`, `/v1/config`, `/v1/digest` to `127.0.0.1:7461`, adding the bearer token.
 - `src/styles.css`: design tokens (light and dark) and all styles. Reuse the tokens.
 - `vite.config.ts`: serves on `127.0.0.1:5174` only.
 

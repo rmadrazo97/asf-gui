@@ -1,0 +1,170 @@
+// A small local, read-only door to the factory API. It serves the built console and forwards
+// exactly four read-only actions to the factory, adding the bearer token itself. The token is
+// read once at startup and never reaches the browser, a response or a log line.
+import { readFile } from 'node:fs/promises'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { homedir } from 'node:os'
+import { extname, join, normalize, resolve, sep } from 'node:path'
+
+export const HOST = '127.0.0.1'
+export const FACTORY_API = 'http://127.0.0.1:7461'
+
+/** The only routes forwarded, and only with POST. Every other path or method gets 404. */
+export const ALLOWED_ACTIONS: ReadonlySet<string> = new Set(['/v1/status', '/v1/needs-you', '/v1/config', '/v1/digest'])
+
+const MAX_BODY = 64 * 1024
+const UPSTREAM_TIMEOUT_MS = 10_000
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
+}
+
+export function tokenPath(env: NodeJS.ProcessEnv = process.env): string {
+  return env.ASF_API_TOKEN_FILE || join(homedir(), '.config', 'asf', 'api-token')
+}
+
+/** Reads the token file; returns null when it is missing or empty. Never logs the value. */
+export async function readToken(path: string): Promise<string | null> {
+  try {
+    const t = (await readFile(path, 'utf8')).trim()
+    return t || null
+  } catch {
+    return null
+  }
+}
+
+export interface ProxyOptions {
+  /** Built app to serve (dist/). */
+  distDir: string
+  /** Bearer token for the factory API, or null when none could be read. */
+  token: string | null
+  /** Factory API base URL; defaults to http://127.0.0.1:7461. */
+  upstream?: string
+  /** Log sink; receives method, path and status only. */
+  log?: (line: string) => void
+  /** HTTP client for the factory API; defaults to the global fetch (tests pass a stub). */
+  fetch?: typeof fetch
+}
+
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]'])
+
+function hostOk(req: IncomingMessage): boolean {
+  const host = req.headers.host
+  if (!host) return false
+  const name = host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.split(':')[0]
+  return LOOPBACK_HOSTS.has(name.toLowerCase())
+}
+
+function send(res: ServerResponse, status: number, body: string, type = 'application/json') {
+  res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
+  res.end(body)
+}
+
+const notFound = (res: ServerResponse) => send(res, 404, JSON.stringify({ error: 'not found' }))
+
+async function readBody(req: IncomingMessage): Promise<Buffer | null> {
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const c of req as AsyncIterable<Buffer>) {
+    size += c.length
+    if (size > MAX_BODY) return null
+    chunks.push(c)
+  }
+  return Buffer.concat(chunks)
+}
+
+/** Removes every occurrence of the token from a text, as a last guard against an upstream echo. */
+export function redact(text: string, token: string | null): string {
+  return token ? text.split(token).join('[redacted]') : text
+}
+
+async function forward(req: IncomingMessage, res: ServerResponse, path: string, opts: ProxyOptions): Promise<number> {
+  const { token } = opts
+  if (!token) {
+    send(res, 503, JSON.stringify({ error: 'no factory API token on this machine' }))
+    return 503
+  }
+  const body = await readBody(req)
+  if (body === null) {
+    send(res, 413, JSON.stringify({ error: 'request too large' }))
+    return 413
+  }
+  let upstream: Response
+  try {
+    // Only content-type and our own Authorization go upstream; no browser header is passed on.
+    upstream = await (opts.fetch ?? fetch)(`${opts.upstream ?? FACTORY_API}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${token}` },
+      body: body.length ? body : '{}',
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      redirect: 'error',
+    })
+  } catch {
+    send(res, 502, JSON.stringify({ error: 'factory unreachable' }))
+    return 502
+  }
+  const text = redact(await upstream.text(), token)
+  // Only the status and a fixed content type come back; no upstream header is passed on.
+  send(res, upstream.status, text)
+  return upstream.status
+}
+
+async function serveStatic(res: ServerResponse, pathname: string, distDir: string): Promise<number> {
+  const root = resolve(distDir)
+  let rel: string
+  try {
+    rel = decodeURIComponent(pathname === '/' ? '/index.html' : pathname)
+  } catch {
+    notFound(res)
+    return 404
+  }
+  if (rel.includes('\0')) { notFound(res); return 404 }
+  const file = resolve(root, normalize(`.${rel}`))
+  if (file !== root && !file.startsWith(root + sep)) { notFound(res); return 404 }
+  try {
+    const data = await readFile(file)
+    res.writeHead(200, {
+      'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
+      'x-content-type-options': 'nosniff',
+      'cache-control': rel.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+    })
+    res.end(data)
+    return 200
+  } catch {
+    notFound(res)
+    return 404
+  }
+}
+
+export function createProxyServer(opts: ProxyOptions): Server {
+  const log = opts.log ?? (() => {})
+  return createServer((req, res) => {
+    const method = req.method ?? 'GET'
+    let pathname = '/'
+    try {
+      pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname
+    } catch { /* keep "/" */ }
+    const done = (status: number) => log(`${method} ${pathname} ${status}`)
+
+    // Guard against DNS rebinding: only loopback host names may talk to this door.
+    if (!hostOk(req)) { send(res, 403, JSON.stringify({ error: 'forbidden' })); done(403); return }
+
+    const handle = async (): Promise<number> => {
+      if (pathname === '/v1' || pathname.startsWith('/v1/')) {
+        if (method === 'POST' && ALLOWED_ACTIONS.has(pathname)) return forward(req, res, pathname, opts)
+        notFound(res)
+        return 404
+      }
+      if (method === 'GET' || method === 'HEAD') return serveStatic(res, pathname, opts.distDir)
+      notFound(res)
+      return 404
+    }
+    handle().then(done, () => {
+      if (!res.headersSent) send(res, 500, JSON.stringify({ error: 'internal error' }))
+      else res.end()
+      done(500)
+    })
+  })
+}
