@@ -16,7 +16,10 @@ export const CONSOLE_INFO_PATH = '/_console.json'
 export const ALLOWED_ACTIONS: ReadonlySet<string> = new Set(['/v1/status', '/v1/needs-you', '/v1/config', '/v1/digest'])
 
 const MAX_BODY = 64 * 1024
-const UPSTREAM_TIMEOUT_MS = 10_000
+/** How long the factory may take per action before the proxy answers 502. Digest is slow on a busy factory. */
+export const DEFAULT_UPSTREAM_TIMEOUT_MS = 10_000
+export const UPSTREAM_TIMEOUT_MS: Readonly<Record<string, number>> = { '/v1/digest': 30_000 }
+export const upstreamTimeoutMs = (path: string): number => UPSTREAM_TIMEOUT_MS[path] ?? DEFAULT_UPSTREAM_TIMEOUT_MS
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -103,7 +106,7 @@ async function forward(req: IncomingMessage, res: ServerResponse, path: string, 
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${token}` },
       body: body.length ? body : '{}',
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      signal: AbortSignal.timeout(upstreamTimeoutMs(path)),
       redirect: 'error',
     })
   } catch {

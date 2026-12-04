@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { SAMPLE, type ConsoleData, type Item, type Need, type StepMark, type Tone, type WaitKind } from './data.ts'
-import { fetchApiPort, fetchLive, REFRESH_MS, requestCommand } from './live.ts'
+import type { ConsoleData, Item, Need, StepMark, Tone, Unavailable as Why, WaitKind } from './data.ts'
+import { ageText, fetchApiPort, DIGEST_REFRESH_MS, emptyLiveState, REFRESH_MS, requestCommand, startLive, toLiveView, type LiveState, type LiveView } from './live.ts'
 
-type View = 'overview' | 'work' | 'runs' | 'needs' | 'config' | 'health'
+export type View = 'overview' | 'work' | 'runs' | 'needs' | 'config' | 'health'
 const VIEWS: [View, string][] = [
   ['overview', 'Overview'], ['work', 'Work'], ['runs', 'Runs & agents'],
   ['needs', 'Needs you'], ['config', 'Configuration'], ['health', 'Health'],
@@ -69,6 +69,13 @@ function Unavailable({ what }: { what: string }) {
   return <div className="card-b sub" data-unavailable>{what} unavailable: the factory API does not provide it.</div>
 }
 
+/** Shown on the panels of one live action that is still loading or whose last read failed. */
+function ReadUnavailable({ what, action, why }: { what: string; action: keyof Why; why: Why[keyof Why] }) {
+  return why === 'loading'
+    ? <div className="card-b sub" data-loading={action}>{what} loading from /v1/{action}…</div>
+    : <div className="card-b sub" data-read-unavailable={action}>{what} unavailable: /v1/{action} did not answer.</div>
+}
+
 function Head({ title, lede, aside }: { title: string; lede: ReactNode; aside?: ReactNode }) {
   return <div className="head"><div><h1>{title}</h1><p className="lede">{lede}</p></div>{aside}</div>
 }
@@ -97,9 +104,11 @@ export function Overview({ d }: { d: ConsoleData }) {
   const order = ['triaged', 'queued', 'running', 'in_review', 'merged', 'failed'] as const
   return <>
     <Head title="Overview" lede={`What the factory is doing on ${d.app} right now, and what is waiting for you.`} />
-    <section className="kpis" aria-label="Heartbeat, last 7 days">
-      {d.heart.map(h => <div className="kpi" key={h.label}><span className="l">{h.label}</span><span className="v">{h.value}</span><span className="n">{h.note}</span><Spark values={h.trend} /></div>)}
-    </section>
+    {d.unavailable?.digest
+      ? <Card title="Heartbeat" hint="last 7 days"><ReadUnavailable what="Heartbeat" action="digest" why={d.unavailable.digest} /></Card>
+      : <section className="kpis" aria-label="Heartbeat, last 7 days">
+        {d.heart.map(h => <div className="kpi" key={h.label}><span className="l">{h.label}</span><span className="v">{h.value}</span><span className="n">{h.note}</span><Spark values={h.trend} /></div>)}
+      </section>}
     <Card title="Pipeline" hint="open items by state">
       <div className="card-b"><div className="flow">
         {order.map(st => {
@@ -109,7 +118,9 @@ export function Overview({ d }: { d: ConsoleData }) {
       </div></div>
     </Card>
     <div className="grid2">
-      <Card title="Needs you" hint={<a href="#needs">all {d.needs.length}</a>}><div className="list">{d.needs.slice(0, 3).map((n, i) => <NeedRow key={`${i}${n.key}`} n={n} />)}</div></Card>
+      {d.unavailable?.['needs-you']
+        ? <Card title="Needs you"><ReadUnavailable what="Needs you" action="needs-you" why={d.unavailable['needs-you']} /></Card>
+        : <Card title="Needs you" hint={<a href="#needs">all {d.needs.length}</a>}><div className="list">{d.needs.slice(0, 3).map((n, i) => <NeedRow key={`${i}${n.key}`} n={n} />)}</div></Card>}
       <Card title="Activity" hint="today, from events">
         {d.events
           ? <div className="feed">{d.events.map(([t, ev, text], i) => <div className="ev" key={`${i}${t}${ev}`}><span className="time">{t}</span><span><code>{ev}</code> {text}</span></div>)}</div>
@@ -180,7 +191,9 @@ export function Runs({ d }: { d: ConsoleData }) {
 export function Needs({ d }: { d: ConsoleData }) {
   return <>
     <Head title="Needs you" lede="Decisions only you can make. The console never accepts, answers or merges for you: copy the command and run it in your own terminal." />
-    <Card title={d.needsNote ? 'Waiting on you' : undefined} hint={d.needsNote}><div className="list">{d.needs.map((n, i) => <NeedRow key={`${i}${n.key}`} n={n} />)}</div></Card>
+    {d.unavailable?.['needs-you']
+      ? <Card title="Waiting on you"><ReadUnavailable what="Needs you" action="needs-you" why={d.unavailable['needs-you']} /></Card>
+      : <Card title={d.needsNote ? 'Waiting on you' : undefined} hint={d.needsNote}><div className="list">{d.needs.map((n, i) => <NeedRow key={`${i}${n.key}`} n={n} />)}</div></Card>}
     <p className="note">Agent-raised items show no title here by design. Read the brief in your terminal (or on the accept page, if you switch it on) before accepting.</p>
   </>
 }
@@ -210,6 +223,7 @@ export function Config({ d }: { d: ConsoleData }) {
   return <>
     <Head title="Configuration" lede="What the service applied from main, plus the local deploy block. Change it by pull request; the console only shows it."
       aside={<Cmd text="factory explain --diff origin/main" max={360} />} />
+    {d.unavailable?.config && <Card title="Applied configuration"><ReadUnavailable what="Configuration (owner, apps, core pack, harness, applied commit)" action="config" why={d.unavailable.config} /></Card>}
     {d.files ? <section className="card cfg">
       <div className="tree">{groups.map(([g, fs]) => <div key={g} style={{ display: 'contents' }}>
         <div className="dir">{g}</div>
@@ -294,27 +308,16 @@ function useHashView(): View {
   return view
 }
 
-type Link = 'connecting' | 'live' | 'offline'
-
-/** Reads the live factory every 15 s; falls back to sample data whenever it can't be reached. */
-function useConsoleData(): { d: ConsoleData; link: Link } {
-  const [state, setState] = useState<{ d: ConsoleData; link: Link }>({ d: SAMPLE, link: 'connecting' })
+/** Reads each live action on its own timer; the badge age ticks every second. */
+function useConsoleData(): LiveView {
+  const [live, setLive] = useState<LiveState>(emptyLiveState)
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => startLive(setLive), [])
   useEffect(() => {
-    let stopped = false
-    let ctl: AbortController | null = null
-    const tick = () => {
-      ctl?.abort()
-      ctl = new AbortController()
-      fetchLive(fetch, Date.now(), ctl.signal).then(
-        d => { if (!stopped) setState({ d, link: 'live' }) },
-        () => { if (!stopped && !ctl?.signal.aborted) setState({ d: SAMPLE, link: 'offline' }) },
-      )
-    }
-    tick()
-    const id = setInterval(tick, REFRESH_MS)
-    return () => { stopped = true; clearInterval(id); ctl?.abort() }
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
   }, [])
-  return state
+  return toLiveView(live, now)
 }
 
 /** The factory API port this console's proxy talks to, read once from the proxy. */
@@ -330,8 +333,13 @@ function useApiPort(): number | null {
 
 export default function App() {
   const view = useHashView()
-  const { d, link } = useConsoleData()
+  const live = useConsoleData()
   const apiPort = useApiPort()
+  return <Console view={view} {...live} apiPort={apiPort} />
+}
+
+/** The whole console for one view and one live reading; pure so tests can render it. */
+export function Console({ view, d, link, ageMs, apiPort = null }: { view: View; apiPort?: number | null } & LiveView) {
   const [openKey, setOpenKey] = useState<string | null>(null)
   // Items open only from the Work view; leaving it hides the drawer.
   const item = view === 'work' ? d.items.find(i => i.key === openKey) : undefined
@@ -354,7 +362,7 @@ export default function App() {
           {VIEWS.map(([id, label]) => (
             <a key={id} href={`#${id}`} aria-current={id === view ? 'page' : undefined} onClick={close}>
               <svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[id]}</svg><span className="lbl">{label}</span>
-              {id === 'needs' && <span className="count">{d.needs.length}</span>}
+              {id === 'needs' && !d.unavailable?.['needs-you'] && <span className="count">{d.needs.length}</span>}
             </a>
           ))}
         </nav>
@@ -373,7 +381,7 @@ export default function App() {
           </span>
           <span className="spacer" />
           {link === 'live'
-            ? <span className="live" title={`Read from the factory every ${REFRESH_MS / 1000} s`}>Live</span>
+            ? <span className="live" title={`Age of the oldest data on screen. Status, needs-you and config are read every ${REFRESH_MS / 1000} s, digest every ${DIGEST_REFRESH_MS / 1000} s.`}>{ageMs === null ? 'Live' : `Live · ${ageText(ageMs)}`}</span>
             : <span className="sample">Sample data</span>}
           <button className="theme-btn" type="button" onClick={toggleTheme}>Theme</button>
         </header>

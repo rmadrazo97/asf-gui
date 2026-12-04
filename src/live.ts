@@ -5,9 +5,11 @@ import {
   type ConfigResponse, type DigestResponse, type FailedRunRow, type HealthCheck, type HeartbeatRow,
   type NeedsYouResponse, type NeedsYouRow, type RunPrRow, type SessionBranchRow, type StatusItem, type StatusResponse,
 } from './api.ts'
-import type { ConsoleData, Heart, HealthLine, Item, Need, Tone } from './data.ts'
+import { SAMPLE, type ConsoleData, type Heart, type HealthLine, type Item, type Need, type Tone, type Unavailable } from './data.ts'
 
+/** Status, needs-you and config are read every 15 s; digest, which can take 5-10 s, every 60 s. */
 export const REFRESH_MS = 15_000
+export const DIGEST_REFRESH_MS = 60_000
 export const ACTIONS = ['status', 'needs-you', 'digest', 'config'] as const
 
 const arr = <T>(x: T[] | null | undefined): T[] => (Array.isArray(x) ? x : [])
@@ -166,7 +168,24 @@ export interface LiveResponses {
   config: ConfigResponse
 }
 
-export function toConsoleData({ status, needs, digest, config }: LiveResponses, now: number): ConsoleData {
+/** Status is required; a missing (null) needs-you, digest or config marks only its own panels unavailable. */
+export interface PartialResponses {
+  status: StatusResponse
+  needs?: NeedsYouResponse | null
+  digest?: DigestResponse | null
+  config?: ConfigResponse | null
+}
+
+export function toConsoleData(
+  { status, needs: n, digest: dg, config: c }: PartialResponses, now: number, why: Unavailable = {},
+): ConsoleData {
+  const unavailable: Unavailable = {}
+  if (!n) unavailable['needs-you'] = why['needs-you'] ?? 'failed'
+  if (!dg) unavailable.digest = why.digest ?? 'failed'
+  if (!c) unavailable.config = why.config ?? 'failed'
+  const needs = n ?? ({} as NeedsYouResponse)
+  const digest = dg ?? ({} as DigestResponse)
+  const config = c ?? ({} as ConfigResponse)
   const runs = status.dailyRuns
   const used = num(runs?.used), cap = num(runs?.cap)
   const totals = [
@@ -189,6 +208,7 @@ export function toConsoleData({ status, needs, digest, config }: LiveResponses, 
     // Not in the live API: shown as unavailable, never filled with sample data.
     runs: null, agents: null, events: null, files: null, modules: null,
     needsNote: totals.length ? totals.join(' · ') : undefined,
+    ...(Object.keys(unavailable).length ? { unavailable } : {}),
   }
 }
 
@@ -224,4 +244,80 @@ export async function fetchLive(f: Fetch = fetch, now = Date.now(), signal?: Abo
     call<ConfigResponse>(f, 'config', signal),
   ])
   return toConsoleData({ status, needs, digest, config }, now)
+}
+
+/* ---------- independent loading ---------- */
+
+export type ReadAction = (typeof ACTIONS)[number]
+export const INTERVAL_MS: Readonly<Record<ReadAction, number>> = {
+  status: REFRESH_MS, 'needs-you': REFRESH_MS, config: REFRESH_MS, digest: DIGEST_REFRESH_MS,
+}
+
+/** One action's last result: data and time of the last success, or null after a failure. */
+export interface Slot<T> { state: 'loading' | 'ok' | 'failed'; data: T | null; at: number | null }
+export interface LiveState {
+  status: Slot<StatusResponse>
+  'needs-you': Slot<NeedsYouResponse>
+  config: Slot<ConfigResponse>
+  digest: Slot<DigestResponse>
+}
+
+const loading = <T>(): Slot<T> => ({ state: 'loading', data: null, at: null })
+export const emptyLiveState = (): LiveState => ({ status: loading(), 'needs-you': loading(), config: loading(), digest: loading() })
+
+/**
+ * Reads each action on its own timer and reports every change. An action is never requested
+ * again while its previous request is in flight. Returns a stop function.
+ */
+export function startLive(onChange: (s: LiveState) => void, f: Fetch = fetch, clock: () => number = Date.now): () => void {
+  let state = emptyLiveState()
+  let stopped = false
+  const inFlight = new Set<ReadAction>()
+  const ctls = new Set<AbortController>()
+  const set = (a: ReadAction, slot: Slot<unknown>) => {
+    state = { ...state, [a]: slot }
+    onChange(state)
+  }
+  const load = (a: ReadAction) => {
+    if (stopped || inFlight.has(a)) return
+    inFlight.add(a)
+    const ctl = new AbortController()
+    ctls.add(ctl)
+    call<unknown>(f, a, ctl.signal).then(
+      data => { inFlight.delete(a); ctls.delete(ctl); if (!stopped) set(a, { state: 'ok', data, at: clock() }) },
+      () => { inFlight.delete(a); ctls.delete(ctl); if (!stopped) set(a, { state: 'failed', data: null, at: null }) },
+    )
+  }
+  const timers = ACTIONS.map(a => { load(a); return setInterval(() => load(a), INTERVAL_MS[a]) })
+  return () => {
+    stopped = true
+    timers.forEach(clearInterval)
+    ctls.forEach(c => c.abort())
+  }
+}
+
+export type Link = 'connecting' | 'live' | 'offline'
+export interface LiveView { d: ConsoleData; link: Link; ageMs: number | null }
+
+/** Sample data only while status has not answered yet, or when status itself fails. */
+export function toLiveView(s: LiveState, now: number): LiveView {
+  if (!s.status.data) return { d: SAMPLE, link: s.status.state === 'failed' ? 'offline' : 'connecting', ageMs: null }
+  const why = (slot: Slot<unknown>) => (slot.state === 'loading' ? 'loading' : 'failed') as 'loading' | 'failed'
+  const d = toConsoleData(
+    { status: s.status.data, needs: s['needs-you'].data, digest: s.digest.data, config: s.config.data }, now,
+    { 'needs-you': why(s['needs-you']), digest: why(s.digest), config: why(s.config) },
+  )
+  return { d, link: 'live', ageMs: liveAge(s, now) }
+}
+
+/** Age of the oldest data on screen: the earliest last success among the actions that have data. */
+export function liveAge(s: LiveState, now: number): number | null {
+  const ats = ACTIONS.map(a => s[a].at).filter((t): t is number => t !== null)
+  return ats.length ? Math.max(0, now - Math.min(...ats)) : null
+}
+
+/** "5 s", "50 s", "2 min". */
+export function ageText(ageMs: number): string {
+  const s = Math.max(0, Math.round(ageMs / 1000))
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min`
 }
