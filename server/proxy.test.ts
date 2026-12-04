@@ -4,8 +4,8 @@ import { request, type IncomingHttpHeaders, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { ALLOWED_ACTIONS, createProxyServer, HOST, readToken, tokenPath } from './proxy.ts'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ALLOWED_ACTIONS, createProxyServer, DEFAULT_UPSTREAM_TIMEOUT_MS, HOST, readToken, tokenPath, upstreamTimeoutMs } from './proxy.ts'
 
 const TOKEN = 'tok_test_6f1c2d9e8a7b4c3d'
 
@@ -114,6 +114,27 @@ describe('allowlist', () => {
       expect(r.status).toBe(403)
     })
     expect(seen).toEqual([])
+  })
+})
+
+describe('upstream timeout', () => {
+  it('allows /v1/digest 30 s and keeps 10 s for the other actions', async () => {
+    expect(DEFAULT_UPSTREAM_TIMEOUT_MS).toBe(10_000)
+    expect(upstreamTimeoutMs('/v1/digest')).toBe(30_000)
+    for (const p of ['/v1/status', '/v1/needs-you', '/v1/config']) expect(upstreamTimeoutMs(p)).toBe(10_000)
+
+    const spy = vi.spyOn(AbortSignal, 'timeout')
+    try {
+      await withProxy(async port => {
+        for (const path of ['/v1/digest', '/v1/status', '/v1/needs-you', '/v1/config']) {
+          spy.mockClear()
+          expect((await call(port, 'POST', path, { body: '{}' })).status).toBe(200)
+          expect(spy.mock.calls).toEqual([[path === '/v1/digest' ? 30_000 : 10_000]])
+        }
+      })
+    } finally {
+      spy.mockRestore()
+    }
   })
 })
 

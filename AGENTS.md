@@ -30,7 +30,7 @@ Node 24, pnpm (CI pins pnpm 11.1.3).
 - `src/App.tsx`: shell (rail, status strip), the six views, the item drawer; hash routing
   (`#overview`, `#work`, `#runs`, `#needs`, `#config`, `#health`).
 - `src/data.ts`: view types and **sample data**, shown whenever the factory can't be reached.
-- `src/api.ts`: `/v1` response types mirrored from `@asf/api`; `src/live.ts`: fetch every 15 s
+- `src/api.ts`: `/v1` response types mirrored from `@asf/api`; `src/live.ts`: read status, needs-you and config every 15 s and digest every 60 s, each on its own
   and map them onto the views.
 - `server/`: the local proxy (node:http, no dependency). Forwards only POST `/v1/status`,
   `/v1/needs-you`, `/v1/config`, `/v1/digest` to `127.0.0.1:7461`, adding the bearer token.
