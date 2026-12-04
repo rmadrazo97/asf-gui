@@ -2,7 +2,7 @@
 // read-only responses onto the console's view data. Pure mapping lives here so it can be tested.
 import type {
   AgentRow, ConfigResponse, DigestResponse, EventRow, HeartbeatRow, NeedsYouResponse, NeedsYouRow,
-  OpenItemRow, RunListRow, StatusLevel, StatusLine, StatusResponse, StepRow, StepState,
+  OpenItemRow, RepoRef, RunListRow, StatusLevel, StatusLine, StatusResponse, StepRow, StepState,
 } from './api.ts'
 import type {
   Agent, ConsoleData, Heart, HealthLine, Item, Need, RunRow, Step, StepMark, Tone,
@@ -115,6 +115,11 @@ export const toHealth = (l: StatusLine): HealthLine => ({ name: l.name, tone: TO
 
 export const toEvent = (e: EventRow): [string, string, string] => [clock(e.at), e.kind, e.text]
 
+/** "owner/name", or "—" when the factory did not say. */
+export function repoName(r: RepoRef | null | undefined): string {
+  return r && r.owner && r.name ? `${r.owner}/${r.name}` : '—'
+}
+
 export interface LiveResponses {
   status: StatusResponse
   needs: NeedsYouResponse
@@ -129,6 +134,7 @@ export function toConsoleData({ status, needs, digest, config }: LiveResponses, 
     pack: status.pack ?? '—', harness: status.harness ?? '—',
     dailyRuns: runs ? `${runs.used}/${runs.limit}` : '—',
     applied: config.appliedSha ? config.appliedSha.slice(0, 12) : '—',
+    controlRepo: repoName(config.controlRepo),
     items: arr(status.items).map(r => toItem(r, now)),
     needs: arr(needs.rows).map(toNeed),
     runs: arr(status.runs).map(r => toRun(r, now)),
@@ -149,6 +155,19 @@ async function call<T>(f: Fetch, action: (typeof ACTIONS)[number], signal?: Abor
   const body: unknown = await res.json()
   if (!body || typeof body !== 'object') throw new Error(`/v1/${action}: not an object`)
   return body as T
+}
+
+/** Reads the factory API port this console's proxy talks to; null when unknown (e.g. Vite without the proxy). */
+export async function fetchApiPort(f: Fetch = fetch, signal?: AbortSignal): Promise<number | null> {
+  try {
+    const res = await f('/_console.json', { signal })
+    if (!res.ok) return null
+    const body: unknown = await res.json()
+    const port = body && typeof body === 'object' ? (body as { apiPort?: unknown }).apiPort : null
+    return typeof port === 'number' && Number.isInteger(port) && port > 0 && port <= 65535 ? port : null
+  } catch {
+    return null
+  }
 }
 
 /** Calls the four read-only actions; throws when the factory (or the proxy) can't be reached. */

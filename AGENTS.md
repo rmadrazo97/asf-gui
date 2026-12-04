@@ -21,9 +21,28 @@ Node 24, pnpm (CI pins pnpm 11.1.3).
 - Lint: `pnpm lint` (oxlint)
 - Build (type-check + bundle): `pnpm build`
 - Tests: `pnpm test` (Vitest); keep `pnpm build` and `pnpm lint` green.
-- Run: `pnpm start` builds, then serves the app and the `/v1` proxy on `http://127.0.0.1:5174`.
+- Run: `pnpm start` builds, then serves the app and the `/v1` proxy on the first free port from
+  `127.0.0.1:5174` to `5199` and prints the URL it chose.
 - Dev: `pnpm dev:proxy` (proxy on `127.0.0.1:5175`) and `pnpm dev` (Vite on `127.0.0.1:5174`,
-  proxies `/v1` to 5175). Token file: `~/.config/asf/api-token`, or the path in `ASF_API_TOKEN_FILE`.
+  proxies `/v1` and `/_console.json` to 5175).
+
+## One console per factory
+
+Each console talks to one factory. Settings, flag over env var over default:
+
+| Setting | Flag | Env var | Default |
+| --- | --- | --- | --- |
+| Factory API URL (loopback only) | `--api-url` | `ASF_API_URL` | `http://127.0.0.1:7461` |
+| Token file | `--token-file` | `ASF_API_TOKEN_FILE` | `~/.config/asf/api-token` |
+| Console port | `--port` | | first free of 5174-5199 |
+
+- An API URL that is not on loopback (127.0.0.0/8, `::1`, `localhost`) stops the console at start.
+- No `--port`: tries 5174, then 5175, ... up to 5199. An explicit `--port` that is busy exits 1
+  with a one-line message. `--port 0` takes any free port.
+- Second factory: `ASF_API_URL=http://127.0.0.1:7471 ASF_API_TOKEN_FILE=~/.config/asf-b/api-token pnpm serve`
+  (or `node server/main.ts --api-url ... --token-file ...`).
+- The status strip shows the factory's control repo (`controlRepo` from `/v1/config`) and API port,
+  so two consoles can't be confused. The proxy serves the port at GET `/_console.json`.
 
 ## Layout
 
@@ -33,9 +52,10 @@ Node 24, pnpm (CI pins pnpm 11.1.3).
 - `src/api.ts`: `/v1` response types mirrored from `@asf/api`; `src/live.ts`: fetch every 15 s
   and map them onto the views.
 - `server/`: the local proxy (node:http, no dependency). Forwards only POST `/v1/status`,
-  `/v1/needs-you`, `/v1/config`, `/v1/digest` to `127.0.0.1:7461`, adding the bearer token.
+  `/v1/needs-you`, `/v1/config`, `/v1/digest` to the factory API (default `127.0.0.1:7461`),
+  adding the bearer token. `server/settings.ts`: flags, env vars, loopback check, port choice.
 - `src/styles.css`: design tokens (light and dark) and all styles. Reuse the tokens.
-- `vite.config.ts`: serves on `127.0.0.1:5174` only.
+- `vite.config.ts`: dev server on `127.0.0.1:5174` only.
 
 ## Conventions
 

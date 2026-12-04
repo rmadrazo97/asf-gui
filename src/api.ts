@@ -123,8 +123,15 @@ export interface ModuleRow {
   switch: string
 }
 
+export interface RepoRef {
+  owner: string
+  name: string
+}
+
 export interface ConfigResponse {
   appliedSha: string | null
+  /** The factory's control repo (the one holding .factory/); identifies which factory this is. */
+  controlRepo?: RepoRef | null
   files: ConfigFileRow[]
   modules: ModuleRow[]
 }

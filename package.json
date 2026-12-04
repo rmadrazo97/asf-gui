@@ -8,8 +8,8 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "start": "pnpm build && node server/main.ts --port 5174",
-    "serve": "node server/main.ts --port 5174",
+    "start": "pnpm build && node server/main.ts",
+    "serve": "node server/main.ts",
     "dev:proxy": "node server/main.ts --port 5175",
     "test": "vitest run"
   },

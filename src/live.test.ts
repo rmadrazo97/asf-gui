@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ConfigResponse, DigestResponse, NeedsYouResponse, StatusResponse } from './api.ts'
-import { ago, duration, fetchLive, heartValue, REFRESH_MS, toConsoleData, toHeart, toItem, toNeed, toRun } from './live.ts'
+import { ago, duration, fetchApiPort, fetchLive, heartValue, REFRESH_MS, repoName, toConsoleData, toHeart, toItem, toNeed, toRun } from './live.ts'
 
 const NOW = Date.parse('2026-12-04T14:00:00Z')
 const minAgo = (m: number) => new Date(NOW - m * 60_000).toISOString()
@@ -54,6 +54,7 @@ const digest: DigestResponse = {
 
 const config: ConfigResponse = {
   appliedSha: '4c1e9a07b2d3e5f6a7b8',
+  controlRepo: { owner: 'owner', name: 'factory-control' },
   files: [{ path: '.factory/factory.yaml', text: 'spec: {}' }, { path: '~/.config/asf/service.yaml · deploy', text: 'deploy: {}' }],
   modules: [{ id: 'TRG', what: 'Schedules', on: true, switch: 'deploy.schedules' }],
 }
@@ -61,7 +62,7 @@ const config: ConfigResponse = {
 describe('response mapping', () => {
   it('maps the four responses onto the six views', () => {
     const d = toConsoleData({ status, needs, digest, config }, NOW)
-    expect(d).toMatchObject({ owner: 'owner', app: 'asf-gui', pack: 'v0.8.0', harness: 'claude 2.1.336', dailyRuns: '4/10', applied: '4c1e9a07b2d3' })
+    expect(d).toMatchObject({ owner: 'owner', app: 'asf-gui', pack: 'v0.8.0', harness: 'claude 2.1.336', dailyRuns: '4/10', applied: '4c1e9a07b2d3', controlRepo: 'owner/factory-control' })
     expect(d.items).toHaveLength(2)
     expect(d.needs.map(n => n.key)).toEqual(['GH-12', 'GH-13', 'GH-15'])
     expect(d.runs.map(r => r.id)).toEqual(['r-1', 'r-0'])
@@ -128,7 +129,7 @@ describe('response mapping', () => {
       status: { owner: 'o', app: 'a', mode: 'local' } as unknown as StatusResponse,
       needs: {} as NeedsYouResponse, digest: {} as DigestResponse, config: { appliedSha: null } as ConfigResponse,
     }, NOW)
-    expect(d).toMatchObject({ items: [], needs: [], runs: [], agents: [], heart: [], health: [], events: [], modules: [], files: {}, applied: '—', dailyRuns: '—' })
+    expect(d).toMatchObject({ items: [], needs: [], runs: [], agents: [], heart: [], health: [], events: [], modules: [], files: {}, applied: '—', dailyRuns: '—', controlRepo: '—' })
   })
 })
 
@@ -150,5 +151,24 @@ describe('fetchLive', () => {
   it('rejects when the factory is unreachable or answers with an error', async () => {
     await expect(fetchLive(async () => { throw new TypeError('fetch failed') }, NOW)).rejects.toThrow()
     await expect(fetchLive(async () => new Response('{"error":"factory unreachable"}', { status: 502 }), NOW)).rejects.toThrow(/502/)
+  })
+})
+
+describe('which factory', () => {
+  it('names the control repo as owner/name, or a dash when missing', () => {
+    expect(repoName({ owner: 'o', name: 'n' })).toBe('o/n')
+    expect(repoName(null)).toBe('—')
+    expect(repoName(undefined)).toBe('—')
+    expect(repoName({ owner: '', name: 'n' })).toBe('—')
+  })
+
+  it('reads the API port from the proxy, or null when it is unknown', async () => {
+    const seen: string[] = []
+    const ok = async (url: string) => { seen.push(url); return new Response('{"apiPort":7471}', { status: 200 }) }
+    expect(await fetchApiPort(ok)).toBe(7471)
+    expect(seen).toEqual(['/_console.json'])
+    expect(await fetchApiPort(async () => new Response('{"apiPort":"x"}', { status: 200 }))).toBeNull()
+    expect(await fetchApiPort(async () => new Response('nope', { status: 404 }))).toBeNull()
+    expect(await fetchApiPort(async () => { throw new TypeError('fetch failed') })).toBeNull()
   })
 })
