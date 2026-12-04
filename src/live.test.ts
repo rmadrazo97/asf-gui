@@ -7,6 +7,7 @@ import { SAMPLE, type ConsoleData } from './data.ts'
 import {
   ago, duration, fetchLive, heartValue, REFRESH_MS, requestCommand, toConsoleData, toHealth, toHeart, toItem, toNeed,
 } from './live.ts'
+import { fetchApiPort, repoName } from './live.ts'
 
 const NOW = Date.parse('2026-12-04T14:00:00Z')
 const minAgo = (m: number) => new Date(NOW - m * 60_000).toISOString()
@@ -236,5 +237,24 @@ describe('fetchLive', () => {
   it('rejects when the factory is unreachable or answers with an error', async () => {
     await expect(fetchLive(async () => { throw new TypeError('fetch failed') }, NOW)).rejects.toThrow()
     await expect(fetchLive(async () => new Response('{"error":"factory unreachable"}', { status: 502 }), NOW)).rejects.toThrow(/502/)
+  })
+})
+
+describe('which factory', () => {
+  it('names the control repo as owner/name, or a dash when missing', () => {
+    expect(repoName({ owner: 'o', name: 'n' })).toBe('o/n')
+    expect(repoName(null)).toBe('—')
+    expect(repoName(undefined)).toBe('—')
+    expect(repoName({ owner: '', name: 'n' })).toBe('—')
+  })
+
+  it('reads the API port from the proxy, or null when it is unknown', async () => {
+    const seen: string[] = []
+    const ok = async (url: string) => { seen.push(url); return new Response('{"apiPort":7471}', { status: 200 }) }
+    expect(await fetchApiPort(ok)).toBe(7471)
+    expect(seen).toEqual(['/_console.json'])
+    expect(await fetchApiPort(async () => new Response('{"apiPort":"x"}', { status: 200 }))).toBeNull()
+    expect(await fetchApiPort(async () => new Response('nope', { status: 404 }))).toBeNull()
+    expect(await fetchApiPort(async () => { throw new TypeError('fetch failed') })).toBeNull()
   })
 })

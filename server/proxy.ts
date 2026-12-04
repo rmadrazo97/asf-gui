@@ -10,6 +10,9 @@ export const HOST = '127.0.0.1'
 export const FACTORY_API = 'http://127.0.0.1:7461'
 
 /** The only routes forwarded, and only with POST. Every other path or method gets 404. */
+/** Read-only facts about this console (which factory API port it talks to), for the status strip. */
+export const CONSOLE_INFO_PATH = '/_console.json'
+
 export const ALLOWED_ACTIONS: ReadonlySet<string> = new Set(['/v1/status', '/v1/needs-you', '/v1/config', '/v1/digest'])
 
 const MAX_BODY = 64 * 1024
@@ -45,6 +48,8 @@ export interface ProxyOptions {
   token: string | null
   /** Factory API base URL; defaults to http://127.0.0.1:7461. */
   upstream?: string
+  /** Factory API port, shown in the status strip via GET /_console.json; defaults to 7461. */
+  apiPort?: number
   /** Log sink; receives method, path and status only. */
   log?: (line: string) => void
   /** HTTP client for the factory API; defaults to the global fetch (tests pass a stub). */
@@ -159,6 +164,10 @@ export function createProxyServer(opts: ProxyOptions): Server {
         if (method === 'POST' && ALLOWED_ACTIONS.has(pathname)) return forward(req, res, pathname, opts)
         notFound(res)
         return 404
+      }
+      if (pathname === CONSOLE_INFO_PATH && (method === 'GET' || method === 'HEAD')) {
+        send(res, 200, JSON.stringify({ apiPort: opts.apiPort ?? Number(new URL(opts.upstream ?? FACTORY_API).port) }))
+        return 200
       }
       if (method === 'GET' || method === 'HEAD') return serveStatic(res, pathname, opts.distDir)
       notFound(res)

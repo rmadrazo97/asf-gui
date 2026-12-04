@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { ConsoleData, Item, Need, StepMark, Tone, Unavailable as Why, WaitKind } from './data.ts'
-import { ageText, DIGEST_REFRESH_MS, emptyLiveState, REFRESH_MS, requestCommand, startLive, toLiveView, type LiveState, type LiveView } from './live.ts'
+import { ageText, fetchApiPort, DIGEST_REFRESH_MS, emptyLiveState, REFRESH_MS, requestCommand, startLive, toLiveView, type LiveState, type LiveView } from './live.ts'
 
 export type View = 'overview' | 'work' | 'runs' | 'needs' | 'config' | 'health'
 const VIEWS: [View, string][] = [
@@ -320,13 +320,26 @@ function useConsoleData(): LiveView {
   return toLiveView(live, now)
 }
 
+/** The factory API port this console's proxy talks to, read once from the proxy. */
+function useApiPort(): number | null {
+  const [port, setPort] = useState<number | null>(null)
+  useEffect(() => {
+    const ctl = new AbortController()
+    fetchApiPort(fetch, ctl.signal).then(p => { if (!ctl.signal.aborted) setPort(p) })
+    return () => ctl.abort()
+  }, [])
+  return port
+}
+
 export default function App() {
   const view = useHashView()
-  return <Console view={view} {...useConsoleData()} />
+  const live = useConsoleData()
+  const apiPort = useApiPort()
+  return <Console view={view} {...live} apiPort={apiPort} />
 }
 
 /** The whole console for one view and one live reading; pure so tests can render it. */
-export function Console({ view, d, link, ageMs }: { view: View } & LiveView) {
+export function Console({ view, d, link, ageMs, apiPort = null }: { view: View; apiPort?: number | null } & LiveView) {
   const [openKey, setOpenKey] = useState<string | null>(null)
   // Items open only from the Work view; leaving it hides the drawer.
   const item = view === 'work' ? d.items.find(i => i.key === openKey) : undefined
@@ -343,7 +356,7 @@ export function Console({ view, d, link, ageMs }: { view: View } & LiveView) {
       <aside className="rail" aria-label="Views">
         <div className="brand">
           <div className="mark" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 13V6l4 3V6l4 3V3h4v10z" fill="var(--panel)" /></svg></div>
-          <div><b>Factory Console</b><small>127.0.0.1:7461</small></div>
+          <div><b>Factory Console</b><small>{`127.0.0.1:${apiPort ?? '—'}`}</small></div>
         </div>
         <nav className="nav">
           {VIEWS.map(([id, label]) => (
@@ -363,6 +376,9 @@ export function Console({ view, d, link, ageMs }: { view: View } & LiveView) {
         <header className="strip">
           <div className="crumbs"><span className="proj">{d.owner}</span><span className="sep">/</span><span>{d.app}</span></div>
           <span className="mode" title="Seat route, your own repos only. Off locally: no microVM (every run shares one Lima VM, poc-vm), open egress (no run proxy), the claude login sits in the same VM as agent commands.">LOCAL MODE</span>
+          <span className="factory" title="The factory this console is connected to: its control repo (from /v1/config) and API port. Run one console per factory.">
+            factory <span className="mono">{d.controlRepo}</span> · API <span className="mono">:{apiPort ?? '—'}</span>
+          </span>
           <span className="spacer" />
           {link === 'live'
             ? <span className="live" title={`Age of the oldest data on screen. Status, needs-you and config are read every ${REFRESH_MS / 1000} s, digest every ${DIGEST_REFRESH_MS / 1000} s.`}>{ageMs === null ? 'Live' : `Live · ${ageText(ageMs)}`}</span>

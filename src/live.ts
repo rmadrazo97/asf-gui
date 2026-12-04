@@ -155,6 +155,12 @@ export function toHealth(health: StatusResponse['health'] | null | undefined): H
   })
 }
 
+/** "owner/name" of the factory's control repo, or "—" when the factory did not say. */
+export function repoName(r: unknown): string {
+  const o = r && typeof r === 'object' ? (r as { owner?: unknown; name?: unknown }) : null
+  return o && typeof o.owner === 'string' && o.owner && typeof o.name === 'string' && o.name ? `${o.owner}/${o.name}` : '—'
+}
+
 export interface LiveResponses {
   status: StatusResponse
   needs: NeedsYouResponse
@@ -194,6 +200,7 @@ export function toConsoleData(
     harness: str(config.runner?.harnessVersion) ?? '—',
     dailyRuns: used !== null && cap !== null ? `${used}/${cap}` : '—',
     applied: str(config.appliedCommit)?.slice(0, 12) ?? '—',
+    controlRepo: repoName(config.controlRepo),
     items: arr(status.items).map(r => toItem(r, now)),
     needs: arr(needs.rows).filter(r => r && typeof r === 'object').map(toNeed),
     heart: arr(digest.heartbeat).map(toHeart),
@@ -213,6 +220,19 @@ async function call<T>(f: Fetch, action: (typeof ACTIONS)[number], signal?: Abor
   const body: unknown = await res.json()
   if (!body || typeof body !== 'object') throw new Error(`/v1/${action}: not an object`)
   return body as T
+}
+
+/** Reads the factory API port this console's proxy talks to; null when unknown (e.g. Vite without the proxy). */
+export async function fetchApiPort(f: Fetch = fetch, signal?: AbortSignal): Promise<number | null> {
+  try {
+    const res = await f('/_console.json', { signal })
+    if (!res.ok) return null
+    const body: unknown = await res.json()
+    const port = body && typeof body === 'object' ? (body as { apiPort?: unknown }).apiPort : null
+    return typeof port === 'number' && Number.isInteger(port) && port > 0 && port <= 65535 ? port : null
+  } catch {
+    return null
+  }
 }
 
 /** Calls the four read-only actions; throws when the factory (or the proxy) can't be reached. */
