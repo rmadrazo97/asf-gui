@@ -10,9 +10,10 @@ spec:
     default:
       harness: { type: claude-code, version: "2.1.336" }
       model: tier/coding-mid
-      limits: { maxTurns: 60, timeoutMinutes: 45 }
+      limits: { maxTurns: 200, timeoutMinutes: 180 }
   lanes:
-    development: { triggers: [request], agent: core:implementer, intake: core:triage, maxOpenPRs: 2 }
+    development: { triggers: [request], agent: core:implementer, intake: core:triage, maxOpenPRs: 10 }
     attended: { triggers: [session], maxOpenPRs: 2 }
   apps:
     asf-gui: { repo: . }
+    getrusty: { repo: https://github.com/rmadrazo97/getrusty }

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { SAMPLE, type ConsoleData, type Item, type Need, type StepMark, type Tone, type WaitKind } from './data.ts'
-import { fetchApiPort, fetchLive, REFRESH_MS } from './live.ts'
+import { fetchApiPort, fetchLive, REFRESH_MS, requestCommand } from './live.ts'
 
 type View = 'overview' | 'work' | 'runs' | 'needs' | 'config' | 'health'
 const VIEWS: [View, string][] = [
@@ -61,6 +61,13 @@ const WAIT: Record<WaitKind, string> = {
   ci: 'waiting for CI', review: 'waiting for your review', answer: 'waiting for your answer',
   accept: 'waiting for your accept', level: 'needs a higher level',
 }
+const waitText = (w: string) => WAIT[w as WaitKind] ?? `waiting: ${w}`
+
+/** Shown wherever the live API gives no data, instead of sample data. */
+const NA = 'unavailable'
+function Unavailable({ what }: { what: string }) {
+  return <div className="card-b sub" data-unavailable>{what} unavailable: the factory API does not provide it.</div>
+}
 
 function Head({ title, lede, aside }: { title: string; lede: ReactNode; aside?: ReactNode }) {
   return <div className="head"><div><h1>{title}</h1><p className="lede">{lede}</p></div>{aside}</div>
@@ -79,14 +86,14 @@ function NeedRow({ n }: { n: Need }) {
   return (
     <div className="row">
       <span className="sev" style={{ background: `var(--${n.sev})` }} />
-      <div className="grow"><div className="t">{n.text}</div><div className="sub"><span className="tag">{n.key}</span> {n.kind}</div></div>
+      <div className="grow"><div className="t">{n.text}</div><div className="sub"><span className="tag">{n.key}</span> {n.kind}{n.facts?.map(f => <span key={f}> · {f}</span>)}</div></div>
       <Copy text={n.cmd} />
     </div>
   )
 }
 
 /* ---------- views ---------- */
-function Overview({ d }: { d: ConsoleData }) {
+export function Overview({ d }: { d: ConsoleData }) {
   const order = ['triaged', 'queued', 'running', 'in_review', 'merged', 'failed'] as const
   return <>
     <Head title="Overview" lede={`What the factory is doing on ${d.app} right now, and what is waiting for you.`} />
@@ -102,20 +109,22 @@ function Overview({ d }: { d: ConsoleData }) {
       </div></div>
     </Card>
     <div className="grid2">
-      <Card title="Needs you" hint={<a href="#needs">all {d.needs.length}</a>}><div className="list">{d.needs.slice(0, 3).map(n => <NeedRow key={n.key} n={n} />)}</div></Card>
+      <Card title="Needs you" hint={<a href="#needs">all {d.needs.length}</a>}><div className="list">{d.needs.slice(0, 3).map((n, i) => <NeedRow key={`${i}${n.key}`} n={n} />)}</div></Card>
       <Card title="Activity" hint="today, from events">
-        <div className="feed">{d.events.map(([t, ev, text], i) => <div className="ev" key={`${i}${t}${ev}`}><span className="time">{t}</span><span><code>{ev}</code> {text}</span></div>)}</div>
+        {d.events
+          ? <div className="feed">{d.events.map(([t, ev, text], i) => <div className="ev" key={`${i}${t}${ev}`}><span className="time">{t}</span><span><code>{ev}</code> {text}</span></div>)}</div>
+          : <Unavailable what="Event feed" />}
       </Card>
     </div>
   </>
 }
 
-function Work({ d, open }: { d: ConsoleData; open: (k: string) => void }) {
+export function Work({ d, open }: { d: ConsoleData; open: (k: string) => void }) {
   const cols: [string, string][] = [['triaged', 'Triaged'], ['queued', 'Queued'], ['running', 'Running'], ['in_review', 'In review'], ['done', 'Done & failed']]
   const inCol = (c: string) => d.items.filter(i => c === 'done' ? ['merged', 'failed', 'cancelled'].includes(i.state) : i.state === c)
   return <>
     <Head title="Work" lede="Every item in your tracker repo, by state. Select one to see its steps."
-      aside={<Cmd text={`factory request --app ${d.app} ""`} max={420} />} />
+      aside={<Cmd text={requestCommand(d.app)} max={420} />} />
     <div className="board">
       {cols.map(([c, label]) => (
         <div className="col" key={c}>
@@ -124,7 +133,7 @@ function Work({ d, open }: { d: ConsoleData; open: (k: string) => void }) {
             <button className="tile" type="button" key={i.key} onClick={() => open(i.key)}>
               <span className="k"><span className="tag">{i.key}</span><Pill state={i.state} /></span>
               <span className="t">{i.title}</span>
-              <span className="m">{i.route && <span className="tag">{i.route}</span>}{i.pr && <span className="tag">PR #{i.pr}</span>}{i.wait && <span className="tag">{WAIT[i.wait]}</span>}</span>
+              <span className="m">{i.route && <span className="tag">{i.route}</span>}{i.pr && <span className="tag">PR #{i.pr}</span>}{i.wait && <span className="tag">{waitText(i.wait)}</span>}</span>
             </button>
           ))}
         </div>
@@ -136,9 +145,9 @@ function Work({ d, open }: { d: ConsoleData; open: (k: string) => void }) {
         <tbody>{d.items.map(i => (
           <tr className="click" key={i.key} tabIndex={0} onClick={() => open(i.key)} onKeyDown={e => e.key === 'Enter' && open(i.key)}>
             <td><span className="tag">{i.key}</span></td>
-            <td><div className="t">{i.title}</div>{i.wait && <div className="sub">{WAIT[i.wait]}</div>}{i.reason && <div className="sub">reason {i.reason}</div>}</td>
-            <td><Pill state={i.state} /></td><td className="mono">{i.route ?? '—'}</td><td className="mono">{i.tier ?? '—'}</td>
-            <td className="num">{i.pr ? `#${i.pr}` : '—'}</td><td className="sub">{i.updated}</td>
+            <td><div className="t">{i.title}</div>{i.wait && <div className="sub">{waitText(i.wait)}</div>}{i.reason && <div className="sub">reason {i.reason}</div>}</td>
+            <td><Pill state={i.state} /></td><td className="mono">{i.route ?? NA}</td><td className="mono">{i.tier ?? '—'}</td>
+            <td className="num">{i.pr ? (i.prUrl ? <a href={i.prUrl} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}>#{i.pr}</a> : `#${i.pr}`) : '—'}</td><td className="sub">{i.updated}</td>
           </tr>
         ))}</tbody>
       </table></div>
@@ -146,30 +155,32 @@ function Work({ d, open }: { d: ConsoleData; open: (k: string) => void }) {
   </>
 }
 
-function Runs({ d }: { d: ConsoleData }) {
+export function Runs({ d }: { d: ConsoleData }) {
   return <>
     <Head title="Runs & agents" lede="Each agent step runs inside the shared Lima VM on your Claude seat. Cost is what the harness reports at list price, not a bill." />
     <Card title="Agents" hint={`from the locked core pack ${d.pack}`}>
-      <div className="list">{d.agents.map(a => (
-        <div className="row" key={a.name}><div className="grow"><div className="t mono">{a.name}</div><div className="sub">{a.does}</div></div><span className="sub">{a.note}</span><Pill state={a.state} /></div>
-      ))}</div>
+      {d.agents
+        ? <div className="list">{d.agents.map(a => (
+          <div className="row" key={a.name}><div className="grow"><div className="t mono">{a.name}</div><div className="sub">{a.does}</div></div><span className="sub">{a.note}</span><Pill state={a.state} /></div>
+        ))}</div>
+        : <Unavailable what="Agents" />}
     </Card>
     <Card title="Recent runs" hint={`daily runs ${d.dailyRuns}`}>
-      <div className="tbl-wrap"><table>
+      {d.runs ? <div className="tbl-wrap"><table>
         <thead><tr><th>Run</th><th>Item</th><th>Agent</th><th>Step</th><th>State</th><th>Duration</th><th>Cost</th><th>Isolation</th><th>Egress</th></tr></thead>
         <tbody>{d.runs.map(r => (
           <tr key={r.id}><td className="mono">{r.id}</td><td><span className="tag">{r.key}</span></td><td className="mono">{r.agent}</td><td>{r.step}</td>
             <td><Pill state={r.state} /></td><td className="num">{r.took}</td><td className="num">{r.cost}</td><td className="mono">{r.isolation}</td><td><Pill cls="p-warn" label={r.egress} /></td></tr>
         ))}</tbody>
-      </table></div>
+      </table></div> : <Unavailable what="Run list" />}
     </Card>
   </>
 }
 
-function Needs({ d }: { d: ConsoleData }) {
+export function Needs({ d }: { d: ConsoleData }) {
   return <>
     <Head title="Needs you" lede="Decisions only you can make. The console never accepts, answers or merges for you: copy the command and run it in your own terminal." />
-    <Card><div className="list">{d.needs.map(n => <NeedRow key={n.key} n={n} />)}</div></Card>
+    <Card title={d.needsNote ? 'Waiting on you' : undefined} hint={d.needsNote}><div className="list">{d.needs.map((n, i) => <NeedRow key={`${i}${n.key}`} n={n} />)}</div></Card>
     <p className="note">Agent-raised items show no title here by design. Read the brief in your terminal (or on the accept page, if you switch it on) before accepting.</p>
   </>
 }
@@ -187,10 +198,11 @@ function FileText({ text }: { text: string }) {
   })}</pre>
 }
 
-function Config({ d }: { d: ConsoleData }) {
+export function Config({ d }: { d: ConsoleData }) {
   const [picked, setFile] = useState('.factory/factory.yaml')
-  const paths = Object.keys(d.files)
-  const file = picked in d.files ? picked : paths[0]
+  const files = d.files ?? {}
+  const paths = Object.keys(files)
+  const file = picked in files ? picked : paths[0]
   const groups: [string, string[]][] = [
     [`Control repo · ${d.app}`, paths.filter(f => !f.startsWith('~'))],
     ['This machine', paths.filter(f => f.startsWith('~'))],
@@ -198,26 +210,26 @@ function Config({ d }: { d: ConsoleData }) {
   return <>
     <Head title="Configuration" lede="What the service applied from main, plus the local deploy block. Change it by pull request; the console only shows it."
       aside={<Cmd text="factory explain --diff origin/main" max={360} />} />
-    <section className="card cfg">
+    {d.files ? <section className="card cfg">
       <div className="tree">{groups.map(([g, fs]) => <div key={g} style={{ display: 'contents' }}>
         <div className="dir">{g}</div>
         {fs.map(f => <button key={f} type="button" aria-pressed={f === file} onClick={() => setFile(f)}>{f.replace('.factory/', '').replace('~/.config/asf/', '')}</button>)}
       </div>)}</div>
       <div style={{ minWidth: 0 }}>
         <div className="file-h"><span className="mono">{file ?? '—'}</span><Pill cls="p-ok" label={`applied ${d.applied}`} /></div>
-        <FileText text={file ? d.files[file] : ''} />
+        <FileText text={file ? files[file] : ''} />
       </div>
-    </section>
+    </section> : <Card title="Configuration files" hint={`applied ${d.applied}`}><Unavailable what="Config file text" /></Card>}
     <Card title="Optional modules" hint="guide 07 · absent is off">
-      <div className="tbl-wrap"><table>
+      {d.modules ? <div className="tbl-wrap"><table>
         <thead><tr><th>Module</th><th>What</th><th>State</th><th>Switch</th></tr></thead>
         <tbody>{d.modules.map(m => <tr key={m.id}><td className="mono">{m.id}</td><td>{m.what}</td><td>{m.on ? <Pill cls="p-ok" label="on" /> : <Pill cls="p-mute" label="off" />}</td><td className="mono">{m.switch}</td></tr>)}</tbody>
-      </table></div>
+      </table></div> : <Unavailable what="Modules" />}
     </Card>
   </>
 }
 
-function Health({ d }: { d: ConsoleData }) {
+export function Health({ d }: { d: ConsoleData }) {
   return <>
     <Head title="Health" lede={<>The same lines as <span className="mono">factory status</span>.</>} aside={<Cmd text="factory status" max={260} />} />
     <section className="card health">{d.health.map(h => (
@@ -230,7 +242,7 @@ function Health({ d }: { d: ConsoleData }) {
 /* ---------- item drawer ---------- */
 const DOT: Record<StepMark, string> = { ok: 'ok', run: 'run', bad: 'bad', todo: '' }
 
-function Drawer({ item, app, close }: { item: Item; app: string; close: () => void }) {
+export function Drawer({ item, app, close }: { item: Item; app: string; close: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
     window.addEventListener('keydown', onKey)
@@ -243,20 +255,21 @@ function Drawer({ item, app, close }: { item: Item; app: string; close: () => vo
       <div className="drawer-h">
         <div className="top"><span className="tag">{item.key} · {app}</span><button className="close" type="button" onClick={close} aria-label="Close" autoFocus>✕</button></div>
         <h2>{item.title}</h2>
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}><Pill state={item.state} />{item.wait && <Pill cls="p-warn" label={WAIT[item.wait]} />}</div>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}><Pill state={item.state} />{item.wait && <Pill cls="p-warn" label={waitText(item.wait)} />}</div>
       </div>
       <div className="drawer-b">
         <dl className="kv">
-          <dt>Route</dt><dd className="mono">{item.route ?? '—'}</dd>
-          <dt>Agent</dt><dd className="mono">{item.agent}</dd>
+          <dt>Route</dt><dd className="mono">{item.route ?? NA}</dd>
+          <dt>Agent</dt><dd className="mono">{item.agent ?? NA}</dd>
           <dt>Review tier</dt><dd className="mono">{item.tier ?? '—'}{item.tierReason && ` · ${item.tierReason}`}</dd>
-          <dt>Pull request</dt><dd>{item.pr ? `#${item.pr} on factory/${item.key.toLowerCase()}` : '—'}</dd>
+          <dt>Pull request</dt><dd>{item.pr ? (item.prUrl ? <a href={item.prUrl} target="_blank" rel="noreferrer">#{item.pr}</a> : `#${item.pr} on factory/${item.key.toLowerCase()}`) : '—'}</dd>
           <dt>Run</dt><dd><Pill state={item.run} />{item.reason && <> reason <span className="mono">{item.reason}</span></>}</dd>
           <dt>Updated</dt><dd>{item.updated}</dd>
+          {item.facts?.map(([k, v]) => <div key={k} style={{ display: 'contents' }}><dt>{k}</dt><dd className="mono">{v}</dd></div>)}
         </dl>
-        <div><h2 style={{ marginBottom: 12 }}>Steps</h2><ol className="steps">
+        <div><h2 style={{ marginBottom: 12 }}>Steps</h2>{item.steps ? <ol className="steps">
           {item.steps.map((st, i) => <li key={`${i}${st.name}`}><span className={`dot ${DOT[st.mark]}`} /><div><div>{st.name}</div>{st.note && <div className="sub">{st.note}</div>}</div><span className="sub num">{st.took}</span></li>)}
-        </ol></div>
+        </ol> : <p className="sub">Steps {NA}: the factory API does not provide them.</p>}</div>
         <div style={{ display: 'grid', gap: 8 }}>
           <h2>Next, in your terminal</h2><Cmd text={next} />
           <p className="note">The console is a read-only door. Accept, answer, kill and merge stay with you.</p>
@@ -319,7 +332,6 @@ export default function App() {
   const view = useHashView()
   const { d, link } = useConsoleData()
   const apiPort = useApiPort()
-  const apiAddr = `127.0.0.1:${apiPort ?? '—'}`
   const [openKey, setOpenKey] = useState<string | null>(null)
   // Items open only from the Work view; leaving it hides the drawer.
   const item = view === 'work' ? d.items.find(i => i.key === openKey) : undefined
@@ -336,7 +348,7 @@ export default function App() {
       <aside className="rail" aria-label="Views">
         <div className="brand">
           <div className="mark" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 13V6l4 3V6l4 3V3h4v10z" fill="var(--panel)" /></svg></div>
-          <div><b>Factory Console</b><small>{apiAddr}</small></div>
+          <div><b>Factory Console</b><small>{`127.0.0.1:${apiPort ?? '—'}`}</small></div>
         </div>
         <nav className="nav">
           {VIEWS.map(([id, label]) => (

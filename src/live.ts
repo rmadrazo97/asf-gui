@@ -1,17 +1,19 @@
 // Reads the live factory through the local proxy (/v1, same origin) and maps the four
 // read-only responses onto the console's view data. Pure mapping lives here so it can be tested.
-import type {
-  AgentRow, ConfigResponse, DigestResponse, EventRow, HeartbeatRow, NeedsYouResponse, NeedsYouRow,
-  OpenItemRow, RepoRef, RunListRow, StatusLevel, StatusLine, StatusResponse, StepRow, StepState,
+import {
+  HEALTH_COMPONENTS,
+  type ConfigResponse, type DigestResponse, type FailedRunRow, type HealthCheck, type HeartbeatRow,
+  type NeedsYouResponse, type NeedsYouRow, type RunPrRow, type SessionBranchRow, type StatusItem, type StatusResponse,
 } from './api.ts'
-import type {
-  Agent, ConsoleData, Heart, HealthLine, Item, Need, RunRow, Step, StepMark, Tone,
-} from './data.ts'
+import type { ConsoleData, Heart, HealthLine, Item, Need, Tone } from './data.ts'
 
 export const REFRESH_MS = 15_000
 export const ACTIONS = ['status', 'needs-you', 'digest', 'config'] as const
 
 const arr = <T>(x: T[] | null | undefined): T[] => (Array.isArray(x) ? x : [])
+const str = (x: unknown): string | null => (typeof x === 'string' && x.trim() ? x : null)
+const num = (x: unknown): number | null => (typeof x === 'number' && Number.isFinite(x) ? x : null)
+const usd = (x: unknown): string | null => { const n = num(x); return n === null ? null : `$${n.toFixed(2)}` }
 const ms = (iso: string | null | undefined): number | null => {
   if (!iso) return null
   const t = Date.parse(iso)
@@ -41,56 +43,77 @@ export function duration(start: string | null | undefined, end: string | null | 
   return `${(s / 3600).toFixed(1)} h`
 }
 
-/** Local wall-clock "HH:MM". */
-export function clock(iso: string): string {
-  const t = ms(iso)
-  if (t === null) return '—'
-  const d = new Date(t)
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+/** The command the Work view offers to file a new request; never prints "--app undefined". */
+export function requestCommand(app: string | null | undefined): string {
+  const a = str(app)
+  return a && a !== '—' ? `factory request --app ${a} ""` : 'factory request ""'
 }
 
-const MARK: Record<StepState, StepMark> = { done: 'ok', running: 'run', failed: 'bad', pending: 'todo', skipped: 'todo' }
-
-export function toStep(s: StepRow, now: number): Step {
-  const open = s.state === 'running' && !s.endedAt
-  const took = duration(s.startedAt, s.endedAt, now)
-  return { name: s.step, mark: MARK[s.state] ?? 'todo', took: open && took ? `${took} so far` : took, note: s.note ?? '' }
-}
-
-export function toItem(r: OpenItemRow, now: number): Item {
+/** Maps one /v1/status item. Route, agent and steps are not in the live API: null means unavailable. */
+export function toItem(r: StatusItem, now: number): Item {
+  const facts: [string, string][] = []
+  const add = (label: string, v: string | null) => { if (v) facts.push([label, v]) }
+  add('origin', str(r.origin))
+  add('model route', str(r.modelRoute))
+  add('isolation', str(r.isolation))
+  add('egress', str(r.egress))
+  add('containment', str(r.containment))
+  const denied = Array.isArray(r.deniedEgress) ? (r.deniedEgress.length ? r.deniedEgress.join(', ') : null) : num(r.deniedEgress) ? String(r.deniedEgress) : null
+  add('denied egress', denied)
+  add('spend', usd(r.spendUsd))
+  add('reported', usd(r.reportedUsd))
+  if (typeof r.wouldAutoMerge === 'boolean') add('would auto-merge', r.wouldAutoMerge ? 'yes' : 'no')
+  const blockers = arr(r.autoMergeBlockers).filter(b => typeof b === 'string')
+  add('auto-merge blockers', blockers.length ? blockers.join(', ') : null)
   return {
-    key: r.key, title: r.title ?? '(no title)', state: r.state, run: r.runState, route: r.route,
-    agent: r.agent ?? '—', pr: r.prNumber, tier: r.reviewTier, tierReason: r.tierReason ?? undefined,
-    wait: r.waitKind, reason: r.failReason ?? undefined, updated: ago(r.updatedAt, now),
-    steps: arr(r.steps).map(s => toStep(s, now)),
+    key: r.key, title: str(r.title) ?? '(no title)', state: r.state, run: r.runState ?? null,
+    route: null, agent: null, steps: null,
+    pr: num(r.prNumber), prUrl: str(r.prUrl), tier: str(r.tier), wait: str(r.waitKind),
+    reason: str(r.reason) ?? undefined, updated: ago(r.updatedAt, now), facts,
   }
 }
 
-const SEV: Record<NeedsYouRow['kind'], Need['sev']> = { accept: 'warn', answer: 'warn', review: 'accent', raised: 'bad' }
+const isRunPr = (r: NeedsYouRow): r is RunPrRow => r.kind === 'run-pr'
+const isFailedRun = (r: NeedsYouRow): r is FailedRunRow => r.kind === 'failed-run'
+const isSessionBranch = (r: NeedsYouRow): r is SessionBranchRow => r.kind === 'session-branch'
 
+/** Maps one /v1/needs-you row; kinds the console does not know render generically. */
 export function toNeed(r: NeedsYouRow): Need {
-  let text: string
-  switch (r.kind) {
-    case 'accept': text = r.detail ?? (r.title ? `Accept the brief for "${r.title}"` : 'Accept the brief'); break
-    case 'answer': text = r.detail ?? 'Questions parked, waiting for your answer'; break
-    case 'review': text = r.detail ?? `Approve and merge pull request${r.prNumber ? ` #${r.prNumber}` : ''}${r.reviewTier ? ` (tier ${r.reviewTier})` : ''}`; break
-    // Agent-raised items show no title by design.
-    case 'raised': text = `Agent-raised${r.detail ? ` · ${r.detail}` : ''}`; break
-    default: text = r.detail ?? ''
+  const key = str(r.key) ?? '—'
+  if (isRunPr(r)) {
+    const pr = num(r.prNumber)
+    const facts = [str(r.app), str(r.tier) && `tier ${r.tier}`, str(r.prUrl),
+      typeof r.wouldAutoMerge === 'boolean' ? (r.wouldAutoMerge ? 'would auto-merge' : 'no auto-merge') : null,
+      arr(r.autoMergeBlockers).length ? `blockers: ${arr(r.autoMergeBlockers).join(', ')}` : null].filter((x): x is string => !!x)
+    return {
+      kind: r.kind, key, sev: 'accent', facts,
+      text: `Review pull request${pr ? ` #${pr}` : ''}${str(r.title) ? `: ${r.title}` : ''}`,
+      cmd: pr ? `gh pr view ${pr}` : `factory status ${key}`,
+    }
   }
-  return { kind: r.kind, key: r.itemKey, text, cmd: r.command, sev: SEV[r.kind] ?? 'warn' }
-}
-
-export function toRun(r: RunListRow, now: number): RunRow {
-  return {
-    id: r.runId, key: r.itemKey ?? '—', agent: r.agent, step: r.step, state: r.state,
-    took: duration(r.startedAt, r.endedAt, now) || '—',
-    cost: r.costUsd == null ? '—' : `$${r.costUsd.toFixed(2)}`,
-    isolation: r.isolation, egress: r.egress,
+  if (isFailedRun(r)) {
+    const facts = [str(r.app), str(r.step) && `step ${r.step}`, str(r.runId) && `run ${r.runId}`, str(r.failedAt)].filter((x): x is string => !!x)
+    return {
+      kind: r.kind, key, sev: 'bad', facts,
+      text: `Run failed${str(r.reason) ? `: ${r.reason}` : ''}${str(r.title) ? ` · ${r.title}` : ''}`,
+      cmd: `factory status ${key}`,
+    }
   }
+  if (isSessionBranch(r)) {
+    const pr = num(r.prNumber)
+    const facts = [str(r.app), pr ? `PR #${pr}` : null, str(r.prUrl)].filter((x): x is string => !!x)
+    const branch = str(r.branch)
+    return {
+      kind: r.kind, key: str(r.key) ?? branch ?? '—', sev: 'warn', facts,
+      text: `Session branch${branch ? ` ${branch}` : ''}${pr ? ` has pull request #${pr}` : ' has no pull request'}`,
+      cmd: pr ? `gh pr view ${pr}` : branch ? `git log --oneline ${branch}` : 'factory status',
+    }
+  }
+  const facts = Object.entries(r)
+    .filter(([k, v]) => k !== 'kind' && k !== 'key' && (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'))
+    .map(([k, v]) => `${k} ${String(v)}`)
+  return { kind: String(r.kind ?? 'unknown'), key, sev: 'warn', facts, text: String(r.kind ?? 'unknown'), cmd: 'factory status' }
 }
-
-export const toAgent = (r: AgentRow): Agent => ({ name: r.name, does: r.description, state: r.state, note: r.note ?? '' })
 
 export function heartValue(h: HeartbeatRow): string {
   const v = h.value
@@ -109,15 +132,31 @@ export function toHeart(h: HeartbeatRow): Heart {
   return { label: h.metric, value: heartValue(h), note, trend: trend.length > 1 ? trend : null }
 }
 
-const TONE: Record<StatusLevel, Tone> = { ok: 'ok', warn: 'warn', fail: 'bad', off: 'mute', info: 'acc' }
+/** Tone for a health status word; unknown words stay neutral. */
+export function statusTone(status: string): Tone {
+  switch (status.toLowerCase()) {
+    case 'ok': case 'pass': case 'passed': case 'green': case 'healthy': case 'up': case 'on': return 'ok'
+    case 'warn': case 'warning': case 'degraded': case 'stale': return 'warn'
+    case 'fail': case 'failed': case 'error': case 'down': case 'red': case 'drift': return 'bad'
+    case 'info': case 'running': return 'acc'
+    default: return 'mute'
+  }
+}
 
-export const toHealth = (l: StatusLine): HealthLine => ({ name: l.name, tone: TONE[l.level] ?? 'mute', value: l.value, detail: l.detail ?? '' })
+/** One line per component of status.health, in the order `factory status` prints them. */
+export function toHealth(health: StatusResponse['health'] | null | undefined): HealthLine[] {
+  if (!health || typeof health !== 'object') return []
+  return HEALTH_COMPONENTS.map(name => {
+    const c: Partial<HealthCheck> | undefined = health[name]
+    const status = str(c?.status) ?? 'unknown'
+    return { name, tone: statusTone(status), value: status, detail: str(c?.detail) ?? str(c?.message) ?? str(c?.reason) ?? '' }
+  })
+}
 
-export const toEvent = (e: EventRow): [string, string, string] => [clock(e.at), e.kind, e.text]
-
-/** "owner/name", or "—" when the factory did not say. */
-export function repoName(r: RepoRef | null | undefined): string {
-  return r && r.owner && r.name ? `${r.owner}/${r.name}` : '—'
+/** "owner/name" of the factory's control repo, or "—" when the factory did not say. */
+export function repoName(r: unknown): string {
+  const o = r && typeof r === 'object' ? (r as { owner?: unknown; name?: unknown }) : null
+  return o && typeof o.owner === 'string' && o.owner && typeof o.name === 'string' && o.name ? `${o.owner}/${o.name}` : '—'
 }
 
 export interface LiveResponses {
@@ -129,21 +168,27 @@ export interface LiveResponses {
 
 export function toConsoleData({ status, needs, digest, config }: LiveResponses, now: number): ConsoleData {
   const runs = status.dailyRuns
+  const used = num(runs?.used), cap = num(runs?.cap)
+  const totals = [
+    num(needs.briefsTotal) !== null ? `${needs.briefsTotal} briefs` : null,
+    num(needs.raisedTotal) !== null ? `${needs.raisedTotal} raised` : null,
+    num(needs.openSessionPrs) !== null ? `${needs.openSessionPrs} open session PRs` : null,
+  ].filter((x): x is string => !!x)
   return {
-    owner: status.owner, app: status.app,
-    pack: status.pack ?? '—', harness: status.harness ?? '—',
-    dailyRuns: runs ? `${runs.used}/${runs.limit}` : '—',
-    applied: config.appliedSha ? config.appliedSha.slice(0, 12) : '—',
+    owner: str(config.owner?.login) ?? '—',
+    app: str(arr(config.apps)[0]?.name) ?? '—',
+    pack: str(config.pack?.ref) ?? '—',
+    harness: str(config.runner?.harnessVersion) ?? '—',
+    dailyRuns: used !== null && cap !== null ? `${used}/${cap}` : '—',
+    applied: str(config.appliedCommit)?.slice(0, 12) ?? '—',
     controlRepo: repoName(config.controlRepo),
     items: arr(status.items).map(r => toItem(r, now)),
-    needs: arr(needs.rows).map(toNeed),
-    runs: arr(status.runs).map(r => toRun(r, now)),
-    agents: arr(status.agents).map(toAgent),
-    events: arr(digest.events).map(toEvent),
+    needs: arr(needs.rows).filter(r => r && typeof r === 'object').map(toNeed),
     heart: arr(digest.heartbeat).map(toHeart),
-    health: arr(status.lines).map(toHealth),
-    files: Object.fromEntries(arr(config.files).map(f => [f.path, f.text])),
-    modules: arr(config.modules),
+    health: toHealth(status.health),
+    // Not in the live API: shown as unavailable, never filled with sample data.
+    runs: null, agents: null, events: null, files: null, modules: null,
+    needsNote: totals.length ? totals.join(' · ') : undefined,
   }
 }
 
