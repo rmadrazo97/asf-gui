@@ -8,3 +8,15 @@ spec:
   ceilings: { maxTurns: 200, timeoutMinutes: 180, maxOpenPRs: 10, models: [tier/coding-mid] }
   dataBoundaries: { deny: [".env*", "secrets/**"] }
   packs: { allow: ["https://github.com/rmadrazo97/agentic-software-factory"] }
+  onboarding:
+    secretScan:
+      https://github.com/rmadrazo97/agentic-software-factory:
+        reason: Fake token-shaped test fixtures for masking and refusal tests, stored patches and review notes, one base64 blob; no real secret (issue 24).
+        fixtures:
+          - "**/*.test.ts"
+          - core/e2e/src/support/slack.ts
+          - core/packages/seams/src/contract/redactor.ts
+          - packs/core/golden/**
+          - core/.build/ahead-patches/*.patch
+          - core/.build/review/*.md
+          - research/desk.html
