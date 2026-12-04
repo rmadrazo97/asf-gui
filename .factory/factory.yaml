@@ -4,7 +4,7 @@ apiVersion: asf.dev/v1alpha1
 kind: Factory
 metadata: { name: rmadrazo97 }
 spec:
-  packs: { core: { git: "https://github.com/rmadrazo97/agentic-software-factory", ref: v0.8.0 } }
+  packs: { core: { git: "https://github.com/rmadrazo97/agentic-software-factory", ref: v0.8.1 } }
   policies: [local]
   runners:
     default:
