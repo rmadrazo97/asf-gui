@@ -69,6 +69,9 @@ button { font: inherit; color: inherit; }
 .mode::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .strip .spacer { flex: 1; }
 .sample { font-size: 12px; color: var(--info); background: var(--info-soft); border-radius: 99px; padding: 3px 10px; font-weight: 500; }
+.live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ok); background: var(--ok-soft); border-radius: 99px; padding: 3px 10px; font-weight: 600; }
+.live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.offline { background: var(--bad-soft); color: var(--bad); border-bottom: 1px solid var(--line); font-size: 13px; font-weight: 600; padding-block: 8px; padding-left: max(24px, env(safe-area-inset-left, 0px)); padding-right: max(24px, env(safe-area-inset-right, 0px)); }
 .theme-btn { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 12.5px; color: var(--muted); }
 
 .page { padding-block: 24px 48px; padding-left: max(24px, env(safe-area-inset-left, 0px)); padding-right: max(24px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 20px; max-width: 1240px; width: 100%; }

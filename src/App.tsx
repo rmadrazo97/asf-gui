@@ -1,8 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import {
-  AGENTS, APP, EVENTS, FILES, HEALTH, HEART, ITEMS, MODULES, NEEDS, OWNER, RUNS,
-  type Item, type Need, type StepMark, type Tone, type WaitKind,
-} from './data.ts'
+import { SAMPLE, type ConsoleData, type Item, type Need, type StepMark, type Tone, type WaitKind } from './data.ts'
+import { fetchLive, REFRESH_MS } from './live.ts'
 
 type View = 'overview' | 'work' | 'runs' | 'needs' | 'config' | 'health'
 const VIEWS: [View, string][] = [
@@ -23,10 +21,10 @@ const PILL: Record<string, string> = {
   created: 'p-mute', triaged: 'p-info', queued: 'p-mute', running: 'p-acc running', in_review: 'p-warn',
   merged: 'p-ok', failed: 'p-bad', cancelled: 'p-mute', waiting: 'p-warn', done: 'p-ok', idle: 'p-mute', scheduled: 'p-info',
 }
-const TONE: Record<Tone, string> = { ok: 'p-ok', warn: 'p-warn', acc: 'p-acc running', mute: 'p-mute' }
+const TONE: Record<Tone, string> = { ok: 'p-ok', warn: 'p-warn', bad: 'p-bad', acc: 'p-acc running', mute: 'p-mute' }
 
-function Pill({ state, label, cls }: { state?: string; label?: string; cls?: string }) {
-  return <span className={`pill ${cls ?? PILL[state ?? ''] ?? 'p-mute'}`}>{label ?? state?.replace('_', ' ')}</span>
+function Pill({ state, label, cls }: { state?: string | null; label?: string; cls?: string }) {
+  return <span className={`pill ${cls ?? PILL[state ?? ''] ?? 'p-mute'}`}>{label ?? state?.replace('_', ' ') ?? '—'}</span>
 }
 
 function Spark({ values }: { values: number[] | null }) {
@@ -88,36 +86,36 @@ function NeedRow({ n }: { n: Need }) {
 }
 
 /* ---------- views ---------- */
-function Overview() {
+function Overview({ d }: { d: ConsoleData }) {
   const order = ['triaged', 'queued', 'running', 'in_review', 'merged', 'failed'] as const
   return <>
-    <Head title="Overview" lede={`What the factory is doing on ${APP} right now, and what is waiting for you.`} />
+    <Head title="Overview" lede={`What the factory is doing on ${d.app} right now, and what is waiting for you.`} />
     <section className="kpis" aria-label="Heartbeat, last 7 days">
-      {HEART.map(h => <div className="kpi" key={h.label}><span className="l">{h.label}</span><span className="v">{h.value}</span><span className="n">{h.note}</span><Spark values={h.trend} /></div>)}
+      {d.heart.map(h => <div className="kpi" key={h.label}><span className="l">{h.label}</span><span className="v">{h.value}</span><span className="n">{h.note}</span><Spark values={h.trend} /></div>)}
     </section>
     <Card title="Pipeline" hint="open items by state">
       <div className="card-b"><div className="flow">
         {order.map(st => {
-          const n = ITEMS.filter(i => i.state === st).length
+          const n = d.items.filter(i => i.state === st).length
           return <div key={st} className={`stage ${st === 'running' ? 'hot' : ''} ${st === 'failed' && n ? 'bad' : ''}`}><span className="l">{st.replace('_', ' ')}</span><span className="v">{n}</span></div>
         })}
       </div></div>
     </Card>
     <div className="grid2">
-      <Card title="Needs you" hint={<a href="#needs">all {NEEDS.length}</a>}><div className="list">{NEEDS.slice(0, 3).map(n => <NeedRow key={n.key} n={n} />)}</div></Card>
+      <Card title="Needs you" hint={<a href="#needs">all {d.needs.length}</a>}><div className="list">{d.needs.slice(0, 3).map(n => <NeedRow key={n.key} n={n} />)}</div></Card>
       <Card title="Activity" hint="today, from events">
-        <div className="feed">{EVENTS.map(([t, ev, text]) => <div className="ev" key={t + ev}><span className="time">{t}</span><span><code>{ev}</code> {text}</span></div>)}</div>
+        <div className="feed">{d.events.map(([t, ev, text], i) => <div className="ev" key={`${i}${t}${ev}`}><span className="time">{t}</span><span><code>{ev}</code> {text}</span></div>)}</div>
       </Card>
     </div>
   </>
 }
 
-function Work({ open }: { open: (k: string) => void }) {
+function Work({ d, open }: { d: ConsoleData; open: (k: string) => void }) {
   const cols: [string, string][] = [['triaged', 'Triaged'], ['queued', 'Queued'], ['running', 'Running'], ['in_review', 'In review'], ['done', 'Done & failed']]
-  const inCol = (c: string) => ITEMS.filter(i => c === 'done' ? ['merged', 'failed', 'cancelled'].includes(i.state) : i.state === c)
+  const inCol = (c: string) => d.items.filter(i => c === 'done' ? ['merged', 'failed', 'cancelled'].includes(i.state) : i.state === c)
   return <>
     <Head title="Work" lede="Every item in your tracker repo, by state. Select one to see its steps."
-      aside={<Cmd text={`factory request --app ${APP} ""`} max={420} />} />
+      aside={<Cmd text={`factory request --app ${d.app} ""`} max={420} />} />
     <div className="board">
       {cols.map(([c, label]) => (
         <div className="col" key={c}>
@@ -126,20 +124,20 @@ function Work({ open }: { open: (k: string) => void }) {
             <button className="tile" type="button" key={i.key} onClick={() => open(i.key)}>
               <span className="k"><span className="tag">{i.key}</span><Pill state={i.state} /></span>
               <span className="t">{i.title}</span>
-              <span className="m"><span className="tag">{i.route}</span>{i.pr && <span className="tag">PR #{i.pr}</span>}{i.wait && <span className="tag">{WAIT[i.wait]}</span>}</span>
+              <span className="m">{i.route && <span className="tag">{i.route}</span>}{i.pr && <span className="tag">PR #{i.pr}</span>}{i.wait && <span className="tag">{WAIT[i.wait]}</span>}</span>
             </button>
           ))}
         </div>
       ))}
     </div>
-    <Card title="All items" hint={`${ITEMS.length} items`}>
+    <Card title="All items" hint={`${d.items.length} items`}>
       <div className="tbl-wrap"><table>
         <thead><tr><th>Key</th><th>Title</th><th>State</th><th>Route</th><th>Tier</th><th>PR</th><th>Updated</th></tr></thead>
-        <tbody>{ITEMS.map(i => (
+        <tbody>{d.items.map(i => (
           <tr className="click" key={i.key} tabIndex={0} onClick={() => open(i.key)} onKeyDown={e => e.key === 'Enter' && open(i.key)}>
             <td><span className="tag">{i.key}</span></td>
             <td><div className="t">{i.title}</div>{i.wait && <div className="sub">{WAIT[i.wait]}</div>}{i.reason && <div className="sub">reason {i.reason}</div>}</td>
-            <td><Pill state={i.state} /></td><td className="mono">{i.route}</td><td className="mono">{i.tier ?? '—'}</td>
+            <td><Pill state={i.state} /></td><td className="mono">{i.route ?? '—'}</td><td className="mono">{i.tier ?? '—'}</td>
             <td className="num">{i.pr ? `#${i.pr}` : '—'}</td><td className="sub">{i.updated}</td>
           </tr>
         ))}</tbody>
@@ -148,18 +146,18 @@ function Work({ open }: { open: (k: string) => void }) {
   </>
 }
 
-function Runs() {
+function Runs({ d }: { d: ConsoleData }) {
   return <>
     <Head title="Runs & agents" lede="Each agent step runs inside the shared Lima VM on your Claude seat. Cost is what the harness reports at list price, not a bill." />
-    <Card title="Agents" hint="from the locked core pack v0.8.0">
-      <div className="list">{AGENTS.map(a => (
+    <Card title="Agents" hint={`from the locked core pack ${d.pack}`}>
+      <div className="list">{d.agents.map(a => (
         <div className="row" key={a.name}><div className="grow"><div className="t mono">{a.name}</div><div className="sub">{a.does}</div></div><span className="sub">{a.note}</span><Pill state={a.state} /></div>
       ))}</div>
     </Card>
-    <Card title="Recent runs" hint="daily runs 4/10">
+    <Card title="Recent runs" hint={`daily runs ${d.dailyRuns}`}>
       <div className="tbl-wrap"><table>
         <thead><tr><th>Run</th><th>Item</th><th>Agent</th><th>Step</th><th>State</th><th>Duration</th><th>Cost</th><th>Isolation</th><th>Egress</th></tr></thead>
-        <tbody>{RUNS.map(r => (
+        <tbody>{d.runs.map(r => (
           <tr key={r.id}><td className="mono">{r.id}</td><td><span className="tag">{r.key}</span></td><td className="mono">{r.agent}</td><td>{r.step}</td>
             <td><Pill state={r.state} /></td><td className="num">{r.took}</td><td className="num">{r.cost}</td><td className="mono">{r.isolation}</td><td><Pill cls="p-warn" label={r.egress} /></td></tr>
         ))}</tbody>
@@ -168,10 +166,10 @@ function Runs() {
   </>
 }
 
-function Needs() {
+function Needs({ d }: { d: ConsoleData }) {
   return <>
     <Head title="Needs you" lede="Decisions only you can make. The console never accepts, answers or merges for you: copy the command and run it in your own terminal." />
-    <Card><div className="list">{NEEDS.map(n => <NeedRow key={n.key} n={n} />)}</div></Card>
+    <Card><div className="list">{d.needs.map(n => <NeedRow key={n.key} n={n} />)}</div></Card>
     <p className="note">Agent-raised items show no title here by design. Read the brief in your terminal (or on the accept page, if you switch it on) before accepting.</p>
   </>
 }
@@ -189,11 +187,13 @@ function FileText({ text }: { text: string }) {
   })}</pre>
 }
 
-function Config() {
-  const [file, setFile] = useState('.factory/factory.yaml')
+function Config({ d }: { d: ConsoleData }) {
+  const [picked, setFile] = useState('.factory/factory.yaml')
+  const paths = Object.keys(d.files)
+  const file = picked in d.files ? picked : paths[0]
   const groups: [string, string[]][] = [
-    [`Control repo · ${APP}`, Object.keys(FILES).filter(f => f.startsWith('.factory'))],
-    ['This machine', Object.keys(FILES).filter(f => f.startsWith('~'))],
+    [`Control repo · ${d.app}`, paths.filter(f => !f.startsWith('~'))],
+    ['This machine', paths.filter(f => f.startsWith('~'))],
   ]
   return <>
     <Head title="Configuration" lede="What the service applied from main, plus the local deploy block. Change it by pull request; the console only shows it."
@@ -204,23 +204,23 @@ function Config() {
         {fs.map(f => <button key={f} type="button" aria-pressed={f === file} onClick={() => setFile(f)}>{f.replace('.factory/', '').replace('~/.config/asf/', '')}</button>)}
       </div>)}</div>
       <div style={{ minWidth: 0 }}>
-        <div className="file-h"><span className="mono">{file}</span><Pill cls="p-ok" label="applied 4c1e9a07b2d3" /></div>
-        <FileText text={FILES[file]} />
+        <div className="file-h"><span className="mono">{file ?? '—'}</span><Pill cls="p-ok" label={`applied ${d.applied}`} /></div>
+        <FileText text={file ? d.files[file] : ''} />
       </div>
     </section>
     <Card title="Optional modules" hint="guide 07 · absent is off">
       <div className="tbl-wrap"><table>
         <thead><tr><th>Module</th><th>What</th><th>State</th><th>Switch</th></tr></thead>
-        <tbody>{MODULES.map(m => <tr key={m.id}><td className="mono">{m.id}</td><td>{m.what}</td><td>{m.on ? <Pill cls="p-ok" label="on" /> : <Pill cls="p-mute" label="off" />}</td><td className="mono">{m.switch}</td></tr>)}</tbody>
+        <tbody>{d.modules.map(m => <tr key={m.id}><td className="mono">{m.id}</td><td>{m.what}</td><td>{m.on ? <Pill cls="p-ok" label="on" /> : <Pill cls="p-mute" label="off" />}</td><td className="mono">{m.switch}</td></tr>)}</tbody>
       </table></div>
     </Card>
   </>
 }
 
-function Health() {
+function Health({ d }: { d: ConsoleData }) {
   return <>
     <Head title="Health" lede={<>The same lines as <span className="mono">factory status</span>.</>} aside={<Cmd text="factory status" max={260} />} />
-    <section className="card health">{HEALTH.map(h => (
+    <section className="card health">{d.health.map(h => (
       <div className="hl" key={h.name}><span className="name">{h.name}</span><Pill cls={TONE[h.tone]} label={h.value} /><span className="detail">{h.detail}</span></div>
     ))}</section>
     <p className="note">Local mode sets aside three protections a cloud install has: no microVM per run, open egress, and your login in the same VM as the agent's commands. The console shows this on every screen.</p>
@@ -230,7 +230,7 @@ function Health() {
 /* ---------- item drawer ---------- */
 const DOT: Record<StepMark, string> = { ok: 'ok', run: 'run', bad: 'bad', todo: '' }
 
-function Drawer({ item, close }: { item: Item; close: () => void }) {
+function Drawer({ item, app, close }: { item: Item; app: string; close: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
     window.addEventListener('keydown', onKey)
@@ -241,13 +241,13 @@ function Drawer({ item, close }: { item: Item; close: () => void }) {
     <div className="drawer-bg" onClick={close} />
     <aside className="drawer" role="dialog" aria-modal="true" aria-label={item.key}>
       <div className="drawer-h">
-        <div className="top"><span className="tag">{item.key} · {APP}</span><button className="close" type="button" onClick={close} aria-label="Close" autoFocus>✕</button></div>
+        <div className="top"><span className="tag">{item.key} · {app}</span><button className="close" type="button" onClick={close} aria-label="Close" autoFocus>✕</button></div>
         <h2>{item.title}</h2>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}><Pill state={item.state} />{item.wait && <Pill cls="p-warn" label={WAIT[item.wait]} />}</div>
       </div>
       <div className="drawer-b">
         <dl className="kv">
-          <dt>Route</dt><dd className="mono">{item.route}</dd>
+          <dt>Route</dt><dd className="mono">{item.route ?? '—'}</dd>
           <dt>Agent</dt><dd className="mono">{item.agent}</dd>
           <dt>Review tier</dt><dd className="mono">{item.tier ?? '—'}{item.tierReason && ` · ${item.tierReason}`}</dd>
           <dt>Pull request</dt><dd>{item.pr ? `#${item.pr} on factory/${item.key.toLowerCase()}` : '—'}</dd>
@@ -255,7 +255,7 @@ function Drawer({ item, close }: { item: Item; close: () => void }) {
           <dt>Updated</dt><dd>{item.updated}</dd>
         </dl>
         <div><h2 style={{ marginBottom: 12 }}>Steps</h2><ol className="steps">
-          {item.steps.map(st => <li key={st.name}><span className={`dot ${DOT[st.mark]}`} /><div><div>{st.name}</div>{st.note && <div className="sub">{st.note}</div>}</div><span className="sub num">{st.took}</span></li>)}
+          {item.steps.map((st, i) => <li key={`${i}${st.name}`}><span className={`dot ${DOT[st.mark]}`} /><div><div>{st.name}</div>{st.note && <div className="sub">{st.note}</div>}</div><span className="sub num">{st.took}</span></li>)}
         </ol></div>
         <div style={{ display: 'grid', gap: 8 }}>
           <h2>Next, in your terminal</h2><Cmd text={next} />
@@ -281,11 +281,35 @@ function useHashView(): View {
   return view
 }
 
+type Link = 'connecting' | 'live' | 'offline'
+
+/** Reads the live factory every 15 s; falls back to sample data whenever it can't be reached. */
+function useConsoleData(): { d: ConsoleData; link: Link } {
+  const [state, setState] = useState<{ d: ConsoleData; link: Link }>({ d: SAMPLE, link: 'connecting' })
+  useEffect(() => {
+    let stopped = false
+    let ctl: AbortController | null = null
+    const tick = () => {
+      ctl?.abort()
+      ctl = new AbortController()
+      fetchLive(fetch, Date.now(), ctl.signal).then(
+        d => { if (!stopped) setState({ d, link: 'live' }) },
+        () => { if (!stopped && !ctl?.signal.aborted) setState({ d: SAMPLE, link: 'offline' }) },
+      )
+    }
+    tick()
+    const id = setInterval(tick, REFRESH_MS)
+    return () => { stopped = true; clearInterval(id); ctl?.abort() }
+  }, [])
+  return state
+}
+
 export default function App() {
   const view = useHashView()
+  const { d, link } = useConsoleData()
   const [openKey, setOpenKey] = useState<string | null>(null)
   // Items open only from the Work view; leaving it hides the drawer.
-  const item = view === 'work' ? ITEMS.find(i => i.key === openKey) : undefined
+  const item = view === 'work' ? d.items.find(i => i.key === openKey) : undefined
   const close = () => setOpenKey(null)
 
   const toggleTheme = () => {
@@ -305,34 +329,37 @@ export default function App() {
           {VIEWS.map(([id, label]) => (
             <a key={id} href={`#${id}`} aria-current={id === view ? 'page' : undefined} onClick={close}>
               <svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[id]}</svg><span className="lbl">{label}</span>
-              {id === 'needs' && <span className="count">{NEEDS.length}</span>}
+              {id === 'needs' && <span className="count">{d.needs.length}</span>}
             </a>
           ))}
         </nav>
         <div className="rail-foot">
-          <span>core pack <span className="mono">v0.8.0</span></span>
-          <span>harness <span className="mono">claude 2.1.336</span></span>
+          <span>core pack <span className="mono">{d.pack}</span></span>
+          <span>harness <span className="mono">{d.harness}</span></span>
           <span>read-only door · accept stays in your terminal</span>
         </div>
       </aside>
       <div className="main">
         <header className="strip">
-          <div className="crumbs"><span className="proj">{OWNER}</span><span className="sep">/</span><span>{APP}</span></div>
+          <div className="crumbs"><span className="proj">{d.owner}</span><span className="sep">/</span><span>{d.app}</span></div>
           <span className="mode" title="Seat route, your own repos only. Off locally: no microVM (every run shares one Lima VM, poc-vm), open egress (no run proxy), the claude login sits in the same VM as agent commands.">LOCAL MODE</span>
           <span className="spacer" />
-          <span className="sample">Sample data</span>
+          {link === 'live'
+            ? <span className="live" title={`Read from the factory every ${REFRESH_MS / 1000} s`}>Live</span>
+            : <span className="sample">Sample data</span>}
           <button className="theme-btn" type="button" onClick={toggleTheme}>Theme</button>
         </header>
+        {link === 'offline' && <div className="offline" role="status">Factory offline - sample data</div>}
         <main className="page">
-          {view === 'overview' && <Overview />}
-          {view === 'work' && <Work open={setOpenKey} />}
-          {view === 'runs' && <Runs />}
-          {view === 'needs' && <Needs />}
-          {view === 'config' && <Config />}
-          {view === 'health' && <Health />}
+          {view === 'overview' && <Overview d={d} />}
+          {view === 'work' && <Work d={d} open={setOpenKey} />}
+          {view === 'runs' && <Runs d={d} />}
+          {view === 'needs' && <Needs d={d} />}
+          {view === 'config' && <Config d={d} />}
+          {view === 'health' && <Health d={d} />}
         </main>
       </div>
     </div>
-    {item && <Drawer item={item} close={close} />}
+    {item && <Drawer item={item} app={d.app} close={close} />}
   </>
 }

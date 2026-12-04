@@ -1,0 +1,199 @@
+import { spawn } from 'node:child_process'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { request, type IncomingHttpHeaders, type Server } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { ALLOWED_ACTIONS, createProxyServer, HOST, readToken, tokenPath } from './proxy.ts'
+
+const TOKEN = 'tok_test_6f1c2d9e8a7b4c3d'
+
+// The proxy is exercised over a Unix socket and the factory API is a stub fetch, so the tests
+// need no TCP port. The stub is hostile: it echoes the Authorization header in body and headers.
+interface Seen { method: string; url: string; headers: Record<string, string>; body: string }
+let seen: Seen[] = []
+let tmp = ''
+let dist = ''
+let tokenFile = ''
+let n = 0
+
+const UPSTREAM = 'http://127.0.0.1:7461'
+const echoFetch: typeof fetch = async (input, init) => {
+  const headers = { ...(init?.headers as Record<string, string>) }
+  seen.push({ method: init?.method ?? 'GET', url: String(input), headers, body: String(init?.body ?? '') })
+  return new Response(JSON.stringify({ ok: true, path: String(input), echo: headers.authorization }), {
+    status: 200, headers: { 'content-type': 'application/json', 'x-echo-auth': String(headers.authorization), 'set-cookie': 'a=b' },
+  })
+}
+
+const listen = (s: Server, path: string) => new Promise<string>(ok => s.listen(path, () => ok(path)))
+const close = (s: Server) => new Promise<void>(ok => s.close(() => ok()))
+
+interface Reply { status: number; headers: IncomingHttpHeaders; body: string }
+function call(socketPath: string, method: string, path: string, opts: { body?: string; headers?: Record<string, string> } = {}): Promise<Reply> {
+  return new Promise((ok, fail) => {
+    const req = request({ socketPath, method, path, headers: { host: '127.0.0.1:5174', ...opts.headers } }, res => {
+      const chunks: Buffer[] = []
+      res.on('data', c => chunks.push(c))
+      res.on('end', () => ok({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }))
+    })
+    req.on('error', fail)
+    req.end(opts.body)
+  })
+}
+
+beforeAll(async () => {
+  tmp = await mkdtemp(join(tmpdir(), 'asf-gui-'))
+  dist = join(tmp, 'dist')
+  await mkdir(join(dist, 'assets'), { recursive: true })
+  await writeFile(join(dist, 'index.html'), '<!doctype html><title>Factory Console</title>')
+  await writeFile(join(dist, 'assets', 'app.js'), 'console.log(1)')
+  await writeFile(join(tmp, 'secret.txt'), 'outside dist')
+  tokenFile = join(tmp, 'api-token')
+  await writeFile(tokenFile, `${TOKEN}\n`)
+})
+
+afterAll(async () => {
+  await rm(tmp, { recursive: true, force: true })
+})
+
+beforeEach(() => { seen = [] })
+
+async function withProxy(fn: (port: string, logs: string[]) => Promise<void>, token: string | null = TOKEN, fetchImpl: typeof fetch = echoFetch) {
+  const logs: string[] = []
+  const proxy = createProxyServer({ distDir: dist, token, upstream: UPSTREAM, fetch: fetchImpl, log: l => logs.push(l) })
+  const port = await listen(proxy, join(tmp, `p${n++}.sock`))
+  try { await fn(port, logs) } finally { await close(proxy) }
+}
+
+describe('allowlist', () => {
+  it('forwards exactly the four read-only actions with POST and a bearer token', async () => {
+    expect([...ALLOWED_ACTIONS].sort()).toEqual(['/v1/config', '/v1/digest', '/v1/needs-you', '/v1/status'])
+    await withProxy(async port => {
+      for (const path of ALLOWED_ACTIONS) {
+        const r = await call(port, 'POST', path, { body: '{}', headers: { 'content-type': 'application/json' } })
+        expect(r.status).toBe(200)
+      }
+    })
+    expect(seen.map(s => s.url).sort()).toEqual(['/v1/config', '/v1/digest', '/v1/needs-you', '/v1/status'].map(p => UPSTREAM + p))
+    for (const s of seen) {
+      expect(s.method).toBe('POST')
+      expect(s.headers.authorization).toBe(`Bearer ${TOKEN}`)
+    }
+  })
+
+  it.each([
+    ['POST', '/v1/accept'], ['POST', '/v1/answer'], ['POST', '/v1/merge'], ['POST', '/v1/kill'],
+    ['POST', '/v1/request'], ['POST', '/v1/pause'], ['POST', '/v1'], ['POST', '/v1/'],
+    ['POST', '/v1/status/'], ['POST', '/v1/status/../accept'], ['POST', '/v1/%73tatus'], ['POST', '/V1/status'],
+    ['POST', '/v2/status'], ['POST', '/status'], ['POST', '/'], ['POST', '/index.html'],
+    ['GET', '/v1/status'], ['PUT', '/v1/status'], ['DELETE', '/v1/status'], ['PATCH', '/v1/digest'],
+    ['GET', '/v1/accept'], ['GET', '/nope.js'], ['GET', '/../secret.txt'], ['GET', '/%2e%2e/secret.txt'],
+  ])('%s %s returns 404 and is not forwarded', async (method, path) => {
+    await withProxy(async port => {
+      const r = await call(port, method, path, { body: method === 'GET' ? undefined : '{}' })
+      expect(r.status).toBe(404)
+      expect(r.body).not.toContain('outside dist')
+    })
+    expect(seen).toEqual([])
+  })
+
+  it('does not pass browser headers such as cookies upstream', async () => {
+    await withProxy(async port => {
+      await call(port, 'POST', '/v1/status', { body: '{}', headers: { cookie: 'session=x', authorization: 'Bearer from-browser' } })
+    })
+    expect(seen).toHaveLength(1)
+    expect(seen[0].headers.cookie).toBeUndefined()
+    expect(seen[0].headers.authorization).toBe(`Bearer ${TOKEN}`)
+  })
+
+  it('refuses a non-loopback Host header (DNS rebinding)', async () => {
+    await withProxy(async port => {
+      const r = await call(port, 'POST', '/v1/status', { body: '{}', headers: { host: 'evil.example:5174' } })
+      expect(r.status).toBe(403)
+    })
+    expect(seen).toEqual([])
+  })
+})
+
+describe('static app', () => {
+  it('serves the built app', async () => {
+    await withProxy(async port => {
+      const root = await call(port, 'GET', '/')
+      expect(root.status).toBe(200)
+      expect(root.headers['content-type']).toContain('text/html')
+      expect(root.body).toContain('Factory Console')
+      const js = await call(port, 'GET', '/assets/app.js')
+      expect(js.status).toBe(200)
+      expect(js.headers['content-type']).toContain('javascript')
+    })
+  })
+})
+
+describe('token stays private', () => {
+  it('reads the token from ASF_API_TOKEN_FILE, else ~/.config/asf/api-token', async () => {
+    expect(tokenPath({ ASF_API_TOKEN_FILE: tokenFile })).toBe(tokenFile)
+    expect(tokenPath({})).toMatch(/[/\\]\.config[/\\]asf[/\\]api-token$/)
+    expect(await readToken(tokenFile)).toBe(TOKEN)
+    expect(await readToken(join(tmp, 'missing'))).toBeNull()
+  })
+
+  it('never puts the token in a response body, header or log line, even if upstream echoes it', async () => {
+    await withProxy(async (port, logs) => {
+      const replies: Reply[] = []
+      for (const path of ALLOWED_ACTIONS) replies.push(await call(port, 'POST', path, { body: '{}' }))
+      replies.push(await call(port, 'GET', '/'))
+      replies.push(await call(port, 'POST', '/v1/accept', { body: '{}' }))
+      for (const r of replies) {
+        expect(r.body).not.toContain(TOKEN)
+        expect(JSON.stringify(r.headers)).not.toContain(TOKEN)
+        expect(r.headers['x-echo-auth']).toBeUndefined()
+        expect(r.headers['set-cookie']).toBeUndefined()
+      }
+      expect(JSON.parse(replies[0].body).echo).toBe('Bearer [redacted]')
+      expect(logs.length).toBeGreaterThan(0)
+      expect(logs.join('\n')).not.toContain(TOKEN)
+    })
+    expect(seen).toHaveLength(4)
+  })
+
+  it('answers 503 without contacting the factory when there is no token', async () => {
+    await withProxy(async port => {
+      const r = await call(port, 'POST', '/v1/status', { body: '{}' })
+      expect(r.status).toBe(503)
+    }, null)
+    expect(seen).toEqual([])
+  })
+
+  it('answers 502 when the factory is unreachable', async () => {
+    const down: typeof fetch = async () => { throw new TypeError('fetch failed') }
+    await withProxy(async port => {
+      const r = await call(port, 'POST', '/v1/status', { body: '{}' })
+      expect(r.status).toBe(502)
+      expect(r.body).not.toContain(TOKEN)
+    }, TOKEN, down)
+  })
+
+  it('the server process binds 127.0.0.1 only and never prints the token', async () => {
+    expect(HOST).toBe('127.0.0.1')
+    const main = fileURLToPath(new URL('./main.ts', import.meta.url))
+    const child = spawn(process.execPath, [main, '--port', '0', '--dist', dist], {
+      env: { ...process.env, ASF_API_TOKEN_FILE: tokenFile },
+    })
+    let out = ''
+    child.stdout.on('data', c => { out += c })
+    child.stderr.on('data', c => { out += c })
+    try {
+      await new Promise<void>((ok, fail) => {
+        const t = setTimeout(() => fail(new Error(`no listen line: ${out}`)), 8_000)
+        child.stdout.on('data', () => { if (/serving http:\/\/127\.0\.0\.1:\d+/.test(out)) { clearTimeout(t); ok() } })
+      })
+    } finally {
+      child.kill()
+      await new Promise(ok => child.once('exit', ok))
+    }
+    expect(out).toMatch(/serving http:\/\/127\.0\.0\.1:\d+ \(read-only\)/)
+    expect(out).not.toContain(TOKEN)
+  }, 10_000)
+})
