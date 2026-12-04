@@ -1,0 +1,5 @@
+# The model map (plan §9, decision D11). A tier's model ID is write-once: the service refuses a
+# commit that changes one. Written by core/scripts/poc-setup.sh --init-repo.
+provider: anthropic
+plan: seat
+tiers: { tier/coding-mid: claude-opus-5-5 }

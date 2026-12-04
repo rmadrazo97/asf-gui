@@ -1,0 +1,10 @@
+# The owner's policy (plan §9). Written by core/scripts/poc-setup.sh --init-repo.
+apiVersion: asf.dev/v1alpha1
+kind: Policy
+metadata: { name: local }
+spec:
+  apps: { asf-gui: { triggers: [request] } }
+  mergeTiers: { approveMerge: { maxLines: 200, require: [factory/verify] } }
+  ceilings: { maxTurns: 80, timeoutMinutes: 60, maxOpenPRs: 3, models: [tier/coding-mid] }
+  dataBoundaries: { deny: [".env*", "secrets/**"] }
+  packs: { allow: ["https://github.com/rmadrazo97/agentic-software-factory"] }

@@ -1,0 +1,18 @@
+# The factory's configuration (plan §9). Written by core/scripts/poc-setup.sh --init-repo.
+# Changes merge only by a human-reviewed pull request; the service reads them at the protected head.
+apiVersion: asf.dev/v1alpha1
+kind: Factory
+metadata: { name: rmadrazo97 }
+spec:
+  packs: { core: { git: "https://github.com/rmadrazo97/agentic-software-factory", ref: v0.8.0 } }
+  policies: [local]
+  runners:
+    default:
+      harness: { type: claude-code, version: "2.1.336" }
+      model: tier/coding-mid
+      limits: { maxTurns: 60, timeoutMinutes: 45 }
+  lanes:
+    development: { triggers: [request], agent: core:implementer, intake: core:triage, maxOpenPRs: 2 }
+    attended: { triggers: [session], maxOpenPRs: 2 }
+  apps:
+    asf-gui: { repo: . }
