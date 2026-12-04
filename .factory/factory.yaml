@@ -16,3 +16,4 @@ spec:
     attended: { triggers: [session], maxOpenPRs: 2 }
   apps:
     asf-gui: { repo: . }
+    getrusty: { repo: https://github.com/rmadrazo97/getrusty }
