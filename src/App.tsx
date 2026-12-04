@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { SAMPLE, type ConsoleData, type Item, type Need, type StepMark, type Tone, type WaitKind } from './data.ts'
-import { fetchLive, REFRESH_MS, requestCommand } from './live.ts'
+import { fetchApiPort, fetchLive, REFRESH_MS, requestCommand } from './live.ts'
 
 type View = 'overview' | 'work' | 'runs' | 'needs' | 'config' | 'health'
 const VIEWS: [View, string][] = [
@@ -317,9 +317,21 @@ function useConsoleData(): { d: ConsoleData; link: Link } {
   return state
 }
 
+/** The factory API port this console's proxy talks to, read once from the proxy. */
+function useApiPort(): number | null {
+  const [port, setPort] = useState<number | null>(null)
+  useEffect(() => {
+    const ctl = new AbortController()
+    fetchApiPort(fetch, ctl.signal).then(p => { if (!ctl.signal.aborted) setPort(p) })
+    return () => ctl.abort()
+  }, [])
+  return port
+}
+
 export default function App() {
   const view = useHashView()
   const { d, link } = useConsoleData()
+  const apiPort = useApiPort()
   const [openKey, setOpenKey] = useState<string | null>(null)
   // Items open only from the Work view; leaving it hides the drawer.
   const item = view === 'work' ? d.items.find(i => i.key === openKey) : undefined
@@ -336,7 +348,7 @@ export default function App() {
       <aside className="rail" aria-label="Views">
         <div className="brand">
           <div className="mark" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 13V6l4 3V6l4 3V3h4v10z" fill="var(--panel)" /></svg></div>
-          <div><b>Factory Console</b><small>127.0.0.1:7461</small></div>
+          <div><b>Factory Console</b><small>{`127.0.0.1:${apiPort ?? '—'}`}</small></div>
         </div>
         <nav className="nav">
           {VIEWS.map(([id, label]) => (
@@ -356,6 +368,9 @@ export default function App() {
         <header className="strip">
           <div className="crumbs"><span className="proj">{d.owner}</span><span className="sep">/</span><span>{d.app}</span></div>
           <span className="mode" title="Seat route, your own repos only. Off locally: no microVM (every run shares one Lima VM, poc-vm), open egress (no run proxy), the claude login sits in the same VM as agent commands.">LOCAL MODE</span>
+          <span className="factory" title="The factory this console is connected to: its control repo (from /v1/config) and API port. Run one console per factory.">
+            factory <span className="mono">{d.controlRepo}</span> · API <span className="mono">:{apiPort ?? '—'}</span>
+          </span>
           <span className="spacer" />
           {link === 'live'
             ? <span className="live" title={`Read from the factory every ${REFRESH_MS / 1000} s`}>Live</span>

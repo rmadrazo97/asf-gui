@@ -161,6 +161,8 @@ export const MODULES: Module[] = [
  */
 export interface ConsoleData {
   owner: string; app: string; pack: string; harness: string; dailyRuns: string; applied: string;
+  /** Control repo "owner/name" from /v1/config, or "—". */
+  controlRepo: string;
   items: Item[]; needs: Need[]; runs: RunRow[] | null; agents: Agent[] | null; events: [string, string, string][] | null;
   heart: Heart[]; health: HealthLine[]; files: Record<string, string> | null; modules: Module[] | null;
   /** Totals from /v1/needs-you (briefs, raised, open session PRs), when live. */
@@ -169,6 +171,7 @@ export interface ConsoleData {
 
 export const SAMPLE: ConsoleData = {
   owner: OWNER, app: APP, pack: 'v0.8.0', harness: 'claude 2.1.336', dailyRuns: '4/10', applied: '4c1e9a07b2d3',
+  controlRepo: `${OWNER}/${APP}`,
   items: ITEMS, needs: NEEDS, runs: RUNS, agents: AGENTS, events: EVENTS,
   heart: HEART, health: HEALTH, files: FILES, modules: MODULES,
 };

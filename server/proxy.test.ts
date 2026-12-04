@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { ALLOWED_ACTIONS, createProxyServer, HOST, readToken, tokenPath } from './proxy.ts'
+import { ALLOWED_ACTIONS, CONSOLE_INFO_PATH, createProxyServer, HOST, readToken, tokenPath } from './proxy.ts'
 
 const TOKEN = 'tok_test_6f1c2d9e8a7b4c3d'
 
@@ -128,6 +128,17 @@ describe('static app', () => {
       expect(js.status).toBe(200)
       expect(js.headers['content-type']).toContain('javascript')
     })
+  })
+
+  it('tells the console which factory API port it talks to, and nothing else', async () => {
+    await withProxy(async port => {
+      const r = await call(port, 'GET', CONSOLE_INFO_PATH)
+      expect(r.status).toBe(200)
+      expect(JSON.parse(r.body)).toEqual({ apiPort: 7461 })
+      expect(r.body).not.toContain(TOKEN)
+      expect((await call(port, 'POST', CONSOLE_INFO_PATH, { body: '{}' })).status).toBe(404)
+    })
+    expect(seen).toEqual([])
   })
 })
 
