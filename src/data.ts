@@ -9,12 +9,15 @@ export type Tier = 'approve-merge' | 'full-review';
 export type StepMark = 'ok' | 'run' | 'bad' | 'todo';
 
 export interface Step { name: string; mark: StepMark; took: string; note: string }
+/** In Live mode the API gives no route, agent or steps: those are null and shown as unavailable. */
 export interface Item {
-  key: string; title: string; state: ItemState; run: RunState | null; route: Route | null; agent: string;
-  pr: number | null; tier: Tier | null; tierReason?: string; wait: WaitKind | null; reason?: string;
-  updated: string; steps: Step[];
+  key: string; title: string; state: ItemState | (string & {}); run: RunState | (string & {}) | null; route: Route | null; agent: string | null;
+  pr: number | null; prUrl?: string | null; tier: Tier | (string & {}) | null; tierReason?: string; wait: WaitKind | (string & {}) | null; reason?: string;
+  updated: string; steps: Step[] | null;
+  /** Extra label/value pairs from the live item (origin, isolation, egress, spend, …). */
+  facts?: [string, string][];
 }
-export interface Need { kind: 'accept' | 'answer' | 'review' | 'raised'; key: string; text: string; cmd: string; sev: 'warn' | 'accent' | 'bad' }
+export interface Need { kind: string; key: string; text: string; cmd: string; sev: 'warn' | 'accent' | 'bad'; facts?: string[] }
 export interface RunRow { id: string; key: string; agent: string; step: string; state: RunState; took: string; cost: string; isolation: string; egress: string }
 export interface Agent { name: string; does: string; state: 'idle' | 'running' | 'waiting' | 'scheduled'; note: string }
 export interface Heart { label: string; value: string; note: string; trend: number[] | null }
@@ -152,11 +155,16 @@ export const MODULES: Module[] = [
   { id: 'PRS', what: 'Presidio', on: false, switch: 'deploy.redactor' },
 ];
 
-/** Everything the six views show; filled from sample data or, when connected, from the live /v1 API. */
+/**
+ * Everything the six views show; filled from sample data or, when connected, from the live /v1 API.
+ * A null list means the live API does not provide it: the view says "unavailable", never sample data.
+ */
 export interface ConsoleData {
   owner: string; app: string; pack: string; harness: string; dailyRuns: string; applied: string;
-  items: Item[]; needs: Need[]; runs: RunRow[]; agents: Agent[]; events: [string, string, string][];
-  heart: Heart[]; health: HealthLine[]; files: Record<string, string>; modules: Module[];
+  items: Item[]; needs: Need[]; runs: RunRow[] | null; agents: Agent[] | null; events: [string, string, string][] | null;
+  heart: Heart[]; health: HealthLine[]; files: Record<string, string> | null; modules: Module[] | null;
+  /** Totals from /v1/needs-you (briefs, raised, open session PRs), when live. */
+  needsNote?: string;
 }
 
 export const SAMPLE: ConsoleData = {
