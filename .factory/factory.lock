@@ -2,6 +2,13 @@ lockVersion: 1
 packs:
   core:
     git: "https://github.com/rmadrazo97/agentic-software-factory"
-    ref: "v0.8.1"
-    commit: "480687ead499551f9428c13cf82085e102648ea5"
-    contentHash: "sha256:8ad26e0ee1ad461352b5557f85f45b51926c5de8c5f64f9063add9bfa74e5e73"
+    ref: "74ab84eb4c70a4bedc60fc5f73547fb579b7bd29"
+    commit: "74ab84eb4c70a4bedc60fc5f73547fb579b7bd29"
+    contentHash: "sha256:0bacc4dd65817497cf7ae78c726c3251586bd2be6703ec21504690800fca9bd6"
+    path: "packs/core"
+  visual:
+    git: "https://github.com/rmadrazo97/agentic-software-factory"
+    ref: "74ab84eb4c70a4bedc60fc5f73547fb579b7bd29"
+    commit: "74ab84eb4c70a4bedc60fc5f73547fb579b7bd29"
+    contentHash: "sha256:0b1b390bb9df4016e83829bcd82f11e5e8deb6f867a3cde32a4f70fe8e3feea3"
+    path: "packs/visual"
