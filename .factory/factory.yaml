@@ -21,6 +21,6 @@ spec:
     getrusty:
       repo: https://github.com/rmadrazo97/getrusty
       tracker: issues
-      maxParallelRuns: 1
+      maxParallelRuns: 2
       skills: [visual:explain]
       toolchains: { rust: 1.91.1 }
