@@ -23,4 +23,4 @@ spec:
       tracker: issues
       maxParallelRuns: 2
       skills: [visual:explain]
-      toolchains: { rust: 1.91.1 }
+      toolchains: { rust: 1.100.1 }
