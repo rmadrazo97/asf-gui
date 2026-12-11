@@ -14,6 +14,8 @@ export interface Item {
   key: string; title: string; state: ItemState | (string & {}); run: RunState | (string & {}) | null; route: Route | null; agent: string | null;
   pr: number | null; prUrl?: string | null; tier: Tier | (string & {}) | null; tierReason?: string; wait: WaitKind | (string & {}) | null; reason?: string;
   updated: string; steps: Step[] | null;
+  /** App the item belongs to, and when it last changed (ISO); null when unknown. */
+  app: string | null; updatedAt: string | null;
   /** Extra label/value pairs from the live item (origin, isolation, egress, spend, …). */
   facts?: [string, string][];
 }
@@ -30,24 +32,29 @@ const s = (name: string, mark: StepMark, took = '', note = ''): Step => ({ name,
 export const APP = 'asf-gui';
 export const OWNER = 'rmadrazo97';
 
+/** Sample times are relative to when this module loads, so the offline inbox shows every day group. */
+const LOADED = Date.now();
+const minAgo = (m: number) => new Date(LOADED - m * 60_000).toISOString();
+const at = (m: number) => ({ app: APP, updatedAt: minAgo(m) });
+
 export const ITEMS: Item[] = [
-  { key: 'GH-14', title: 'Skeleton: overview page reads /v1/status', state: 'running', run: 'running', route: 'spec', agent: 'core:build', pr: null, tier: null, wait: null, updated: '2 min ago',
+  { ...at(2), key: 'GH-14', title: 'Skeleton: overview page reads /v1/status', state: 'running', run: 'running', route: 'spec', agent: 'core:build', pr: null, tier: null, wait: null, updated: '2 min ago',
     steps: [s('triage', 'ok', '38 s', 'route spec · 3 criteria'), s('spec', 'ok', '4 min', 'specs/GH-14/SPEC.md committed'), s('accept', 'ok', '', 'accepted by you in the terminal'), s('build', 'run', '11 min so far', 'core:build on tier/coding-mid'), s('verify', 'todo'), s('review brief', 'todo')] },
-  { key: 'GH-13', title: 'Add noindex header and a visible "not launched" banner', state: 'in_review', run: 'waiting', route: 'direct', agent: 'core:verify', pr: 31, tier: 'approve-merge', wait: 'review', updated: '18 min ago',
+  { ...at(18), key: 'GH-13', title: 'Add noindex header and a visible "not launched" banner', state: 'in_review', run: 'waiting', route: 'direct', agent: 'core:verify', pr: 31, tier: 'approve-merge', wait: 'review', updated: '18 min ago',
     steps: [s('triage', 'ok', '21 s', 'route direct'), s('build', 'ok', '6 min', '2 files, +41 −3'), s('verify', 'ok', '2 min', 'factory/verify green'), s('review brief', 'ok', '', 'tier approve-merge: one click')] },
-  { key: 'GH-12', title: 'Work board groups items by state', state: 'triaged', run: 'waiting', route: 'brief', agent: 'core:triage', pr: null, tier: null, wait: 'accept', updated: '41 min ago',
+  { ...at(41), key: 'GH-12', title: 'Work board groups items by state', state: 'triaged', run: 'waiting', route: 'brief', agent: 'core:triage', pr: null, tier: null, wait: 'accept', updated: '41 min ago',
     steps: [s('triage', 'ok', '44 s', 'route brief · brief drafted'), s('accept', 'run', '', 'waiting for you'), s('build', 'todo')] },
-  { key: 'GH-11', title: 'Health page renders factory status lines', state: 'in_review', run: 'waiting', route: 'brief', agent: 'core:verify', pr: 30, tier: 'full-review', tierReason: 'too-many-lines', wait: 'ci', updated: '1 h ago',
+  { ...at(60), key: 'GH-11', title: 'Health page renders factory status lines', state: 'in_review', run: 'waiting', route: 'brief', agent: 'core:verify', pr: 30, tier: 'full-review', tierReason: 'too-many-lines', wait: 'ci', updated: '1 h ago',
     steps: [s('triage', 'ok', '29 s', 'route brief'), s('build', 'ok', '14 min', '9 files, +412 −20'), s('verify', 'run', '', 'waiting for CI')] },
-  { key: 'GH-10', title: 'Spec: read-only API client with fixed fields', state: 'running', run: 'waiting', route: 'spec', agent: 'core:spec', pr: null, tier: null, wait: 'answer', updated: '2 h ago',
+  { ...at(120), key: 'GH-10', title: 'Spec: read-only API client with fixed fields', state: 'running', run: 'waiting', route: 'spec', agent: 'core:spec', pr: null, tier: null, wait: 'answer', updated: '2 h ago',
     steps: [s('triage', 'ok', '33 s', 'route spec'), s('spec', 'run', '', '2 questions parked: factory answer GH-10')] },
-  { key: 'GH-9', title: 'Pin Playwright for the one end-to-end test', state: 'queued', run: 'queued', route: 'direct', agent: 'core:build', pr: null, tier: null, wait: null, updated: '2 h ago',
+  { ...at(125), key: 'GH-9', title: 'Pin Playwright for the one end-to-end test', state: 'queued', run: 'queued', route: 'direct', agent: 'core:build', pr: null, tier: null, wait: null, updated: '2 h ago',
     steps: [s('triage', 'ok', '19 s', 'route direct'), s('build', 'todo', '', 'queued behind GH-14 (one live step)')] },
-  { key: 'GH-8', title: 'CI fix: lint fails on generated types', state: 'failed', run: 'failed', reason: 'checks', route: 'direct', agent: 'core:build', pr: 29, tier: null, wait: null, updated: '5 h ago',
+  { ...at(300), key: 'GH-8', title: 'CI fix: lint fails on generated types', state: 'failed', run: 'failed', reason: 'checks', route: 'direct', agent: 'core:build', pr: 29, tier: null, wait: null, updated: '5 h ago',
     steps: [s('triage', 'ok', '22 s', 'route direct'), s('build', 'ok', '7 min'), s('verify', 'bad', '3 min', 'reason checks: lint still red after 2 fix rounds')] },
-  { key: 'GH-7', title: 'Onboard asf-gui (level 2)', state: 'merged', run: 'done', route: 'program', agent: 'core:onboard', pr: 27, tier: 'full-review', wait: null, updated: 'yesterday',
+  { ...at(1560), key: 'GH-7', title: 'Onboard asf-gui (level 2)', state: 'merged', run: 'done', route: 'program', agent: 'core:onboard', pr: 27, tier: 'full-review', wait: null, updated: 'yesterday',
     steps: [s('onboard', 'ok', '22 min', 'two pull requests'), s('merge', 'ok', '', 'merged by you')] },
-  { key: 'GH-6', title: 'AGENTS.md: install, build and test commands', state: 'merged', run: 'done', route: 'direct', agent: 'core:build', pr: 26, tier: 'approve-merge', wait: null, updated: 'yesterday',
+  { ...at(12960), key: 'GH-6', title: 'AGENTS.md: install, build and test commands', state: 'merged', run: 'done', route: 'direct', agent: 'core:build', pr: 26, tier: 'approve-merge', wait: null, updated: '9 days ago',
     steps: [s('build', 'ok', '4 min'), s('merge', 'ok', '', 'merged after your approval')] },
 ];
 
@@ -161,6 +168,8 @@ export const MODULES: Module[] = [
  */
 export interface ConsoleData {
   owner: string; app: string; pack: string; harness: string; dailyRuns: string; applied: string;
+  /** The factory is paused (status.paused): open items count as Blocked. */
+  paused: boolean;
   /** Control repo "owner/name" from /v1/config, or "—". */
   controlRepo: string;
   items: Item[]; needs: Need[]; runs: RunRow[] | null; agents: Agent[] | null; events: [string, string, string][] | null;
@@ -174,7 +183,7 @@ export interface ConsoleData {
 export type Unavailable = Partial<Record<'needs-you' | 'digest' | 'config', 'loading' | 'failed'>>;
 
 export const SAMPLE: ConsoleData = {
-  owner: OWNER, app: APP, pack: 'v0.8.0', harness: 'claude 2.1.336', dailyRuns: '4/10', applied: '4c1e9a07b2d3',
+  owner: OWNER, app: APP, paused: false, pack: 'v0.8.0', harness: 'claude 2.1.336', dailyRuns: '4/10', applied: '4c1e9a07b2d3',
   controlRepo: `${OWNER}/${APP}`,
   items: ITEMS, needs: NEEDS, runs: RUNS, agents: AGENTS, events: EVENTS,
   heart: HEART, health: HEALTH, files: FILES, modules: MODULES,

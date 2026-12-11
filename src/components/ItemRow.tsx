@@ -1,0 +1,42 @@
+import { ago } from '../live.ts'
+import { cn } from '../lib/utils.ts'
+import { Badge } from './ui/badge.tsx'
+
+export interface ItemRowProps {
+  itemKey: string
+  title: string | null | undefined
+  sentence: string
+  app: string | null | undefined
+  /** ISO time of the last change; shown relative to `now`. */
+  updatedAt: string | null | undefined
+  now: number
+  /** Shown when there is no `updatedAt` (sample data keeps a ready-made text). */
+  fallbackTime?: string
+  selected: boolean
+  onOpen: () => void
+}
+
+/** One inbox row: title, one-line state sentence, app badge and relative time. A button: click or Enter opens it. */
+export function ItemRow({ itemKey, title, sentence, app, updatedAt, now, fallbackTime, selected, onOpen }: ItemRowProps) {
+  const t = title && title.trim() && title !== '(no title)' ? title : itemKey
+  const when = updatedAt ? ago(updatedAt, now) : fallbackTime ?? '—'
+  return (
+    <button
+      type="button"
+      data-row={itemKey}
+      aria-current={selected ? 'true' : undefined}
+      onClick={onOpen}
+      className={cn(
+        'flex w-full items-center gap-3 px-4 py-3 text-left cursor-pointer border-b border-border last:border-b-0 transition-colors',
+        selected ? 'bg-accent' : 'hover:bg-muted',
+      )}
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-medium text-foreground">{t}</span>
+        <span className="block truncate text-[13px] text-muted-foreground" data-sentence>{sentence}</span>
+      </span>
+      <Badge variant="outline" className="mono text-muted-foreground" data-app>{app ?? '—'}</Badge>
+      <span className="w-24 shrink-0 text-right text-xs text-faint num" data-time>{when}</span>
+    </button>
+  )
+}

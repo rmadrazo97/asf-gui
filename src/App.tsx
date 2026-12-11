@@ -1,14 +1,18 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { Cmd, Copy } from './components/CopyCommand.tsx'
+import { Inbox } from './components/Inbox.tsx'
 import type { ConsoleData, Item, Need, StepMark, Tone, Unavailable as Why, WaitKind } from './data.ts'
 import { ageText, fetchApiPort, DIGEST_REFRESH_MS, emptyLiveState, REFRESH_MS, requestCommand, startLive, toLiveView, type LiveState, type LiveView } from './live.ts'
 
-export type View = 'overview' | 'work' | 'runs' | 'needs' | 'config' | 'health'
-const VIEWS: [View, string][] = [
-  ['overview', 'Overview'], ['work', 'Work'], ['runs', 'Runs & agents'],
+export type ViewId = 'inbox' | 'work' | 'runs' | 'needs' | 'config' | 'health'
+/** `overview` is the old name of the home; it still opens the inbox. */
+export type View = ViewId | 'overview'
+const VIEWS: [ViewId, string][] = [
+  ['inbox', 'Inbox'], ['work', 'Work'], ['runs', 'Runs & agents'],
   ['needs', 'Needs you'], ['config', 'Configuration'], ['health', 'Health'],
 ]
-const ICONS: Record<View, ReactNode> = {
-  overview: <path d="M3 3h7v7H3zM14 3h7v4h-7zM14 11h7v10h-7zM3 14h7v7H3z" />,
+const ICONS: Record<ViewId, ReactNode> = {
+  inbox: <path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5" />,
   work: <path d="M4 4h4v16H4zM10 4h4v10h-4zM16 4h4v13h-4z" />,
   runs: <path d="M5 4l14 8-14 8z" />,
   needs: <path d="M12 3a6 6 0 0 0-6 6v4l-2 3h16l-2-3V9a6 6 0 0 0-6-6zM10 19a2 2 0 0 0 4 0" />,
@@ -25,36 +29,6 @@ const TONE: Record<Tone, string> = { ok: 'p-ok', warn: 'p-warn', bad: 'p-bad', a
 
 function Pill({ state, label, cls }: { state?: string | null; label?: string; cls?: string }) {
   return <span className={`pill ${cls ?? PILL[state ?? ''] ?? 'p-mute'}`}>{label ?? state?.replace('_', ' ') ?? '—'}</span>
-}
-
-function Spark({ values }: { values: number[] | null }) {
-  if (!values) return <svg viewBox="0 0 100 26" aria-hidden="true"><line x1="0" y1="20" x2="100" y2="20" stroke="var(--line)" strokeDasharray="3 3" /></svg>
-  const max = Math.max(...values), min = Math.min(...values), span = max - min || 1
-  const pts = values.map((v, i) => [i * (100 / (values.length - 1)), 22 - ((v - min) / span) * 18])
-  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ')
-  const last = pts[pts.length - 1]
-  return (
-    <svg viewBox="0 0 100 26" preserveAspectRatio="none" aria-hidden="true">
-      <path d={`${d} L100 26 L0 26 Z`} fill="var(--accent-soft)" />
-      <path d={d} fill="none" stroke="var(--accent)" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
-      <circle cx={last[0]} cy={last[1]} r="2.2" fill="var(--accent)" />
-    </svg>
-  )
-}
-
-function Copy({ text }: { text: string }) {
-  const [label, setLabel] = useState('Copy')
-  const copy = () => {
-    navigator.clipboard?.writeText(text).then(
-      () => { setLabel('Copied'); setTimeout(() => setLabel('Copy'), 1400) },
-      () => setLabel('Select the text'),
-    )
-  }
-  return <button className="btn" type="button" onClick={copy}>{label}</button>
-}
-
-function Cmd({ text, max }: { text: string; max?: number }) {
-  return <div className="cmd" style={max ? { maxWidth: max } : undefined}><code>{text}</code><Copy text={text} /></div>
 }
 
 const WAIT: Record<WaitKind, string> = {
@@ -100,36 +74,6 @@ function NeedRow({ n }: { n: Need }) {
 }
 
 /* ---------- views ---------- */
-export function Overview({ d }: { d: ConsoleData }) {
-  const order = ['triaged', 'queued', 'running', 'in_review', 'merged', 'failed'] as const
-  return <>
-    <Head title="Overview" lede={`What the factory is doing on ${d.app} right now, and what is waiting for you.`} />
-    {d.unavailable?.digest
-      ? <Card title="Heartbeat" hint="last 7 days"><ReadUnavailable what="Heartbeat" action="digest" why={d.unavailable.digest} /></Card>
-      : <section className="kpis" aria-label="Heartbeat, last 7 days">
-        {d.heart.map(h => <div className="kpi" key={h.label}><span className="l">{h.label}</span><span className="v">{h.value}</span><span className="n">{h.note}</span><Spark values={h.trend} /></div>)}
-      </section>}
-    <Card title="Pipeline" hint="open items by state">
-      <div className="card-b"><div className="flow">
-        {order.map(st => {
-          const n = d.items.filter(i => i.state === st).length
-          return <div key={st} className={`stage ${st === 'running' ? 'hot' : ''} ${st === 'failed' && n ? 'bad' : ''}`}><span className="l">{st.replace('_', ' ')}</span><span className="v">{n}</span></div>
-        })}
-      </div></div>
-    </Card>
-    <div className="grid2">
-      {d.unavailable?.['needs-you']
-        ? <Card title="Needs you"><ReadUnavailable what="Needs you" action="needs-you" why={d.unavailable['needs-you']} /></Card>
-        : <Card title="Needs you" hint={<a href="#needs">all {d.needs.length}</a>}><div className="list">{d.needs.slice(0, 3).map((n, i) => <NeedRow key={`${i}${n.key}`} n={n} />)}</div></Card>}
-      <Card title="Activity" hint="today, from events">
-        {d.events
-          ? <div className="feed">{d.events.map(([t, ev, text], i) => <div className="ev" key={`${i}${t}${ev}`}><span className="time">{t}</span><span><code>{ev}</code> {text}</span></div>)}</div>
-          : <Unavailable what="Event feed" />}
-      </Card>
-    </div>
-  </>
-}
-
 export function Work({ d, open }: { d: ConsoleData; open: (k: string) => void }) {
   const cols: [string, string][] = [['triaged', 'Triaged'], ['queued', 'Queued'], ['running', 'Running'], ['in_review', 'In review'], ['done', 'Done & failed']]
   const inCol = (c: string) => d.items.filter(i => c === 'done' ? ['merged', 'failed', 'cancelled'].includes(i.state) : i.state === c)
@@ -297,7 +241,7 @@ export function Drawer({ item, app, close }: { item: Item; app: string; close: (
 function useHashView(): View {
   const read = (): View => {
     const v = location.hash.slice(1)
-    return (VIEWS.some(([id]) => id === v) ? v : 'overview') as View
+    return (VIEWS.some(([id]) => id === v) ? v : 'inbox') as View
   }
   const [view, setView] = useState<View>(read)
   useEffect(() => {
@@ -339,7 +283,8 @@ export default function App() {
 }
 
 /** The whole console for one view and one live reading; pure so tests can render it. */
-export function Console({ view, d, link, ageMs, apiPort = null }: { view: View; apiPort?: number | null } & LiveView) {
+export function Console({ view: asked, d, link, ageMs, apiPort = null, now }: { view: View; apiPort?: number | null; now?: number } & LiveView) {
+  const view: ViewId = asked === 'overview' ? 'inbox' : asked
   const [openKey, setOpenKey] = useState<string | null>(null)
   // Items open only from the Work view; leaving it hides the drawer.
   const item = view === 'work' ? d.items.find(i => i.key === openKey) : undefined
@@ -387,7 +332,7 @@ export function Console({ view, d, link, ageMs, apiPort = null }: { view: View; 
         </header>
         {link === 'offline' && <div className="offline" role="status">Factory offline - sample data</div>}
         <main className="page">
-          {view === 'overview' && <Overview d={d} />}
+          {view === 'inbox' && <Inbox d={d} now={now} />}
           {view === 'work' && <Work d={d} open={setOpenKey} />}
           {view === 'runs' && <Runs d={d} />}
           {view === 'needs' && <Needs d={d} />}

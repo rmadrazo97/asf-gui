@@ -147,3 +147,102 @@ export interface ConfigResponse {
   pack: { ref: string; [field: string]: unknown }
   sandbox: unknown
 }
+
+/* ---------- /v1/status with {"key": "<KEY>"}: one item ---------- */
+
+/** A question parked on a run while it waits for an answer; `recommended` is the suggested answer. */
+export interface RunQuestion {
+  n?: number | null
+  text?: string | null
+  recommended?: string | null
+}
+
+/** A question in the brief; its `default` is the recommended answer. */
+export interface BriefQuestion {
+  n?: number | null
+  text?: string | null
+  default?: string | null
+}
+
+export interface ItemRun {
+  state?: string | null
+  waitKind?: string | null
+  reason?: string | null
+  prNumber?: number | null
+  prUrl?: string | null
+  elapsedMs?: number | null
+  createdAt?: string | null
+  /** Present while the wait kind is `answer`. */
+  questions?: RunQuestion[] | null
+}
+
+/** The item's current step only. */
+export interface ItemStep {
+  kind?: string | null
+  seq?: number | null
+  state?: string | null
+  startedAt?: string | null
+  endedAt?: string | null
+}
+
+export interface ItemBrief {
+  title?: string | null
+  intent?: string | null
+  acceptance?: string[] | null
+  questions?: BriefQuestion[] | null
+}
+
+/** One row of the item's event log. Step rows are `step.started` / `step.ended` with the step `kind` and `wallMs`. */
+export interface ItemEvent {
+  event?: string | null
+  type?: string | null
+  name?: string | null
+  kind?: string | null
+  wallMs?: number | null
+  at?: string | null
+  [field: string]: unknown
+}
+
+export interface ItemStatusResponse {
+  kind: 'item'
+  item?: Partial<StatusItem> | null
+  brief?: ItemBrief | null
+  run?: ItemRun | null
+  step?: ItemStep | null
+  events?: ItemEvent[] | null
+}
+
+/* ---------- GET /v1/items/<KEY>/explain.json ---------- */
+
+export interface ExplainFlow {
+  from: string
+  to: string
+  label?: string | null
+}
+
+export interface ExplainNode {
+  id: string
+  label: string
+  kind?: string | null
+  explain?: string | null
+  detail?: string | null
+  refs?: unknown[] | null
+  children?: ExplainNode[] | null
+  flow?: ExplainFlow[] | null
+}
+
+export interface ExplainDoc {
+  version: 1
+  title?: string | null
+  summary?: string | null
+  root: ExplainNode
+}
+
+export interface ExplainView {
+  key?: string
+  stepKind?: string | null
+  head?: string | null
+  createdAt?: string | null
+  doc: ExplainDoc
+  code?: unknown
+}

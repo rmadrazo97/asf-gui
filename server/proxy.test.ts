@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ALLOWED_ACTIONS, CONSOLE_INFO_PATH, createProxyServer, DEFAULT_UPSTREAM_TIMEOUT_MS, HOST, readToken, tokenPath, upstreamTimeoutMs } from './proxy.ts'
+import { ALLOWED_ACTIONS, CONSOLE_INFO_PATH, createProxyServer, EXPLAIN_PATH, DEFAULT_UPSTREAM_TIMEOUT_MS, HOST, readToken, tokenPath, upstreamTimeoutMs } from './proxy.ts'
 
 const TOKEN = 'tok_test_6f1c2d9e8a7b4c3d'
 
@@ -95,6 +95,66 @@ describe('allowlist', () => {
       const r = await call(port, method, path, { body: method === 'GET' ? undefined : '{}' })
       expect(r.status).toBe(404)
       expect(r.body).not.toContain('outside dist')
+    })
+    expect(seen).toEqual([])
+  })
+
+  it('forwards GET explain.json for one item key with GET, no body and the bearer token, and passes its 404 back', async () => {
+    const notFound: typeof fetch = async (input, init) => {
+      const headers = { ...(init?.headers as Record<string, string>) }
+      seen.push({ method: init?.method ?? 'GET', url: String(input), headers, body: String(init?.body ?? '') })
+      return new Response(JSON.stringify({ error: 'not found', echo: headers.authorization }), { status: 404, headers: { 'x-echo-auth': String(headers.authorization) } })
+    }
+    const spy = vi.spyOn(AbortSignal, 'timeout')
+    try {
+      await withProxy(async port => {
+        const r = await call(port, 'GET', '/v1/items/GH-92/explain.json', { headers: { cookie: 'session=x', authorization: 'Bearer from-browser' } })
+        expect(r.status).toBe(404)
+        expect(r.headers['content-type']).toBe('application/json')
+        expect(r.body).not.toContain(TOKEN)
+        expect(JSON.parse(r.body).echo).toBe('Bearer [redacted]')
+        expect(r.headers['x-echo-auth']).toBeUndefined()
+      }, TOKEN, notFound)
+      expect(spy.mock.calls).toEqual([[10_000]])
+    } finally {
+      spy.mockRestore()
+    }
+    expect(seen).toEqual([{
+      method: 'GET', url: `${UPSTREAM}/v1/items/GH-92/explain.json`,
+      headers: { accept: 'application/json', authorization: `Bearer ${TOKEN}` }, body: '',
+    }])
+    await withProxy(async port => {
+      const r = await call(port, 'GET', '/v1/items/GH-92/explain.json')
+      expect(r.status).toBe(200)
+      expect(r.body).not.toContain(TOKEN)
+    })
+  })
+
+  it('passes a {"key"} body on POST /v1/status through unchanged', async () => {
+    await withProxy(async port => {
+      expect((await call(port, 'POST', '/v1/status', { body: '{"key":"GH-92"}' })).status).toBe(200)
+    })
+    expect(seen.map(s => [s.method, s.url, s.body])).toEqual([['POST', `${UPSTREAM}/v1/status`, '{"key":"GH-92"}']])
+  })
+
+  it('the explain route matches only an item key path', () => {
+    expect(EXPLAIN_PATH.test('/v1/items/GH-92/explain.json')).toBe(true)
+    expect(EXPLAIN_PATH.test('/v1/items/ASF2-1/explain.json')).toBe(true)
+    for (const p of ['/v1/items/gh-92/explain.json', '/v1/items/GH-92/explain.json/x', '/v1/items/GH-92/brief.json',
+      '/v1/items/GH-92%2F..%2Fx/explain.json', '/v1/items//explain.json', '/v1/items/GH-92/explainXjson', 'x/v1/items/GH-92/explain.json']) {
+      expect(EXPLAIN_PATH.test(p)).toBe(false)
+    }
+  })
+
+  it.each([
+    ['POST', '/v1/items/GH-92/explain.json'], ['PUT', '/v1/items/GH-92/explain.json'], ['DELETE', '/v1/items/GH-92/explain.json'],
+    ['HEAD', '/v1/items/GH-92/explain.json'], ['GET', '/v1/items/gh-92/explain.json'], ['GET', '/v1/items/GH-92/brief.json'],
+    ['GET', '/v1/items/GH-92/explain.json/x'], ['GET', '/v1/items/GH-92%2F..%2Fx/explain.json'], ['GET', '/v1/items/GH-92'],
+    ['GET', '/v1/items/GH-92/'], ['GET', '/v1/items'], ['POST', '/v1/items/GH-92'], ['GET', '/v1/items/GH-92/explain.json%00'],
+  ])('%s %s (outside the allowlist) returns 404 and is not forwarded', async (method, path) => {
+    await withProxy(async port => {
+      const r = await call(port, method, path, { body: method === 'GET' || method === 'HEAD' ? undefined : '{}' })
+      expect(r.status).toBe(404)
     })
     expect(seen).toEqual([])
   })
