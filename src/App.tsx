@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Agents, Placeholder, Runs } from './AgentsRunsViews.tsx'
+import { Context, type ContextReads } from './components/Context.tsx'
+import { Agents, Runs } from './AgentsRunsViews.tsx'
 import { PILL } from './chips.ts'
 import { Cmd, Copy } from './components/CopyCommand.tsx'
 import { Inbox } from './components/Inbox.tsx'
+import { Machines, type MachinesReads } from './components/Machines.tsx'
+import { Card, Status, StatusRow } from './components/Panel.tsx'
 import { waitOf } from './inbox.ts'
-import type { ConsoleData, Item, Need, StepMark, Tone, Unavailable as Why, WaitKind } from './data.ts'
-import { ageText, createDigestCache, fetchApiPort, DIGEST_REFRESH_MS, emptyLiveState, REFRESH_MS, requestCommand, startLive, toLiveView, type LiveState, type LiveView } from './live.ts'
+import type { ConsoleData, Item, Need, StepMark, Unavailable as Why, WaitKind } from './data.ts'
+import {
+  ageText, createDigestCache, fetchApiPort, DIGEST_REFRESH_MS, emptyLiveState, REFRESH_MS, requestCommand, startLive, toLiveView,
+  type LiveState, type LiveView,
+} from './live.ts'
 import { Metrics } from './MetricsView.tsx'
 import { RAIL, resolveView, type View, type ViewAlias } from './nav.ts'
 export type { View } from './nav.ts'
@@ -25,8 +31,6 @@ const ICONS: Record<View, ReactNode> = {
 }
 
 /* ---------- small parts ---------- */
-const TONE: Record<Tone, string> = { ok: 'p-ok', warn: 'p-warn', bad: 'p-bad', acc: 'p-acc running', mute: 'p-mute' }
-
 function Pill({ state, label, cls }: { state?: string | null; label?: string; cls?: string }) {
   return <span className={`pill ${cls ?? PILL[state ?? ''] ?? 'p-mute'}`}>{label ?? state?.replace('_', ' ') ?? '—'}</span>
 }
@@ -52,15 +56,6 @@ function ReadUnavailable({ what, action, why }: { what: string; action: keyof Wh
 
 function Head({ title, lede, aside }: { title: string; lede: ReactNode; aside?: ReactNode }) {
   return <div className="head"><div><h1>{title}</h1><p className="lede">{lede}</p></div>{aside}</div>
-}
-
-function Card({ title, hint, children, className }: { title?: string; hint?: ReactNode; children: ReactNode; className?: string }) {
-  return (
-    <section className={`card ${className ?? ''}`}>
-      {title && <div className="card-h"><h2>{title}</h2>{hint && <span className="hint">{hint}</span>}</div>}
-      {children}
-    </section>
-  )
 }
 
 function NeedRow({ n }: { n: Need }) {
@@ -146,20 +141,20 @@ export function Config({ d }: { d: ConsoleData }) {
     <Head title="Configuration" lede="What the service applied from main, plus the local deploy block. Change it by pull request; the console only shows it."
       aside={<Cmd text="factory explain --diff origin/main" max={360} />} />
     {d.unavailable?.config && <Card title="Applied configuration"><ReadUnavailable what="Configuration (owner, apps, core pack, harness, applied commit)" action="config" why={d.unavailable.config} /></Card>}
-    {d.files ? <section className="card cfg">
+    {d.files ? <Card className="cfg">
       <div className="tree">{groups.map(([g, fs]) => <div key={g} style={{ display: 'contents' }}>
         <div className="dir">{g}</div>
         {fs.map(f => <button key={f} type="button" aria-pressed={f === file} onClick={() => setFile(f)}>{f.replace('.factory/', '').replace('~/.config/asf/', '')}</button>)}
       </div>)}</div>
       <div style={{ minWidth: 0 }}>
-        <div className="file-h"><span className="mono">{file ?? '—'}</span><Pill cls="p-ok" label={`applied ${d.applied}`} /></div>
+        <div className="file-h"><span className="mono">{file ?? '—'}</span><Status tone="ok" label={`applied ${d.applied}`} /></div>
         <FileText text={file ? files[file] : ''} />
       </div>
-    </section> : <Card title="Configuration files" hint={`applied ${d.applied}`}><Unavailable what="Config file text" /></Card>}
+    </Card> : <Card title="Configuration files" hint={`applied ${d.applied}`}><Unavailable what="Config file text" /></Card>}
     <Card title="Optional modules" hint="guide 07 · absent is off">
       {d.modules ? <div className="tbl-wrap"><table>
         <thead><tr><th>Module</th><th>What</th><th>State</th><th>Switch</th></tr></thead>
-        <tbody>{d.modules.map(m => <tr key={m.id}><td className="mono">{m.id}</td><td>{m.what}</td><td>{m.on ? <Pill cls="p-ok" label="on" /> : <Pill cls="p-mute" label="off" />}</td><td className="mono">{m.switch}</td></tr>)}</tbody>
+        <tbody>{d.modules.map(m => <tr key={m.id}><td className="mono">{m.id}</td><td>{m.what}</td><td>{m.on ? <Status tone="ok" label="on" /> : <Status tone="mute" label="off" />}</td><td className="mono">{m.switch}</td></tr>)}</tbody>
       </table></div> : <Unavailable what="Modules" />}
     </Card>
   </>
@@ -168,9 +163,9 @@ export function Config({ d }: { d: ConsoleData }) {
 export function Health({ d }: { d: ConsoleData }) {
   return <>
     <Head title="Health" lede={<>The same lines as <span className="mono">factory status</span>.</>} aside={<Cmd text="factory status" max={260} />} />
-    <section className="card health">{d.health.map(h => (
-      <div className="hl" key={h.name}><span className="name">{h.name}</span><Pill cls={TONE[h.tone]} label={h.value} /><span className="detail">{h.detail}</span></div>
-    ))}</section>
+    <Card className="health">{d.health.map(h => (
+      <StatusRow key={h.name} name={h.name} detail={h.detail}><Status tone={h.tone} label={h.value} /></StatusRow>
+    ))}</Card>
     <p className="note">Local mode sets aside three protections a cloud install has: no microVM per run, open egress, and your login in the same VM as the agent's commands. The console shows this on every screen.</p>
   </>
 }
@@ -283,19 +278,26 @@ function useRangeDigests(active: boolean): [RangeView, (days: RangeDays) => void
   return [{ days, weeks, results: Object.fromEntries(weeks.map(w => [w, cache.get(w)])) }, setDays]
 }
 
+import { LOADING, useScreenReads } from './useScreenReads.ts'
+
 export default function App() {
   const view = useHashView()
   const live = useConsoleData()
   const apiPort = useApiPort()
   const [range, setRange] = useRangeDigests(rangeReadsOn(view, live.link))
-  return <Console view={view} {...live} apiPort={apiPort} range={range} onRange={setRange} />
+  const screens = useScreenReads(view, live.link, live.d.items)
+  return <Console view={view} {...live} apiPort={apiPort} range={range} onRange={setRange} screens={screens} />
 }
 
+const NO_SCREEN_READS = { machines: { slots: LOADING, toolchains: LOADING }, context: { suggestions: LOADING, explains: {} } }
+
 /** The whole console for one view and one live reading; pure so tests can render it. */
-export function Console({ view: asked, d, link, ageMs, apiPort = null, now, range, onRange }: {
+export function Console({ view: asked, d, link, ageMs, apiPort = null, now, range, onRange, screens = NO_SCREEN_READS }: {
   view: View | ViewAlias; apiPort?: number | null
   /** Fixed time for the Home inbox (tests); live otherwise. */
   now?: number
+  /** Reads of the Machines and Context screens. */
+  screens?: { machines: MachinesReads; context: ContextReads }
   /** Weekly digests for the Metrics view; sample weeks are shown when the factory is not live. */
   range?: RangeView; onRange?: (days: RangeDays) => void
 } & LiveView) {
@@ -351,9 +353,9 @@ export function Console({ view: asked, d, link, ageMs, apiPort = null, now, rang
           {view === 'work' && <Work d={d} open={setOpenKey} />}
           {view === 'agents' && <Agents d={d} now={now} />}
           {view === 'runs' && <Runs d={d} now={now} />}
-          {view === 'machines' && <Placeholder title="Machines" />}
-          {view === 'context' && <Placeholder title="Context" />}
           {view === 'needs' && <Needs d={d} />}
+          {view === 'machines' && <Machines health={d.raw?.health} reads={screens.machines} live={link === 'live'} />}
+          {view === 'context' && <Context config={d.raw?.config ?? null} items={d.items} reads={screens.context} live={link === 'live'} />}
           {view === 'config' && <Config d={d} />}
           {view === 'health' && <Health d={d} />}
           {view === 'dashboard' && <Metrics d={d} sample={link !== 'live'} onRange={onRange}

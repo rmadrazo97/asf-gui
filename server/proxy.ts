@@ -1,5 +1,5 @@
 // A small local, read-only door to the factory API. It serves the built console and forwards
-// only read-only routes to the factory: four actions with POST (status also answers one item for a
+// only read-only routes to the factory: seven actions with POST (status also answers one item for a
 // {"key"} body) and one item's explain.json with GET, adding the bearer token itself. The token is
 // read once at startup and never reaches the browser, a response or a log line.
 import { readFile } from 'node:fs/promises'
@@ -13,8 +13,15 @@ export const FACTORY_API = 'http://127.0.0.1:7461'
 /** Read-only facts about this console (which factory API port it talks to), for the status strip. */
 export const CONSOLE_INFO_PATH = '/_console.json'
 
-/** The only actions forwarded with POST. With EXPLAIN_PATH they are the whole allowlist: every other path or method gets 404. */
-export const ALLOWED_ACTIONS: ReadonlySet<string> = new Set(['/v1/status', '/v1/needs-you', '/v1/config', '/v1/digest'])
+/**
+ * The only actions forwarded with POST. With EXPLAIN_PATH they are the whole allowlist: every other path or method gets 404.
+ * Each is a read-only action of @asf/api (listed in docs/api/v1-schemas.json): slots, vm/toolchains and
+ * learn/suggestions feed the Machines and Context screens.
+ */
+export const ALLOWED_ACTIONS: ReadonlySet<string> = new Set([
+  '/v1/status', '/v1/needs-you', '/v1/config', '/v1/digest',
+  '/v1/slots', '/v1/vm/toolchains', '/v1/learn/suggestions',
+])
 
 /** One item's design diagram, forwarded with GET only. The key is the tracker's (GH-92); nothing else matches. */
 export const EXPLAIN_PATH = /^\/v1\/items\/[A-Z][A-Z0-9]*-[0-9]+\/explain\.json$/

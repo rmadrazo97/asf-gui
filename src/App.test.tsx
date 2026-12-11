@@ -2,6 +2,9 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App.tsx'
+import { Context } from './components/Context.tsx'
+import type { Item } from './data.ts'
+import { useScreenReads } from './useScreenReads.ts'
 import { GH101 } from './fixtures.ts'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); location.hash = '' })
@@ -36,5 +39,73 @@ describe('the console is read-only', () => {
       'POST /v1/status {"key":"GH-101"}', 'POST /v1/status {}',
     ])
     expect(seen.filter(s => !s.includes(' /v1'))).toEqual(['GET /_console.json'])
+  })
+})
+
+describe('the Machines and Context screens only read', () => {
+  it.each([
+    ['#machines', ['POST /v1/slots {}', 'POST /v1/vm/toolchains {}'], '[data-slot="1"]'],
+    ['#context', ['GET /v1/items/GH-101/explain.json', 'POST /v1/learn/suggestions {}'], '[data-suggestion="asf-gui"]'],
+  ])('%s calls only the allowed read-only routes', async (hash, own, shown) => {
+    const seen: string[] = []
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET'
+      const body = typeof init?.body === 'string' ? init.body : ''
+      seen.push(`${method} ${url} ${body}`.trim())
+      if (url === '/v1/status') return new Response(JSON.stringify({ kind: 'factory', paused: false, items: [item] }), { status: 200 })
+      if (url === '/v1/slots') return new Response(JSON.stringify({ slots: [{ slot: 1, vm: 'ok', toolchains: [], login: 'ok', liveStep: null }] }), { status: 200 })
+      if (url === '/v1/vm/toolchains') return new Response(JSON.stringify({ appliedCommit: null, apps: [], check: null }), { status: 200 })
+      if (url === '/v1/learn/suggestions') return new Response(JSON.stringify({ suggestions: [{
+        app: 'asf-gui', route: 'direct', accepted: 3, days: 30,
+        rule: { app: 'asf-gui', routes: ['direct'], requesters: ['owner'], expires: '2027-01-01' }, snippet: 'x',
+      }] }), { status: 200 })
+      if (url.endsWith('/explain.json')) return new Response('{"error":"not found"}', { status: 404 })
+      if (url === '/_console.json') return new Response('{"apiPort":7461}', { status: 200 })
+      return new Response('{}', { status: 200 })
+    })
+    location.hash = hash
+    const { container } = render(<App />)
+    await vi.waitFor(() => expect(container.querySelector(shown)).toBeTruthy())
+    if (hash === '#context') await vi.waitFor(() => expect(seen).toContain('GET /v1/items/GH-101/explain.json'))
+
+    const v1 = [...new Set(seen.filter(s => s.includes(' /v1')))].sort()
+    expect(v1).toEqual([...own, 'POST /v1/config {}', 'POST /v1/digest {}', 'POST /v1/needs-you {}', 'POST /v1/status {}'].sort())
+    expect(seen.filter(s => !s.includes(' /v1'))).toEqual(['GET /_console.json'])
+  })
+})
+
+describe('Context explain reads', () => {
+  it('reads an item again when the item order changes while its explain read is pending', async () => {
+    const calls: string[] = []
+    let first = true
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      calls.push(url)
+      if (url === '/v1/items/GH-101/explain.json' && first) {
+        first = false
+        // Never answers; only the abort ends it.
+        return new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))))
+      }
+      if (url === '/v1/items/GH-101/explain.json') return Promise.resolve(new Response(JSON.stringify({ doc: { title: 'Token flow' } }), { status: 200 }))
+      return Promise.resolve(new Response('{"error":"not found"}', { status: 404 }))
+    })
+    const base: Item = {
+      key: 'GH-101', title: 'Item', state: 'triaged', run: null, route: null, agent: null, pr: null, tier: null, wait: null,
+      updated: '', steps: null, app: 'asf-gui', updatedAt: '2026-12-01T00:00:00Z',
+    }
+    const a: Item = base
+    const b: Item = { ...base, key: 'GH-102', updatedAt: '2026-12-02T00:00:00Z' }
+    function Screen({ items }: { items: Item[] }) {
+      const { context } = useScreenReads('context', 'live', items)
+      return <Context config={null} items={items} reads={context} live />
+    }
+    const { container, rerender } = render(<Screen items={[a, b]} />)
+    await vi.waitFor(() => expect(container.querySelector('[data-loading="explain"]')?.textContent).toContain('Checking 1 items'))
+
+    // A status refresh reorders the items while GH-101's read is still pending.
+    await act(async () => { rerender(<Screen items={[a, { ...b, updatedAt: '2026-11-01T00:00:00Z' }]} />) })
+    await vi.waitFor(() => expect(container.querySelector('[data-explain="GH-101"]')?.textContent).toContain('Token flow'))
+    expect(container.querySelector('[data-loading="explain"]')).toBeNull()
+    expect(calls.filter(c => c.includes('GH-101'))).toHaveLength(2)
+    expect(calls.filter(c => c.includes('GH-102'))).toHaveLength(1)
   })
 })

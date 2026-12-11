@@ -92,9 +92,13 @@ describe('rail', () => {
     expect(resolveView('needs')).toBe('needs')
   })
 
-  it('shows placeholders for Machines and Context, and the existing Health and Configuration screens', () => {
-    expect(page('machines')).toContain('data-placeholder="machines"')
-    expect(page('context')).toContain('data-placeholder="context"')
+  it('shows the Machines and Context screens, and the existing Health and Configuration screens', () => {
+    const machines = page('machines')
+    expect(machines).toContain('<h1>Machines</h1>')
+    expect(machines).not.toContain('data-placeholder')
+    const context = page('context')
+    expect(context).toContain('<h1>Context</h1>')
+    expect(context).not.toContain('data-placeholder')
     const health = page('health')
     expect(health).toContain('<h1>Health</h1>')
     expect(health).toContain('>postgres<')
