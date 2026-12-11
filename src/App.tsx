@@ -5,7 +5,7 @@ import { Cmd, Copy } from './components/CopyCommand.tsx'
 import { Inbox } from './components/Inbox.tsx'
 import { waitOf } from './inbox.ts'
 import type { ConsoleData, Item, Need, StepMark, Tone, Unavailable as Why, WaitKind } from './data.ts'
-import { ageText, createDigestCache, fetchApiPort, DIGEST_REFRESH_MS, emptyLiveState, REFRESH_MS, requestCommand, startLive, toLiveView, type LiveState, type LiveView } from './live.ts'
+import { ageText, createDigestCache, fetchConsoleInfo, DIGEST_REFRESH_MS, emptyLiveState, REFRESH_MS, requestCommand, startLive, toLiveView, type ConsoleInfo, type LiveState, type LiveView } from './live.ts'
 import { Metrics } from './MetricsView.tsx'
 import { RAIL, resolveView, type View, type ViewAlias } from './nav.ts'
 export type { View } from './nav.ts'
@@ -240,15 +240,15 @@ function useConsoleData(): LiveView {
   return toLiveView(live, now)
 }
 
-/** The factory API port this console's proxy talks to, read once from the proxy. */
-function useApiPort(): number | null {
-  const [port, setPort] = useState<number | null>(null)
+/** The factory API port this console's proxy talks to, and the signed-in remote email, read once from the proxy. */
+function useConsoleInfo(): ConsoleInfo {
+  const [info, setInfo] = useState<ConsoleInfo>({ apiPort: null, email: null })
   useEffect(() => {
     const ctl = new AbortController()
-    fetchApiPort(fetch, ctl.signal).then(p => { if (!ctl.signal.aborted) setPort(p) })
+    fetchConsoleInfo(fetch, ctl.signal).then(i => { if (!ctl.signal.aborted) setInfo(i) })
     return () => ctl.abort()
   }, [])
-  return port
+  return info
 }
 
 /**
@@ -286,14 +286,16 @@ function useRangeDigests(active: boolean): [RangeView, (days: RangeDays) => void
 export default function App() {
   const view = useHashView()
   const live = useConsoleData()
-  const apiPort = useApiPort()
+  const { apiPort, email } = useConsoleInfo()
   const [range, setRange] = useRangeDigests(rangeReadsOn(view, live.link))
-  return <Console view={view} {...live} apiPort={apiPort} range={range} onRange={setRange} />
+  return <Console view={view} {...live} apiPort={apiPort} remoteEmail={email} range={range} onRange={setRange} />
 }
 
 /** The whole console for one view and one live reading; pure so tests can render it. */
-export function Console({ view: asked, d, link, ageMs, apiPort = null, now, range, onRange }: {
+export function Console({ view: asked, d, link, ageMs, apiPort = null, remoteEmail = null, now, range, onRange }: {
   view: View | ViewAlias; apiPort?: number | null
+  /** Verified email of a remote (Cloudflare Access) visitor; null on loopback, where none is shown. */
+  remoteEmail?: string | null
   /** Fixed time for the Home inbox (tests); live otherwise. */
   now?: number
   /** Weekly digests for the Metrics view; sample weeks are shown when the factory is not live. */
@@ -325,8 +327,9 @@ export function Console({ view: asked, d, link, ageMs, apiPort = null, now, rang
             </a>
           ))}
         </nav>
-        {!!d.versions?.length && <div className="rail-foot" aria-label="Versions">
-          {d.versions.map(v => v.href
+        {(!!d.versions?.length || !!remoteEmail) && <div className="rail-foot" aria-label="Versions">
+          {remoteEmail && <span className="ver signed-in" title={`Signed in through Cloudflare Access as ${remoteEmail}`}>{remoteEmail}</span>}
+          {d.versions?.map(v => v.href
             ? <a key={v.label} className="ver" href={v.href} target="_blank" rel="noopener noreferrer" title={v.title}>{v.text}</a>
             : <span key={v.label} className="ver" title={v.title}>{v.text}</span>)}
         </div>}

@@ -39,6 +39,35 @@ node server/main.ts --api-url http://127.0.0.1:7471 --token-file ~/.config/asf-b
 - The status strip shows which factory a console is connected to: the control repo
   (owner/name, from `/v1/config`) and the factory's API port.
 
+## Remote access (Cloudflare Tunnel and Access)
+
+The console still binds `127.0.0.1` only. A Cloudflare Tunnel forwards one public hostname to it,
+and a Cloudflare Access app guards that hostname (allow list of emails, one-time PIN login).
+The console reads `.factory/console/remote.yaml` (example: `docs/remote.example.yaml`):
+
+```yaml
+hostname: console.example.com
+access:
+  teamDomain: yourteam.cloudflareaccess.com
+  aud: <Access application audience (aud) tag>
+approvedEmails:
+  - first.person@example.com
+```
+
+- A request for `hostname` is served only with a valid `Cf-Access-Jwt-Assertion` header: signed by
+  one of the team's Access keys (read from `https://<teamDomain>/cdn-cgi/access/certs` and cached for
+  an hour), with the configured `aud`, `iss` = `https://<teamDomain>`, not expired, and an `email`
+  in `approvedEmails`. Anything else on that hostname gets 403.
+- Loopback hosts (`127.0.0.1`, `localhost`, `[::1]`) work as before, with no token. Every other host
+  gets 403.
+- Without `remote.yaml`, or with an invalid one, remote access is off and the hostname gets 403.
+- A remote visitor sees their verified email at the bottom of the rail.
+
+**The approved email list lives in two places: the Cloudflare Access policy and
+`approvedEmails` in `remote.yaml`. Change both together.** Someone listed only in the Access policy
+gets past Cloudflare but the console answers 403; someone listed only in `remote.yaml` never gets
+past Cloudflare.
+
 ---
 
 # React + TypeScript + Vite

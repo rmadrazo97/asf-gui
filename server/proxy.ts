@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { homedir } from 'node:os'
 import { extname, join, normalize, resolve, sep } from 'node:path'
+import { JWT_HEADER, type RemoteAccess } from './remote.ts'
 
 export const HOST = '127.0.0.1'
 export const FACTORY_API = 'http://127.0.0.1:7461'
@@ -58,15 +59,31 @@ export interface ProxyOptions {
   log?: (line: string) => void
   /** HTTP client for the factory API; defaults to the global fetch (tests pass a stub). */
   fetch?: typeof fetch
+  /** Remote access through Cloudflare Access (from .factory/console/remote.yaml); null or absent keeps it off. */
+  remote?: RemoteAccess | null
 }
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]'])
 
-function hostOk(req: IncomingMessage): boolean {
+/** Who may use this request: a loopback request (no email), a verified remote person, or nobody. */
+export type Access = { ok: true; email: string | null } | { ok: false }
+
+const hostName = (host: string): string =>
+  (host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.split(':')[0]).toLowerCase()
+
+/**
+ * Guard against DNS rebinding. Loopback host names pass at once, as before. The configured remote
+ * hostname passes only with a valid Cloudflare Access token naming an approved email (a promise,
+ * as the token is checked against the team's signing keys). Every other host is refused.
+ */
+export function hostOk(req: IncomingMessage, remote: RemoteAccess | null | undefined): Access | Promise<Access> {
   const host = req.headers.host
-  if (!host) return false
-  const name = host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.split(':')[0]
-  return LOOPBACK_HOSTS.has(name.toLowerCase())
+  if (!host) return { ok: false }
+  const name = hostName(host)
+  if (LOOPBACK_HOSTS.has(name)) return { ok: true, email: null }
+  if (!remote?.isRemoteHost(name)) return { ok: false }
+  const raw = req.headers[JWT_HEADER]
+  return remote.verify(typeof raw === 'string' ? raw : undefined).then((email): Access => (email ? { ok: true, email } : { ok: false }))
 }
 
 function send(res: ServerResponse, status: number, body: string, type = 'application/json') {
@@ -171,10 +188,9 @@ export function createProxyServer(opts: ProxyOptions): Server {
     } catch { /* keep "/" */ }
     const done = (status: number) => log(`${method} ${pathname} ${status}`)
 
-    // Guard against DNS rebinding: only loopback host names may talk to this door.
-    if (!hostOk(req)) { send(res, 403, JSON.stringify({ error: 'forbidden' })); done(403); return }
+    const forbidden = () => { send(res, 403, JSON.stringify({ error: 'forbidden' })); done(403) }
 
-    const handle = async (): Promise<number> => {
+    const handle = async (access: { email: string | null }): Promise<number> => {
       if (pathname === '/v1' || pathname.startsWith('/v1/')) {
         if (method === 'POST' && ALLOWED_ACTIONS.has(pathname)) return forward(req, res, pathname, opts)
         if (method === 'GET' && EXPLAIN_PATH.test(pathname)) return forward(req, res, pathname, opts, 'GET')
@@ -182,17 +198,28 @@ export function createProxyServer(opts: ProxyOptions): Server {
         return 404
       }
       if (pathname === CONSOLE_INFO_PATH && (method === 'GET' || method === 'HEAD')) {
-        send(res, 200, JSON.stringify({ apiPort: opts.apiPort ?? Number(new URL(opts.upstream ?? FACTORY_API).port) }))
+        const apiPort = opts.apiPort ?? Number(new URL(opts.upstream ?? FACTORY_API).port)
+        // A remote request also learns the verified email it was let in with, for the rail footer.
+        send(res, 200, JSON.stringify(access.email ? { apiPort, email: access.email } : { apiPort }))
         return 200
       }
       if (method === 'GET' || method === 'HEAD') return serveStatic(res, pathname, opts.distDir)
       notFound(res)
       return 404
     }
-    handle().then(done, () => {
+    const run = (access: { email: string | null }) => handle(access).then(done, () => {
       if (!res.headersSent) send(res, 500, JSON.stringify({ error: 'internal error' }))
       else res.end()
       done(500)
     })
+
+    // Guard against DNS rebinding: only loopback host names, or the remote hostname with a valid Access token.
+    const access = hostOk(req, opts.remote)
+    if (access instanceof Promise) {
+      access.then(a => (a.ok ? run(a) : forbidden()), forbidden)
+      return
+    }
+    if (!access.ok) { forbidden(); return }
+    void run(access)
   })
 }

@@ -8,7 +8,7 @@ import { SAMPLE, type ConsoleData } from './data.ts'
 import {
   ago, duration, fetchExplain, fetchItem, fetchLive, heartValue, REFRESH_MS, requestCommand, toConsoleData, toHealth, toHeart, toItem, toNeed,
 } from './live.ts'
-import { fetchApiPort, repoName } from './live.ts'
+import { fetchApiPort, fetchConsoleInfo, repoName } from './live.ts'
 
 const NOW = Date.parse('2026-12-04T14:00:00Z')
 const minAgo = (m: number) => new Date(NOW - m * 60_000).toISOString()
@@ -259,6 +259,14 @@ describe('which factory', () => {
     expect(await fetchApiPort(async () => new Response('{"apiPort":"x"}', { status: 200 }))).toBeNull()
     expect(await fetchApiPort(async () => new Response('nope', { status: 404 }))).toBeNull()
     expect(await fetchApiPort(async () => { throw new TypeError('fetch failed') })).toBeNull()
+  })
+
+  it('reads the verified remote email from the proxy, or null on loopback', async () => {
+    expect(await fetchConsoleInfo(async () => new Response('{"apiPort":7461,"email":"alice@example.test"}', { status: 200 })))
+      .toEqual({ apiPort: 7461, email: 'alice@example.test' })
+    expect(await fetchConsoleInfo(async () => new Response('{"apiPort":7461}', { status: 200 }))).toEqual({ apiPort: 7461, email: null })
+    expect(await fetchConsoleInfo(async () => new Response('{"apiPort":7461,"email":5}', { status: 200 }))).toEqual({ apiPort: 7461, email: null })
+    expect(await fetchConsoleInfo(async () => new Response('nope', { status: 403 }))).toEqual({ apiPort: null, email: null })
   })
 })
 
