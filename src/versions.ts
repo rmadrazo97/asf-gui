@@ -85,7 +85,7 @@ export function factoryVersionOf(status: unknown, config: unknown): string | nul
   for (const src of [status, config]) {
     if (!src || typeof src !== 'object') continue
     const o = src as Record<string, unknown>
-    const v = str(o.factoryVersion) ?? str(o.version)
+    const v = str(o.factoryVersion)
     if (v) return v
   }
   return null

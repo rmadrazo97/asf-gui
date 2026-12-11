@@ -55,7 +55,9 @@ describe('version links', () => {
   it('reads the factory version from status or config, only when reported', () => {
     expect(factoryVersionOf({}, {})).toBeNull()
     expect(factoryVersionOf({ factoryVersion: '0.4.1' }, {})).toBe('0.4.1')
-    expect(factoryVersionOf({}, { version: '0.4.2' })).toBe('0.4.2')
+    expect(factoryVersionOf({}, { factoryVersion: '0.4.2' })).toBe('0.4.2')
+    // A generic `version` field (a schema version) is never taken as the factory's.
+    expect(factoryVersionOf({ version: '1' }, { version: '2' })).toBeNull()
   })
 })
 
@@ -64,8 +66,8 @@ describe('version links', () => {
 const status = { kind: 'status', health: {}, paused: false, pauseReason: null, dailyRuns: { used: 1, cap: 4 }, liveStep: null, items: [], autoMerge: null } as unknown as StatusResponse
 const config = {
   controlRepo: 'example/factory-control', owner: { login: 'example-owner' }, appliedCommit: null, lastFailedCommit: null, problems: [],
-  apps: [{ name: 'asf-gui' }], runner: { harnessVersion: '2.1.336', type: 'claude-code' }, lanes: {}, dailyRunCap: 4,
-  pack: { ref: SHA, git: GIT }, sandbox: null,
+  apps: [{ name: 'asf-gui' }], runner: { harnessVersion: '2.1.336', harnessType: 'claude-code' }, lanes: {}, dailyRunCap: 4,
+  pack: { ref: SHA, commit: SHA, contentHash: 'sha256:0', git: GIT }, sandbox: null,
 } as ConfigResponse
 const NOW = Date.parse('2026-12-04T14:00:00Z')
 const foot = (html: string) => /<div class="rail-foot"[^>]*>(.*?)<\/div>/.exec(html)?.[1] ?? ''
