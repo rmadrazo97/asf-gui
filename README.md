@@ -39,6 +39,46 @@ node server/main.ts --api-url http://127.0.0.1:7471 --token-file ~/.config/asf-b
 - The status strip shows which factory a console is connected to: the control repo
   (owner/name, from `/v1/config`) and the factory's API port.
 
+## Remote access (Cloudflare Tunnel and Access)
+
+The console still binds `127.0.0.1` only. A Cloudflare Tunnel forwards one public hostname to it,
+and a Cloudflare Access app guards that hostname (allow list of emails, one-time PIN login).
+The console reads `.factory/console/remote.yaml`. Copy the committed example,
+`.factory/console/remote.example.yaml`, and fill in your values:
+
+```yaml
+hostname: console.example.com
+access:
+  teamDomain: yourteam.cloudflareaccess.com
+  aud: <Access application audience (aud) tag>
+approvedEmails:
+  - first.person@example.com
+```
+
+- **The real `remote.yaml` stays on this machine and is never committed.** This repository is public
+  and the file names real people's emails and your Access aud tag, so `.gitignore` excludes it. Only
+  the example, with placeholder values, is committed.
+- The console reads `remote.yaml` once, at startup. After a change, restart the console.
+- `teamDomain` must be your Access team domain, ending in `.cloudflareaccess.com`.
+- A request for `hostname` is served only with a valid `Cf-Access-Jwt-Assertion` header: signed by
+  one of the team's Access keys (read from `https://<teamDomain>/cdn-cgi/access/certs` and cached for
+  an hour, read again at once when a token names an unknown key, at most once a minute), with the
+  configured `aud`, `iss` = `https://<teamDomain>`, not expired, and an `email` in `approvedEmails`.
+  `exp` and `nbf` allow 60 seconds of clock skew. Anything else on that hostname gets 403.
+- Loopback hosts (`127.0.0.1`, `localhost`, `[::1]`) work as before, with no token, unless the request
+  carries a Cloudflare header (`Cf-Connecting-Ip`, `Cf-Ray` or `Cf-Access-Jwt-Assertion`): then it came
+  through the tunnel and needs a valid token like the remote hostname, or gets 403 when remote access
+  is off. Every other host gets 403.
+- Without `remote.yaml`, or with an invalid one, remote access is off and the hostname gets 403. An
+  invalid file is reported as a warning at startup.
+- A remote visitor sees their verified email at the bottom of the rail.
+
+**The approved email list lives in two places: the Cloudflare Access policy and
+`approvedEmails` in `remote.yaml`. The two must match: change both together, then restart the
+console.** Someone listed only in the Access policy
+gets past Cloudflare but the console answers 403; someone listed only in `remote.yaml` never gets
+past Cloudflare.
+
 ---
 
 # React + TypeScript + Vite

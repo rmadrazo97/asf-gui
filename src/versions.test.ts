@@ -108,6 +108,19 @@ describe('rail footer', () => {
     expect(f).not.toContain('factory')
   })
 
+  it('shows the signed-in email for a remote request, and none on loopback', () => {
+    const d = toConsoleData({ status, config }, NOW)
+    const html = renderToStaticMarkup(createElement(Console, { view: 'overview', d, link: 'live', ageMs: 0, remoteEmail: 'alice@example.test' }))
+    // The email has its own labelled element, apart from the Versions footer.
+    const signedIn = /<div class="rail-signed-in" aria-label="Signed in as">(.*?)<\/div>/.exec(html)?.[1] ?? ''
+    expect(signedIn).toContain('>alice@example.test</span>')
+    expect(foot(html)).not.toContain('@')
+    expect(foot(html)).not.toBe('')
+    const local = renderToStaticMarkup(createElement(Console, { view: 'overview', d, link: 'live', ageMs: 0 }))
+    expect(local).not.toContain('@')
+    expect(local).not.toContain('signed-in')
+  })
+
   it('no longer shows the read-only door sentence; the strip has a read-only badge', () => {
     const out = renderToStaticMarkup(createElement(Console, { view: 'overview', d: SAMPLE, link: 'offline', ageMs: null }))
     expect(out).not.toContain('read-only door · accept stays in your terminal')

@@ -61,6 +61,9 @@ button { font: inherit; color: inherit; }
 .rail-foot { margin-top: auto; padding: 0 8px; display: grid; gap: 2px; min-width: 0; }
 .rail-foot .ver { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 11px; line-height: 1.5; color: var(--muted); text-decoration: none; }
 .rail-foot a.ver:hover { color: var(--fg); text-decoration: underline; }
+.rail-signed-in { margin-top: auto; padding: 0 8px 4px; min-width: 0; }
+.rail-signed-in .ver { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 11px; line-height: 1.5; color: var(--fg); }
+.rail-signed-in + .rail-foot { margin-top: 0; }
 
 .main { min-width: 0; display: flex; flex-direction: column; }
 .strip { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--panel); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-block: 10px; padding-left: max(24px, env(safe-area-inset-left, 0px)); padding-right: max(24px, env(safe-area-inset-right, 0px)); }
@@ -188,7 +191,7 @@ pre.file .k { color: var(--accent); }
 @media (max-width: 760px) {
   .shell { grid-template-columns: minmax(0, 1fr); }
   .rail { position: static; height: auto; flex-direction: row; align-items: center; gap: 8px; padding: 8px max(16px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px)); border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
-  .brand small, .rail-foot { display: none; }
+  .brand small, .rail-foot, .rail-signed-in { display: none; }
   .brand { padding: 0; }
   .nav { flex-direction: row; }
   .nav a { white-space: nowrap; padding: 6px 10px; }

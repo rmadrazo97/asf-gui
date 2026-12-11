@@ -1,0 +1,12 @@
+# Example for .factory/console/remote.yaml (remote access through Cloudflare Access).
+# Copy this file to .factory/console/remote.yaml and fill in your values there. That file is
+# git-ignored: it stays on this machine and is never committed (this repository is public).
+# Without it, remote access is off. The console reads it at startup: restart it after a change.
+# approvedEmails must also match the Cloudflare Access policy's allow list: change both together.
+hostname: console.example.com
+access:
+  teamDomain: yourteam.cloudflareaccess.com
+  aud: 0000000000000000000000000000000000000000000000000000000000000000
+approvedEmails:
+  - first.person@example.com
+  - second.person@example.com

@@ -6,7 +6,7 @@ import { Home } from './components/Inbox.tsx'
 import { Machines, type MachinesReads } from './components/Machines.tsx'
 import { Card, Status, StatusRow } from './components/Panel.tsx'
 import type { ConsoleData, Unavailable as Why } from './data.ts'
-import { ageText, createDigestCache, fetchApiPort, DIGEST_REFRESH_MS, emptyLiveState, REFRESH_MS, startLive, toLiveView, type LiveState, type LiveView } from './live.ts'
+import { ageText, createDigestCache, fetchConsoleInfo, DIGEST_REFRESH_MS, emptyLiveState, REFRESH_MS, startLive, toLiveView, type ConsoleInfo, type LiveState, type LiveView } from './live.ts'
 import { Metrics } from './MetricsView.tsx'
 import { RAIL, resolveView, type View, type ViewAlias } from './nav.ts'
 export type { View } from './nav.ts'
@@ -121,15 +121,15 @@ function useConsoleData(): LiveView {
   return toLiveView(live, now)
 }
 
-/** The factory API port this console's proxy talks to, read once from the proxy. */
-function useApiPort(): number | null {
-  const [port, setPort] = useState<number | null>(null)
+/** The factory API port this console's proxy talks to, and the signed-in remote email, read once from the proxy. */
+function useConsoleInfo(): ConsoleInfo {
+  const [info, setInfo] = useState<ConsoleInfo>({ apiPort: null, email: null })
   useEffect(() => {
     const ctl = new AbortController()
-    fetchApiPort(fetch, ctl.signal).then(p => { if (!ctl.signal.aborted) setPort(p) })
+    fetchConsoleInfo(fetch, ctl.signal).then(i => { if (!ctl.signal.aborted) setInfo(i) })
     return () => ctl.abort()
   }, [])
-  return port
+  return info
 }
 
 /**
@@ -169,17 +169,19 @@ import { LOADING, useScreenReads } from './useScreenReads.ts'
 export default function App() {
   const view = useHashView()
   const live = useConsoleData()
-  const apiPort = useApiPort()
+  const { apiPort, email } = useConsoleInfo()
   const [range, setRange] = useRangeDigests(rangeReadsOn(view, live.link))
   const screens = useScreenReads(view, live.link, live.d.items)
-  return <Console view={view} {...live} apiPort={apiPort} range={range} onRange={setRange} screens={screens} />
+  return <Console view={view} {...live} apiPort={apiPort} remoteEmail={email} range={range} onRange={setRange} screens={screens} />
 }
 
 const NO_SCREEN_READS = { machines: { slots: LOADING, toolchains: LOADING }, context: { suggestions: LOADING, explains: {} } }
 
 /** The whole console for one view and one live reading; pure so tests can render it. */
-export function Console({ view: asked, d, link, ageMs, apiPort = null, now, range, onRange, screens = NO_SCREEN_READS }: {
+export function Console({ view: asked, d, link, ageMs, apiPort = null, remoteEmail = null, now, range, onRange, screens = NO_SCREEN_READS }: {
   view: View | ViewAlias; apiPort?: number | null
+  /** Verified email of a remote (Cloudflare Access) visitor; null on loopback, where none is shown. */
+  remoteEmail?: string | null
   /** Fixed time for the Home inbox (tests); live otherwise. */
   now?: number
   /** Reads of the Machines and Context screens. */
@@ -210,6 +212,9 @@ export function Console({ view: asked, d, link, ageMs, apiPort = null, now, rang
             </a>
           ))}
         </nav>
+        {remoteEmail && <div className="rail-signed-in" aria-label="Signed in as">
+          <span className="ver" title={`Signed in through Cloudflare Access as ${remoteEmail}`}>{remoteEmail}</span>
+        </div>}
         {!!d.versions?.length && <div className="rail-foot" aria-label="Versions">
           {d.versions.map(v => v.href
             ? <a key={v.label} className="ver" href={v.href} target="_blank" rel="noopener noreferrer" title={v.title}>{v.text}</a>

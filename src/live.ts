@@ -404,17 +404,29 @@ export function createDigestCache(f: Fetch = fetch, clock: () => number = Date.n
 }
 export type DigestCache = ReturnType<typeof createDigestCache>
 
-/** Reads the factory API port this console's proxy talks to; null when unknown (e.g. Vite without the proxy). */
-export async function fetchApiPort(f: Fetch = fetch, signal?: AbortSignal): Promise<number | null> {
+/** What the proxy says about this console: the factory API port, and the verified email of a remote (Cloudflare Access) request. */
+export interface ConsoleInfo { apiPort: number | null; email: string | null }
+
+/** Reads GET /_console.json; both fields null when unknown (e.g. Vite without the proxy). Never throws. */
+export async function fetchConsoleInfo(f: Fetch = fetch, signal?: AbortSignal): Promise<ConsoleInfo> {
   try {
     const res = await f('/_console.json', { signal })
-    if (!res.ok) return null
+    if (!res.ok) return { apiPort: null, email: null }
     const body: unknown = await res.json()
-    const port = body && typeof body === 'object' ? (body as { apiPort?: unknown }).apiPort : null
-    return typeof port === 'number' && Number.isInteger(port) && port > 0 && port <= 65535 ? port : null
+    const o = body && typeof body === 'object' ? (body as { apiPort?: unknown; email?: unknown }) : {}
+    const port = o.apiPort
+    return {
+      apiPort: typeof port === 'number' && Number.isInteger(port) && port > 0 && port <= 65535 ? port : null,
+      email: typeof o.email === 'string' && o.email ? o.email : null,
+    }
   } catch {
-    return null
+    return { apiPort: null, email: null }
   }
+}
+
+/** Reads the factory API port this console's proxy talks to; null when unknown (e.g. Vite without the proxy). */
+export async function fetchApiPort(f: Fetch = fetch, signal?: AbortSignal): Promise<number | null> {
+  return (await fetchConsoleInfo(f, signal)).apiPort
 }
 
 /* ---------- one item, for the detail panel ---------- */
