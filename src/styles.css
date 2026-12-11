@@ -156,6 +156,10 @@ td .sub { color: var(--faint); font-size: 12px; }
 .cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font-family: var(--font-mono); font-size: 12.5px; }
 .btn { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 5px 10px; cursor: pointer; font-size: 12.5px; font-weight: 500; white-space: nowrap; }
 .btn:hover { border-color: var(--faint); }
+/* Label/value grids (the Agents cards). */
+.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 10px 0 0; font-size: 13px; }
+.kv dt { color: var(--faint); }
+.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .note { font-size: 12.5px; color: var(--muted); background: var(--sunk); border-radius: 6px; padding: 10px 12px; }
 
 .health { display: flex; flex-direction: column; }
@@ -197,6 +201,8 @@ pre.file .k { color: var(--accent); }
   .kpi:nth-last-child(-n+2) { border-bottom: 0; }
   .flow { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .cfg { grid-template-columns: minmax(0, 1fr); }
+  .kv { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .kv dd { margin-bottom: 6px; }
   .tree { border-right: 0; border-bottom: 1px solid var(--line); flex-direction: row; flex-wrap: wrap; }
   .tree .dir { width: 100%; }
   .hl { grid-template-columns: 100px auto; }

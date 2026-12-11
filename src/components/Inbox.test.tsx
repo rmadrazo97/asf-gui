@@ -215,6 +215,26 @@ describe('needs-you rows on Home', () => {
     expect(container.querySelector('.drawer, [role="dialog"]')).toBeNull()
   })
 
+  it('an open needs-you row stays the same row when live data reorders needs, and closes when it goes away', async () => {
+    const brief = NEEDS.find(n => n.kind === 'brief')!
+    const other = NEEDS.find(n => n.kind === 'question')!
+    const { container, rerender } = render(<Home d={dn} now={NOW} fetcher={never} />)
+    await act(async () => { fireEvent.click(container.querySelector('[data-need="brief"]')!) })
+    const shownCmd = () => container.querySelector('[data-panel] [data-row-command] code')?.textContent
+    expect(shownCmd()).toBe(brief.cmd)
+    // A refresh drops the first row and reverses the rest: the panel still shows the brief.
+    await act(async () => { rerender(<Home d={{ ...dn, needs: [...NEEDS].filter(n => n !== NEEDS[0]).reverse() }} now={NOW} fetcher={never} />) })
+    expect(container.querySelector('[data-panel]')?.getAttribute('data-panel')).toBe(brief.key)
+    expect(shownCmd()).toBe(brief.cmd)
+    expect([...container.querySelectorAll('[data-need-row][aria-current="true"]')].map(r => r.getAttribute('data-need'))).toEqual(['brief'])
+    // The brief is resolved: the panel closes instead of showing another row's command.
+    await act(async () => { rerender(<Home d={{ ...dn, needs: [other] }} now={NOW} fetcher={never} />) })
+    expect(container.querySelector('[data-panel]')).toBeNull()
+    // It stays closed when an equal row comes back later.
+    await act(async () => { rerender(<Home d={dn} now={NOW} fetcher={never} />) })
+    expect(container.querySelector('[data-panel]')).toBeNull()
+  })
+
   it('a needs-you read that failed shows on Home, with no badge', () => {
     const { container } = render(<Home d={{ ...dn, unavailable: { 'needs-you': 'failed' } }} now={NOW} fetcher={never} />)
     expect(container.querySelector('[data-read-unavailable="needs-you"]')?.textContent).toBe('Needs you unavailable: /v1/needs-you did not answer.')

@@ -1,7 +1,7 @@
 import { SearchIcon } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import type { ConsoleData, Item, Need } from '../data.ts'
-import { CHIPS, chipCounts, chipOf, DAY_GROUPS, dayGroup, matches, NEED_CHIP, needMatches, needSentence, orderNeeds, stateSentence, type Chip } from '../inbox.ts'
+import { CHIPS, chipCounts, chipOf, DAY_GROUPS, dayGroup, matches, NEED_CHIP, needIdentity, needMatches, needSentence, orderNeeds, stateSentence, type Chip } from '../inbox.ts'
 import { requestCommand } from '../live.ts'
 import { useItemDetail, type Fetch } from '../useItemDetail.ts'
 import { useNow } from '../useNow.ts'
@@ -26,8 +26,8 @@ function stateCounts(items: Item[]): string {
   return [`${items.length} ${items.length === 1 ? 'item' : 'items'}`, ...[...by].map(([st, n]) => `${st.replaceAll('_', ' ')} ${n}`)].join(' · ')
 }
 
-/** Which row is open: an item by key, or a needs-you row by its index in `d.needs`. */
-type Open = { type: 'item'; key: string } | { type: 'need'; i: number }
+/** Which row is open: an item by key, or a needs-you row by its identity (see `needIdentity`). */
+type Open = { type: 'item'; key: string } | { type: 'need'; id: string }
 
 /**
  * The console home: status chips, search, the needs-you rows under Waiting on you, every item by day,
@@ -50,7 +50,10 @@ export function Home({ d, now: fixedNow, fetcher }: { d: ConsoleData; now?: numb
   const shownNeeds = !chip || chip === NEED_CHIP ? foundNeeds : []
   const showNeedsState = !!needsWhy && (!chip || chip === NEED_CHIP)
 
-  const openNeed = opened?.type === 'need' && !needsWhy ? d.needs[opened.i] ?? null : null
+  const openNeed = opened?.type === 'need' && !needsWhy ? d.needs.find(n => needIdentity(n) === opened.id) ?? null : null
+  // The open needs-you row went away (resolved, or the read failed): close the panel, never show another row.
+  const needGone = opened?.type === 'need' && !openNeed
+  if (needGone) setOpened(null)
   const openItem = opened?.type === 'item' ? d.items.find(i => i.key === opened.key) ?? null : openNeed ? itemForNeed(openNeed, d.items) : null
   const { detail, explain } = useItemDetail(openItem?.key ?? null, fetcher)
 
@@ -89,10 +92,11 @@ export function Home({ d, now: fixedNow, fetcher }: { d: ConsoleData; now?: numb
               <div>
                 {shownNeeds.map(({ need, i }) => {
                   const item = d.items.find(x => x.key === need.key)
+                  const id = needIdentity(need)
                   return (
                     <ItemRow key={`need-${i}`} itemKey={need.key} title={need.text} sentence={needSentence(need)} app={need.app ?? item?.app}
-                      updatedAt={item?.updatedAt} now={now} fallbackTime={item?.updated} selected={opened?.type === 'need' && opened.i === i}
-                      onOpen={() => setOpened({ type: 'need', i })} need={{ id: `need-${i}`, kind: need.kind, sev: need.sev }} />
+                      updatedAt={item?.updatedAt} now={now} fallbackTime={item?.updated} selected={opened?.type === 'need' && opened.id === id}
+                      onOpen={() => setOpened({ type: 'need', id })} need={{ id: `need-${i}`, kind: need.kind, sev: need.sev }} />
                   )
                 })}
               </div>

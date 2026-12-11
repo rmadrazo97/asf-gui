@@ -82,6 +82,14 @@ export function dayGroup(updatedAt: string | null | undefined, now: number): Day
   return 'Older'
 }
 
+/**
+ * A needs-you row's stable identity: kind, key and exact command. Live refreshes reorder and drop rows,
+ * so an open row is never tracked by its position in the needs list.
+ */
+export function needIdentity(n: Need): string {
+  return JSON.stringify([n.kind, n.key, n.cmd])
+}
+
 /** Case-insensitive substring match on key, title, app and state sentence; an empty query matches all. */
 export function matches(item: Pick<Item, 'key' | 'title' | 'app' | 'state' | 'wait' | 'pr'> & { run?: Item['run'] }, query: string, paused = false): boolean {
   const q = query.trim().toLowerCase()
