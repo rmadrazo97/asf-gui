@@ -15,7 +15,7 @@ const status: StatusResponse = {
   kind: 'status',
   health: {
     postgres: { status: 'ok', detail: 'unix socket' }, vm: { status: 'ok' }, harnessPin: { status: 'ok' },
-    config: { status: 'ok' }, ciCheck: { status: 'ok' }, export: { status: 'off' }, localMode: { status: 'on' },
+    config: { status: 'ok' }, ciCheck: { status: 'ok' }, export: { on: false, backlog: 0, oldestAgeSeconds: null }, localMode: { status: 'on' },
     extraUsageOffConfirmedAt: null,
   },
   paused: false, pauseReason: null, dailyRuns: { used: 3, cap: 12 }, liveStep: null,

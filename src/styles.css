@@ -228,3 +228,28 @@ pre.file .k { color: var(--accent); }
   .inbox-panel { position: static; max-height: none; }
 }
 .inbox-panel > header h2 { font-size: 16px; line-height: 1.35; }
+
+/* ---------- metrics (tokens only: no color literals in this section) ---------- */
+.metrics { display: flex; flex-direction: column; gap: 20px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); overflow: hidden; }
+.seg button { border: 0; border-right: 1px solid var(--line); background: none; padding: 5px 12px; cursor: pointer; font-size: 12.5px; color: var(--muted); }
+.seg button:last-child { border-right: 0; }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.mkpis { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.mkpis .mtile { border-bottom: 1px solid var(--line); }
+.mbar { display: block; height: 6px; border-radius: 99px; background: var(--sunk); overflow: hidden; margin-top: 4px; }
+.mbar > span { display: block; height: 100%; border-radius: 99px; background: var(--ok); }
+.mbar.warn > span { background: var(--warn); }
+.mbar.bad > span { background: var(--bad); }
+.mlines { display: flex; flex-wrap: wrap; gap: 2px 8px; color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+.mcharts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; padding: 16px; }
+.mchart { display: grid; gap: 6px; min-width: 0; }
+.mchart-h { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); }
+.mchart-h .num { color: var(--fg); font-weight: 600; }
+.mchart svg { width: 100%; height: 72px; background: var(--sunk); border-radius: 6px; }
+.maxis { display: flex; font-size: 10.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+/* One column per week, under its bar; labels may spill into a blank neighbour, the first and last stay inside. */
+.maxis > span { flex: 1 1 0; min-width: 0; text-align: center; white-space: nowrap; }
+.maxis > span:first-child { text-align: left; }
+.maxis > span:last-child { text-align: right; }
+.mcaption { padding: 0 16px 14px; font-size: 12px; color: var(--faint); overflow-wrap: anywhere; }

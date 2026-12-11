@@ -44,6 +44,10 @@ Each console talks to one factory. Settings, flag over env var over default:
 - The status strip shows the factory's control repo (`controlRepo` from `/v1/config`) and API port,
   so two consoles can't be confused. The proxy serves the port at GET `/_console.json`.
 
+## Factory API shapes: never guess
+
+The factory's `/v1` answers are defined in `@asf/api`, which is in another repo. Their JSON Schemas are vendored in `docs/api/v1-schemas.json`, and `docs/api/README.md` lists the shapes that are easy to get wrong. Read a field only if it is there. Test fixtures must use these real shapes, never invented ones. A field the factory does not send shows as "unavailable"; it is never filled with sample data.
+
 ## Layout
 
 - `src/App.tsx`: shell (rail, status strip), the six views, the item drawer; hash routing

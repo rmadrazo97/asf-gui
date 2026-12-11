@@ -27,6 +27,26 @@ export type Tone = 'ok' | 'warn' | 'bad' | 'acc' | 'mute';
 export interface HealthLine { name: string; tone: Tone; value: string; detail: string }
 export interface Module { id: string; what: string; on: boolean; switch: string }
 
+/** One Metrics tile; `value` is "unavailable" when its source is missing, and the note names the source. */
+export interface Tile {
+  label: string; value: string; note: string;
+  /** Small "state n" lines (open items by state). */
+  lines?: [string, number][];
+  /** Fill ratio 0..1 and its tone (runs today vs cap). */
+  bar?: { ratio: number; tone: Tone };
+}
+/** One recent run on the Observability card: only whitelisted, sanitised fields. */
+export interface TraceRun { key: string; title: string; state: string; traceUrl: string | null; traceId: string | null }
+export interface Observability {
+  /** status.health.export: on/off (null when not reported), queued backlog and the oldest queued age in seconds. */
+  on: boolean | null; backlog: number | null; oldestAgeSeconds: number | null;
+  /** OTLP host as a URL origin only, or null when not reported. */
+  host: string | null;
+  runs: TraceRun[];
+}
+/** What the Metrics view needs from status and needs-you; digest tiles and charts come from the range reads. */
+export interface MetricsData { tiles: Tile[]; obs: Observability }
+
 const s = (name: string, mark: StepMark, took = '', note = ''): Step => ({ name, mark, took, note });
 
 export const APP = 'asf-gui';
@@ -178,6 +198,8 @@ export interface ConsoleData {
   needsNote?: string;
   /** Live actions whose panels have no data: still loading, or the last read failed. */
   unavailable?: Unavailable;
+  /** Tiles and Observability card of the Metrics view. */
+  metrics?: MetricsData;
 }
 
 export type Unavailable = Partial<Record<'needs-you' | 'digest' | 'config', 'loading' | 'failed'>>;
@@ -187,4 +209,14 @@ export const SAMPLE: ConsoleData = {
   controlRepo: `${OWNER}/${APP}`,
   items: ITEMS, needs: NEEDS, runs: RUNS, agents: AGENTS, events: EVENTS,
   heart: HEART, health: HEALTH, files: FILES, modules: MODULES,
+  metrics: {
+    tiles: [
+      { label: 'Active agents', value: 'unavailable', note: 'the factory API does not provide it' },
+      { label: 'Live steps · slot use', value: '1/1', note: 'one live step at a time (local mode)' },
+      { label: 'Sessions', value: '1', note: 'open session PRs' },
+      { label: 'Open items by state', value: '7', note: 'not merged or cancelled', lines: [['triaged', 1], ['queued', 1], ['running', 2], ['in_review', 2], ['failed', 1]] },
+      { label: 'Runs today vs cap', value: '4/10', note: 'daily run cap', bar: { ratio: 0.4, tone: 'ok' } },
+    ],
+    obs: { on: false, backlog: 0, oldestAgeSeconds: null, host: null, runs: [] },
+  },
 };
