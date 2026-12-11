@@ -2,10 +2,11 @@ import { createElement, type ComponentType } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { ConfigResponse, DigestResponse, NeedsYouResponse, StatusResponse } from './api.ts'
-import { Config, Drawer, Health, Needs, Overview, Runs, Work } from './App.tsx'
+import { Agents, Runs } from './AgentsRunsViews.tsx'
+import { Config, Drawer, Health, Needs, Work } from './App.tsx'
 import { SAMPLE, type ConsoleData } from './data.ts'
 import {
-  ago, duration, fetchLive, heartValue, REFRESH_MS, requestCommand, toConsoleData, toHealth, toHeart, toItem, toNeed,
+  ago, duration, fetchExplain, fetchItem, fetchLive, heartValue, REFRESH_MS, requestCommand, toConsoleData, toHealth, toHeart, toItem, toNeed,
 } from './live.ts'
 import { fetchApiPort, repoName } from './live.ts'
 
@@ -21,9 +22,9 @@ const status: StatusResponse = {
     vm: { status: 'fail', detail: 'poc-vm stopped' },
     harnessPin: { status: 'ok' },
     config: { status: 'warn', detail: 'last apply failed' },
-    ciCheck: { status: 'ok' },
+    ciCheck: [{ status: 'ok', app: 'asf-gui', failures: [] }],
     export: { on: false, backlog: 0, oldestAgeSeconds: null },
-    localMode: { status: 'on' },
+    localMode: { mode: 'local', route: 'seat', protectionsOff: ['microvm', 'egress-proxy', 'login-separation'] },
     extraUsageOffConfirmedAt: '2026-12-01T09:00:00Z',
   },
   paused: false,
@@ -45,7 +46,7 @@ const status: StatusResponse = {
       wouldAutoMerge: null, autoMergeBlockers: null,
     },
   ],
-  autoMerge: { enabled: false },
+  autoMerge: { mode: 'agent-reviewed', apps: [{ app: 'asf-gui', reviews: 'required' }] },
 }
 
 const needs: NeedsYouResponse = {
@@ -79,11 +80,11 @@ const config: ConfigResponse = {
   lastFailedCommit: null,
   problems: [],
   apps: [{ name: 'asf-gui', repo: '.' }, { name: 'other-app' }],
-  runner: { harnessVersion: '2.1.336', type: 'claude-code' },
-  lanes: { development: { maxOpenPRs: 2 } },
+  runner: { harnessType: 'claude-code', harnessVersion: '2.1.336', modelTier: 'tier/coding-mid', modelId: 'claude-opus-5-5', maxTurns: 200, timeoutMinutes: 180 },
+  lanes: { development: { maxOpenPRs: 2 }, attended: null },
   dailyRunCap: 12,
   pack: { ref: 'v0.8.0' },
-  sandbox: { isolation: 'poc-vm' },
+  sandbox: null,
 }
 
 const live = (): ConsoleData => toConsoleData({ status, needs, digest, config }, NOW)
@@ -92,8 +93,9 @@ const html = <P extends object>(c: ComponentType<P>, props: P) => renderToStatic
 describe('response mapping', () => {
   it('maps owner, app, pack, harness and daily runs from config and status', () => {
     expect(live()).toMatchObject({
-      owner: 'example-owner', app: 'asf-gui', pack: 'v0.8.0', harness: '2.1.336', dailyRuns: '3/12', applied: '4c1e9a07b2d3',
+      owner: 'example-owner', app: 'asf-gui', pack: 'v0.8.0', harness: '2.1.336', dailyRuns: '3/12', applied: '4c1e9a07b2d3', paused: false,
     })
+    expect(toConsoleData({ status: { ...status, paused: true }, needs, digest, config }, NOW).paused).toBe(true)
   })
 
   it('builds the request command from config.apps[0].name, never "--app undefined"', () => {
@@ -108,7 +110,7 @@ describe('response mapping', () => {
   it('renders one health line per status.health component with its status', () => {
     const d = live()
     expect(d.health.map(h => [h.name, h.value])).toEqual([
-      ['postgres', 'ok'], ['vm', 'fail'], ['harnessPin', 'ok'], ['config', 'warn'], ['ciCheck', 'ok'], ['export', 'off'], ['localMode', 'on'],
+      ['postgres', 'ok'], ['vm', 'fail'], ['harnessPin', 'ok'], ['config', 'warn'], ['ciCheck', 'ok'], ['export', 'off'], ['localMode', 'local'],
     ])
     expect(d.health[0]).toEqual({ name: 'postgres', tone: 'ok', value: 'ok', detail: 'unix socket' })
     expect(d.health[1]).toMatchObject({ tone: 'bad', detail: 'poc-vm stopped' })
@@ -128,6 +130,7 @@ describe('response mapping', () => {
       ['origin', 'request'], ['model route', 'tier/coding-mid'], ['isolation', 'poc-vm'], ['egress', 'open'],
       ['containment', 'local'], ['spend', '$1.23'], ['reported', '$0.90'], ['would auto-merge', 'no'], ['auto-merge blockers', 'full-review'],
     ])
+    expect(i).toMatchObject({ app: 'asf-gui', updatedAt: minAgo(2) })
     const failed = toItem(status.items[1], NOW)
     expect(failed).toMatchObject({ title: '(no title)', state: 'failed', reason: 'checks', pr: null, tier: null, updated: '5 h ago', facts: [] })
 
@@ -168,14 +171,13 @@ describe('response mapping', () => {
     expect(drawer).toMatch(/Route<\/dt><dd class="mono">unavailable/)
     expect(drawer).toMatch(/Agent<\/dt><dd class="mono">unavailable/)
     expect(drawer).toContain('Steps unavailable')
-    expect(html(Runs, { d })).toContain('Run list unavailable')
-    expect(html(Runs, { d })).toContain('Agents unavailable')
-    expect(html(Overview, { d })).toContain('Event feed unavailable')
+    // Without /v1/config the Agents screen says unavailable, never "no agents".
+    expect(html(Agents, { d: toConsoleData({ status, needs, digest, config: null }, NOW) })).toContain('Agents unavailable')
     expect(html(Config, { d })).toContain('Config file text unavailable')
     expect(html(Config, { d })).toContain('Modules unavailable')
 
     // None of the sample data leaks into a live render.
-    const all = [Overview, Runs, Config, Needs, Health].map(c => html(c, { d })).join('') + html(Work, { d, open: () => {} }) + drawer
+    const all = [Runs, Agents, Config, Needs, Health].map(c => html(c, { d })).join('') + html(Work, { d, open: () => {} }) + drawer
     for (const a of SAMPLE.agents ?? []) expect(all).not.toContain(a.name)
     for (const r of SAMPLE.runs ?? []) expect(all).not.toContain(r.id)
     for (const m of SAMPLE.modules ?? []) expect(all).not.toContain(m.what)
@@ -185,6 +187,7 @@ describe('response mapping', () => {
 
   it('still renders sample data when offline', () => {
     expect(html(Runs, { d: SAMPLE })).not.toContain('unavailable')
+    expect(html(Agents, { d: SAMPLE })).not.toContain('unavailable')
     expect(html(Work, { d: SAMPLE, open: () => {} })).toContain(`factory request --app ${SAMPLE.app}`)
   })
 
@@ -256,5 +259,45 @@ describe('which factory', () => {
     expect(await fetchApiPort(async () => new Response('{"apiPort":"x"}', { status: 200 }))).toBeNull()
     expect(await fetchApiPort(async () => new Response('nope', { status: 404 }))).toBeNull()
     expect(await fetchApiPort(async () => { throw new TypeError('fetch failed') })).toBeNull()
+  })
+})
+
+describe('one item for the detail panel', () => {
+  it('fetchItem POSTs /v1/status with the key and expects kind item', async () => {
+    const calls: [string, RequestInit | undefined][] = []
+    const f = async (url: string, init?: RequestInit) => {
+      calls.push([url, init])
+      return new Response(JSON.stringify({ kind: 'item', item: { key: 'GH-92' }, run: null }), { status: 200 })
+    }
+    expect(await fetchItem('GH-92', f)).toMatchObject({ kind: 'item', item: { key: 'GH-92' } })
+    expect(calls).toHaveLength(1)
+    expect(calls[0][0]).toBe('/v1/status')
+    expect(calls[0][1]?.method).toBe('POST')
+    expect(calls[0][1]?.body).toBe('{"key":"GH-92"}')
+    expect(await fetchItem('GH-92', async () => new Response('{"kind":"status"}', { status: 200 }))).toBeNull()
+    expect(await fetchItem('GH-92', async () => new Response('{}', { status: 502 }))).toBeNull()
+    expect(await fetchItem('GH-92', async () => { throw new TypeError('fetch failed') })).toBeNull()
+  })
+
+  it('never sends a key that is not an item key', async () => {
+    const calls: string[] = []
+    const f = async (url: string) => { calls.push(url); return new Response('{}', { status: 200 }) }
+    for (const k of ['gh-92', 'GH-92/../x', 'GH-', '../GH-1', 'GH-1 ', '']) {
+      expect(await fetchItem(k, f)).toBeNull()
+      expect(await fetchExplain(k, f)).toEqual({ state: 'unavailable' })
+    }
+    expect(calls).toEqual([])
+  })
+
+  it('fetchExplain maps 200 to the view, 404 to none and anything else to unavailable', async () => {
+    const seen: [string, string | undefined][] = []
+    const reply = (status: number, body = '{}') => async (url: string, init?: RequestInit) => { seen.push([url, init?.method]); return new Response(body, { status }) }
+    const doc = { key: 'GH-92', doc: { version: 1, title: 'T', root: { id: 'r', label: 'R' } } }
+    expect(await fetchExplain('GH-92', reply(200, JSON.stringify(doc)))).toEqual({ state: 'ok', view: doc })
+    expect(await fetchExplain('GH-92', reply(404))).toEqual({ state: 'none' })
+    expect(await fetchExplain('GH-92', reply(500))).toEqual({ state: 'unavailable' })
+    expect(await fetchExplain('GH-92', reply(200, 'not json'))).toEqual({ state: 'unavailable' })
+    expect(await fetchExplain('GH-92', async () => { throw new TypeError('fetch failed') })).toEqual({ state: 'unavailable' })
+    expect(seen.every(([u, m]) => u === '/v1/items/GH-92/explain.json' && m === 'GET')).toBe(true)
   })
 })

@@ -1,5 +1,6 @@
 // A small local, read-only door to the factory API. It serves the built console and forwards
-// exactly four read-only actions to the factory, adding the bearer token itself. The token is
+// only read-only routes to the factory: four actions with POST (status also answers one item for a
+// {"key"} body) and one item's explain.json with GET, adding the bearer token itself. The token is
 // read once at startup and never reaches the browser, a response or a log line.
 import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
@@ -9,11 +10,14 @@ import { extname, join, normalize, resolve, sep } from 'node:path'
 export const HOST = '127.0.0.1'
 export const FACTORY_API = 'http://127.0.0.1:7461'
 
-/** The only routes forwarded, and only with POST. Every other path or method gets 404. */
 /** Read-only facts about this console (which factory API port it talks to), for the status strip. */
 export const CONSOLE_INFO_PATH = '/_console.json'
 
+/** The only actions forwarded with POST. With EXPLAIN_PATH they are the whole allowlist: every other path or method gets 404. */
 export const ALLOWED_ACTIONS: ReadonlySet<string> = new Set(['/v1/status', '/v1/needs-you', '/v1/config', '/v1/digest'])
+
+/** One item's design diagram, forwarded with GET only. The key is the tracker's (GH-92); nothing else matches. */
+export const EXPLAIN_PATH = /^\/v1\/items\/[A-Z][A-Z0-9]*-[0-9]+\/explain\.json$/
 
 const MAX_BODY = 64 * 1024
 /** How long the factory may take per action before the proxy answers 502. Digest is slow on a busy factory. */
@@ -88,27 +92,38 @@ export function redact(text: string, token: string | null): string {
   return token ? text.split(token).join('[redacted]') : text
 }
 
-async function forward(req: IncomingMessage, res: ServerResponse, path: string, opts: ProxyOptions): Promise<number> {
+async function forward(req: IncomingMessage, res: ServerResponse, path: string, opts: ProxyOptions, method: 'POST' | 'GET' = 'POST'): Promise<number> {
   const { token } = opts
   if (!token) {
     send(res, 503, JSON.stringify({ error: 'no factory API token on this machine' }))
     return 503
   }
-  const body = await readBody(req)
-  if (body === null) {
-    send(res, 413, JSON.stringify({ error: 'request too large' }))
-    return 413
+  let body: Buffer | null = null
+  if (method === 'POST') {
+    body = await readBody(req)
+    if (body === null) {
+      send(res, 413, JSON.stringify({ error: 'request too large' }))
+      return 413
+    }
   }
   let upstream: Response
   try {
     // Only content-type and our own Authorization go upstream; no browser header is passed on.
-    upstream = await (opts.fetch ?? fetch)(`${opts.upstream ?? FACTORY_API}${path}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${token}` },
-      body: body.length ? body : '{}',
-      signal: AbortSignal.timeout(upstreamTimeoutMs(path)),
-      redirect: 'error',
-    })
+    // A GET carries no body and no content-type.
+    upstream = await (opts.fetch ?? fetch)(`${opts.upstream ?? FACTORY_API}${path}`, method === 'POST'
+      ? {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${token}` },
+        body: body?.length ? body : '{}',
+        signal: AbortSignal.timeout(upstreamTimeoutMs(path)),
+        redirect: 'error',
+      }
+      : {
+        method: 'GET',
+        headers: { accept: 'application/json', authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(upstreamTimeoutMs(path)),
+        redirect: 'error',
+      })
   } catch {
     send(res, 502, JSON.stringify({ error: 'factory unreachable' }))
     return 502
@@ -162,6 +177,7 @@ export function createProxyServer(opts: ProxyOptions): Server {
     const handle = async (): Promise<number> => {
       if (pathname === '/v1' || pathname.startsWith('/v1/')) {
         if (method === 'POST' && ALLOWED_ACTIONS.has(pathname)) return forward(req, res, pathname, opts)
+        if (method === 'GET' && EXPLAIN_PATH.test(pathname)) return forward(req, res, pathname, opts, 'GET')
         notFound(res)
         return 404
       }

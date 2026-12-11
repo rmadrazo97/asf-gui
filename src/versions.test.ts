@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { ConfigResponse, StatusResponse } from './api.ts'
 import { Console } from './App.tsx'
 import { SAMPLE } from './data.ts'
+import { LIVE_CONFIG } from './fixtures/v1-live.ts'
 import { toConsoleData } from './live.ts'
 import { factoryItem, factoryVersionOf, githubRepo, harnessItem, packItem, versionItems } from './versions.ts'
 
@@ -64,11 +65,12 @@ describe('version links', () => {
 /* ---------- rail footer ---------- */
 
 const status = { kind: 'status', health: {}, paused: false, pauseReason: null, dailyRuns: { used: 1, cap: 4 }, liveStep: null, items: [], autoMerge: null } as unknown as StatusResponse
-const config = {
-  controlRepo: 'example/factory-control', owner: { login: 'example-owner' }, appliedCommit: null, lastFailedCommit: null, problems: [],
-  apps: [{ name: 'asf-gui' }], runner: { harnessVersion: '2.1.336', type: 'claude-code' }, lanes: {}, dailyRunCap: 4,
-  pack: { ref: SHA, commit: SHA, contentHash: 'sha256:0', git: GIT }, sandbox: null,
-} as ConfigResponse
+/** The live /v1/config capture, with the core pack's git URL the factory will serve after GH-107. */
+const config: ConfigResponse = {
+  ...LIVE_CONFIG,
+  runner: { ...LIVE_CONFIG.runner, harnessType: 'claude-code', harnessVersion: '2.1.336' },
+  pack: { ref: SHA, commit: SHA, contentHash: 'sha256:0', git: GIT },
+}
 const NOW = Date.parse('2026-12-04T14:00:00Z')
 const foot = (html: string) => /<div class="rail-foot"[^>]*>(.*?)<\/div>/.exec(html)?.[1] ?? ''
 const render = (s: StatusResponse, c: ConfigResponse) =>
@@ -94,7 +96,7 @@ describe('rail footer', () => {
 
   it('gives a non-claude-code harness its version but no link', () => {
     expect(harnessItem('1.2.3', 'other-harness')).toEqual({ label: 'harness', text: '1.2.3', title: 'harness other-harness 1.2.3' })
-    const f = foot(render(status, { ...config, runner: { harnessVersion: '1.2.3', type: 'other-harness' } }))
+    const f = foot(render(status, { ...config, runner: { ...LIVE_CONFIG.runner, harnessVersion: '1.2.3', harnessType: 'other-harness' } }))
     expect(f).toContain('<span class="ver" title="harness other-harness 1.2.3">1.2.3</span>')
     expect(f).not.toContain('claude-code')
   })

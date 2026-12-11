@@ -1,0 +1,129 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { ItemStatusResponse } from '../api.ts'
+import { GH100, GH101, GH103, GH98 } from '../fixtures.ts'
+import { toItem } from '../live.ts'
+import { ItemDetailPanel } from './ItemDetailPanel.tsx'
+
+afterEach(cleanup)
+const NOW = Date.parse('2026-12-11T19:00:00Z')
+
+const panel = (data: ItemStatusResponse, onClose = () => {}) =>
+  render(<ItemDetailPanel item={toItem(data.item as Parameters<typeof toItem>[0], NOW)} detail={{ state: 'ok', data }} explain={{ state: 'none' }} paused={false} now={NOW} onClose={onClose} />)
+const codes = (c: HTMLElement) => [...c.querySelectorAll('code')].map(x => x.textContent)
+
+// No live run is parked on `answer`: GH-98's run with questions in QuestionViewSchema's shape (n, text, recommended).
+const PARKED: ItemStatusResponse = {
+  ...GH98,
+  run: { ...GH98.run, state: 'waiting', waitKind: 'answer', questions: [
+    { n: 1, text: 'Which port should the console use?', recommended: "7461, the service's default" },
+    { n: 2, text: 'Keep #overview as an alias?', recommended: 'Yes' },
+  ] },
+  item: { ...GH98.item, runState: 'waiting', waitKind: 'answer' },
+}
+
+describe('ItemDetailPanel', () => {
+  it('GH-100: title, description, collapsed details, diagram state and a timeline from the real events', () => {
+    const { container } = panel(GH100)
+    expect(container.querySelector('h2')?.textContent).toBe(GH100.brief.title)
+    expect(container.querySelector('[data-description]')?.textContent).toBe(GH100.brief.intent)
+    expect(container.querySelector('[data-description]')?.className).toContain('line-clamp-2')
+    expect(container.querySelector('[data-details-toggle]')?.getAttribute('aria-expanded')).toBe('false')
+    expect(container.querySelectorAll('[data-field]')).toHaveLength(0)
+    fireEvent.click(container.querySelector('[data-details-toggle]')!)
+    const fields = [...container.querySelectorAll('[data-field]')].map(f => f.getAttribute('data-field'))
+    expect(fields).toEqual(['Key', 'App', 'Status', 'Review tier', 'Pull request', 'Reason', 'Updated'])
+    expect(container.querySelector('[data-field="Review tier"]')?.textContent).toContain('full-review')
+    expect(container.querySelector('[data-diagram-empty]')?.textContent).toBe('No design diagram yet')
+    const phases = [...container.querySelectorAll('[data-phase]')].map(p => [p.getAttribute('data-phase'), p.getAttribute('data-mark'), p.textContent])
+    expect(phases).toEqual([
+      ['Triage', 'done', 'Triage1 min'], ['Plan', 'notrun', 'Plannot run'], ['Build', 'done', 'Build2 min'], ['Review', 'done', 'Review2 min'],
+    ])
+    expect(container.textContent).toContain('In review: PR #25')
+    expect(container.textContent).toContain('No open questions')
+    expect(codes(container)).toEqual([])
+    expect(container.querySelector('dl')).toBeNull()
+  })
+
+  it('GH-101 triaged: waiting on your accept, the brief question with its suggestion, and the accept command', () => {
+    const { container } = panel(GH101)
+    expect(container.textContent).toContain('A brief is waiting for your accept')
+    const q = container.querySelector('[data-brief-question="1"]')!
+    expect(q.textContent).toContain("Should this wait until GH-92 is merged, or can it be built on GH-92's branch?")
+    expect(q.textContent).not.toContain('[')
+    expect(q.querySelector('[data-suggested]')?.textContent).toContain('Wait for GH-92 to merge, then build on main')
+    expect(screen.getByRole('region', { name: 'Questions in the brief' })).toBeTruthy()
+    expect(codes(container)).toEqual(['factory accept GH-101'])
+  })
+
+  it('GH-103 triaged with no questions: accept command and "No open questions"', () => {
+    const { container } = panel(GH103)
+    expect(codes(container)).toEqual(['factory accept GH-103'])
+    expect(container.textContent).toContain('No open questions')
+  })
+
+  it('a run waiting on accept keeps the accept command', () => {
+    const { container } = panel({ ...GH98, run: { ...GH98.run, state: 'waiting', waitKind: 'accept' } })
+    expect(codes(container)).toEqual(['factory accept GH-98'])
+  })
+
+  it('a run parked on answer: one combined command, each recommended answer and its part, no text in commands', () => {
+    const { container } = panel(PARKED)
+    expect(container.textContent).toContain('A question needs your answer')
+    expect(codes(container)).toEqual([
+      'factory answer GH-98 1 --recommended 2 --recommended',
+      '1 --recommended', 'factory answer GH-98 1 "<your answer>"',
+      '2 --recommended', 'factory answer GH-98 2 "<your answer>"',
+    ])
+    expect(container.querySelector('[data-question="1"] [data-recommended-answer]')?.textContent).toContain("7461, the service's default")
+    expect(container.querySelector('[data-question="1"] [data-custom]')?.textContent).toContain('All questions go in one command')
+    expect(screen.getAllByRole('button', { name: /^Copy/ })).toHaveLength(1)
+    // The accepted brief's question is not open.
+    expect(container.querySelector('[data-brief-question]')).toBeNull()
+  })
+
+  it('a running item with an accepted brief shows no open questions', () => {
+    const { container } = panel(GH98)
+    expect(container.textContent).toContain('No open questions')
+    expect(codes(container)).toEqual([])
+  })
+
+  it('per-item status unreadable: keeps the row data and says unavailable', () => {
+    const item = toItem(GH100.item, NOW)
+    const { container } = render(<ItemDetailPanel item={item} detail={{ state: 'unavailable' }} explain={{ state: 'unavailable' }} paused={false} now={NOW} onClose={() => {}} />)
+    expect(container.querySelector('h2')?.textContent).toBe(GH100.item.title)
+    expect(container.querySelector('[data-description]')?.textContent).toBe('Description unavailable')
+    expect(container.querySelector('[data-timeline-unavailable]')?.textContent).toBe('Timeline unavailable')
+    expect(container.querySelector('[data-questions-unavailable]')?.textContent).toBe('Questions unavailable')
+    expect(container.querySelector('[data-diagram-empty]')?.textContent).toBe('Design diagram unavailable')
+  })
+
+  it('an empty event log: timeline unavailable', () => {
+    const { container } = panel({ ...GH101, events: [] })
+    expect(container.querySelector('[data-timeline-unavailable]')?.textContent).toBe('Timeline unavailable')
+  })
+
+  it('closes with the close button, and with Escape only when focus is in the panel or on the body', async () => {
+    const onClose = vi.fn()
+    const input = document.body.appendChild(document.createElement('input'))
+    const textarea = document.body.appendChild(document.createElement('textarea'))
+    try {
+      const { container } = panel(GH100, onClose)
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+      expect(onClose).toHaveBeenCalledTimes(1)
+      // Opening focuses the panel.
+      expect(container.querySelector('[data-panel]')!.contains(document.activeElement)).toBe(true)
+      await act(async () => { fireEvent.keyDown(document.activeElement!, { key: 'Escape' }) })
+      expect(onClose).toHaveBeenCalledTimes(2)
+      for (const el of [input, textarea]) {
+        el.focus()
+        await act(async () => { fireEvent.keyDown(el, { key: 'Escape' }) })
+      }
+      expect(onClose).toHaveBeenCalledTimes(2)
+      textarea.blur()
+      await act(async () => { fireEvent.keyDown(document.body, { key: 'Escape' }) })
+      expect(onClose).toHaveBeenCalledTimes(3)
+    } finally { input.remove(); textarea.remove() }
+  })
+})
