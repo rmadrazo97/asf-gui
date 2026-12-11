@@ -1,6 +1,6 @@
 // Pure mapping for the Metrics view: KPI tiles, weekly digest series, the Observability card,
 // ISO weeks and URL sanitising. Only whitelisted fields are read; nothing renders a response generically.
-import type { DigestResponse, FailedRunRow, HealthCheck, NeedsYouResponse, StatusItem, StatusResponse } from './api.ts'
+import type { DigestResponse, FailedRunRow, HealthCheck, HeartbeatRow, NeedsYouResponse, StatusItem, StatusResponse } from './api.ts'
 import type { MetricsData, Observability, Tile, TraceRun } from './data.ts'
 
 const NA = 'unavailable'
@@ -35,39 +35,44 @@ export const rangeWeeks = (days: RangeDays, now: number): string[] => weeksEndin
 
 /* ---------- digest series: the one place that names digest fields ---------- */
 
-export type SeriesId = 'runs' | 'merged' | 'failed' | 'agentHours' | 'spend'
+export type SeriesId = 'merged' | 'leadTime' | 'mergeRate' | 'cost' | 'refusals'
+export type SeriesUnit = 'count' | 'hours' | 'ratio' | 'usd'
 export interface SeriesSpec {
   id: SeriesId
   label: string
-  unit: 'count' | 'hours' | 'usd'
-  /** A numeric field of `digest.counts`, or a heartbeat row picked by unit (and metric name, when listed). */
-  from: { counts: string } | { heartbeat: { unit: 'hours' | 'usd'; metrics?: readonly string[] } }
+  unit: SeriesUnit
+  /** A heartbeat row picked by its fixed number `n`, or the sum of `refusals[].count`. */
+  from: { heartbeat: number } | { refusals: true }
   /** Shown only when at least one week reports a number. */
   optional?: boolean
 }
 
 /**
- * Field names assumed from @asf/api (DigestResponse types them as unknown). If the factory uses other
- * names, change only this table: a wrong name shows "not reported", never wrong numbers.
+ * The digest fields the Metrics view reads, by the shape @asf/api serves (DigestViewSchema): heartbeat
+ * rows by `n` and the week's gate refusals. A missing row or field shows "not reported", never a wrong number.
  */
 export const DIGEST_SERIES: readonly SeriesSpec[] = [
-  { id: 'runs', label: 'Runs', unit: 'count', from: { counts: 'runs' } },
-  { id: 'merged', label: 'Merges', unit: 'count', from: { counts: 'merged' } },
-  { id: 'failed', label: 'Failures', unit: 'count', from: { counts: 'failed' } },
-  { id: 'agentHours', label: 'Agent hours', unit: 'hours', from: { heartbeat: { unit: 'hours', metrics: ['agent hours', 'agent-hours', 'agentHours', 'agent_hours'] } } },
-  { id: 'spend', label: 'Spend (USD)', unit: 'usd', from: { heartbeat: { unit: 'usd' } }, optional: true },
+  { id: 'merged', label: 'Merged changes', unit: 'count', from: { heartbeat: 1 } },
+  { id: 'leadTime', label: 'Lead time (median)', unit: 'hours', from: { heartbeat: 2 } },
+  { id: 'mergeRate', label: 'Merge rate', unit: 'ratio', from: { heartbeat: 5 } },
+  { id: 'cost', label: 'Cost per accepted change', unit: 'usd', from: { heartbeat: 6 }, optional: true },
+  { id: 'refusals', label: 'Gate refusals', unit: 'count', from: { refusals: true } },
 ]
+
+/** The heartbeat row numbered `n` with a numeric value, if any. */
+export function heartbeatRow(dg: DigestResponse | null | undefined, n: number): HeartbeatRow | null {
+  if (!dg || typeof dg !== 'object' || !Array.isArray(dg.heartbeat)) return null
+  return dg.heartbeat.find(r => r && typeof r === 'object' && r.n === n && num(r.value) !== null) ?? null
+}
 
 /** One series value from one week's digest; null when not reported. */
 export function seriesValue(dg: DigestResponse | null | undefined, spec: SeriesSpec): number | null {
   if (!dg || typeof dg !== 'object') return null
-  if ('counts' in spec.from) {
-    const counts = dg.counts
-    return counts && typeof counts === 'object' ? num((counts as Record<string, unknown>)[spec.from.counts]) : null
+  if ('refusals' in spec.from) {
+    if (!Array.isArray(dg.refusals)) return null
+    return dg.refusals.reduce((sum, r) => sum + (num(r?.count) ?? 0), 0)
   }
-  const { unit, metrics } = spec.from.heartbeat
-  const rows = Array.isArray(dg.heartbeat) ? dg.heartbeat : []
-  const row = rows.find(r => r && r.unit === unit && num(r.value) !== null && (!metrics || metrics.includes(String(r.metric))))
+  const row = heartbeatRow(dg, spec.from.heartbeat)
   return row ? num(row.value) : null
 }
 
@@ -78,16 +83,16 @@ const SPEC = (id: SeriesId) => DIGEST_SERIES.find(s => s.id === id)!
 export type WeekResult = { state: 'loading' } | { state: 'failed' } | { state: 'ok'; data: DigestResponse }
 export interface RangeView { days: RangeDays; weeks: string[]; results: Record<string, WeekResult | undefined> }
 
-export interface Chart { id: SeriesId; label: string; unit: SeriesSpec['unit']; points: (number | null)[]; reported: boolean }
+export interface Chart { id: SeriesId; label: string; unit: SeriesUnit; points: (number | null)[]; reported: boolean }
 export interface Charts { labels: string[]; charts: Chart[]; caption: string; failed: string[]; loading: number }
 
 const windowEnds = (w: unknown): [string | null, string | null] => {
   if (!w || typeof w !== 'object') return [null, null]
   const o = w as Record<string, unknown>
-  return [str(o.from) ?? str(o.start), str(o.to) ?? str(o.end)]
+  return [str(o.start) ?? str(o.from), str(o.end) ?? str(o.to)]
 }
 
-/** One point per week per series; a missing value is a gap; spend only when some week reports it. */
+/** One point per week per series; a missing value is a gap; cost only when some week reports it. */
 export function toCharts(r: RangeView): Charts {
   const data = r.weeks.map(w => { const x = r.results[w]; return x?.state === 'ok' ? x.data : null })
   const charts: Chart[] = []
@@ -167,19 +172,17 @@ export function runsTodayTile(s: StatusResponse): Tile {
 const weekNote = (w: WeekResult | undefined) =>
   !w || w.state === 'loading' ? 'loading from /v1/digest' : w.state === 'failed' ? '/v1/digest did not answer' : 'not reported by /v1/digest'
 
-/** Merged this week and failure rate, from the current ISO week's digest. */
+/** Merged this week (heartbeat n1) and change fail rate (n3), from the current ISO week's digest. */
 export function digestTiles(week: WeekResult | undefined): Tile[] {
   const dg = week?.state === 'ok' ? week.data : null
   const merged = seriesValue(dg, SPEC('merged'))
-  const runs = seriesValue(dg, SPEC('runs')), failed = seriesValue(dg, SPEC('failed'))
+  const fail = heartbeatRow(dg, 3)
   const mergedTile: Tile = merged === null
     ? { label: 'Merged this week', value: NA, note: weekNote(week) }
     : { label: 'Merged this week', value: String(merged), note: 'current ISO week' }
-  const rate: Tile = runs === null || failed === null
-    ? { label: 'Failure rate', value: NA, note: weekNote(week) }
-    : runs === 0
-      ? { label: 'Failure rate', value: '—', note: 'no runs' }
-      : { label: 'Failure rate', value: `${Math.round((failed / runs) * 100)}%`, note: `${failed} of ${runs} runs this week` }
+  const rate: Tile = fail === null
+    ? { label: 'Change fail rate', value: NA, note: weekNote(week) }
+    : { label: 'Change fail rate', value: `${Math.round(num(fail.value)! * 100)}%`, note: str(fail.note) ?? 'current ISO week' }
   return [mergedTile, rate]
 }
 
@@ -239,10 +242,11 @@ export function toMetrics(s: StatusResponse, n: NeedsYouResponse | null | undefi
 /* ---------- sample weekly series ---------- */
 
 const SAMPLE_WEEKS = {
-  runs: [9, 12, 8, 14, 11, 10, 15, 13, 9, 16, 12, 14, 11],
   merged: [5, 7, 4, 9, 6, 6, 10, 8, 5, 11, 7, 9, 6],
-  failed: [1, 2, 1, 1, 2, 0, 1, 2, 1, 1, 0, 1, 1],
-  hours: [6.5, 8.1, 5.2, 9.4, 7.3, 6.8, 10.2, 8.7, 6.1, 11.0, 8.2, 9.5, 7.4],
+  attempted: [9, 12, 8, 14, 11, 10, 15, 13, 9, 16, 12, 14, 11],
+  leadHours: [6.5, 8.1, 5.2, 9.4, 7.3, 6.8, 10.2, 8.7, 6.1, 11.0, 8.2, 9.5, 7.4],
+  failRate: [0, 0.14, 0, 0.11, 0, 0, 0.1, 0, 0.2, 0, 0, 0.11, 0],
+  refusals: [1, 2, 1, 1, 2, 0, 1, 2, 1, 1, 0, 1, 1],
 }
 
 /** The fixed time sample data is drawn at, when no range is given. */
@@ -250,17 +254,25 @@ export const SAMPLE_NOW = Date.parse('2026-12-04T14:00:00Z')
 
 /** A fixed sample series mapped onto the requested weeks, shown with "Sample data" when the factory is not live. */
 export function sampleRange({ days, weeks: asked }: { days: RangeDays; weeks: string[] }): RangeView {
-  const weeks = asked.slice(-SAMPLE_WEEKS.runs.length)
-  const off = SAMPLE_WEEKS.runs.length - weeks.length
+  const n = SAMPLE_WEEKS.merged.length
+  const weeks = asked.slice(-n)
+  const off = n - weeks.length
   const results: Record<string, WeekResult> = {}
   weeks.forEach((w, i) => {
     const k = off + i
+    const merged = SAMPLE_WEEKS.merged[k], attempted = SAMPLE_WEEKS.attempted[k]
     results[w] = {
       state: 'ok',
       data: {
         window: null, localMode: true,
-        counts: { runs: SAMPLE_WEEKS.runs[k], merged: SAMPLE_WEEKS.merged[k], failed: SAMPLE_WEEKS.failed[k] },
-        heartbeat: [{ metric: 'agent hours', value: SAMPLE_WEEKS.hours[k], unit: 'hours' }],
+        heartbeat: [
+          { n: 1, label: 'changes released', value: merged, count: merged, note: 'merged, not released' },
+          { n: 2, label: 'lead time, median', value: SAMPLE_WEEKS.leadHours[k], count: merged },
+          { n: 3, label: 'change fail rate', value: SAMPLE_WEEKS.failRate[k], count: merged },
+          { n: 5, label: 'merge rate', value: Math.round((merged / attempted) * 100) / 100, count: attempted },
+          { n: 8, label: 'health-gate trips', value: 0, count: 0 },
+        ],
+        refusals: SAMPLE_WEEKS.refusals[k] ? [{ check: 'ci-check', count: SAMPLE_WEEKS.refusals[k] }] : [],
       },
     }
   })

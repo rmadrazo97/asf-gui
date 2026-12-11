@@ -132,7 +132,7 @@ export function heartValue(h: HeartbeatRow): string {
 export function toHeart(h: HeartbeatRow): Heart {
   const trend = arr(h.trend).filter(n => Number.isFinite(n))
   const note = h.note ?? (h.value == null ? 'not measured' : h.events != null ? `${h.events} events` : '')
-  return { label: h.metric, value: heartValue(h), note, trend: trend.length > 1 ? trend : null }
+  return { label: h.label ?? h.metric ?? (h.n != null ? `#${h.n}` : '—'), value: heartValue(h), note, trend: trend.length > 1 ? trend : null }
 }
 
 /** Tone for a health status word; unknown words stay neutral. */

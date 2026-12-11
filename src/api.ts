@@ -117,22 +117,32 @@ export interface NeedsYouResponse {
 
 /* ---------- /v1/digest ---------- */
 
+/**
+ * One heartbeat row as @asf/api serves it. `n` fixes the meaning (1 changes released, 2 lead time median
+ * in hours, 3 change fail rate 0..1, 4 review wait median in hours, 5 merge rate 0..1, 6 model cost per
+ * accepted change in USD, 7 review minutes per accepted change, 8 health-gate trips); rows may be missing.
+ */
 export interface HeartbeatRow {
-  metric: string
+  n?: number
+  label?: string
   value: number | null
-  unit: 'count' | 'hours' | 'percent' | 'usd'
-  events?: number | null
+  count?: number | null
   note?: string | null
+  /** Legacy fields the Overview heartbeat still reads when present; the live factory does not send them. */
+  metric?: string
+  unit?: 'count' | 'hours' | 'percent' | 'usd'
+  events?: number | null
   /** Oldest first, one point per day; null when the metric is not measured. */
   trend?: number[] | null
 }
 
 export interface DigestResponse {
+  /** {week, start, end, weeks, countsOnly, early} from the live factory. */
   window: unknown
   heartbeat: HeartbeatRow[]
   localMode: unknown
-  /** Weekly counts (runs, merged, failed); names assumed, kept in DIGEST_SERIES (src/metrics.ts). */
-  counts?: Record<string, number | null>
+  /** Gate refusals in the week, per check. */
+  refusals?: { check: string; count: number }[]
   [field: string]: unknown
 }
 
