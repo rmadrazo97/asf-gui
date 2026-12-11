@@ -50,8 +50,11 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
 
 ## Layout
 
-- `src/App.tsx`: shell (rail, status strip), the six views, the item drawer; hash routing
-  (`#inbox`, the home, also opened by the old `#overview`; `#work`, `#runs`, `#needs`, `#config`, `#health`).
+- `src/App.tsx`: shell (rail, status strip), the views, the item drawer; hash routing
+  (`#inbox`, the home, also opened by the old `#overview`; `#work`, `#runs`, `#needs`, `#machines`, `#context`,
+  `#config`, `#health`, `#metrics`).
+- `src/components/Machines.tsx`, `Context.tsx`: the Machines and Context screens; their pure mapping is in
+  `src/machines.ts`. `src/components/Panel.tsx`: the shared `Card`, `Status`, `StatusRow` and `NotReported` parts.
 - `src/components/`: the Inbox home and its reusable parts (`ItemRow`, `StatusChip`, `ItemDetailPanel`,
   `StepTimeline`, `QuestionCard`, `DiagramView`, `CopyCommand`), each with its own test; `src/components/ui/`
   holds the shadcn/ui pieces (Tailwind v4, `src/tailwind.css`, no preflight). Pure inbox rules: `src/inbox.ts`;
@@ -60,7 +63,8 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
 - `src/api.ts`: `/v1` response types mirrored from `@asf/api`; `src/live.ts`: read status, needs-you and config every 15 s and digest every 60 s, each on its own
   and map them onto the views.
 - `server/`: the local proxy (node:http, no dependency). Forwards only POST `/v1/status`,
-  `/v1/needs-you`, `/v1/config`, `/v1/digest` and GET `/v1/items/<KEY>/explain.json` to the factory API
+  `/v1/needs-you`, `/v1/config`, `/v1/digest`, `/v1/slots`, `/v1/vm/toolchains`, `/v1/learn/suggestions`
+  and GET `/v1/items/<KEY>/explain.json` to the factory API
   (default `127.0.0.1:7461`), adding the bearer token. `server/settings.ts`: flags, env vars, loopback check, port choice.
 - `src/styles.css`: design tokens (light and dark) and all styles. Reuse the tokens.
 - `vite.config.ts`: dev server on `127.0.0.1:5174` only.

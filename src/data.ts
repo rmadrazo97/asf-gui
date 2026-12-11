@@ -1,6 +1,8 @@
 // Sample data, shaped like the factory's /v1 API (status, needs-you, digest, config).
 // The console shows it whenever it can't read the live service; every screen then says "Sample data".
 
+import type { ConfigResponse } from './api.ts';
+
 export type ItemState = 'created' | 'triaged' | 'queued' | 'running' | 'in_review' | 'merged' | 'failed' | 'cancelled';
 export type RunState = 'queued' | 'running' | 'waiting' | 'done' | 'failed' | 'cancelled';
 export type WaitKind = 'ci' | 'review' | 'answer' | 'accept' | 'level';
@@ -200,6 +202,11 @@ export interface ConsoleData {
   unavailable?: Unavailable;
   /** Tiles and Observability card of the Metrics view. */
   metrics?: MetricsData;
+  /**
+   * The live status.health block and /v1/config answer, for the Machines and Context screens.
+   * Absent with sample data: those screens then show every field as not reported.
+   */
+  raw?: { health: unknown; config: ConfigResponse | null };
 }
 
 export type Unavailable = Partial<Record<'needs-you' | 'digest' | 'config', 'loading' | 'failed'>>;

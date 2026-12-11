@@ -253,3 +253,8 @@ pre.file .k { color: var(--accent); }
 .maxis > span:first-child { text-align: left; }
 .maxis > span:last-child { text-align: right; }
 .mcaption { padding: 0 16px 14px; font-size: 12px; color: var(--faint); overflow-wrap: anywhere; }
+
+/* Machines: one card per sandbox slot; a toolchain the VM lacks or holds at another version is marked. */
+.slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 20px; }
+tr.tc-mismatch td { background: var(--bad-soft); }
+tr.tc-mismatch td:first-child { box-shadow: inset 3px 0 0 var(--bad); }

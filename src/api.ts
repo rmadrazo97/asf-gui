@@ -277,3 +277,84 @@ export interface ExplainView {
   doc: ExplainDoc
   code?: unknown
 }
+
+/*
+ * The three actions below are read-only actions of @asf/api (they are in docs/api/v1-schemas.json, which lists
+ * only non-mutating actions). They feed the Machines and Context screens. Every field is optional here so a
+ * field the factory leaves out shows as "not reported" instead of breaking the screen.
+ */
+
+/* ---------- POST /v1/slots ---------- */
+
+export type CheckStatus = 'ok' | 'fail' | 'unknown'
+
+export interface SlotRow {
+  slot?: number
+  vm?: CheckStatus | (string & {})
+  rule?: string
+  /** Toolchains the slot's VM holds; null when the factory could not tell. */
+  toolchains?: string[] | null
+  login?: 'ok' | 'broken' | 'unknown' | (string & {})
+  /** The step running in this slot now; null when the slot is idle. */
+  liveStep?: { key?: string; kind?: string } | null
+}
+
+export interface SlotsResponse {
+  slots?: SlotRow[]
+}
+
+/* ---------- POST /v1/vm/toolchains ---------- */
+
+/** What one app declares in its config (apps.<app>.toolchains). */
+export interface DeclaredToolchains {
+  node?: number
+  rust?: string
+  rustComponents?: string[]
+  packages?: string[]
+  postgres?: number
+}
+
+export interface VmToolchainsResponse {
+  appliedCommit?: string | null
+  apps?: { name?: string; toolchains?: DeclaredToolchains }[]
+  /** The VM toolchain check: what was wanted and what the VM was found to hold; null when not run. */
+  check?: {
+    status?: CheckStatus | (string & {})
+    rule?: string
+    wanted?: { node?: number; rust?: string | null }
+    found?: { node?: string | null; rust?: string | null } | null
+  } | null
+}
+
+/* ---------- POST /v1/learn/suggestions ---------- */
+
+export interface LearnSuggestion {
+  app?: string
+  route?: string
+  /** Briefs accepted unchanged on this route in the last `days` days. */
+  accepted?: number
+  days?: number
+  rule?: { app?: string; routes?: string[]; requesters?: string[]; expires?: string }
+  snippet?: string
+}
+
+export interface LearnSuggestionsResponse {
+  suggestions?: LearnSuggestion[]
+}
+
+/* ---------- status.health parts as @asf/api serves them ---------- */
+
+/** One status.health.ciCheck row: the app's CI runner check. */
+export interface CiCheckRow {
+  status?: CheckStatus | (string & {})
+  rule?: string
+  app?: string
+  failures?: { file?: string; line?: number | null; rule?: string; fix?: string }[]
+}
+
+/** status.health.localMode: present only when the factory runs in local mode. */
+export interface LocalModeHealth {
+  mode?: string
+  route?: string
+  protectionsOff?: string[]
+}

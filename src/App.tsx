@@ -1,24 +1,34 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Context, type ContextReads } from './components/Context.tsx'
 import { Cmd, Copy } from './components/CopyCommand.tsx'
 import { Inbox } from './components/Inbox.tsx'
+import { Machines, type MachinesReads } from './components/Machines.tsx'
+import { Card, Status, StatusRow } from './components/Panel.tsx'
 import { waitOf } from './inbox.ts'
-import type { ConsoleData, Item, Need, StepMark, Tone, Unavailable as Why, WaitKind } from './data.ts'
-import { ageText, createDigestCache, fetchApiPort, DIGEST_REFRESH_MS, emptyLiveState, REFRESH_MS, requestCommand, startLive, toLiveView, type LiveState, type LiveView } from './live.ts'
+import type { ConsoleData, Item, Need, StepMark, Unavailable as Why, WaitKind } from './data.ts'
+import type { LearnSuggestionsResponse, SlotsResponse, VmToolchainsResponse } from './api.ts'
+import {
+  ageText, createDigestCache, fetchApiPort, fetchExplain, DIGEST_REFRESH_MS, emptyLiveState, readScreen, REFRESH_MS, requestCommand, startLive, toLiveView,
+  type ExplainState, type Link, type LiveState, type LiveView,
+} from './live.ts'
+import { explainCandidates, type Read } from './machines.ts'
 import { Metrics } from './MetricsView.tsx'
 import { rangeReadsOn, rangeWeeks, SAMPLE_NOW, sampleRange, type RangeDays, type RangeView } from './metrics.ts'
 
-export type ViewId = 'inbox' | 'work' | 'runs' | 'needs' | 'config' | 'health' | 'metrics'
+export type ViewId = 'inbox' | 'work' | 'runs' | 'needs' | 'machines' | 'context' | 'config' | 'health' | 'metrics'
 /** `overview` is the old name of the home; it still opens the inbox. */
 export type View = ViewId | 'overview'
 const VIEWS: [ViewId, string][] = [
   ['inbox', 'Inbox'], ['work', 'Work'], ['runs', 'Runs & agents'],
-  ['needs', 'Needs you'], ['config', 'Configuration'], ['health', 'Health'], ['metrics', 'Metrics'],
+  ['needs', 'Needs you'], ['machines', 'Machines'], ['context', 'Context'], ['config', 'Configuration'], ['health', 'Health'], ['metrics', 'Metrics'],
 ]
 const ICONS: Record<ViewId, ReactNode> = {
   inbox: <path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5" />,
   work: <path d="M4 4h4v16H4zM10 4h4v10h-4zM16 4h4v13h-4z" />,
   runs: <path d="M5 4l14 8-14 8z" />,
   needs: <path d="M12 3a6 6 0 0 0-6 6v4l-2 3h16l-2-3V9a6 6 0 0 0-6-6zM10 19a2 2 0 0 0 4 0" />,
+  machines: <><rect x="3" y="4" width="18" height="7" rx="1" /><rect x="3" y="13" width="18" height="7" rx="1" /><path d="M7 7.5h.01M7 16.5h.01" /></>,
+  context: <path d="M5 4h10l4 4v12H5zM14 4v5h5M8 13h8M8 17h5" />,
   config: <><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></>,
   health: <path d="M3 12h4l2-6 4 12 2-6h6" />,
   metrics: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
@@ -29,8 +39,6 @@ const PILL: Record<string, string> = {
   created: 'p-mute', triaged: 'p-info', queued: 'p-mute', running: 'p-acc running', in_review: 'p-warn',
   merged: 'p-ok', failed: 'p-bad', cancelled: 'p-mute', waiting: 'p-warn', done: 'p-ok', idle: 'p-mute', scheduled: 'p-info',
 }
-const TONE: Record<Tone, string> = { ok: 'p-ok', warn: 'p-warn', bad: 'p-bad', acc: 'p-acc running', mute: 'p-mute' }
-
 function Pill({ state, label, cls }: { state?: string | null; label?: string; cls?: string }) {
   return <span className={`pill ${cls ?? PILL[state ?? ''] ?? 'p-mute'}`}>{label ?? state?.replace('_', ' ') ?? '—'}</span>
 }
@@ -56,15 +64,6 @@ function ReadUnavailable({ what, action, why }: { what: string; action: keyof Wh
 
 function Head({ title, lede, aside }: { title: string; lede: ReactNode; aside?: ReactNode }) {
   return <div className="head"><div><h1>{title}</h1><p className="lede">{lede}</p></div>{aside}</div>
-}
-
-function Card({ title, hint, children, className }: { title?: string; hint?: ReactNode; children: ReactNode; className?: string }) {
-  return (
-    <section className={`card ${className ?? ''}`}>
-      {title && <div className="card-h"><h2>{title}</h2>{hint && <span className="hint">{hint}</span>}</div>}
-      {children}
-    </section>
-  )
 }
 
 function NeedRow({ n }: { n: Need }) {
@@ -172,20 +171,20 @@ export function Config({ d }: { d: ConsoleData }) {
     <Head title="Configuration" lede="What the service applied from main, plus the local deploy block. Change it by pull request; the console only shows it."
       aside={<Cmd text="factory explain --diff origin/main" max={360} />} />
     {d.unavailable?.config && <Card title="Applied configuration"><ReadUnavailable what="Configuration (owner, apps, core pack, harness, applied commit)" action="config" why={d.unavailable.config} /></Card>}
-    {d.files ? <section className="card cfg">
+    {d.files ? <Card className="cfg">
       <div className="tree">{groups.map(([g, fs]) => <div key={g} style={{ display: 'contents' }}>
         <div className="dir">{g}</div>
         {fs.map(f => <button key={f} type="button" aria-pressed={f === file} onClick={() => setFile(f)}>{f.replace('.factory/', '').replace('~/.config/asf/', '')}</button>)}
       </div>)}</div>
       <div style={{ minWidth: 0 }}>
-        <div className="file-h"><span className="mono">{file ?? '—'}</span><Pill cls="p-ok" label={`applied ${d.applied}`} /></div>
+        <div className="file-h"><span className="mono">{file ?? '—'}</span><Status tone="ok" label={`applied ${d.applied}`} /></div>
         <FileText text={file ? files[file] : ''} />
       </div>
-    </section> : <Card title="Configuration files" hint={`applied ${d.applied}`}><Unavailable what="Config file text" /></Card>}
+    </Card> : <Card title="Configuration files" hint={`applied ${d.applied}`}><Unavailable what="Config file text" /></Card>}
     <Card title="Optional modules" hint="guide 07 · absent is off">
       {d.modules ? <div className="tbl-wrap"><table>
         <thead><tr><th>Module</th><th>What</th><th>State</th><th>Switch</th></tr></thead>
-        <tbody>{d.modules.map(m => <tr key={m.id}><td className="mono">{m.id}</td><td>{m.what}</td><td>{m.on ? <Pill cls="p-ok" label="on" /> : <Pill cls="p-mute" label="off" />}</td><td className="mono">{m.switch}</td></tr>)}</tbody>
+        <tbody>{d.modules.map(m => <tr key={m.id}><td className="mono">{m.id}</td><td>{m.what}</td><td>{m.on ? <Status tone="ok" label="on" /> : <Status tone="mute" label="off" />}</td><td className="mono">{m.switch}</td></tr>)}</tbody>
       </table></div> : <Unavailable what="Modules" />}
     </Card>
   </>
@@ -194,9 +193,9 @@ export function Config({ d }: { d: ConsoleData }) {
 export function Health({ d }: { d: ConsoleData }) {
   return <>
     <Head title="Health" lede={<>The same lines as <span className="mono">factory status</span>.</>} aside={<Cmd text="factory status" max={260} />} />
-    <section className="card health">{d.health.map(h => (
-      <div className="hl" key={h.name}><span className="name">{h.name}</span><Pill cls={TONE[h.tone]} label={h.value} /><span className="detail">{h.detail}</span></div>
-    ))}</section>
+    <Card className="health">{d.health.map(h => (
+      <StatusRow key={h.name} name={h.name} detail={h.detail}><Status tone={h.tone} label={h.value} /></StatusRow>
+    ))}</Card>
     <p className="note">Local mode sets aside three protections a cloud install has: no microVM per run, open egress, and your login in the same VM as the agent's commands. The console shows this on every screen.</p>
   </>
 }
@@ -312,17 +311,69 @@ function useRangeDigests(active: boolean): [RangeView, (days: RangeDays) => void
   return [{ days, weeks, results: Object.fromEntries(weeks.map(w => [w, cache.get(w)])) }, setDays]
 }
 
+const LOADING = { state: 'loading' } as const
+
+/**
+ * Reads of the Machines and Context screens, only while that screen is shown and the factory is live:
+ * POST /v1/slots and /v1/vm/toolchains (Machines), POST /v1/learn/suggestions (Context) every REFRESH_MS,
+ * and GET explain.json once per checked item (Context). Nothing else; all of them are read-only.
+ */
+function useScreenReads(view: View, link: Link, items: Item[]): { machines: MachinesReads; context: ContextReads } {
+  const [slots, setSlots] = useState<Read<SlotsResponse>>(LOADING)
+  const [toolchains, setToolchains] = useState<Read<VmToolchainsResponse>>(LOADING)
+  const [suggestions, setSuggestions] = useState<Read<LearnSuggestionsResponse>>(LOADING)
+  const [explains, setExplains] = useState<Record<string, ExplainState>>({})
+  const on = link === 'live' ? view : null
+  useEffect(() => {
+    if (on !== 'machines' && on !== 'context') return
+    const ctl = new AbortController()
+    const run = () => {
+      if (on === 'machines') {
+        void readScreen<SlotsResponse>('slots', fetch, ctl.signal).then(r => { if (!ctl.signal.aborted) setSlots(r) })
+        void readScreen<VmToolchainsResponse>('vm/toolchains', fetch, ctl.signal).then(r => { if (!ctl.signal.aborted) setToolchains(r) })
+      } else {
+        void readScreen<LearnSuggestionsResponse>('learn/suggestions', fetch, ctl.signal).then(r => { if (!ctl.signal.aborted) setSuggestions(r) })
+      }
+    }
+    run()
+    const id = setInterval(run, REFRESH_MS)
+    return () => { clearInterval(id); ctl.abort() }
+  }, [on])
+  const keys = on === 'context' ? explainCandidates(items).map(i => i.key).join(' ') : ''
+  // Keys read (or being read); a key whose read failed or was aborted is read again on the next visit.
+  const asked = useRef(new Set<string>())
+  useEffect(() => {
+    if (!keys) return
+    const ctl = new AbortController()
+    for (const key of keys.split(' ')) {
+      if (asked.current.has(key)) continue
+      asked.current.add(key)
+      void fetchExplain(key, fetch, ctl.signal).then(r => {
+        if (ctl.signal.aborted || r.state === 'unavailable') asked.current.delete(key)
+        if (!ctl.signal.aborted) setExplains(x => ({ ...x, [key]: r }))
+      })
+    }
+    return () => ctl.abort()
+  }, [keys])
+  return { machines: { slots, toolchains }, context: { suggestions, explains } }
+}
+
 export default function App() {
   const view = useHashView()
   const live = useConsoleData()
   const apiPort = useApiPort()
   const [range, setRange] = useRangeDigests(rangeReadsOn(view, live.link))
-  return <Console view={view} {...live} apiPort={apiPort} range={range} onRange={setRange} />
+  const screens = useScreenReads(view, live.link, live.d.items)
+  return <Console view={view} {...live} apiPort={apiPort} range={range} onRange={setRange} screens={screens} />
 }
 
+const NO_SCREEN_READS = { machines: { slots: LOADING, toolchains: LOADING }, context: { suggestions: LOADING, explains: {} } }
+
 /** The whole console for one view and one live reading; pure so tests can render it. */
-export function Console({ view: asked, d, link, ageMs, apiPort = null, now, range, onRange }: {
+export function Console({ view: asked, d, link, ageMs, apiPort = null, now, range, onRange, screens = NO_SCREEN_READS }: {
   view: View; apiPort?: number | null; now?: number
+  /** Reads of the Machines and Context screens. */
+  screens?: { machines: MachinesReads; context: ContextReads }
   /** Weekly digests for the Metrics view; sample weeks are shown when the factory is not live. */
   range?: RangeView; onRange?: (days: RangeDays) => void
 } & LiveView) {
@@ -378,6 +429,8 @@ export function Console({ view: asked, d, link, ageMs, apiPort = null, now, rang
           {view === 'work' && <Work d={d} open={setOpenKey} />}
           {view === 'runs' && <Runs d={d} />}
           {view === 'needs' && <Needs d={d} />}
+          {view === 'machines' && <Machines health={d.raw?.health} reads={screens.machines} live={link === 'live'} />}
+          {view === 'context' && <Context config={d.raw?.config ?? null} items={d.items} reads={screens.context} live={link === 'live'} />}
           {view === 'config' && <Config d={d} />}
           {view === 'health' && <Health d={d} />}
           {view === 'metrics' && <Metrics d={d} sample={link !== 'live'} onRange={onRange}

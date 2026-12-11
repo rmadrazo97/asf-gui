@@ -38,3 +38,35 @@ describe('the console is read-only', () => {
     expect(seen.filter(s => !s.includes(' /v1'))).toEqual(['GET /_console.json'])
   })
 })
+
+describe('the Machines and Context screens only read', () => {
+  it.each([
+    ['#machines', ['POST /v1/slots {}', 'POST /v1/vm/toolchains {}'], '[data-slot="1"]'],
+    ['#context', ['GET /v1/items/GH-101/explain.json', 'POST /v1/learn/suggestions {}'], '[data-suggestion="asf-gui"]'],
+  ])('%s calls only the allowed read-only routes', async (hash, own, shown) => {
+    const seen: string[] = []
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET'
+      const body = typeof init?.body === 'string' ? init.body : ''
+      seen.push(`${method} ${url} ${body}`.trim())
+      if (url === '/v1/status') return new Response(JSON.stringify({ kind: 'factory', paused: false, items: [item] }), { status: 200 })
+      if (url === '/v1/slots') return new Response(JSON.stringify({ slots: [{ slot: 1, vm: 'ok', toolchains: [], login: 'ok', liveStep: null }] }), { status: 200 })
+      if (url === '/v1/vm/toolchains') return new Response(JSON.stringify({ appliedCommit: null, apps: [], check: null }), { status: 200 })
+      if (url === '/v1/learn/suggestions') return new Response(JSON.stringify({ suggestions: [{
+        app: 'asf-gui', route: 'direct', accepted: 3, days: 30,
+        rule: { app: 'asf-gui', routes: ['direct'], requesters: ['owner'], expires: '2027-01-01' }, snippet: 'x',
+      }] }), { status: 200 })
+      if (url.endsWith('/explain.json')) return new Response('{"error":"not found"}', { status: 404 })
+      if (url === '/_console.json') return new Response('{"apiPort":7461}', { status: 200 })
+      return new Response('{}', { status: 200 })
+    })
+    location.hash = hash
+    const { container } = render(<App />)
+    await vi.waitFor(() => expect(container.querySelector(shown)).toBeTruthy())
+    if (hash === '#context') await vi.waitFor(() => expect(seen).toContain('GET /v1/items/GH-101/explain.json'))
+
+    const v1 = [...new Set(seen.filter(s => s.includes(' /v1')))].sort()
+    expect(v1).toEqual([...own, 'POST /v1/config {}', 'POST /v1/digest {}', 'POST /v1/needs-you {}', 'POST /v1/status {}'].sort())
+    expect(seen.filter(s => !s.includes(' /v1'))).toEqual(['GET /_console.json'])
+  })
+})
