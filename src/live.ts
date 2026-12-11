@@ -5,6 +5,7 @@ import {
   type ConfigResponse, type DigestResponse, type FailedRunRow, type HealthCheck, type HeartbeatRow,
   type NeedsYouResponse, type NeedsYouRow, type RunPrRow, type SessionBranchRow, type StatusItem, type StatusResponse,
 } from './api.ts'
+import { currentWeekOf, toMetrics, type WeekResult } from './metrics.ts'
 import { SAMPLE, type ConsoleData, type Heart, type HealthLine, type Item, type Need, type Tone, type Unavailable } from './data.ts'
 
 /** Status, needs-you and config are read every 15 s; digest, which can take 5-10 s, every 60 s. */
@@ -208,19 +209,76 @@ export function toConsoleData(
     // Not in the live API: shown as unavailable, never filled with sample data.
     runs: null, agents: null, events: null, files: null, modules: null,
     needsNote: totals.length ? totals.join(' · ') : undefined,
+    metrics: toMetrics(status, n, unavailable['needs-you'] ?? 'failed'),
     ...(Object.keys(unavailable).length ? { unavailable } : {}),
   }
 }
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>
 
-async function call<T>(f: Fetch, action: (typeof ACTIONS)[number], signal?: AbortSignal): Promise<T> {
-  const res = await f(`/v1/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', signal })
+async function call<T>(f: Fetch, action: (typeof ACTIONS)[number], signal?: AbortSignal, body = '{}'): Promise<T> {
+  const res = await f(`/v1/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal })
   if (!res.ok) throw new Error(`/v1/${action}: HTTP ${res.status}`)
-  const body: unknown = await res.json()
-  if (!body || typeof body !== 'object') throw new Error(`/v1/${action}: not an object`)
-  return body as T
+  const json: unknown = await res.json()
+  if (!json || typeof json !== 'object') throw new Error(`/v1/${action}: not an object`)
+  return json as T
 }
+
+/** Reads one ISO week ("YYYY-Www") of /v1/digest: the same POST as `call`, with only the `week` field. */
+export function callDigestWeek(f: Fetch, week: string, signal?: AbortSignal): Promise<DigestResponse> {
+  return call<DigestResponse>(f, 'digest', signal, JSON.stringify({ week }))
+}
+
+/** At most this many weekly digest reads are in flight at once. */
+export const DIGEST_PARALLEL = 4
+
+interface CachedWeek { result: WeekResult; at: number }
+
+/**
+ * In-memory cache of weekly digests for the page's lifetime. Ended weeks are read once; the current
+ * week again at most every DIGEST_REFRESH_MS. A failed or aborted week is read again on the next load.
+ */
+export function createDigestCache(f: Fetch = fetch, clock: () => number = Date.now) {
+  const cache = new Map<string, CachedWeek>()
+  // Week -> signal of its read in flight; a read under an aborted signal no longer counts.
+  const inFlight = new Map<string, AbortSignal | undefined>()
+  const busy = (w: string) => inFlight.has(w) && !inFlight.get(w)?.aborted
+  const fresh = (w: string, now: number) => {
+    const c = cache.get(w)
+    if (!c || c.result.state !== 'ok') return false
+    return w !== currentWeekOf(now) || now - c.at < DIGEST_REFRESH_MS
+  }
+  return {
+    get: (w: string): WeekResult | undefined => cache.get(w)?.result ?? (busy(w) ? { state: 'loading' } : undefined),
+    /** Reads the weeks not cached (or stale), at most DIGEST_PARALLEL at a time; calls `onUpdate` after each. */
+    async load(weeks: string[], signal?: AbortSignal, onUpdate: () => void = () => {}): Promise<void> {
+      const now = clock()
+      const todo = weeks.filter(w => !busy(w) && !fresh(w, now))
+      const one = async (w: string) => {
+        if (busy(w)) return
+        inFlight.set(w, signal)
+        if (cache.get(w)?.result.state === 'failed') cache.delete(w)
+        onUpdate()
+        try {
+          const data = await callDigestWeek(f, w, signal)
+          cache.set(w, { result: { state: 'ok', data }, at: clock() })
+        } catch {
+          // An aborted read leaves the week uncached; a failed one is marked, unless older data is kept.
+          if (!signal?.aborted && cache.get(w)?.result.state !== 'ok') cache.set(w, { result: { state: 'failed' }, at: clock() })
+        } finally {
+          if (inFlight.get(w) === signal) inFlight.delete(w)
+        }
+        if (!signal?.aborted) onUpdate()
+      }
+      const queue = [...todo]
+      const worker = async () => {
+        for (let w = queue.shift(); w !== undefined && !signal?.aborted; w = queue.shift()) await one(w)
+      }
+      await Promise.all(Array.from({ length: Math.min(DIGEST_PARALLEL, queue.length) }, worker))
+    },
+  }
+}
+export type DigestCache = ReturnType<typeof createDigestCache>
 
 /** Reads the factory API port this console's proxy talks to; null when unknown (e.g. Vite without the proxy). */
 export async function fetchApiPort(f: Fetch = fetch, signal?: AbortSignal): Promise<number | null> {

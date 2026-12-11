@@ -1,0 +1,439 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it, vi } from 'vitest'
+import type { DigestResponse, NeedsYouResponse, StatusItem, StatusResponse } from './api.ts'
+import { Console } from './App.tsx'
+import { SAMPLE } from './data.ts'
+import {
+  ACTIONS, callDigestWeek, createDigestCache, DIGEST_PARALLEL, DIGEST_REFRESH_MS, emptyLiveState, fetchApiPort, startLive,
+  toConsoleData, type LiveView,
+} from './live.ts'
+import {
+  DIGEST_SERIES, digestTiles, isoWeek, liveStepCount, liveStepTile, openItemsTile, RANGE_DAYS, rangeWeeks, runsTodayTile,
+  safeLink, safeOrigin, sampleRange, sessionsTile, toCharts, toObservability, weeksEnding, type RangeDays, type RangeView, type WeekResult,
+} from './metrics.ts'
+
+const NOW = Date.parse('2026-12-04T14:00:00Z') // Friday of 2026-W49
+
+/* ---------- fixtures ---------- */
+
+const CANARIES = [
+  'CANARY-pk-lf-0001', 'CANARY-sk-lf-0002', 'CANARY-otlp-hdr-0003', 'CANARY-auth-0004',
+  'CANARY-host-user-0005', 'CANARY-host-query-0006', 'CANARY-trace-query-0007', 'CANARY-trace-pass-0008',
+  'CANARY-digest-0009', 'CANARY-trace-frag-0010',
+]
+
+const item = (over: Partial<StatusItem> & { key: string; state: string; updatedAt: string }): StatusItem => ({
+  app: 'asf-gui', reason: null, title: `Item ${over.key}`, runState: null, waitKind: null, tier: null, prNumber: null,
+  prUrl: null, origin: null, isolation: null, egress: null, containment: null, deniedEgress: null, modelRoute: null,
+  spendUsd: null, reportedUsd: null, wouldAutoMerge: null, autoMergeBlockers: null, ...over,
+})
+
+const status = (over: Partial<StatusResponse> = {}): StatusResponse => ({
+  kind: 'status',
+  health: {
+    postgres: { status: 'ok' }, vm: { status: 'ok' }, harnessPin: { status: 'ok' }, config: { status: 'ok' }, ciCheck: { status: 'ok' },
+    export: Object.assign(
+      { status: 'ok', detail: 'exporting to Langfuse', host: 'https://CANARY-host-user-0005:pw@langfuse.example.test:4318/api/public/otel?token=CANARY-host-query-0006' },
+      { headers: { authorization: 'Basic CANARY-auth-0004' }, otlpHeaders: 'x-langfuse=CANARY-otlp-hdr-0003', publicKey: 'CANARY-pk-lf-0001', secretKey: 'CANARY-sk-lf-0002' },
+    ),
+    localMode: { status: 'on' }, extraUsageOffConfirmedAt: null,
+  },
+  paused: false, pauseReason: null, dailyRuns: { used: 3, cap: 12 }, liveStep: null,
+  items: [
+    item({ key: 'GH-20', state: 'running', updatedAt: '2026-12-04T13:59:00Z',
+      traceUrl: 'https://user:CANARY-trace-pass-0008@langfuse.example.test/project/p1/traces/t-20?k=CANARY-trace-query-0007#CANARY-trace-frag-0010' }),
+    item({ key: 'GH-19', state: 'in_review', updatedAt: '2026-12-04T13:00:00Z', traceId: 't-19' }),
+    item({ key: 'GH-18', state: 'queued', updatedAt: '2026-12-04T12:00:00Z' }),
+    item({ key: 'GH-17', state: 'failed', updatedAt: '2026-12-04T11:00:00Z', traceUrl: 'javascript:alert(1)' }),
+    item({ key: 'GH-16', state: 'merged', updatedAt: '2026-12-03T11:00:00Z' }),
+    item({ key: 'GH-15', state: 'cancelled', updatedAt: '2026-12-02T11:00:00Z' }),
+    item({ key: 'GH-14', state: 'created', updatedAt: '2026-12-01T11:00:00Z' }),
+    item({ key: 'GH-13', state: 'blocked', updatedAt: '2026-12-01T10:00:00Z' }),
+    item({ key: 'GH-12', state: 'running', updatedAt: '2026-12-01T09:00:00Z' }),
+  ],
+  autoMerge: null,
+  ...over,
+})
+
+const needs: NeedsYouResponse = { rows: [], briefsTotal: 0, openSessionPrs: 2, sessionLane: 'attended', raisedTotal: 0 }
+
+const weekDigest = (week: string, over: Partial<DigestResponse> = {}): DigestResponse => ({
+  window: { from: `${week}-start`, to: `${week}-end` },
+  heartbeat: [{ metric: 'agent hours', value: 7.5, unit: 'hours' }],
+  localMode: true,
+  counts: { runs: 10, merged: 6, failed: 2 },
+  langfuseSecretKey: 'CANARY-digest-0009',
+  ...over,
+})
+
+const ok = (data: DigestResponse): WeekResult => ({ state: 'ok', data })
+const liveView = (s: StatusResponse = status(), n: NeedsYouResponse | null = needs): LiveView =>
+  ({ d: toConsoleData({ status: s, needs: n, digest: null, config: null }, NOW), link: 'live', ageMs: 0 })
+
+const render = (v: LiveView, range?: RangeView) => renderToStaticMarkup(createElement(Console, { view: 'metrics', ...v, range }))
+
+function rangeOf(days: RangeDays, make: (w: string, i: number) => WeekResult | undefined): RangeView {
+  const weeks = rangeWeeks(days, NOW)
+  return { days, weeks, results: Object.fromEntries(weeks.map((w, i) => [w, make(w, i)])) }
+}
+
+/* ---------- ISO weeks and ranges ---------- */
+
+describe('ISO weeks', () => {
+  it('numbers weeks across a year boundary', () => {
+    expect(isoWeek(Date.parse('2026-12-04T14:00:00Z'))).toBe('2026-W49')
+    expect(isoWeek(Date.parse('2026-12-28T00:00:00Z'))).toBe('2026-W53')
+    expect(isoWeek(Date.parse('2026-12-31T23:59:59Z'))).toBe('2026-W53')
+    expect(isoWeek(Date.parse('2027-01-03T12:00:00Z'))).toBe('2026-W53')
+    expect(isoWeek(Date.parse('2027-01-04T00:00:00Z'))).toBe('2027-W01')
+    expect(isoWeek(Date.parse('2025-12-29T00:00:00Z'))).toBe('2026-W01')
+    expect(isoWeek(Date.parse('2026-01-01T00:00:00Z'))).toBe('2026-W01')
+    expect(isoWeek(Date.parse('2024-12-30T00:00:00Z'))).toBe('2025-W01')
+  })
+
+  it('lists consecutive weeks ending with the current one, across the year end', () => {
+    expect(weeksEnding(Date.parse('2027-01-06T00:00:00Z'), 3)).toEqual(['2026-W52', '2026-W53', '2027-W01'])
+    expect(rangeWeeks(7, NOW)).toEqual(['2026-W49'])
+    expect(rangeWeeks(30, NOW)).toEqual(['2026-W45', '2026-W46', '2026-W47', '2026-W48', '2026-W49'])
+    expect(rangeWeeks(90, NOW)).toHaveLength(13)
+    expect(rangeWeeks(90, NOW)[0]).toBe('2026-W37')
+  })
+})
+
+/* ---------- tiles ---------- */
+
+describe('tiles', () => {
+  it('live steps: null, object and array, shown as n/1', () => {
+    expect(liveStepCount(null)).toBe(0)
+    expect(liveStepCount(undefined)).toBe(0)
+    expect(liveStepCount({ key: 'GH-14', step: 'build' })).toBe(1)
+    expect(liveStepCount([{}, {}])).toBe(2)
+    expect(liveStepTile(status())).toEqual({ label: 'Live steps · slot use', value: '0/1', note: 'one live step at a time (local mode)' })
+    expect(liveStepTile(status({ liveStep: { key: 'GH-14' } })).value).toBe('1/1')
+    expect(liveStepTile(status({ liveStep: [{}, {}] })).value).toBe('2/1')
+  })
+
+  it('live steps: paused adds the pause reason', () => {
+    expect(liveStepTile(status({ paused: true, pauseReason: 'owner pause' })).note).toBe('one live step at a time (local mode) · paused: owner pause')
+    expect(liveStepTile(status({ paused: true, pauseReason: null })).note).toBe('one live step at a time (local mode) · paused')
+  })
+
+  it('runs today: bar ok below 80 %, warn at 80 %, bad at 100 %', () => {
+    const t = (used: number, cap: number) => runsTodayTile(status({ dailyRuns: { used, cap } }))
+    expect(t(0, 10)).toMatchObject({ value: '0/10', bar: { ratio: 0, tone: 'ok' } })
+    expect(t(7, 10).bar?.tone).toBe('ok')
+    expect(t(8, 10)).toMatchObject({ value: '8/10', bar: { ratio: 0.8, tone: 'warn' } })
+    expect(t(10, 10)).toMatchObject({ value: '10/10', bar: { ratio: 1, tone: 'bad' } })
+    expect(t(12, 10).bar).toEqual({ ratio: 1, tone: 'bad' })
+    expect(runsTodayTile(status({ dailyRuns: undefined as never })).value).toBe('unavailable')
+  })
+
+  it('open items: excludes merged and cancelled, pipeline order then A to Z', () => {
+    const t = openItemsTile(status())
+    expect(t.value).toBe('7')
+    expect(t.lines).toEqual([['queued', 1], ['running', 2], ['in_review', 1], ['failed', 1], ['blocked', 1], ['created', 1]])
+  })
+
+  it('sessions: value from openSessionPrs, lane only when string or number, unavailable without needs-you', () => {
+    expect(sessionsTile(needs)).toEqual({ label: 'Sessions', value: '2', note: 'open session PRs · lane attended' })
+    expect(sessionsTile({ ...needs, sessionLane: 3 }).note).toBe('open session PRs · lane 3')
+    expect(sessionsTile({ ...needs, sessionLane: { maxOpenPRs: 2 } }).note).toBe('open session PRs')
+    expect(sessionsTile(null, 'failed')).toMatchObject({ value: 'unavailable', note: '/v1/needs-you did not answer' })
+    expect(sessionsTile(undefined, 'loading')).toMatchObject({ value: 'unavailable', note: 'loading from /v1/needs-you' })
+  })
+
+  it('merged this week and failure rate from the current week', () => {
+    const [m, f] = digestTiles(ok(weekDigest('2026-W49')))
+    expect(m).toMatchObject({ label: 'Merged this week', value: '6' })
+    expect(f).toMatchObject({ label: 'Failure rate', value: '20%' })
+    const [, zero] = digestTiles(ok(weekDigest('2026-W49', { counts: { runs: 0, merged: 0, failed: 0 } })))
+    expect(zero).toMatchObject({ value: '—', note: 'no runs' })
+    const [mm, ff] = digestTiles(ok(weekDigest('2026-W49', { counts: undefined })))
+    expect(mm).toMatchObject({ value: 'unavailable', note: 'not reported by /v1/digest' })
+    expect(ff).toMatchObject({ value: 'unavailable', note: 'not reported by /v1/digest' })
+    expect(digestTiles(ok(weekDigest('2026-W49', { counts: { runs: 4 } })))[1].value).toBe('unavailable')
+    expect(digestTiles({ state: 'failed' })[0]).toMatchObject({ value: 'unavailable', note: '/v1/digest did not answer' })
+    expect(digestTiles(undefined)[0]).toMatchObject({ value: 'unavailable', note: 'loading from /v1/digest' })
+  })
+
+  it('renders all seven tile labels, Active agents unavailable', () => {
+    const out = render(liveView(), rangeOf(7, w => ok(weekDigest(w))))
+    for (const l of ['Active agents', 'Live steps · slot use', 'Sessions', 'Open items by state', 'Runs today vs cap', 'Merged this week', 'Failure rate']) {
+      expect(out).toContain(`data-tile="${l}"`)
+    }
+    expect(out).toMatch(/data-tile="Active agents"><span class="l">Active agents<\/span><span class="v">unavailable<\/span>/)
+    expect(out).toContain('in_review 1')
+    expect(out).not.toContain('Sample data')
+  })
+
+  it('needs-you missing: only the Sessions tile is unavailable', () => {
+    const out = render(liveView(status(), null), rangeOf(7, w => ok(weekDigest(w))))
+    expect(out).toMatch(/data-tile="Sessions"><span class="l">Sessions<\/span><span class="v">unavailable<\/span><span class="n">\/v1\/needs-you did not answer/)
+  })
+})
+
+/* ---------- charts ---------- */
+
+describe('charts', () => {
+  it('runs, merges, failures and agent hours; no spend without a numeric usd value', () => {
+    const c = toCharts(rangeOf(30, w => ok(weekDigest(w))))
+    expect(c.charts.map(x => x.id)).toEqual(['runs', 'merged', 'failed', 'agentHours'])
+    expect(c.charts[0].points).toEqual([10, 10, 10, 10, 10])
+    const out = render(liveView(), rangeOf(30, w => ok(weekDigest(w))))
+    for (const id of ['runs', 'merged', 'failed', 'agentHours']) expect(out).toContain(`data-chart="${id}"`)
+    expect(out).not.toContain('data-chart="spend"')
+    expect(out).not.toContain('Spend')
+  })
+
+  it('spend appears when one week reports a usd number', () => {
+    const r = rangeOf(30, (w, i) => ok(weekDigest(w, i === 2
+      ? { heartbeat: [{ metric: 'agent hours', value: 7, unit: 'hours' }, { metric: 'spend', value: 3.5, unit: 'usd' }] }
+      : { heartbeat: [{ metric: 'spend', value: null, unit: 'usd' }] })))
+    const c = toCharts(r)
+    expect(c.charts.map(x => x.id)).toContain('spend')
+    expect(c.charts.find(x => x.id === 'spend')?.points).toEqual([null, null, 3.5, null, null])
+    expect(render(liveView(), r)).toContain('data-chart="spend"')
+  })
+
+  it('missing values are gaps; a series missing everywhere says not reported', () => {
+    const r = rangeOf(30, (w, i) => ok(weekDigest(w, { heartbeat: [], counts: i === 1 ? { runs: 3 } : { runs: 5, merged: 1, failed: 0 } })))
+    const c = toCharts(r)
+    expect(c.charts.find(x => x.id === 'merged')?.points).toEqual([1, null, 1, 1, 1])
+    expect(c.charts.find(x => x.id === 'agentHours')?.reported).toBe(false)
+    expect(render(liveView(), r)).toContain('data-not-reported="agentHours"')
+  })
+
+  it('caption: real window from the answers, failed weeks unavailable', () => {
+    const r = rangeOf(30, (w, i) => (i === 3 ? { state: 'failed' } : ok(weekDigest(w, { window: { from: `2026-11-0${i + 1}T00:00:00Z`, to: `2026-12-0${i + 1}T00:00:00Z` } }))))
+    const c = toCharts(r)
+    expect(c.caption).toBe('Window 2026-11-01T00:00:00Z to 2026-12-05T00:00:00Z · 2026-W48 unavailable')
+    expect(c.charts[0].points[3]).toBeNull()
+    expect(render(liveView(), r)).toContain('2026-W48 unavailable')
+    const noWindow = toCharts(rangeOf(30, w => ok(weekDigest(w, { window: null }))))
+    expect(noWindow.caption).toBe('Window 2026-W45 to 2026-W49')
+  })
+
+  it('DIGEST_SERIES names every series in one table', () => {
+    expect(DIGEST_SERIES.map(s => s.id)).toEqual(['runs', 'merged', 'failed', 'agentHours', 'spend'])
+  })
+})
+
+/* ---------- Observability ---------- */
+
+describe('Observability card', () => {
+  it('host shows the origin only; not reported without it', () => {
+    expect(safeOrigin('https://u:p@langfuse.example.test:4318/v1/traces?x=1#f')).toBe('https://langfuse.example.test:4318')
+    expect(safeOrigin('ftp://langfuse.example.test')).toBeNull()
+    expect(safeOrigin('not a url')).toBeNull()
+    expect(safeLink('javascript:alert(1)')).toBeNull()
+    const out = render(liveView(), rangeOf(7, w => ok(weekDigest(w))))
+    expect(out).toContain('https://langfuse.example.test:4318<')
+    expect(out).not.toContain('/api/public/otel')
+    const s = status()
+    s.health.export = { status: 'off' }
+    expect(render(liveView(s), rangeOf(7, () => undefined))).toContain('not reported')
+  })
+
+  it('links runs with a trace URL only, newest first, at most 10', () => {
+    const o = toObservability(status())
+    expect(o.runs.map(r => r.key)).toEqual(['GH-20', 'GH-19', 'GH-18', 'GH-17', 'GH-16', 'GH-15', 'GH-14', 'GH-13', 'GH-12'])
+    expect(o.runs[0].traceUrl).toBe('https://langfuse.example.test/project/p1/traces/t-20')
+    expect(o.runs[3].traceUrl).toBeNull()
+    const many = status({ items: Array.from({ length: 14 }, (_, i) => item({ key: `GH-${i}`, state: 'queued', updatedAt: `2026-12-0${(i % 9) + 1}T00:00:00Z` })) })
+    expect(toObservability(many).runs).toHaveLength(10)
+
+    const out = render(liveView(), rangeOf(7, w => ok(weekDigest(w))))
+    const anchors = out.match(/<a [^>]*>Langfuse trace<\/a>/g) ?? []
+    expect(anchors).toEqual(['<a href="https://langfuse.example.test/project/p1/traces/t-20" target="_blank" rel="noreferrer">Langfuse trace</a>'])
+    expect(out).toContain('t-19</span> · no Langfuse link reported')
+    expect(out).not.toContain('javascript:')
+  })
+
+  it('takes a trace URL from a failed-run row when the item has none', () => {
+    const n: NeedsYouResponse = { ...needs, rows: [{ kind: 'failed-run', key: 'GH-18', traceUrl: 'https://langfuse.example.test/t/18' }] }
+    expect(toObservability(status(), n).runs.find(r => r.key === 'GH-18')?.traceUrl).toBe('https://langfuse.example.test/t/18')
+  })
+
+  it('sample mode: export off, no host, no links', () => {
+    const v: LiveView = { d: SAMPLE, link: 'offline', ageMs: null }
+    const out = render(v)
+    expect(out).toContain('export off · Langfuse not configured')
+    expect(out).toContain('Sample data')
+    expect(out).not.toContain('OTLP host')
+    expect(out).not.toContain('Langfuse trace')
+    for (const l of ['Active agents', 'Merged this week', 'Failure rate']) expect(out).toContain(`data-tile="${l}"`)
+    for (const id of ['runs', 'merged', 'failed', 'agentHours']) expect(out).toContain(`data-chart="${id}"`)
+    const r90 = sampleRange({ days: 90, weeks: rangeWeeks(90, NOW) })
+    expect(Object.keys(r90.results)).toHaveLength(13)
+  })
+})
+
+/* ---------- secrets ---------- */
+
+/** Every source file under src/ (tests excluded below), as text. */
+const SOURCES = import.meta.glob<string>(['./**/*.ts', './**/*.tsx'], { query: '?raw', import: 'default', eager: true })
+
+describe('secrets', () => {
+  it('no canary from status, needs-you or digest reaches the rendered page', () => {
+    const r = rangeOf(90, w => ok(weekDigest(w)))
+    const pages = [
+      render(liveView(), r),
+      render({ d: SAMPLE, link: 'offline', ageMs: null }, r),
+      render({ d: SAMPLE, link: 'connecting', ageMs: null }),
+    ]
+    for (const page of pages) for (const c of CANARIES) expect(page).not.toContain(c)
+    expect(JSON.stringify(liveView().d.metrics)).not.toMatch(/CANARY/)
+  })
+
+  it('no file under src/ names the Langfuse key or OTLP header env vars, or reads files', () => {
+    const names = ['LANGFUSE_' + 'PUBLIC_KEY', 'LANGFUSE_' + 'SECRET_KEY', 'OTEL_EXPORTER_' + 'OTLP_HEADERS', 'OTEL_EXPORTER_' + 'OTLP_TRACES_HEADERS']
+    const reads = [/from ['"](node:)?fs(\/promises)?['"]/, /\breadFile(Sync)?\(/, /process\.env/]
+    const files = Object.keys(SOURCES).filter(f => !/\.test\.tsx?$/.test(f))
+    expect(files).toContain('./metrics.ts')
+    expect(files).toContain('./MetricsView.tsx')
+    for (const f of files) {
+      const text = SOURCES[f]
+      for (const n of names) expect(text, `${f} names ${n}`).not.toContain(n)
+      for (const re of reads) expect(text, `${f} reads files`).not.toMatch(re)
+    }
+  })
+})
+
+/* ---------- requests ---------- */
+
+interface Rec { method: string; url: string; body: string }
+function recorder(fail: (url: string, body: string) => boolean = () => false) {
+  const calls: Rec[] = []
+  const f = async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET', body = String(init?.body ?? '')
+    calls.push({ method, url, body })
+    if (fail(url, body)) return new Response('{}', { status: 502 })
+    if (url === '/_console.json') return new Response(JSON.stringify({ apiPort: 7461 }), { status: 200 })
+    const week = body ? (JSON.parse(body) as { week?: string }).week : undefined
+    return new Response(JSON.stringify(url === '/v1/digest' && week ? weekDigest(week) : url === '/v1/status' ? status() : url === '/v1/needs-you' ? needs : { heartbeat: [] }), { status: 200 })
+  }
+  return { f, calls, weeks: () => calls.filter(c => c.url === '/v1/digest' && c.body !== '{}').map(c => (JSON.parse(c.body) as { week: string }).week) }
+}
+
+describe('range loading', () => {
+  it('callDigestWeek posts only the week', async () => {
+    const { f, calls } = recorder()
+    const d = await callDigestWeek(f, '2026-W49')
+    expect(d.counts?.runs).toBe(10)
+    expect(calls).toEqual([{ method: 'POST', url: '/v1/digest', body: '{"week":"2026-W49"}' }])
+  })
+
+  it('7, 30 and 90 days read 1, 5 and 13 consecutive weeks; 30 to 90 reads only the 8 new weeks', async () => {
+    for (const days of RANGE_DAYS) {
+      const { f, weeks } = recorder()
+      await createDigestCache(f, () => NOW).load(rangeWeeks(days, NOW))
+      expect(weeks()).toEqual(weeksEnding(NOW, { 7: 1, 30: 5, 90: 13 }[days]))
+    }
+    const { f, weeks } = recorder()
+    const cache = createDigestCache(f, () => NOW)
+    await cache.load(rangeWeeks(30, NOW))
+    expect(weeks()).toHaveLength(5)
+    await cache.load(rangeWeeks(90, NOW))
+    expect(weeks()).toHaveLength(13)
+    expect(weeks().slice(5).sort()).toEqual(rangeWeeks(90, NOW).slice(0, 8).sort())
+    await cache.load(rangeWeeks(7, NOW))
+    expect(weeks()).toHaveLength(13)
+    expect(cache.get('2026-W49')).toMatchObject({ state: 'ok' })
+  })
+
+  it('re-reads only the current week, at most every 60 s', async () => {
+    let now = NOW
+    const { f, weeks } = recorder()
+    const cache = createDigestCache(f, () => now)
+    await cache.load(rangeWeeks(30, NOW))
+    now += DIGEST_REFRESH_MS - 1
+    await cache.load(rangeWeeks(30, NOW))
+    expect(weeks()).toHaveLength(5)
+    now += 1
+    await cache.load(rangeWeeks(30, NOW))
+    expect(weeks().slice(5)).toEqual(['2026-W49'])
+  })
+
+  it('keeps at most 4 reads in flight', async () => {
+    let inFlight = 0, peak = 0
+    const f = async (_url: string, init?: RequestInit) => {
+      inFlight++; peak = Math.max(peak, inFlight)
+      await new Promise(r => setTimeout(r, 5))
+      inFlight--
+      return new Response(JSON.stringify(weekDigest(JSON.parse(String(init?.body)).week)), { status: 200 })
+    }
+    await createDigestCache(f, () => NOW).load(rangeWeeks(90, NOW))
+    expect(peak).toBe(DIGEST_PARALLEL)
+  })
+
+  it('a failed week is unavailable; an aborted load stores nothing', async () => {
+    const { f } = recorder((_u, b) => b.includes('2026-W47'))
+    const cache = createDigestCache(f, () => NOW)
+    await cache.load(rangeWeeks(30, NOW))
+    expect(cache.get('2026-W47')).toEqual({ state: 'failed' })
+    const ctl = new AbortController()
+    const slow = async (_url: string, init?: RequestInit) => new Promise<Response>((_ok, no) => init?.signal?.addEventListener('abort', () => no(new Error('aborted'))))
+    const c2 = createDigestCache(slow, () => NOW)
+    const p = c2.load(rangeWeeks(30, NOW), ctl.signal)
+    expect(c2.get('2026-W45')).toEqual({ state: 'loading' })
+    ctl.abort()
+    await p
+    expect(c2.get('2026-W45')).toBeUndefined()
+  })
+
+  it('sends only the four read-only actions as POST and GET /_console.json', async () => {
+    const { f, calls } = recorder()
+    const stop = startLive(() => {}, f, () => NOW)
+    await vi.waitFor(() => expect(calls.length).toBeGreaterThanOrEqual(ACTIONS.length))
+    stop()
+    await fetchApiPort(f)
+    const cache = createDigestCache(f, () => NOW)
+    for (const days of RANGE_DAYS) await cache.load(rangeWeeks(days, NOW))
+    expect(calls.length).toBe(4 + 1 + 13)
+    const allowed = new Set(ACTIONS.map(a => `/v1/${a}`))
+    for (const c of calls) {
+      if (c.method === 'GET') expect(c.url).toBe('/_console.json')
+      else {
+        expect(c.method).toBe('POST')
+        expect(allowed.has(c.url)).toBe(true)
+        expect(c.body === '{}' || (c.url === '/v1/digest' && /^\{"week":"\d{4}-W\d{2}"\}$/.test(c.body))).toBe(true)
+      }
+    }
+    expect(emptyLiveState().digest.state).toBe('loading')
+  })
+})
+
+/* ---------- theme ---------- */
+
+describe('theme', () => {
+  it('Metrics CSS uses tokens only, no color literals', async () => {
+    // Vitest serves CSS ?raw imports empty, so read the file; src/ has no Node types, hence the narrow local type.
+    const fs = (await import(/* @vite-ignore */ ['node', 'fs'].join(':'))) as { readFileSync(p: URL, enc: 'utf8'): string }
+    const css = fs.readFileSync(new URL('./styles.css', import.meta.url), 'utf8')
+    const at = css.indexOf('/* ---------- metrics')
+    expect(at).toBeGreaterThan(0)
+    const section = css.slice(at).replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(section).toContain('var(--accent)')
+    expect(section).not.toMatch(/#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|\boklch\(|\b(white|black)\b/)
+  })
+
+  it('every fill and stroke in the Metrics markup is a token or none', () => {
+    const r = rangeOf(30, (w, i) => ok(weekDigest(w, i === 0 ? { heartbeat: [{ metric: 'agent hours', value: 1, unit: 'hours' }, { metric: 'spend', value: 2, unit: 'usd' }] } : {})))
+    for (const out of [render(liveView(), r), render({ d: SAMPLE, link: 'offline', ageMs: null })]) {
+      const attrs = out.match(/\b(fill|stroke)="[^"]*"/g) ?? []
+      expect(attrs.length).toBeGreaterThan(4)
+      for (const a of attrs) expect(a).toMatch(/^(fill|stroke)="(var\(--[a-z-]+\)|none)"$/)
+    }
+  })
+})
+
+/* ---------- routing ---------- */
+
+describe('Metrics tab', () => {
+  it('is in the rail with hash #metrics', () => {
+    const out = renderToStaticMarkup(createElement(Console, { view: 'overview', d: SAMPLE, link: 'offline', ageMs: null }))
+    expect(out).toContain('href="#metrics"')
+    expect(out).toContain('>Metrics<')
+  })
+})

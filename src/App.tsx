@@ -1,11 +1,13 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ConsoleData, Item, Need, StepMark, Tone, Unavailable as Why, WaitKind } from './data.ts'
-import { ageText, fetchApiPort, DIGEST_REFRESH_MS, emptyLiveState, REFRESH_MS, requestCommand, startLive, toLiveView, type LiveState, type LiveView } from './live.ts'
+import { ageText, createDigestCache, fetchApiPort, DIGEST_REFRESH_MS, emptyLiveState, REFRESH_MS, requestCommand, startLive, toLiveView, type LiveState, type LiveView } from './live.ts'
+import { Metrics } from './MetricsView.tsx'
+import { rangeWeeks, SAMPLE_NOW, sampleRange, type RangeDays, type RangeView } from './metrics.ts'
 
-export type View = 'overview' | 'work' | 'runs' | 'needs' | 'config' | 'health'
+export type View = 'overview' | 'work' | 'runs' | 'needs' | 'config' | 'health' | 'metrics'
 const VIEWS: [View, string][] = [
   ['overview', 'Overview'], ['work', 'Work'], ['runs', 'Runs & agents'],
-  ['needs', 'Needs you'], ['config', 'Configuration'], ['health', 'Health'],
+  ['needs', 'Needs you'], ['config', 'Configuration'], ['health', 'Health'], ['metrics', 'Metrics'],
 ]
 const ICONS: Record<View, ReactNode> = {
   overview: <path d="M3 3h7v7H3zM14 3h7v4h-7zM14 11h7v10h-7zM3 14h7v7H3z" />,
@@ -14,6 +16,7 @@ const ICONS: Record<View, ReactNode> = {
   needs: <path d="M12 3a6 6 0 0 0-6 6v4l-2 3h16l-2-3V9a6 6 0 0 0-6-6zM10 19a2 2 0 0 0 4 0" />,
   config: <><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></>,
   health: <path d="M3 12h4l2-6 4 12 2-6h6" />,
+  metrics: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
 }
 
 /* ---------- small parts ---------- */
@@ -331,15 +334,51 @@ function useApiPort(): number | null {
   return port
 }
 
+/**
+ * Weekly digests for the Metrics range, read only while the view is shown (aborted when it is left).
+ * Changing the range reads only the weeks not yet cached; the current week is re-read every 60 s.
+ */
+function useRangeDigests(active: boolean): [RangeView, (days: RangeDays) => void] {
+  const [days, setDays] = useState<RangeDays>(7)
+  const [now, setNow] = useState(() => Date.now())
+  const [cache] = useState(() => createDigestCache())
+  const ctlRef = useRef<AbortController | null>(null)
+  useEffect(() => {
+    if (!active) return
+    const ctl = new AbortController()
+    ctlRef.current = ctl
+    return () => { ctl.abort(); ctlRef.current = null }
+  }, [active])
+  useEffect(() => {
+    const ctl = ctlRef.current
+    if (!active || !ctl) return
+    const run = () => {
+      const t = Date.now()
+      setNow(t)
+      void cache.load(rangeWeeks(days, t), ctl.signal, () => setNow(Date.now()))
+    }
+    run()
+    const id = setInterval(run, DIGEST_REFRESH_MS)
+    return () => clearInterval(id)
+  }, [active, days, cache])
+  const weeks = rangeWeeks(days, now)
+  return [{ days, weeks, results: Object.fromEntries(weeks.map(w => [w, cache.get(w)])) }, setDays]
+}
+
 export default function App() {
   const view = useHashView()
   const live = useConsoleData()
   const apiPort = useApiPort()
-  return <Console view={view} {...live} apiPort={apiPort} />
+  const [range, setRange] = useRangeDigests(view === 'metrics')
+  return <Console view={view} {...live} apiPort={apiPort} range={range} onRange={setRange} />
 }
 
 /** The whole console for one view and one live reading; pure so tests can render it. */
-export function Console({ view, d, link, ageMs, apiPort = null }: { view: View; apiPort?: number | null } & LiveView) {
+export function Console({ view, d, link, ageMs, apiPort = null, range, onRange }: {
+  view: View; apiPort?: number | null
+  /** Weekly digests for the Metrics view; sample weeks are shown when the factory is not live. */
+  range?: RangeView; onRange?: (days: RangeDays) => void
+} & LiveView) {
   const [openKey, setOpenKey] = useState<string | null>(null)
   // Items open only from the Work view; leaving it hides the drawer.
   const item = view === 'work' ? d.items.find(i => i.key === openKey) : undefined
@@ -393,6 +432,8 @@ export function Console({ view, d, link, ageMs, apiPort = null }: { view: View; 
           {view === 'needs' && <Needs d={d} />}
           {view === 'config' && <Config d={d} />}
           {view === 'health' && <Health d={d} />}
+          {view === 'metrics' && <Metrics d={d} sample={link !== 'live'} onRange={onRange}
+            range={link === 'live' ? (range ?? { days: 7, weeks: [], results: {} }) : sampleRange(range ?? { days: 7, weeks: rangeWeeks(7, SAMPLE_NOW) })} />}
         </main>
       </div>
     </div>

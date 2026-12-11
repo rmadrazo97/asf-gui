@@ -12,6 +12,8 @@ export interface HealthCheck {
   detail?: string | null
   message?: string | null
   reason?: string | null
+  /** OTLP endpoint of the export check, when the factory reports it (assumed name; see DIGEST_SERIES). Shown as origin only. */
+  host?: string | null
 }
 
 export const HEALTH_COMPONENTS = ['postgres', 'vm', 'harnessPin', 'config', 'ciCheck', 'export', 'localMode'] as const
@@ -43,6 +45,9 @@ export interface StatusItem {
   reportedUsd: number | null
   wouldAutoMerge: boolean | null
   autoMergeBlockers: string[] | null
+  /** Langfuse trace of the item's latest run, when the factory reports it (assumed names). */
+  traceUrl?: string | null
+  traceId?: string | null
 }
 
 export interface StatusResponse {
@@ -79,6 +84,8 @@ export interface FailedRunRow {
   step?: string | null
   runId?: string | null
   failedAt?: string | null
+  traceUrl?: string | null
+  traceId?: string | null
 }
 
 export interface SessionBranchRow {
@@ -124,6 +131,8 @@ export interface DigestResponse {
   window: unknown
   heartbeat: HeartbeatRow[]
   localMode: unknown
+  /** Weekly counts (runs, merged, failed); names assumed, kept in DIGEST_SERIES (src/metrics.ts). */
+  counts?: Record<string, number | null>
   [field: string]: unknown
 }
 
