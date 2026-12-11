@@ -9,6 +9,12 @@ spec:
   ceilings: { maxTurns: 200, timeoutMinutes: 180, maxOpenPRs: 10, models: [tier/coding-mid] }
   dataBoundaries: { deny: [".env*", "secrets/**"] }
   packs: { allow: ["https://github.com/rmadrazo97/agentic-software-factory"] }
+  # Draft decision 94: self-hosted CI runners the CI credential check accepts, per repo. The factory
+  # repo's CI runs on the owner's Mac, one disposable Lima VM per job (docs/ci-local-runner.md).
+  ciRunners:
+    https://github.com/rmadrazo97/agentic-software-factory:
+      labels: [asf-ci]
+      reason: one disposable Lima VM per job on the owner's Mac (docs/ci-local-runner.md)
   onboarding:
     secretScan:
       https://github.com/rmadrazo97/agentic-software-factory:
