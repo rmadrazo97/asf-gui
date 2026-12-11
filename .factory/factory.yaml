@@ -24,3 +24,5 @@ spec:
       maxParallelRuns: 4
       skills: [visual:explain]
       toolchains: { rust: 1.100.1 }
+
+    factory: { repo: https://github.com/rmadrazo97/agentic-software-factory }
