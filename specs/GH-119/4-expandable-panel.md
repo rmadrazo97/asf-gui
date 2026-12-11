@@ -4,6 +4,8 @@
 
 Console users reading a long item (a diagram, a step timeline, questions) need more room. The item detail panel gets an expand button at its top right. The button widens the panel to the full content area and back, works from the keyboard, and reports `aria-expanded`. Deep links to items keep working whether the panel is expanded or not. This is part 4 of GH-119.
 
+Implement as specified in `specs/GH-119/4-expandable-panel.md`: read that file first and follow its Change, Decisions and Tests sections, not only these criteria.
+
 ## Today
 
 - `ItemDetailPanel` (`src/components/ItemDetailPanel.tsx`) is the shared panel on Home (`src/components/Inbox.tsx`), Runs and Agents (`Split` in `src/AgentsRunsViews.tsx`). It sits in `.inbox-split`, a two-column grid with a 460 px panel column that stacks below 900 px (`src/styles.css`). Its header has only a Close button.

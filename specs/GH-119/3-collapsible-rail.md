@@ -4,6 +4,8 @@
 
 Console users want more room for the work area. The side rail can collapse to icons only and expand again. The toggle sits at the bottom of the rail, and Cmd/Ctrl+B also toggles it. The choice survives a reload. Below 1024 px wide, the rail becomes an overlay drawer opened from a menu button. This is part 3 of GH-119.
 
+Implement as specified in `specs/GH-119/3-collapsible-rail.md`: read that file first and follow its Change, Decisions and Tests sections, not only these criteria.
+
 ## Today
 
 - The rail is a fixed 232 px column (`.shell` and `.rail` in `src/styles.css`; markup in `Console`, `src/App.tsx`). It holds the brand, the nav links from `RAIL` (`src/nav.ts`) with icons from `ICONS`, the Home needs-you count, and the rail footer. After part 2, the footer also holds the theme menu.

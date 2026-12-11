@@ -4,6 +4,8 @@
 
 Console users need to pick a theme and keep it, without the page flashing the wrong theme on load. A small menu in the rail footer offers Light, Dark and System, each with an icon and a label. System follows the OS setting. The light theme is reviewed as a design of its own and checked for contrast, like the dark one. This is part 2 of GH-119 and builds on the tokens from part 1.
 
+Implement as specified in `specs/GH-119/2-theme-switcher.md`: read that file first and follow its Change, Decisions and Tests sections, not only these criteria.
+
 ## Today
 
 - The status strip has a plain "Theme" button (`toggleTheme` in `Console`, `src/App.tsx`). It flips `data-theme` on `<html>` between light and dark, never stores the choice, and has no System option.

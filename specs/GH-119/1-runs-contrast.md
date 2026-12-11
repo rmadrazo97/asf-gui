@@ -4,6 +4,8 @@
 
 In dark mode the Runs list rows show a light grey background with light text, and the time column cannot be read. Console users need rows that use the colour tokens and text that meets at least 4.5:1 contrast in both themes. This is part 1 of GH-119 and ships first. The theme switcher (part 2) builds on the same tokens.
 
+Implement as specified in `specs/GH-119/1-runs-contrast.md`: read that file first and follow its Change, Decisions and Tests sections, not only these criteria.
+
 ## Today
 
 - The Runs rows (`RunRow` in `src/AgentsRunsViews.tsx`) render `ItemRow` (`src/components/ItemRow.tsx`), which is a `<button>`. Tailwind runs without preflight (`src/tailwind.css`). The only button reset is scoped to `.inbox button` (`src/tailwind.css`, `@layer base`), and Home has that class (`src/components/Inbox.tsx`). Runs and Agents do not, so their row buttons keep the browser's default button background and border. In dark mode that background is light grey under light text.
