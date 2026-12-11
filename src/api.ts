@@ -67,6 +67,8 @@ export interface StatusResponse {
   liveStep: unknown
   items: StatusItem[]
   autoMerge: unknown
+  /** Factory version, only if the factory ever reports it. */
+  factoryVersion?: string | null
 }
 
 /* ---------- /v1/needs-you ---------- */
@@ -171,6 +173,9 @@ export interface ConfigResponse {
   runner: { harnessVersion: string; [field: string]: unknown }
   lanes: unknown
   dailyRunCap: number | null
-  pack: { ref: string; [field: string]: unknown }
+  /** `git`: the core pack's git URL; `ref`: its pinned tag or commit sha. */
+  pack: { ref: string; git?: string | null; [field: string]: unknown }
   sandbox: unknown
+  /** Factory version, only if the factory ever reports it. */
+  factoryVersion?: string | null
 }

@@ -1,6 +1,8 @@
 // Sample data, shaped like the factory's /v1 API (status, needs-you, digest, config).
 // The console shows it whenever it can't read the live service; every screen then says "Sample data".
 
+import { versionItems, type VersionItem } from './versions.ts';
+
 export type ItemState = 'created' | 'triaged' | 'queued' | 'running' | 'in_review' | 'merged' | 'failed' | 'cancelled';
 export type RunState = 'queued' | 'running' | 'waiting' | 'done' | 'failed' | 'cancelled';
 export type WaitKind = 'ci' | 'review' | 'answer' | 'accept' | 'level';
@@ -191,6 +193,8 @@ export interface ConsoleData {
   unavailable?: Unavailable;
   /** Tiles and Observability card of the Metrics view. */
   metrics?: MetricsData;
+  /** Rail footer version block (core pack, harness, factory); missing values have no item. */
+  versions?: VersionItem[];
 }
 
 export type Unavailable = Partial<Record<'needs-you' | 'digest' | 'config', 'loading' | 'failed'>>;
@@ -200,6 +204,7 @@ export const SAMPLE: ConsoleData = {
   controlRepo: `${OWNER}/${APP}`,
   items: ITEMS, needs: NEEDS, runs: RUNS, agents: AGENTS, events: EVENTS,
   heart: HEART, health: HEALTH, files: FILES, modules: MODULES,
+  versions: versionItems({ packRef: 'v0.8.0', packGit: 'https://github.com/rmadrazo97/asf-pack-core', harnessVersion: '2.1.336', harnessType: 'claude-code' }),
   metrics: {
     tiles: [
       { label: 'Active agents', value: 'unavailable', note: 'the factory API does not provide it' },

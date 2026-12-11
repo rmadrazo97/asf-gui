@@ -6,6 +6,7 @@ import {
   type NeedsYouResponse, type NeedsYouRow, type RunPrRow, type SessionBranchRow, type StatusItem, type StatusResponse,
 } from './api.ts'
 import { currentWeekOf, exportSummary, toMetrics, type WeekResult } from './metrics.ts'
+import { factoryVersionOf, versionItems } from './versions.ts'
 import { SAMPLE, type ConsoleData, type Heart, type HealthLine, type Item, type Need, type Tone, type Unavailable } from './data.ts'
 
 /** Status, needs-you and config are read every 15 s; digest, which can take 5-10 s, every 60 s. */
@@ -206,6 +207,11 @@ export function toConsoleData(
     dailyRuns: used !== null && cap !== null ? `${used}/${cap}` : '—',
     applied: str(config.appliedCommit)?.slice(0, 12) ?? '—',
     controlRepo: repoName(config.controlRepo),
+    versions: versionItems({
+      packRef: config.pack?.ref, packGit: config.pack?.git,
+      harnessVersion: config.runner?.harnessVersion, harnessType: config.runner?.type,
+      factoryVersion: factoryVersionOf(status, config),
+    }),
     items: arr(status.items).map(r => toItem(r, now)),
     needs: arr(needs.rows).filter(r => r && typeof r === 'object').map(toNeed),
     heart: arr(digest.heartbeat).map(toHeart),
