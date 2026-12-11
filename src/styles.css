@@ -143,25 +143,6 @@ td .sub { color: var(--faint); font-size: 12px; }
 .ev .time { color: var(--faint); font-variant-numeric: tabular-nums; }
 .ev code { font-family: var(--font-mono); font-size: 12px; color: var(--accent); }
 
-.board { display: grid; grid-template-columns: repeat(5, minmax(220px, 1fr)); gap: 12px; overflow-x: auto; padding-bottom: 4px; }
-.col { background: var(--sunk); border-radius: var(--r); padding: 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.col-h { display: flex; justify-content: space-between; align-items: center; padding: 2px 4px 4px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
-.tile { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; display: grid; gap: 6px; cursor: pointer; text-align: left; width: 100%; }
-.tile:hover { border-color: var(--faint); }
-.tile .k { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
-.tile .t { font-weight: 500; font-size: 13.5px; line-height: 1.35; }
-.tile .m { display: flex; gap: 6px; flex-wrap: wrap; }
-
-.drawer-bg { position: fixed; inset: 0; background: rgba(10, 12, 18, 0.35); z-index: 20; }
-.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(520px, 100%); background: var(--panel); border-left: 1px solid var(--line); z-index: 21; display: flex; flex-direction: column; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); padding-right: env(safe-area-inset-right, 0px); }
-.drawer-h { padding: 16px 20px; border-bottom: 1px solid var(--line); display: grid; gap: 6px; }
-.drawer-h .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.drawer-h h2 { font-size: 17px; letter-spacing: -0.01em; }
-.close { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; width: 30px; height: 30px; cursor: pointer; }
-.drawer-b { padding: 16px 20px 32px; overflow-y: auto; display: flex; flex-direction: column; gap: 20px; }
-.kv { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 8px 12px; font-size: 13px; }
-.kv dt { color: var(--faint); }
-.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .steps li { display: grid; grid-template-columns: 18px 1fr auto; gap: 10px; align-items: start; padding-bottom: 14px; position: relative; }
 .steps li::after { content: ""; position: absolute; left: 8px; top: 18px; bottom: 0; width: 1px; background: var(--line); }
@@ -175,6 +156,10 @@ td .sub { color: var(--faint); font-size: 12px; }
 .cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font-family: var(--font-mono); font-size: 12.5px; }
 .btn { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 5px 10px; cursor: pointer; font-size: 12.5px; font-weight: 500; white-space: nowrap; }
 .btn:hover { border-color: var(--faint); }
+/* Label/value grids (the Agents cards). */
+.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 10px 0 0; font-size: 13px; }
+.kv dt { color: var(--faint); }
+.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .note { font-size: 12.5px; color: var(--muted); background: var(--sunk); border-radius: 6px; padding: 10px 12px; }
 
 .health { display: flex; flex-direction: column; }
@@ -216,11 +201,12 @@ pre.file .k { color: var(--accent); }
   .kpi:nth-last-child(-n+2) { border-bottom: 0; }
   .flow { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .cfg { grid-template-columns: minmax(0, 1fr); }
+  .kv { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .kv dd { margin-bottom: 6px; }
   .tree { border-right: 0; border-bottom: 1px solid var(--line); flex-direction: row; flex-wrap: wrap; }
   .tree .dir { width: 100%; }
   .hl { grid-template-columns: 100px auto; }
   .hl .detail { grid-column: 1 / -1; }
-  .kv { grid-template-columns: 100px minmax(0, 1fr); }
 }
 
 /* Inbox home: the list and, when an item is open, its detail panel on the right; stacked below 900 px. */

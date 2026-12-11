@@ -3,10 +3,11 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { ConfigResponse, DigestResponse, NeedsYouResponse, StatusResponse } from './api.ts'
 import { Agents, Runs } from './AgentsRunsViews.tsx'
-import { Config, Drawer, Health, Needs, Work } from './App.tsx'
+import { Config, Health } from './App.tsx'
+import { Home } from './components/Inbox.tsx'
 import { SAMPLE, type ConsoleData } from './data.ts'
 import {
-  ago, duration, fetchExplain, fetchItem, fetchLive, heartValue, REFRESH_MS, requestCommand, toConsoleData, toHealth, toHeart, toItem, toNeed,
+  ago, duration, fetchExplain, fetchItem, fetchLive, heartValue, REFRESH_MS, requestCommand, toBudgetNeeds, toConsoleData, toHealth, toHeart, toItem, toNeed,
 } from './live.ts'
 import { fetchApiPort, repoName } from './live.ts'
 
@@ -89,6 +90,7 @@ const config: ConfigResponse = {
 
 const live = (): ConsoleData => toConsoleData({ status, needs, digest, config }, NOW)
 const html = <P extends object>(c: ComponentType<P>, props: P) => renderToStaticMarkup(createElement(c, props))
+const home = (d: ConsoleData) => html(Home, { d, now: NOW })
 
 describe('response mapping', () => {
   it('maps owner, app, pack, harness and daily runs from config and status', () => {
@@ -101,7 +103,7 @@ describe('response mapping', () => {
   it('builds the request command from config.apps[0].name, never "--app undefined"', () => {
     const d = live()
     expect(requestCommand(d.app)).toBe('factory request --app asf-gui ""')
-    expect(html(Work, { d, open: () => {} })).toContain('factory request --app asf-gui')
+    expect(home(d)).toContain('factory request --app asf-gui')
     const bare = toConsoleData({ status, needs, digest, config: { ...config, apps: [] } }, NOW)
     expect(requestCommand(bare.app)).not.toContain('--app')
     expect(requestCommand(undefined)).not.toContain('undefined')
@@ -135,12 +137,8 @@ describe('response mapping', () => {
     expect(failed).toMatchObject({ title: '(no title)', state: 'failed', reason: 'checks', pr: null, tier: null, updated: '5 h ago', facts: [] })
 
     const d = live()
-    const work = html(Work, { d, open: () => {} })
-    expect(work).toContain('full-review')
-    expect(work).toContain('href="https://github.com/example/asf-gui/pull/42"')
-    const drawer = html(Drawer, { item: d.items[0], app: d.app, close: () => {} })
-    expect(drawer).toContain('tier/coding-mid')
-    expect(drawer).toContain('$1.23')
+    // Home shows these in the opened row's detail panel: see Home.fields.test.tsx.
+    expect(home(d)).toContain('In review: PR #42')
   })
 
   it('renders needs-you rows by kind, and unknown kinds generically', () => {
@@ -155,11 +153,35 @@ describe('response mapping', () => {
 
     const d = live()
     expect(d.needsNote).toBe('2 briefs · 0 raised · 1 open session PRs')
-    const out = html(Needs, { d })
+    const out = home(d)
     expect(out).toContain('Review pull request #42')
     expect(out).toContain('Run failed: checks')
     expect(out).toContain('session/fix-strip')
     expect(out).toContain('brand-new-kind')
+  })
+
+  it('maps every other needs-you kind and the budget lines to rows with their exact command', () => {
+    const run = '0b9f6a52-3c1d-4e8f-9a7b-2c4d6e8f0a1b'
+    const rows = [
+      { kind: 'brief', id: 'b', key: 'GH-25', app: 'asf-gui', title: 'Merge Work into Home', route: 'brief', acceptable: true, version: 1, acceptanceCount: 8, questionCount: 1, expiresAt: '2026-12-18T15:00:00Z' },
+      { kind: 'question', id: 'q', key: 'GH-20', app: 'asf-gui', runId: run, count: 2, expiresAt: '2026-12-18T15:00:00Z' },
+      { kind: 'raised', id: 'r', key: 'GH-30', app: 'asf-gui', raisedBy: 'security:scanner', evidence: 'checked', occurrences: 1 },
+      { kind: 'session-pr', id: 's', app: 'asf-gui', key: null, prNumber: 33, prUrl: 'https://github.com/example/asf-gui/pull/33', branch: 'session/strip', title: 'Strip port', states: ['in_review'], sharedFiles: [] },
+      { kind: 'session-review', id: 'v', app: 'asf-gui', key: null, prNumber: 34, prUrl: 'https://github.com/example/asf-gui/pull/34', branch: 'session/review', title: 'Review me', headSha: 'abc', reviewBrief: {} },
+      { kind: 'failed-triage', id: 't', key: 'GH-31', app: 'asf-gui', reason: 'limit' },
+    ] as unknown as NeedsYouResponse['rows']
+    expect(rows.map(toNeed).map(n => [n.kind, n.key, n.text, n.cmd])).toEqual([
+      ['brief', 'GH-25', 'Accept the brief for "Merge Work into Home"', 'factory accept GH-25'],
+      ['question', 'GH-20', '2 questions parked: answer in your terminal', 'factory answer GH-20'],
+      ['raised', 'GH-30', 'Agent-raised by security:scanner · evidence checked', 'factory accept GH-30'],
+      ['session-pr', 'session/strip', 'Session pull request #33: Strip port', 'gh pr view 33'],
+      ['session-review', 'session/review', 'Review session pull request #34: Review me', 'gh pr view 34'],
+      ['failed-triage', 'GH-31', 'Triage failed: limit', 'factory status GH-31'],
+    ])
+    expect(toNeed(rows[0]).facts).toEqual(['asf-gui', 'route brief', '1 question', '8 criteria', 'expires 2026-12-18T15:00:00Z'])
+    expect(toBudgetNeeds(['Daily runs 9/10 used', '', 3])).toEqual([{ kind: 'budget', key: '—', text: 'Daily runs 9/10 used', cmd: 'factory status', sev: 'warn' }])
+    const d = toConsoleData({ status, needs: { ...needs, budget: ['Daily runs 9/10 used'] }, digest, config }, NOW)
+    expect(d.needs.map(n => n.kind)).toEqual(['run-pr', 'failed-run', 'session-branch', 'brand-new-kind', 'budget'])
   })
 
   it('shows route, agent, steps, runs, agents, events, config text and modules as unavailable, never sample data', () => {
@@ -167,17 +189,13 @@ describe('response mapping', () => {
     expect(d).toMatchObject({ runs: null, agents: null, events: null, files: null, modules: null })
     expect(d.items.every(i => i.route === null && i.agent === null && i.steps === null)).toBe(true)
 
-    const drawer = html(Drawer, { item: d.items[0], app: d.app, close: () => {} })
-    expect(drawer).toMatch(/Route<\/dt><dd class="mono">unavailable/)
-    expect(drawer).toMatch(/Agent<\/dt><dd class="mono">unavailable/)
-    expect(drawer).toContain('Steps unavailable')
     // Without /v1/config the Agents screen says unavailable, never "no agents".
     expect(html(Agents, { d: toConsoleData({ status, needs, digest, config: null }, NOW) })).toContain('Agents unavailable')
     expect(html(Config, { d })).toContain('Config file text unavailable')
     expect(html(Config, { d })).toContain('Modules unavailable')
 
     // None of the sample data leaks into a live render.
-    const all = [Runs, Agents, Config, Needs, Health].map(c => html(c, { d })).join('') + html(Work, { d, open: () => {} }) + drawer
+    const all = [Runs, Agents, Config, Health].map(c => html(c, { d })).join('') + home(d)
     for (const a of SAMPLE.agents ?? []) expect(all).not.toContain(a.name)
     for (const r of SAMPLE.runs ?? []) expect(all).not.toContain(r.id)
     for (const m of SAMPLE.modules ?? []) expect(all).not.toContain(m.what)
@@ -188,7 +206,7 @@ describe('response mapping', () => {
   it('still renders sample data when offline', () => {
     expect(html(Runs, { d: SAMPLE })).not.toContain('unavailable')
     expect(html(Agents, { d: SAMPLE })).not.toContain('unavailable')
-    expect(html(Work, { d: SAMPLE, open: () => {} })).toContain(`factory request --app ${SAMPLE.app}`)
+    expect(home(SAMPLE)).toContain(`factory request --app ${SAMPLE.app}`)
   })
 
   it('formats heartbeat rows by unit', () => {

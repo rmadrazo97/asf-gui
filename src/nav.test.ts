@@ -73,23 +73,22 @@ describe('rail', () => {
     }
   })
 
-  it('keeps #inbox and #overview as aliases for Home and sends unknown hashes Home', () => {
+  it('keeps #inbox, #overview, #work and #needs as aliases for Home and sends unknown hashes Home', () => {
     expect(resolveView('inbox')).toBe('home')
     expect(resolveView('overview')).toBe('home')
+    expect(resolveView('work')).toBe('home')
+    expect(resolveView('needs')).toBe('home')
     expect(resolveView('')).toBe('home')
     expect(resolveView('nope')).toBe('home')
   })
 
-  it('opens the Inbox (chips, list, detail panel) as Home at #home, #inbox and #overview', () => {
-    for (const v of ['home', 'inbox', 'overview'] as const) {
+  it('opens the Inbox (chips, list, detail panel) as Home at #home, #inbox, #overview, #work and #needs', () => {
+    for (const v of ['home', 'inbox', 'overview', 'work', 'needs'] as const) {
       const out = page(v)
-      expect(out).toContain('<h1>Inbox</h1>')
+      expect(out).toContain('<h1>Home</h1>')
       expect(out).toContain('aria-label="Filter by status"')
       expect(out).toContain('<a href="#home" aria-current="page">')
     }
-    // #work and #needs stay reachable by hash, outside the rail.
-    expect(resolveView('work')).toBe('work')
-    expect(resolveView('needs')).toBe('needs')
   })
 
   it('shows the Machines and Context screens, and the existing Health and Configuration screens', () => {

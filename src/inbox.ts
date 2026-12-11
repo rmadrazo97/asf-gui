@@ -1,7 +1,7 @@
 // Pure rules for the Inbox home: which chip an item belongs to, its one-line state sentence,
 // its day group, search matching, chip counts, the step timeline and the open questions.
 import type { ExplainDoc, ItemBrief, ItemEvent, ItemRun, ItemStep } from './api.ts'
-import type { Item } from './data.ts'
+import type { Item, Need } from './data.ts'
 
 export type Chip = 'waiting' | 'active' | 'blocked' | 'failed' | 'complete'
 export const CHIPS: readonly (readonly [Chip, string])[] = [
@@ -22,6 +22,13 @@ export function waitOf(item: Row, brief?: Pick<ItemBrief, 'status'> | null): str
   if (item.state === 'triaged' && (!item.run || brief?.status === 'draft')) return 'accept'
   return null
 }
+
+const WAIT: Record<string, string> = {
+  ci: 'waiting for CI', review: 'waiting for your review', answer: 'waiting for your answer',
+  accept: 'waiting for your accept', level: 'needs a higher level',
+}
+/** The wait kind in words, as the old Work view showed it. */
+export const waitText = (w: string): string => WAIT[w] ?? `waiting: ${w}`
 
 /** Exactly one chip per item, first match wins: failed, complete, waiting on you, blocked (paused), active. */
 export function chipOf(item: Row, paused: boolean): Chip {
@@ -75,6 +82,14 @@ export function dayGroup(updatedAt: string | null | undefined, now: number): Day
   return 'Older'
 }
 
+/**
+ * A needs-you row's stable identity: kind, key and exact command. Live refreshes reorder and drop rows,
+ * so an open row is never tracked by its position in the needs list.
+ */
+export function needIdentity(n: Need): string {
+  return JSON.stringify([n.kind, n.key, n.cmd])
+}
+
 /** Case-insensitive substring match on key, title, app and state sentence; an empty query matches all. */
 export function matches(item: Pick<Item, 'key' | 'title' | 'app' | 'state' | 'wait' | 'pr'> & { run?: Item['run'] }, query: string, paused = false): boolean {
   const q = query.trim().toLowerCase()
@@ -87,6 +102,47 @@ export function chipCounts(items: Row[], paused: boolean): Record<Chip, number> 
   const out: Record<Chip, number> = { waiting: 0, active: 0, blocked: 0, failed: 0, complete: 0 }
   for (const i of items) out[chipOf(i, paused)]++
   return out
+}
+
+/* ---------- needs-you rows on Home ---------- */
+
+/** Every needs-you row sits under Waiting on you. */
+export const NEED_CHIP: Chip = 'waiting'
+
+/** Needs-you kinds in the order Home lists them; kinds the console does not know come last. */
+export const NEED_KINDS: readonly (readonly [string, string])[] = [
+  ['brief', 'Brief to accept'], ['question', 'Questions'], ['run-pr', 'Pull request to review'],
+  ['failed-run', 'Failed run'], ['failed-triage', 'Failed triage'],
+  ['session-pr', 'Session'], ['session-review', 'Session'], ['session-branch', 'Session'],
+  ['raised', 'Agent-raised'], ['budget', 'Budget'],
+]
+/** Run PRs are grouped by review tier: full review first, then approve-merge, then no tier. */
+export const TIER_ORDER: readonly string[] = ['full-review', 'approve-merge']
+
+const kindIndex = (kind: string) => { const i = NEED_KINDS.findIndex(([k]) => k === kind); return i < 0 ? NEED_KINDS.length : i }
+const tierIndex = (tier: string | null | undefined) => { const i = tier ? TIER_ORDER.indexOf(tier) : -1; return i < 0 ? TIER_ORDER.length : i }
+
+/** A plain label for a needs-you kind; unknown kinds show as they are. */
+export function needLabel(kind: string): string {
+  return NEED_KINDS.find(([k]) => k === kind)?.[1] ?? kind
+}
+
+/** The second line of a needs-you row: its kind, and the review tier for a pull request. */
+export function needSentence(n: Pick<Need, 'kind' | 'tier'>): string {
+  return n.tier ? `${needLabel(n.kind)} · tier ${n.tier}` : needLabel(n.kind)
+}
+
+/** Needs-you rows in Home order, each with its index in the original list; the sort is stable. */
+export function orderNeeds(needs: readonly Need[]): { need: Need; i: number }[] {
+  return needs.map((need, i) => ({ need, i }))
+    .sort((a, b) => kindIndex(a.need.kind) - kindIndex(b.need.kind) || tierIndex(a.need.tier) - tierIndex(b.need.tier) || a.i - b.i)
+}
+
+/** Case-insensitive substring match on key, text, kind, app and facts; an empty query matches all. */
+export function needMatches(n: Need, query: string): boolean {
+  const q = query.trim().toLowerCase()
+  if (!q) return true
+  return [n.key, n.text, n.kind, needSentence(n), n.app ?? '', ...(n.facts ?? [])].some(f => f.toLowerCase().includes(q))
 }
 
 /* ---------- step timeline ---------- */

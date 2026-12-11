@@ -196,6 +196,7 @@ export interface NeedsYouResponse {
   raisedUnverified?: number
   raisedPending?: number
   raisedPrivate?: number
+  /** Budget lines the owner should see (at most 8 strings). */
   budget?: unknown[]
 }
 

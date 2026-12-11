@@ -50,10 +50,14 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
 
 ## Layout
 
-- `src/App.tsx`: shell (rail, status strip), the views, the item drawer (Work only). `src/nav.ts`: hash routing;
-  rail `#home`, `#dashboard`, `#agents`, `#runs`, `#machines`, `#context`, `#health`, `#config`; `#work`
-  and `#needs` by hash only; aliases `#inbox` and `#overview` (Home), `#metrics` (Dashboard).
-  Home is the Inbox; Dashboard is the Metrics view (`src/MetricsView.tsx`, `src/metrics.ts`).
+- `src/App.tsx`: shell (rail, status strip) and the views. `src/nav.ts`: hash routing;
+  rail `#home`, `#dashboard`, `#agents`, `#runs`, `#machines`, `#context`, `#health`, `#config`; aliases
+  `#inbox`, `#overview`, `#work` and `#needs` (Home), `#metrics` (Dashboard); unknown hashes open Home.
+  Dashboard is the Metrics view (`src/MetricsView.tsx`, `src/metrics.ts`).
+- Home (`src/components/Inbox.tsx`) holds every item and every needs-you row (under Waiting on you, with the
+  needs-you count badge, also on the Home rail entry); any row opens the shared `ItemDetailPanel` with the row's
+  exact command to copy. `src/components/Home.fields.test.tsx` maps every field of the old Work and Needs you
+  views to its place in Home.
 - `src/components/Machines.tsx`, `Context.tsx`: the Machines and Context screens; their pure mapping is in
   `src/machines.ts`. `src/components/Panel.tsx`: the shared `Card`, `Status`, `StatusRow` and `NotReported` parts.
 - `src/components/`: the one component set. The Inbox home and its parts (`ItemRow`, `StatusChip` (filter chip
