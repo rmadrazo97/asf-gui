@@ -1,15 +1,23 @@
 ---
 name: verify-factory
-description: How to check a change to app factory. Proposed by onboarding from the fixed scripts' output; certified when a person merges it.
+description: How to check a change to app factory (the factory's own repo). Written by hand from the repo's CI (.github/workflows/core.yml), because onboarding's detect looks only at the repo root and the pnpm workspace is core/ (issue 91).
 ---
 # Verify factory
 
-Run these, as the onboarding scripts found them, in this order. A change must add no new failure against the baseline.
+Run these from `core/`, in this order. A change must add no new failure against main.
 
-- No build, test, lint or format command was found: add them here.
+1. `pnpm install --frozen-lockfile`
+2. `pnpm run build` (tsc for every package)
+3. `pnpm run lint` (Biome and shellcheck)
+4. `pnpm run depcruise`
+5. Tests: run only the test files you added or changed, and those next to the code you changed, by path, from their package folder: `npx vitest run src/<path>.test.ts`.
 
-## Baseline at onboarding
+## Never
 
-- Build: passed.
-- Tests failing in all three runs: 0. Flaky (quarantined, never deleted): 0.
-- Level proposed: 1.
+- Never run the whole vitest workspace or a package's whole suite, and never `packages/service/src/setup-script.test.ts`: on the owner's Mac they open browser tabs. The full suite runs in CI (`core.yml` on the `asf-ci` runner, with Postgres).
+- Never read secrets: `github-app.pem`, `api-token*`, `otlp-headers`, VM keys, `~/.config/asf/setup/*`.
+- Tests that need Postgres (`DATABASE_URL`), root, sshd, Envoy or nftables are skipped or fail without them; leave them to CI and say so in the pull request.
+
+## Baseline
+
+- Main is green in CI on every merge (four jobs in `core.yml`).
