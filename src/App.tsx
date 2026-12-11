@@ -376,7 +376,7 @@ export function Console({ view: asked, d, link, ageMs, apiPort = null, range, on
           {RAIL.map(([id, label]) => (
             <a key={id} href={`#${id}`} aria-current={id === view ? 'page' : undefined} onClick={close}>
               <svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[id]}</svg><span className="lbl">{label}</span>
-                          </a>
+            </a>
           ))}
         </nav>
         <div className="rail-foot">

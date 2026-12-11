@@ -1,7 +1,7 @@
-// Maps /v1/status, /v1/needs-you and /v1/config onto the Agents and Runs screens. Pure, so it can be tested.
-// A field the factory does not send stays null (or undefined where "none" and "missing" differ) and the
-// screens show it as "unavailable", never as sample data.
-import type { ConfigResponse, LiveStep, NeedsYouResponse, StatusItem, StatusResponse } from './api.ts'
+// Maps /v1/status and /v1/config onto the Agents and Runs screens. Pure, so it can be tested.
+// Only fields @asf/api serves are read; a field it does not send is never invented, and a whole
+// response that is missing makes its screen say "unavailable", never sample data.
+import type { ConfigResponse, LiveStep, Runner, StatusItem, StatusResponse } from './api.ts'
 import type { Item } from './data.ts'
 import { duration, toItem } from './live.ts'
 
@@ -13,48 +13,56 @@ export interface RunView {
   key: string
   /** null: unavailable. */
   app: string | null
-  /** The run state (status item runState), or the item state when there is no run state; null: unavailable. */
-  state: string | null
+  /** The run state (status item runState): queued, running, waiting, done, failed or cancelled. */
+  state: string
   group: RunGroup
-  /** null: not waiting; undefined: unavailable. */
-  wait: string | null | undefined
-  /** Step kind, from status.liveStep or the needs-you failed-run row; null: unavailable. */
+  /** The wait kind; null when not waiting. */
+  wait: string | null
+  /** Step kind, only when status.liveStep is this run; null otherwise ("—"). */
   step: string | null
-  /** Elapsed time of the live step; null: unavailable. */
+  /** Elapsed time of the live step; null when this run is not the live step ("—"). */
   elapsed: string | null
-  /** null: no pull request; undefined: unavailable. */
-  pr: number | null | undefined
+  /** null: no pull request. */
+  pr: number | null
   prUrl: string | null
-  /** null: unavailable. */
+  /** Fix steps: /v1/status does not report them per item, so always null ("—"). */
   fixSteps: number | null
-  /** Cost the harness reported, "$0.90"; null when the run reports none. */
+  /** Cost the harness reported, "$0.90"; null (and not shown) when the run reports none. */
   cost: string | null
   /** Milliseconds of updatedAt, for ordering; null when missing. */
   updatedMs: number | null
-  origin: string | null
+  /** Who asked for the item: person ("by you") or agent ("by agent"); null when not said. */
+  origin: 'person' | 'agent' | null
   /** The item, for ItemDetailPanel. */
   item: Item
 }
 
-/** One card of the Agents screen: one lane's agent. */
+/** status.liveStep as shown on the development card: "now: KEY kind, elapsed". */
+export interface NowStep { key: string; kind: string; elapsed: string | null }
+
+/** One card of the Agents screen. */
 export interface AgentCard {
-  lane: string
+  id: 'development' | 'attended' | 'review'
+  /** The agent the card shows: implementer, your session, or the review agent. */
   agent: string
-  /** null: unavailable. */
+  /** The lane in config.lanes; null for the review agent, which has none. */
+  lane: string | null
+  /** Where the agent comes from, e.g. "core pack". */
+  source: string
+  /** The intake kit that sizes work before the agent; null when the card has none. */
   intake: string | null
-  /** Review agent kit and state from status.reviewAgent; null: unavailable. */
-  review: string | null
-  harnessType: string | null
-  harnessVersion: string | null
-  modelTier: string | null
-  maxTurns: number | null
-  timeoutMinutes: number | null
-  /** Live steps of this agent; empty: idle; null: unavailable. */
-  now: { key: string | null; kind: string | null; elapsed: string | null }[] | null
-  /** "used/cap" from status.slots; null: unavailable. */
-  slots: string | null
-  /** Latest finished runs for this agent, newest first; null: unavailable. */
-  outcomes: RunView[] | null
+  /** running or idle (development), on or off (attended, review), or "kit missing" (review); null: unavailable. */
+  state: string | null
+  /** Open pull requests the lane allows; null when the card has no lane or the lane is off. */
+  maxOpenPRs: number | null
+  /** The runner from config.runner; null: unavailable. Only the development card has one. */
+  runner?: Runner | null
+  /** The live step; null: idle; undefined: unavailable. Only the development card has one. */
+  now?: NowStep | null | undefined
+  /** Latest finished runs, newest first; null: unavailable. Only the development card has them. */
+  outcomes?: RunView[] | null
+  /** What the card is for, one short line. */
+  note: string
 }
 
 const str = (x: unknown): string | null => (typeof x === 'string' && x.trim() ? x : null)
@@ -62,59 +70,70 @@ const num = (x: unknown): number | null => (typeof x === 'number' && Number.isFi
 const obj = (x: unknown): Record<string, unknown> | null => (x && typeof x === 'object' && !Array.isArray(x) ? x as Record<string, unknown> : null)
 const time = (iso: unknown): number | null => { const s = str(iso); if (!s) return null; const t = Date.parse(s); return Number.isNaN(t) ? null : t }
 
-const FINISHED = new Set(['done', 'failed', 'cancelled', 'merged'])
+const WAITING = new Set(['queued', 'waiting'])
+const FINISHED_RUN = new Set(['done', 'failed', 'cancelled'])
+const FINISHED_ITEM = new Set(['merged', 'failed', 'cancelled'])
 
-/** status.liveStep as a list: null or missing is none, one object is one step. */
-export function liveSteps(x: unknown): LiveStep[] {
-  if (Array.isArray(x)) return x.filter((s): s is LiveStep => !!obj(s))
+/** status.liveStep as one step, or null when no step is live or the field is malformed. */
+export function liveStepOf(x: unknown): LiveStep | null {
   const o = obj(x)
-  return o ? [o as LiveStep] : []
+  const key = str(o?.key), kind = str(o?.kind)
+  return key && kind ? { key, kind, startedAt: str(o?.startedAt) ?? '' } : null
 }
 
-const stepKind = (s: LiveStep): string | null => str(s.kind) ?? str(s.step)
-
-export function runGroup(r: StatusItem, live: boolean): RunGroup {
-  const st = str(r.runState) ?? str(r.state)
-  if (live || st === 'running') return 'live'
-  if (st && FINISHED.has(st)) return 'finished'
+/**
+ * The Runs group of an item's run: live when it is the live step or its run is running; waiting when
+ * queued or waiting; finished when done, failed or cancelled (merged, failed, cancelled items).
+ * A run state outside the @asf/api enum falls back on the item state. Null: the item has no run.
+ */
+export function runGroup(r: StatusItem, isLive: boolean): RunGroup | null {
+  const run = str(r.runState)
+  if (!run) return null
+  if (isLive || run === 'running') return 'live'
+  if (WAITING.has(run)) return 'waiting'
+  if (FINISHED_RUN.has(run) || FINISHED_ITEM.has(r.state)) return 'finished'
   return 'waiting'
 }
 
-/** One RunView per status item. */
-export function toRunView(r: StatusItem, now: number, steps: LiveStep[], needs?: NeedsYouResponse | null): RunView {
-  const live = steps.find(s => str(s.key) === r.key)
-  const failed = Array.isArray(needs?.rows) ? needs.rows.find(n => n?.kind === 'failed-run' && n.key === r.key) : undefined
+const originOf = (x: unknown): RunView['origin'] => (x === 'person' || x === 'agent' ? x : null)
+
+/** One RunView per status item that has a run; null for items with none (created, triaged). */
+export function toRunView(r: StatusItem, now: number, live: LiveStep | null): RunView | null {
+  const isLive = !!live && live.key === r.key
+  const group = runGroup(r, isLive)
+  if (!group) return null
   const reported = num(r.reportedUsd)
   return {
     key: r.key,
     app: str(r.app),
-    state: str(r.runState) ?? str(r.state),
-    group: runGroup(r, !!live),
-    wait: 'waitKind' in r ? str(r.waitKind) : undefined,
-    step: (live && stepKind(live)) ?? (failed ? str((failed as { step?: unknown }).step) : null),
-    elapsed: live && time(live.startedAt) !== null ? duration(live.startedAt, null, now) : null,
-    pr: 'prNumber' in r ? num(r.prNumber) : undefined,
+    state: str(r.runState)!,
+    group,
+    wait: str(r.waitKind),
+    step: isLive ? live.kind : null,
+    elapsed: isLive && time(live.startedAt) !== null ? duration(live.startedAt, null, now) : null,
+    pr: num(r.prNumber),
     prUrl: str(r.prUrl),
-    fixSteps: num(r.fixSteps),
+    fixSteps: null,
     cost: reported === null ? null : `$${reported.toFixed(2)}`,
     updatedMs: time(r.updatedAt),
-    origin: str(r.origin),
+    origin: originOf(r.origin),
     item: toItem(r, now),
   }
 }
 
-/** Every run: live first, then waiting, then finished; newest first within each group. */
-export function toRunViews(status: StatusResponse, now: number, needs?: NeedsYouResponse | null): RunView[] {
-  const steps = liveSteps(status.liveStep)
+/** Every run: live first, then waiting, then finished; newest first within each group. Items with no run are left out. */
+export function toRunViews(status: StatusResponse, now: number): RunView[] {
+  const live = liveStepOf(status.liveStep)
   const items = Array.isArray(status.items) ? status.items.filter(i => obj(i) && typeof i.key === 'string') : []
   return items
-    .map(r => toRunView(r, now, steps, needs))
+    .map(r => toRunView(r, now, live))
+    .filter((r): r is RunView => r !== null)
     .sort((a, b) => RUN_GROUPS.indexOf(a.group) - RUN_GROUPS.indexOf(b.group) || (b.updatedMs ?? 0) - (a.updatedMs ?? 0))
 }
 
 export interface RunFilter { state: string | null; app: string | null }
 
-/** Narrows the run list by state and by app; null means any. */
+/** Narrows the run list by run state and by app; null means any. */
 export function filterRuns(runs: RunView[], f: RunFilter): RunView[] {
   return runs.filter(r => (f.state === null || r.state === f.state) && (f.app === null || r.app === f.app))
 }
@@ -124,65 +143,51 @@ export function chipValues(runs: RunView[], field: 'state' | 'app'): string[] {
   return [...new Set(runs.map(r => r[field]).filter((v): v is string => v !== null))]
 }
 
-/** status.reviewAgent as one line: "kit · state"; null when missing. */
-export function reviewAgentText(x: unknown): string | null {
-  if (typeof x === 'string') return str(x)
-  const o = obj(x)
-  if (!o) return null
-  const kit = str(o.kit) ?? str(o.agent) ?? str(o.name)
-  const state = str(o.state) ?? str(o.status) ?? (typeof o.enabled === 'boolean' ? (o.enabled ? 'on' : 'off') : null)
-  const parts = [kit, state].filter((p): p is string => !!p)
-  return parts.length ? parts.join(' · ') : null
-}
-
-/** status.slots as "used/cap"; null when missing. */
-export function slotsText(x: unknown): string | null {
-  const o = obj(x)
-  const used = num(o?.used), cap = num(o?.cap)
-  return used !== null && cap !== null ? `${used}/${cap}` : null
-}
+/** The core pack's fixed kits on the development lane. */
+export const DEV_AGENT = 'implementer'
+export const DEV_INTAKE = 'triage'
 
 /**
- * One card per lane that names an agent, in config.lanes order. Null when config or its lanes are missing.
- * A live step or finished run belongs to a card by its lane or agent; when the data does not say and there
- * is only one card, it belongs to that card. Finished runs belong to a lane whose triggers include their origin.
+ * The Agents screen: the development lane's implementer (with the runner, the live step and recent outcomes),
+ * the attended lane (your own sessions) and the review agent. Null when /v1/config or its lanes are missing.
  */
 export function toAgentCards(status: StatusResponse, config: ConfigResponse | null | undefined, runs: RunView[], now: number, limit = 5): AgentCard[] | null {
   const lanes = obj(config?.lanes)
   if (!config || !lanes) return null
-  const runner = obj(config.runner)
-  const limits = obj(runner?.limits)
-  const steps = 'liveStep' in status ? liveSteps(status.liveStep) : null
-  const hasItems = Array.isArray(status.items)
-  const named = Object.entries(lanes)
-    .map(([lane, v]) => [lane, obj(v)] as const)
-    .filter((e): e is readonly [string, Record<string, unknown>] => !!e[1] && !!str(e[1].agent))
-  const single = named.length === 1
-  return named.map(([lane, l]) => {
-    const agent = str(l.agent)!
-    const intake = str(l.intake)
-    const triggers = Array.isArray(l.triggers) ? l.triggers.filter((t): t is string => typeof t === 'string') : null
-    const mine = (s: LiveStep) => {
-      const sl = str(s.lane), sa = str(s.agent)
-      if (sl || sa) return sl === lane || sa === agent || (!!intake && sa === intake)
-      return single
-    }
-    const ownsRun = (r: RunView) => (r.origin && triggers ? triggers.includes(r.origin) : single)
-    return {
-      lane, agent, intake,
-      review: reviewAgentText(status.reviewAgent),
-      harnessType: str(runner?.type),
-      harnessVersion: str(runner?.harnessVersion),
-      modelTier: str(runner?.model),
-      maxTurns: num(limits?.maxTurns),
-      timeoutMinutes: num(limits?.timeoutMinutes),
-      now: steps === null ? null : steps.filter(mine).map(s => ({
-        key: str(s.key), kind: stepKind(s), elapsed: time(s.startedAt) !== null ? duration(s.startedAt, null, now) : null,
-      })),
-      slots: slotsText(status.slots),
-      outcomes: hasItems
-        ? runs.filter(r => r.group === 'finished' && ownsRun(r)).sort((a, b) => (b.updatedMs ?? 0) - (a.updatedMs ?? 0)).slice(0, limit)
+  const cards: AgentCard[] = []
+  const dev = obj(lanes.development)
+  if (dev) {
+    const step = 'liveStep' in status ? liveStepOf(status.liveStep) : undefined
+    const runner = obj(config.runner) ? config.runner : null
+    cards.push({
+      id: 'development', agent: DEV_AGENT, lane: 'development', source: 'core pack', intake: DEV_INTAKE,
+      state: step === undefined ? null : step ? 'running' : 'idle',
+      maxOpenPRs: num(dev.maxOpenPRs),
+      runner,
+      now: step === undefined ? undefined
+        : step && { key: step.key, kind: step.kind, elapsed: time(step.startedAt) !== null ? duration(step.startedAt, null, now) : null },
+      outcomes: Array.isArray(status.items)
+        ? runs.filter(r => r.group === 'finished').sort((a, b) => (b.updatedMs ?? 0) - (a.updatedMs ?? 0)).slice(0, limit)
         : null,
-    }
+      note: 'Builds each factory run on a factory/ branch; triage sizes the request first.',
+    })
+  }
+  if ('attended' in lanes) {
+    const att = obj(lanes.attended)
+    cards.push({
+      id: 'attended', agent: 'your session', lane: 'attended', source: 'your own Claude Code session', intake: null,
+      state: att ? 'on' : 'off', maxOpenPRs: att ? num(att.maxOpenPRs) : null,
+      note: att ? 'Session lane: you drive one item in your own session, on a session/ branch.' : 'Session lane is off.',
+    })
+  }
+  // status.reviewAgent is present only while the policy turns the review agent on; kit says whether
+  // the locked core pack has its core:review kit. Absent: off.
+  const kit = str(obj(status.reviewAgent)?.kit)
+  cards.push({
+    id: 'review', agent: 'review agent', lane: null, source: 'core pack', intake: null,
+    state: kit === 'ok' ? 'on' : kit === 'missing' ? 'kit missing' : 'off', maxOpenPRs: null,
+    note: kit === 'ok' ? 'Reviews run pull requests.'
+      : kit === 'missing' ? 'Turned on, but the locked core pack has no core:review kit, so agent reviews are refused.' : 'Off.',
   })
+  return cards
 }

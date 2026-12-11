@@ -32,13 +32,13 @@ const item = (over: Partial<StatusItem> & { key: string; state: string; updatedA
 const status = (over: Partial<StatusResponse> = {}): StatusResponse => ({
   kind: 'status',
   health: {
-    postgres: { status: 'ok' }, vm: { status: 'ok' }, harnessPin: { status: 'ok' }, config: { status: 'ok' }, ciCheck: { status: 'ok' },
+    postgres: { status: 'ok' }, vm: { status: 'ok' }, harnessPin: { status: 'ok' }, config: { status: 'ok' }, ciCheck: [{ status: 'ok', app: 'asf-gui', failures: [] }],
     // The live shape of status.health.export, plus fields the view must never render.
     export: Object.assign(
       { on: true, backlog: 3, oldestAgeSeconds: 42 },
       { headers: { authorization: 'Basic CANARY-auth-0004' }, otlpHeaders: 'x-langfuse=CANARY-otlp-hdr-0003', publicKey: 'CANARY-pk-lf-0001', secretKey: 'CANARY-sk-lf-0002' },
     ),
-    localMode: { status: 'on' }, extraUsageOffConfirmedAt: null,
+    localMode: { mode: 'local', route: 'seat', protectionsOff: ['microvm', 'egress-proxy', 'login-separation'] }, extraUsageOffConfirmedAt: null,
   },
   paused: false, pauseReason: null, dailyRuns: { used: 3, cap: 12 }, liveStep: null,
   items: [
@@ -65,7 +65,7 @@ function withTraces(s: StatusResponse = status()): StatusResponse {
   }
   return {
     ...s,
-    health: { ...s.health, export: { ...s.health.export, host: 'https://CANARY-host-user-0005:pw@langfuse.example.test:4318/api/public/otel?token=CANARY-host-query-0006' } },
+    health: { ...s.health, export: { on: true, backlog: 0, oldestAgeSeconds: null, ...s.health.export, host: 'https://CANARY-host-user-0005:pw@langfuse.example.test:4318/api/public/otel?token=CANARY-host-query-0006' } },
     items: s.items.map(i => ({ ...i, ...traces[i.key] })),
   }
 }
@@ -134,8 +134,7 @@ describe('tiles', () => {
     expect(liveStepCount({ key: 'GH-14', step: 'build' })).toBe(1)
     expect(liveStepCount([{}, {}])).toBe(2)
     expect(liveStepTile(status())).toEqual({ label: 'Live steps · slot use', value: '0/1', note: 'one live step at a time (local mode)' })
-    expect(liveStepTile(status({ liveStep: { key: 'GH-14' } })).value).toBe('1/1')
-    expect(liveStepTile(status({ liveStep: [{}, {}] })).value).toBe('2/1')
+    expect(liveStepTile(status({ liveStep: { key: 'GH-14', kind: 'build', startedAt: '2026-12-04T13:50:00Z' } })).value).toBe('1/1')
   })
 
   it('live steps: paused adds the pause reason', () => {

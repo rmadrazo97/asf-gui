@@ -22,9 +22,9 @@ const status: StatusResponse = {
     vm: { status: 'fail', detail: 'poc-vm stopped' },
     harnessPin: { status: 'ok' },
     config: { status: 'warn', detail: 'last apply failed' },
-    ciCheck: { status: 'ok' },
+    ciCheck: [{ status: 'ok', app: 'asf-gui', failures: [] }],
     export: { on: false, backlog: 0, oldestAgeSeconds: null },
-    localMode: { status: 'on' },
+    localMode: { mode: 'local', route: 'seat', protectionsOff: ['microvm', 'egress-proxy', 'login-separation'] },
     extraUsageOffConfirmedAt: '2026-12-01T09:00:00Z',
   },
   paused: false,
@@ -46,7 +46,7 @@ const status: StatusResponse = {
       wouldAutoMerge: null, autoMergeBlockers: null,
     },
   ],
-  autoMerge: { enabled: false },
+  autoMerge: { mode: 'agent-reviewed', apps: [{ app: 'asf-gui', reviews: 'required' }] },
 }
 
 const needs: NeedsYouResponse = {
@@ -80,11 +80,11 @@ const config: ConfigResponse = {
   lastFailedCommit: null,
   problems: [],
   apps: [{ name: 'asf-gui', repo: '.' }, { name: 'other-app' }],
-  runner: { harnessVersion: '2.1.336', type: 'claude-code' },
-  lanes: { development: { maxOpenPRs: 2 } },
+  runner: { harnessType: 'claude-code', harnessVersion: '2.1.336', modelTier: 'tier/coding-mid', modelId: 'claude-opus-5-5', maxTurns: 200, timeoutMinutes: 180 },
+  lanes: { development: { maxOpenPRs: 2 }, attended: null },
   dailyRunCap: 12,
   pack: { ref: 'v0.8.0' },
-  sandbox: { isolation: 'poc-vm' },
+  sandbox: null,
 }
 
 const live = (): ConsoleData => toConsoleData({ status, needs, digest, config }, NOW)
@@ -109,7 +109,7 @@ describe('response mapping', () => {
   it('renders one health line per status.health component with its status', () => {
     const d = live()
     expect(d.health.map(h => [h.name, h.value])).toEqual([
-      ['postgres', 'ok'], ['vm', 'fail'], ['harnessPin', 'ok'], ['config', 'warn'], ['ciCheck', 'ok'], ['export', 'off'], ['localMode', 'on'],
+      ['postgres', 'ok'], ['vm', 'fail'], ['harnessPin', 'ok'], ['config', 'warn'], ['ciCheck', 'ok'], ['export', 'off'], ['localMode', 'local'],
     ])
     expect(d.health[0]).toEqual({ name: 'postgres', tone: 'ok', value: 'ok', detail: 'unix socket' })
     expect(d.health[1]).toMatchObject({ tone: 'bad', detail: 'poc-vm stopped' })
@@ -169,7 +169,8 @@ describe('response mapping', () => {
     expect(drawer).toMatch(/Route<\/dt><dd class="mono">unavailable/)
     expect(drawer).toMatch(/Agent<\/dt><dd class="mono">unavailable/)
     expect(drawer).toContain('Steps unavailable')
-    expect(html(Agents, { d })).toContain('No lane names an agent')
+    // Without /v1/config the Agents screen says unavailable, never "no agents".
+    expect(html(Agents, { d: toConsoleData({ status, needs, digest, config: null }, NOW) })).toContain('Agents unavailable')
     expect(html(Overview, { d })).toContain('Event feed unavailable')
     expect(html(Config, { d })).toContain('Config file text unavailable')
     expect(html(Config, { d })).toContain('Modules unavailable')

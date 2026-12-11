@@ -14,7 +14,7 @@ const status: StatusResponse = {
   kind: 'status',
   health: {
     postgres: { status: 'ok', detail: 'unix socket' }, vm: { status: 'ok' }, harnessPin: { status: 'ok' },
-    config: { status: 'ok' }, ciCheck: { status: 'ok' }, export: { on: false, backlog: 0, oldestAgeSeconds: null }, localMode: { status: 'on' },
+    config: { status: 'ok' }, ciCheck: [{ status: 'ok', app: 'asf-gui', failures: [] }], export: { on: false, backlog: 0, oldestAgeSeconds: null }, localMode: { mode: 'local', route: 'seat', protectionsOff: ['microvm', 'egress-proxy', 'login-separation'] },
     extraUsageOffConfirmedAt: null,
   },
   paused: false, pauseReason: null, dailyRuns: { used: 3, cap: 12 }, liveStep: null,
@@ -24,7 +24,7 @@ const status: StatusResponse = {
     isolation: null, egress: null, containment: null, deniedEgress: null, modelRoute: null, spendUsd: null, reportedUsd: null,
     wouldAutoMerge: null, autoMergeBlockers: null,
   }],
-  autoMerge: { enabled: false },
+  autoMerge: { mode: 'agent-reviewed', apps: [{ app: 'asf-gui', reviews: 'required' }] },
 }
 const needs: NeedsYouResponse = {
   rows: [{ kind: 'failed-run', key: 'GH-8', app: 'asf-gui', reason: 'checks', step: 'verify', runId: 'r-9' }],
@@ -38,8 +38,8 @@ const digest: DigestResponse = {
 const config: ConfigResponse = {
   controlRepo: { owner: 'example', name: 'factory-control' }, owner: { login: 'example-owner' },
   appliedCommit: '4c1e9a07b2d3e5f6a7b8', lastFailedCommit: null, problems: [], apps: [{ name: 'asf-gui' }],
-  runner: { harnessVersion: '2.1.336', type: 'claude-code' }, lanes: {}, dailyRunCap: 12, pack: { ref: 'v0.8.0' },
-  sandbox: { isolation: 'poc-vm' },
+  runner: { harnessType: 'claude-code', harnessVersion: '2.1.336', modelTier: 'tier/coding-mid', modelId: 'claude-opus-5-5', maxTurns: 200, timeoutMinutes: 180 }, lanes: { development: { maxOpenPRs: 10 }, attended: { maxOpenPRs: 2 } }, dailyRunCap: 12, pack: { ref: 'v0.8.0' },
+  sandbox: null,
 }
 const BODIES: Record<string, unknown> = { '/v1/status': status, '/v1/needs-you': needs, '/v1/digest': digest, '/v1/config': config }
 

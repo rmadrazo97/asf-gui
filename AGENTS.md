@@ -51,6 +51,8 @@ Each console talks to one factory. Settings, flag over env var over default:
   and `#needs` by hash only; aliases `#overview` (Home) and `#metrics` (Dashboard).
 - `src/AgentsRunsViews.tsx`: Agents and Runs screens, built from `src/components.tsx` (StatusChip,
   ItemRow, ItemDetailPanel, StepTimeline); `src/runs.ts` maps /v1 data onto them.
+- `src/fixtures/v1-live.ts`: live `/v1` captures (status, config, needs-you), typed with `satisfies`; tests
+  build on them, never on invented shapes.
 - `src/data.ts`: view types and **sample data**, shown whenever the factory can't be reached.
 - `src/api.ts`: `/v1` response types mirrored from `@asf/api`; `src/live.ts`: read status, needs-you and config every 15 s and digest every 60 s, each on its own
   and map them onto the views.
