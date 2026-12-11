@@ -50,8 +50,12 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
 
 ## Layout
 
-- `src/App.tsx`: shell (rail, status strip), the six views, the item drawer; hash routing
-  (`#inbox`, the home, also opened by the old `#overview`; `#work`, `#runs`, `#needs`, `#config`, `#health`).
+- `src/App.tsx`: shell (rail, status strip) and the views. Rail: Home, Runs & agents, Metrics, Configuration,
+  Health. Hash routing in `src/views.ts`: `#home`, `#runs`, `#metrics`, `#config`, `#health`; the old `#overview`,
+  `#inbox`, `#work` and `#needs` (and unknown hashes) open Home.
+- Home (`src/components/Inbox.tsx`) holds every item and every needs-you row (under Waiting on you, with the
+  needs-you count badge); any row opens the shared `ItemDetailPanel` with the row's exact command to copy.
+  `src/components/Home.fields.test.tsx` maps every field of the old Work and Needs you views to its place in Home.
 - `src/components/`: the Inbox home and its reusable parts (`ItemRow`, `StatusChip`, `ItemDetailPanel`,
   `StepTimeline`, `QuestionCard`, `DiagramView`, `CopyCommand`), each with its own test; `src/components/ui/`
   holds the shadcn/ui pieces (Tailwind v4, `src/tailwind.css`, no preflight). Pure inbox rules: `src/inbox.ts`;

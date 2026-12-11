@@ -19,7 +19,8 @@ export interface Item {
   /** Extra label/value pairs from the live item (origin, isolation, egress, spend, …). */
   facts?: [string, string][];
 }
-export interface Need { kind: string; key: string; text: string; cmd: string; sev: 'warn' | 'accent' | 'bad'; facts?: string[] }
+/** One needs-you row: what it asks, the exact command for it, and its app and review tier when the factory sends them. */
+export interface Need { kind: string; key: string; text: string; cmd: string; sev: 'warn' | 'accent' | 'bad'; facts?: string[]; app?: string | null; tier?: string | null }
 export interface RunRow { id: string; key: string; agent: string; step: string; state: RunState; took: string; cost: string; isolation: string; egress: string }
 export interface Agent { name: string; does: string; state: 'idle' | 'running' | 'waiting' | 'scheduled'; note: string }
 export interface Heart { label: string; value: string; note: string; trend: number[] | null }
@@ -79,10 +80,14 @@ export const ITEMS: Item[] = [
 ];
 
 export const NEEDS: Need[] = [
-  { kind: 'accept', key: 'GH-12', text: 'Accept the brief for "Work board groups items by state"', cmd: 'factory accept GH-12', sev: 'warn' },
-  { kind: 'answer', key: 'GH-10', text: '2 questions parked on the spec for the API client', cmd: 'factory answer GH-10', sev: 'warn' },
-  { kind: 'review', key: 'GH-13', text: 'Approve and merge pull request #31 (tier approve-merge)', cmd: 'gh pr review 31 --approve', sev: 'accent' },
-  { kind: 'raised', key: 'GH-15', text: 'Agent-raised by security:scanner · evidence checked · private', cmd: 'factory accept GH-15', sev: 'bad' },
+  { kind: 'brief', key: 'GH-12', app: APP, text: 'Accept the brief for "Work board groups items by state"', cmd: 'factory accept GH-12', sev: 'warn', facts: ['asf-gui', 'route brief', '1 question'] },
+  { kind: 'question', key: 'GH-10', app: APP, text: '2 questions parked on the spec for the API client', cmd: 'factory answer GH-10', sev: 'warn', facts: ['asf-gui'] },
+  { kind: 'run-pr', key: 'GH-11', app: APP, tier: 'full-review', text: 'Review pull request #30: Health page renders factory status lines', cmd: 'gh pr view 30', sev: 'accent', facts: ['asf-gui', 'tier full-review'] },
+  { kind: 'run-pr', key: 'GH-13', app: APP, tier: 'approve-merge', text: 'Review pull request #31: Add noindex header and a visible "not launched" banner', cmd: 'gh pr view 31', sev: 'accent', facts: ['asf-gui', 'tier approve-merge'] },
+  { kind: 'failed-run', key: 'GH-8', app: APP, text: 'Run failed: checks · CI fix: lint fails on generated types', cmd: 'factory status GH-8', sev: 'bad', facts: ['asf-gui', 'step verify'] },
+  { kind: 'session-pr', key: 'session/strip-port', app: APP, text: 'Session pull request #33: Show the API port in the strip', cmd: 'gh pr view 33', sev: 'warn', facts: ['asf-gui', 'PR #33', 'in_review'] },
+  { kind: 'raised', key: 'GH-15', app: APP, text: 'Agent-raised by security:scanner · evidence checked', cmd: 'factory accept GH-15', sev: 'bad', facts: ['asf-gui', 'raised by security:scanner', 'evidence checked'] },
+  { kind: 'budget', key: '—', text: 'Daily runs 4/10 used', cmd: 'factory status', sev: 'warn' },
 ];
 
 export const RUNS: RunRow[] = [
@@ -183,7 +188,7 @@ export const MODULES: Module[] = [
 ];
 
 /**
- * Everything the six views show; filled from sample data or, when connected, from the live /v1 API.
+ * Everything the five views show; filled from sample data or, when connected, from the live /v1 API.
  * A null list means the live API does not provide it: the view says "unavailable", never sample data.
  */
 export interface ConsoleData {

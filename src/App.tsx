@@ -1,24 +1,17 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Cmd, Copy } from './components/CopyCommand.tsx'
-import { Inbox } from './components/Inbox.tsx'
-import { waitOf } from './inbox.ts'
-import type { ConsoleData, Item, Need, StepMark, Tone, Unavailable as Why, WaitKind } from './data.ts'
-import { ageText, createDigestCache, fetchApiPort, DIGEST_REFRESH_MS, emptyLiveState, REFRESH_MS, requestCommand, startLive, toLiveView, type LiveState, type LiveView } from './live.ts'
+import { Cmd } from './components/CopyCommand.tsx'
+import { Home } from './components/Inbox.tsx'
+import type { ConsoleData, Tone, Unavailable as Why } from './data.ts'
+import { ageText, createDigestCache, fetchApiPort, DIGEST_REFRESH_MS, emptyLiveState, REFRESH_MS, startLive, toLiveView, type LiveState, type LiveView } from './live.ts'
 import { Metrics } from './MetricsView.tsx'
 import { rangeReadsOn, rangeWeeks, SAMPLE_NOW, sampleRange, type RangeDays, type RangeView } from './metrics.ts'
+import { viewOf, VIEWS, type View, type ViewId } from './views.ts'
 
-export type ViewId = 'inbox' | 'work' | 'runs' | 'needs' | 'config' | 'health' | 'metrics'
-/** `overview` is the old name of the home; it still opens the inbox. */
-export type View = ViewId | 'overview'
-const VIEWS: [ViewId, string][] = [
-  ['inbox', 'Inbox'], ['work', 'Work'], ['runs', 'Runs & agents'],
-  ['needs', 'Needs you'], ['config', 'Configuration'], ['health', 'Health'], ['metrics', 'Metrics'],
-]
+export type { View, ViewId } from './views.ts'
+
 const ICONS: Record<ViewId, ReactNode> = {
-  inbox: <path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5" />,
-  work: <path d="M4 4h4v16H4zM10 4h4v10h-4zM16 4h4v13h-4z" />,
+  home: <path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5" />,
   runs: <path d="M5 4l14 8-14 8z" />,
-  needs: <path d="M12 3a6 6 0 0 0-6 6v4l-2 3h16l-2-3V9a6 6 0 0 0-6-6zM10 19a2 2 0 0 0 4 0" />,
   config: <><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></>,
   health: <path d="M3 12h4l2-6 4 12 2-6h6" />,
   metrics: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
@@ -35,14 +28,7 @@ function Pill({ state, label, cls }: { state?: string | null; label?: string; cl
   return <span className={`pill ${cls ?? PILL[state ?? ''] ?? 'p-mute'}`}>{label ?? state?.replace('_', ' ') ?? '—'}</span>
 }
 
-const WAIT: Record<WaitKind, string> = {
-  ci: 'waiting for CI', review: 'waiting for your review', answer: 'waiting for your answer',
-  accept: 'waiting for your accept', level: 'needs a higher level',
-}
-const waitText = (w: string) => WAIT[w as WaitKind] ?? `waiting: ${w}`
-
 /** Shown wherever the live API gives no data, instead of sample data. */
-const NA = 'unavailable'
 function Unavailable({ what }: { what: string }) {
   return <div className="card-b sub" data-unavailable>{what} unavailable: the factory API does not provide it.</div>
 }
@@ -67,53 +53,7 @@ function Card({ title, hint, children, className }: { title?: string; hint?: Rea
   )
 }
 
-function NeedRow({ n }: { n: Need }) {
-  return (
-    <div className="row">
-      <span className="sev" style={{ background: `var(--${n.sev})` }} />
-      <div className="grow"><div className="t">{n.text}</div><div className="sub"><span className="tag">{n.key}</span> {n.kind}{n.facts?.map(f => <span key={f}> · {f}</span>)}</div></div>
-      <Copy text={n.cmd} />
-    </div>
-  )
-}
-
 /* ---------- views ---------- */
-export function Work({ d, open }: { d: ConsoleData; open: (k: string) => void }) {
-  const cols: [string, string][] = [['triaged', 'Triaged'], ['queued', 'Queued'], ['running', 'Running'], ['in_review', 'In review'], ['done', 'Done & failed']]
-  const inCol = (c: string) => d.items.filter(i => c === 'done' ? ['merged', 'failed', 'cancelled'].includes(i.state) : i.state === c)
-  return <>
-    <Head title="Work" lede="Every item in your tracker repo, by state. Select one to see its steps."
-      aside={<Cmd text={requestCommand(d.app)} max={420} />} />
-    <div className="board">
-      {cols.map(([c, label]) => (
-        <div className="col" key={c}>
-          <div className="col-h"><span>{label}</span><span className="num">{inCol(c).length}</span></div>
-          {inCol(c).map(i => (
-            <button className="tile" type="button" key={i.key} onClick={() => open(i.key)}>
-              <span className="k"><span className="tag">{i.key}</span><Pill state={i.state} /></span>
-              <span className="t">{i.title}</span>
-              <span className="m">{i.route && <span className="tag">{i.route}</span>}{i.pr && <span className="tag">PR #{i.pr}</span>}{waitOf(i) && <span className="tag">{waitText(waitOf(i)!)}</span>}</span>
-            </button>
-          ))}
-        </div>
-      ))}
-    </div>
-    <Card title="All items" hint={`${d.items.length} items`}>
-      <div className="tbl-wrap"><table>
-        <thead><tr><th>Key</th><th>Title</th><th>State</th><th>Route</th><th>Tier</th><th>PR</th><th>Updated</th></tr></thead>
-        <tbody>{d.items.map(i => (
-          <tr className="click" key={i.key} tabIndex={0} onClick={() => open(i.key)} onKeyDown={e => e.key === 'Enter' && open(i.key)}>
-            <td><span className="tag">{i.key}</span></td>
-            <td><div className="t">{i.title}</div>{waitOf(i) && <div className="sub">{waitText(waitOf(i)!)}</div>}{i.reason && <div className="sub">reason {i.reason}</div>}</td>
-            <td><Pill state={i.state} /></td><td className="mono">{i.route ?? NA}</td><td className="mono">{i.tier ?? '—'}</td>
-            <td className="num">{i.pr ? (i.prUrl ? <a href={i.prUrl} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}>#{i.pr}</a> : `#${i.pr}`) : '—'}</td><td className="sub">{i.updated}</td>
-          </tr>
-        ))}</tbody>
-      </table></div>
-    </Card>
-  </>
-}
-
 export function Runs({ d }: { d: ConsoleData }) {
   return <>
     <Head title="Runs & agents" lede="Each agent step runs inside the shared Lima VM on your Claude seat. Cost is what the harness reports at list price, not a bill." />
@@ -133,16 +73,6 @@ export function Runs({ d }: { d: ConsoleData }) {
         ))}</tbody>
       </table></div> : <Unavailable what="Run list" />}
     </Card>
-  </>
-}
-
-export function Needs({ d }: { d: ConsoleData }) {
-  return <>
-    <Head title="Needs you" lede="Decisions only you can make. The console never accepts, answers or merges for you: copy the command and run it in your own terminal." />
-    {d.unavailable?.['needs-you']
-      ? <Card title="Waiting on you"><ReadUnavailable what="Needs you" action="needs-you" why={d.unavailable['needs-you']} /></Card>
-      : <Card title={d.needsNote ? 'Waiting on you' : undefined} hint={d.needsNote}><div className="list">{d.needs.map((n, i) => <NeedRow key={`${i}${n.key}`} n={n} />)}</div></Card>}
-    <p className="note">Agent-raised items show no title here by design. Read the brief in your terminal (or on the accept page, if you switch it on) before accepting.</p>
   </>
 }
 
@@ -201,53 +131,9 @@ export function Health({ d }: { d: ConsoleData }) {
   </>
 }
 
-/* ---------- item drawer ---------- */
-const DOT: Record<StepMark, string> = { ok: 'ok', run: 'run', bad: 'bad', todo: '' }
-
-export function Drawer({ item, app, close }: { item: Item; app: string; close: () => void }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [close])
-  const wait = waitOf(item)
-  const next = wait === 'accept' ? `factory accept ${item.key}` : wait === 'answer' ? `factory answer ${item.key}` : `factory status ${item.key}`
-  return <>
-    <div className="drawer-bg" onClick={close} />
-    <aside className="drawer" role="dialog" aria-modal="true" aria-label={item.key}>
-      <div className="drawer-h">
-        <div className="top"><span className="tag">{item.key} · {app}</span><button className="close" type="button" onClick={close} aria-label="Close" autoFocus>✕</button></div>
-        <h2>{item.title}</h2>
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}><Pill state={item.state} />{wait && <Pill cls="p-warn" label={waitText(wait)} />}</div>
-      </div>
-      <div className="drawer-b">
-        <dl className="kv">
-          <dt>Route</dt><dd className="mono">{item.route ?? NA}</dd>
-          <dt>Agent</dt><dd className="mono">{item.agent ?? NA}</dd>
-          <dt>Review tier</dt><dd className="mono">{item.tier ?? '—'}{item.tierReason && ` · ${item.tierReason}`}</dd>
-          <dt>Pull request</dt><dd>{item.pr ? (item.prUrl ? <a href={item.prUrl} target="_blank" rel="noreferrer">#{item.pr}</a> : `#${item.pr} on factory/${item.key.toLowerCase()}`) : '—'}</dd>
-          <dt>Run</dt><dd><Pill state={item.run} />{item.reason && <> reason <span className="mono">{item.reason}</span></>}</dd>
-          <dt>Updated</dt><dd>{item.updated}</dd>
-          {item.facts?.map(([k, v]) => <div key={k} style={{ display: 'contents' }}><dt>{k}</dt><dd className="mono">{v}</dd></div>)}
-        </dl>
-        <div><h2 style={{ marginBottom: 12 }}>Steps</h2>{item.steps ? <ol className="steps">
-          {item.steps.map((st, i) => <li key={`${i}${st.name}`}><span className={`dot ${DOT[st.mark]}`} /><div><div>{st.name}</div>{st.note && <div className="sub">{st.note}</div>}</div><span className="sub num">{st.took}</span></li>)}
-        </ol> : <p className="sub">Steps {NA}: the factory API does not provide them.</p>}</div>
-        <div style={{ display: 'grid', gap: 8 }}>
-          <h2>Next, in your terminal</h2><Cmd text={next} />
-          <p className="note">The console is a read-only door. Accept, answer, kill and merge stay with you.</p>
-        </div>
-      </div>
-    </aside>
-  </>
-}
-
 /* ---------- shell ---------- */
 function useHashView(): View {
-  const read = (): View => {
-    const v = location.hash.slice(1)
-    return (VIEWS.some(([id]) => id === v) ? v : 'inbox') as View
-  }
+  const read = (): View => viewOf(location.hash)
   const [view, setView] = useState<View>(read)
   useEffect(() => {
     const on = () => { setView(read()); window.scrollTo(0, 0) }
@@ -326,11 +212,7 @@ export function Console({ view: asked, d, link, ageMs, apiPort = null, now, rang
   /** Weekly digests for the Metrics view; sample weeks are shown when the factory is not live. */
   range?: RangeView; onRange?: (days: RangeDays) => void
 } & LiveView) {
-  const view: ViewId = asked === 'overview' ? 'inbox' : asked
-  const [openKey, setOpenKey] = useState<string | null>(null)
-  // Items open only from the Work view; leaving it hides the drawer.
-  const item = view === 'work' ? d.items.find(i => i.key === openKey) : undefined
-  const close = () => setOpenKey(null)
+  const view: ViewId = viewOf(asked)
 
   const toggleTheme = () => {
     const r = document.documentElement
@@ -347,9 +229,9 @@ export function Console({ view: asked, d, link, ageMs, apiPort = null, now, rang
         </div>
         <nav className="nav">
           {VIEWS.map(([id, label]) => (
-            <a key={id} href={`#${id}`} aria-current={id === view ? 'page' : undefined} onClick={close}>
+            <a key={id} href={`#${id}`} aria-current={id === view ? 'page' : undefined}>
               <svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[id]}</svg><span className="lbl">{label}</span>
-              {id === 'needs' && !d.unavailable?.['needs-you'] && <span className="count">{d.needs.length}</span>}
+              {id === 'home' && !d.unavailable?.['needs-you'] && <span className="count" data-needs-count title="needs-you rows">{d.needs.length}</span>}
             </a>
           ))}
         </nav>
@@ -374,10 +256,8 @@ export function Console({ view: asked, d, link, ageMs, apiPort = null, now, rang
         </header>
         {link === 'offline' && <div className="offline" role="status">Factory offline - sample data</div>}
         <main className="page">
-          {view === 'inbox' && <Inbox d={d} now={now} />}
-          {view === 'work' && <Work d={d} open={setOpenKey} />}
+          {view === 'home' && <Home d={d} now={now} />}
           {view === 'runs' && <Runs d={d} />}
-          {view === 'needs' && <Needs d={d} />}
           {view === 'config' && <Config d={d} />}
           {view === 'health' && <Health d={d} />}
           {view === 'metrics' && <Metrics d={d} sample={link !== 'live'} onRange={onRange}
@@ -385,6 +265,5 @@ export function Console({ view: asked, d, link, ageMs, apiPort = null, now, rang
         </main>
       </div>
     </div>
-    {item && <Drawer item={item} app={d.app} close={close} />}
   </>
 }

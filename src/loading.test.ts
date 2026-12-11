@@ -89,8 +89,9 @@ describe('independent loading', () => {
     const health = render(s, 'health')
     expect(health).toContain('>postgres<')
     expect(health).toContain('unix socket')
-    expect(render(s, 'needs')).toContain('Run failed: checks')
-    expect(render(s, 'needs')).not.toContain('unavailable: /v1/')
+    // Needs-you rows are Home rows now.
+    expect(home).toContain('Run failed: checks')
+    expect(home).not.toContain('unavailable: /v1/')
   })
 
   it('status rejects: shows "Factory offline" with sample data', async () => {
@@ -107,14 +108,14 @@ describe('independent loading', () => {
   it('needs-you rejects: only the needs-you panels are unavailable', async () => {
     const s = await settle(['/v1/needs-you'])
     expect(toLiveView(s, NOW).d.unavailable).toEqual({ 'needs-you': 'failed' })
-    const needsView = render(s, 'needs')
-    expect(needsView.match(/data-read-unavailable="[^"]+"/g)).toEqual(['data-read-unavailable="needs-you"'])
+    // Home holds the needs-you rows: only that part says unavailable; the items still show.
     const home = render(s)
-    expect(home.match(/data-read-unavailable="[^"]+"/g)).toBeNull()
+    expect(home.match(/data-read-unavailable="[^"]+"/g)).toEqual(['data-read-unavailable="needs-you"'])
+    expect(home).toContain('Needs you unavailable: /v1/needs-you did not answer')
+    expect(home).not.toContain('data-needs-count')
     expect(home).toContain('Map the API layer')
     expect(home).toContain('example-owner')
     expect(home).not.toContain('Factory offline')
-    expect(render(s, 'needs')).toContain('Needs you unavailable: /v1/needs-you did not answer')
     expect(render(s, 'health')).toContain('unix socket')
   })
 
@@ -127,7 +128,7 @@ describe('independent loading', () => {
     const home = render(s)
     expect(home.match(/data-read-unavailable="[^"]+"/g)).toBeNull()
     expect(home).toContain('Map the API layer')
-    expect(render(s, 'needs')).toContain('Run failed: checks')
+    expect(home).toContain('Run failed: checks')
     expect(home).not.toContain('Factory offline')
     expect(home).not.toContain('Sample data')
   })
@@ -219,32 +220,32 @@ describe('Live badge age', () => {
   })
 })
 
-describe('Inbox home', () => {
+describe('Home', () => {
   const textOf = (html: string) => html.replace(/<[^>]*>/g, ' ')
   const check = (html: string) => {
     for (const label of ['Waiting on you', 'Active', 'Blocked', 'Failed', 'Complete']) expect(html).toContain(`data-chip="${label}"`)
     expect(html).toContain('type="search"')
-    expect(html).toContain('<h1>Inbox</h1>')
+    expect(html).toContain('<h1>Home</h1>')
     expect(html).not.toContain('class="kv"')
     expect(html).not.toContain('<dl')
     for (const gone of ['Heartbeat', 'Pipeline', 'Activity', 'class="kpis"', 'class="flow"', 'class="feed"']) expect(html).not.toContain(gone)
     expect(textOf(html)).not.toMatch(/\w=\S/)
   }
 
-  it('replaces the Overview, from live data, also when opened with the old #overview name', async () => {
+  it('replaces Overview, Work and Needs you, from live data, also when opened with their old names', async () => {
     const s = await settle()
-    for (const view of ['inbox', 'overview'] as const) {
+    for (const view of ['home', 'overview', 'inbox', 'work', 'needs'] as const) {
       const html = renderToStaticMarkup(createElement(Console, { view, ...toLiveView(s, NOW), now: NOW }))
       check(html)
       expect(html).toContain('<h2>Today</h2>')
       expect(html).toContain('In review: PR #42')
-      expect(html).toContain('aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5"></path></svg><span class="lbl">Inbox')
+      expect(html).toContain('aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5"></path></svg><span class="lbl">Home')
     }
   })
 
   it('shows sample items labelled "Sample data" when status cannot be read', async () => {
     const s = await settle(['/v1/status'])
-    const html = renderToStaticMarkup(createElement(Console, { view: 'inbox', ...toLiveView(s, NOW) }))
+    const html = renderToStaticMarkup(createElement(Console, { view: 'home', ...toLiveView(s, NOW) }))
     check(html)
     expect(html).toContain('Sample data')
     expect(html).toContain(SAMPLE.items[0].title)

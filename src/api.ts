@@ -121,6 +121,8 @@ export interface NeedsYouResponse {
   openSessionPrs: number
   sessionLane: unknown
   raisedTotal: number
+  /** Budget lines the owner should see (at most 8 strings). */
+  budget?: string[]
 }
 
 /* ---------- /v1/digest ---------- */
