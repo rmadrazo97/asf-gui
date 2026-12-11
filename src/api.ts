@@ -174,3 +174,106 @@ export interface ConfigResponse {
   pack: { ref: string; [field: string]: unknown }
   sandbox: unknown
 }
+
+/* ---------- /v1/status with {"key": "<KEY>"}: one item ---------- */
+
+/** A question parked on a run while it waits on `answer` (QuestionViewSchema): masked text and the step's recommended answer. */
+export interface RunQuestion {
+  n: number
+  text: string
+  recommended: string
+}
+
+export interface ItemRun {
+  state?: string | null
+  waitKind?: string | null
+  reason?: string | null
+  prNumber?: number | null
+  prUrl?: string | null
+  elapsedMs?: number | null
+  createdAt?: string | null
+  /** Present while the wait kind is `answer`. */
+  questions?: RunQuestion[] | null
+  [field: string]: unknown
+}
+
+/** The item's current step only. `state` is running, ok, failed or killed. */
+export interface ItemStep {
+  kind?: string | null
+  seq?: number | null
+  state?: string | null
+  startedAt?: string | null
+  endedAt?: string | null
+}
+
+/** BriefViewSchema: `questions` are plain strings, the suggested answer in a trailing `[…]`. */
+export interface ItemBrief {
+  route?: string | null
+  title?: string | null
+  intent?: string | null
+  acceptance?: string[] | null
+  questions?: string[] | null
+  status?: 'draft' | 'accepted' | 'superseded' | (string & {}) | null
+  [field: string]: unknown
+}
+
+/**
+ * One log row (RunLogEntryWireSchema). Step rows are `step.started` / `step.ended`; their `kind`,
+ * `wallMs` and end `state` live under `data`.
+ */
+export interface ItemEvent {
+  id?: number
+  at?: string | null
+  event?: string | null
+  decision?: string | null
+  reason?: string | null
+  actor?: string | null
+  runId?: string | null
+  stepId?: string | null
+  data?: Record<string, unknown> | null
+}
+
+export interface ItemStatusResponse {
+  kind: 'item'
+  item?: (Partial<StatusItem> & { [field: string]: unknown }) | null
+  brief?: ItemBrief | null
+  run?: ItemRun | null
+  step?: ItemStep | null
+  events?: ItemEvent[] | null
+  lastLogId?: number
+}
+
+/* ---------- GET /v1/items/<KEY>/explain.json ---------- */
+
+export interface ExplainFlow {
+  from: string
+  to: string
+  label?: string | null
+}
+
+export interface ExplainNode {
+  id: string
+  label: string
+  kind?: string | null
+  explain?: string | null
+  detail?: string | null
+  refs?: unknown[] | null
+  children?: ExplainNode[] | null
+  flow?: ExplainFlow[] | null
+}
+
+export interface ExplainDoc {
+  version: 1
+  title?: string | null
+  summary?: string | null
+  root: ExplainNode
+}
+
+export interface ExplainView {
+  key?: string
+  stepKind?: string | null
+  head?: string | null
+  createdAt?: string | null
+  doc: ExplainDoc
+  code?: unknown
+}

@@ -2,7 +2,7 @@
 // read-only responses onto the console's view data. Pure mapping lives here so it can be tested.
 import {
   HEALTH_COMPONENTS,
-  type ConfigResponse, type DigestResponse, type FailedRunRow, type HealthCheck, type HeartbeatRow,
+  type ConfigResponse, type DigestResponse, type ExplainView, type ItemStatusResponse, type FailedRunRow, type HealthCheck, type HeartbeatRow,
   type NeedsYouResponse, type NeedsYouRow, type RunPrRow, type SessionBranchRow, type StatusItem, type StatusResponse,
 } from './api.ts'
 import { currentWeekOf, exportSummary, toMetrics, type WeekResult } from './metrics.ts'
@@ -73,6 +73,7 @@ export function toItem(r: StatusItem, now: number): Item {
     route: null, agent: null, steps: null,
     pr: num(r.prNumber), prUrl: str(r.prUrl), tier: str(r.tier), wait: str(r.waitKind),
     reason: str(r.reason) ?? undefined, updated: ago(r.updatedAt, now), facts,
+    app: str(r.app), updatedAt: ms(r.updatedAt) === null ? null : r.updatedAt,
   }
 }
 
@@ -201,6 +202,7 @@ export function toConsoleData(
   return {
     owner: str(config.owner?.login) ?? '—',
     app: str(arr(config.apps)[0]?.name) ?? '—',
+    paused: status.paused === true,
     pack: str(config.pack?.ref) ?? '—',
     harness: str(config.runner?.harnessVersion) ?? '—',
     dailyRuns: used !== null && cap !== null ? `${used}/${cap}` : '—',
@@ -330,6 +332,44 @@ export async function fetchApiPort(f: Fetch = fetch, signal?: AbortSignal): Prom
     return typeof port === 'number' && Number.isInteger(port) && port > 0 && port <= 65535 ? port : null
   } catch {
     return null
+  }
+}
+
+/* ---------- one item, for the detail panel ---------- */
+
+/** Item keys as the tracker writes them (GH-92); anything else is never sent. */
+export const ITEM_KEY = /^[A-Z][A-Z0-9]*-[0-9]+$/
+
+/** Reads one item with POST /v1/status {"key": "<KEY>"}; null when it can't be read. Never throws. */
+export async function fetchItem(key: string, f: Fetch = fetch, signal?: AbortSignal): Promise<ItemStatusResponse | null> {
+  if (!ITEM_KEY.test(key)) return null
+  try {
+    const res = await f('/v1/status', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key }), signal })
+    if (!res.ok) return null
+    const body: unknown = await res.json()
+    return body && typeof body === 'object' && (body as { kind?: unknown }).kind === 'item' ? (body as ItemStatusResponse) : null
+  } catch {
+    return null
+  }
+}
+
+/** What the panel knows about one item from its own status read. */
+export type ItemDetail = { state: 'loading' } | { state: 'ok'; data: ItemStatusResponse } | { state: 'unavailable' }
+
+/** What the panel knows about an item's design diagram. */
+export type ExplainState = { state: 'loading' } | { state: 'ok'; view: ExplainView } | { state: 'none' } | { state: 'unavailable' }
+
+/** Reads GET /v1/items/<KEY>/explain.json: 200 gives the view, 404 "none", anything else "unavailable". Never throws. */
+export async function fetchExplain(key: string, f: Fetch = fetch, signal?: AbortSignal): Promise<ExplainState> {
+  if (!ITEM_KEY.test(key)) return { state: 'unavailable' }
+  try {
+    const res = await f(`/v1/items/${key}/explain.json`, { method: 'GET', headers: { accept: 'application/json' }, signal })
+    if (res.status === 404) return { state: 'none' }
+    if (!res.ok) return { state: 'unavailable' }
+    const body: unknown = await res.json()
+    return body && typeof body === 'object' ? { state: 'ok', view: body as ExplainView } : { state: 'unavailable' }
+  } catch {
+    return { state: 'unavailable' }
   }
 }
 

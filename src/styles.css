@@ -220,6 +220,15 @@ pre.file .k { color: var(--accent); }
   .kv { grid-template-columns: 100px minmax(0, 1fr); }
 }
 
+/* Inbox home: the list and, when an item is open, its detail panel on the right; stacked below 900 px. */
+.inbox-split { grid-template-columns: minmax(0, 1fr) minmax(0, 460px); }
+.inbox-panel { position: sticky; top: 64px; max-height: calc(100vh - 80px); overflow: auto; }
+@media (max-width: 899px) {
+  .inbox-split { grid-template-columns: minmax(0, 1fr); }
+  .inbox-panel { position: static; max-height: none; }
+}
+.inbox-panel > header h2 { font-size: 16px; line-height: 1.35; }
+
 /* ---------- metrics (tokens only: no color literals in this section) ---------- */
 .metrics { display: flex; flex-direction: column; gap: 20px; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); overflow: hidden; }
