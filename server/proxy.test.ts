@@ -68,15 +68,16 @@ async function withProxy(fn: (port: string, logs: string[]) => Promise<void>, to
 }
 
 describe('allowlist', () => {
-  it('forwards exactly the four read-only actions with POST and a bearer token', async () => {
-    expect([...ALLOWED_ACTIONS].sort()).toEqual(['/v1/config', '/v1/digest', '/v1/needs-you', '/v1/status'])
+  const ALLOWED = ['/v1/config', '/v1/digest', '/v1/learn/suggestions', '/v1/needs-you', '/v1/slots', '/v1/status', '/v1/vm/toolchains']
+  it('forwards exactly the seven read-only actions with POST and a bearer token', async () => {
+    expect([...ALLOWED_ACTIONS].sort()).toEqual(ALLOWED)
     await withProxy(async port => {
       for (const path of ALLOWED_ACTIONS) {
         const r = await call(port, 'POST', path, { body: '{}', headers: { 'content-type': 'application/json' } })
         expect(r.status).toBe(200)
       }
     })
-    expect(seen.map(s => s.url).sort()).toEqual(['/v1/config', '/v1/digest', '/v1/needs-you', '/v1/status'].map(p => UPSTREAM + p))
+    expect(seen.map(s => s.url).sort()).toEqual(ALLOWED.map(p => UPSTREAM + p))
     for (const s of seen) {
       expect(s.method).toBe('POST')
       expect(s.headers.authorization).toBe(`Bearer ${TOKEN}`)
@@ -90,6 +91,11 @@ describe('allowlist', () => {
     ['POST', '/v2/status'], ['POST', '/status'], ['POST', '/'], ['POST', '/index.html'],
     ['GET', '/v1/status'], ['PUT', '/v1/status'], ['DELETE', '/v1/status'], ['PATCH', '/v1/digest'],
     ['GET', '/v1/accept'], ['GET', '/nope.js'], ['GET', '/../secret.txt'], ['GET', '/%2e%2e/secret.txt'],
+    // Other /v1 routes stay rejected, including read-looking POSTs next to the three new ones.
+    ['POST', '/v1/step-input'], ['POST', '/v1/learn'], ['POST', '/v1/learn/apply'], ['POST', '/v1/learn/suggestions/accept'],
+    ['POST', '/v1/vm'], ['POST', '/v1/vm/apply'], ['POST', '/v1/vm/toolchains/install'], ['POST', '/v1/slots/1'],
+    ['POST', '/v1/slots/'], ['POST', '/v1/raise'], ['POST', '/v1/items/GH-1/explain.json'],
+    ['GET', '/v1/slots'], ['GET', '/v1/vm/toolchains'], ['GET', '/v1/learn/suggestions'], ['DELETE', '/v1/slots'], ['PUT', '/v1/vm/toolchains'],
   ])('%s %s returns 404 and is not forwarded', async (method, path) => {
     await withProxy(async port => {
       const r = await call(port, method, path, { body: method === 'GET' ? undefined : '{}' })
@@ -247,7 +253,7 @@ describe('token stays private', () => {
       expect(logs.length).toBeGreaterThan(0)
       expect(logs.join('\n')).not.toContain(TOKEN)
     })
-    expect(seen).toHaveLength(4)
+    expect(seen).toHaveLength(7)
   })
 
   it('answers 503 without contacting the factory when there is no token', async () => {

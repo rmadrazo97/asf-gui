@@ -48,7 +48,7 @@ export function duration(start: string | null | undefined, end: string | null | 
   return `${(s / 3600).toFixed(1)} h`
 }
 
-/** The command the Work view offers to file a new request; never prints "--app undefined". */
+/** The command the Home view offers to file a new request; never prints "--app undefined". */
 export function requestCommand(app: string | null | undefined): string {
   const a = str(app)
   return a && a !== '—' ? `factory request --app ${a} ""` : 'factory request ""'
@@ -86,13 +86,14 @@ const isSessionBranch = (r: NeedsYouRow): r is SessionBranchRow => r.kind === 's
 /** Maps one /v1/needs-you row; kinds the console does not know render generically. */
 export function toNeed(r: NeedsYouRow): Need {
   const key = str(r.key) ?? '—'
+  const app = str(r.app)
   if (isRunPr(r)) {
     const pr = num(r.prNumber)
     const facts = [str(r.app), str(r.tier) && `tier ${r.tier}`, str(r.prUrl),
       typeof r.wouldAutoMerge === 'boolean' ? (r.wouldAutoMerge ? 'would auto-merge' : 'no auto-merge') : null,
       arr(r.autoMergeBlockers).length ? `blockers: ${arr(r.autoMergeBlockers).join(', ')}` : null].filter((x): x is string => !!x)
     return {
-      kind: r.kind, key, sev: 'accent', facts,
+      kind: r.kind, key, sev: 'accent', facts, app, tier: str(r.tier),
       text: `Review pull request${pr ? ` #${pr}` : ''}${str(r.title) ? `: ${r.title}` : ''}`,
       cmd: pr ? `gh pr view ${pr}` : `factory status ${key}`,
     }
@@ -100,7 +101,7 @@ export function toNeed(r: NeedsYouRow): Need {
   if (isFailedRun(r)) {
     const facts = [str(r.app), str(r.step) && `step ${r.step}`, str(r.runId) && `run ${r.runId}`, str(r.failedAt)].filter((x): x is string => !!x)
     return {
-      kind: r.kind, key, sev: 'bad', facts,
+      kind: r.kind, key, sev: 'bad', facts, app,
       text: `Run failed${str(r.reason) ? `: ${r.reason}` : ''}${str(r.title) ? ` · ${r.title}` : ''}`,
       cmd: `factory status ${key}`,
     }
@@ -110,15 +111,62 @@ export function toNeed(r: NeedsYouRow): Need {
     const facts = [str(r.app), pr ? `PR #${pr}` : null, str(r.prUrl)].filter((x): x is string => !!x)
     const branch = str(r.branch)
     return {
-      kind: r.kind, key: str(r.key) ?? branch ?? '—', sev: 'warn', facts,
+      kind: r.kind, key: str(r.key) ?? branch ?? '—', sev: 'warn', facts, app,
       text: `Session branch${branch ? ` ${branch}` : ''}${pr ? ` has pull request #${pr}` : ' has no pull request'}`,
       cmd: pr ? `gh pr view ${pr}` : branch ? `git log --oneline ${branch}` : 'factory status',
+    }
+  }
+  // The other kinds the factory serves (docs/api/v1-schemas.json); every field is read defensively.
+  const o = r as Record<string, unknown>
+  const list = (...xs: (string | null | false | undefined)[]) => xs.filter((x): x is string => !!x)
+  const count = (n: unknown, one: string, many: string) => { const v = num(n); return v === null ? null : `${v} ${v === 1 ? one : many}` }
+  switch (r.kind) {
+    case 'brief': return {
+      kind: r.kind, key, sev: 'warn', app,
+      facts: list(app, str(o.route) && `route ${o.route}`, count(o.questionCount, 'question', 'questions'),
+        count(o.acceptanceCount, 'criterion', 'criteria'), o.acceptable === false && 'not acceptable yet', str(o.expiresAt) && `expires ${o.expiresAt}`),
+      text: `Accept the brief${str(o.title) ? ` for "${o.title}"` : ''}`,
+      cmd: key !== '—' ? `factory accept ${key}` : 'factory status',
+    }
+    case 'question': return {
+      kind: r.kind, key, sev: 'warn', app,
+      facts: list(app, str(o.runId) && `run ${o.runId}`, str(o.expiresAt) && `expires ${o.expiresAt}`),
+      text: `${count(o.count, 'question', 'questions') ?? 'Questions'} parked: answer in your terminal`,
+      cmd: key !== '—' ? `factory answer ${key}` : 'factory status',
+    }
+    case 'raised': return {
+      kind: r.kind, key, sev: 'bad', app,
+      facts: list(app, str(o.raisedBy) && `raised by ${o.raisedBy}`, str(o.evidence) && `evidence ${o.evidence}`, count(o.occurrences, 'occurrence', 'occurrences')),
+      text: `Agent-raised${str(o.raisedBy) ? ` by ${o.raisedBy}` : ''}${str(o.evidence) ? ` · evidence ${o.evidence}` : ''}`,
+      cmd: key !== '—' ? `factory accept ${key}` : 'factory status',
+    }
+    case 'session-pr': case 'session-review': {
+      const pr = num(o.prNumber)
+      const branch = str(o.branch)
+      const states = arr(o.states as string[] | null).filter(x => typeof x === 'string')
+      return {
+        kind: r.kind, key: str(r.key) ?? branch ?? '—', sev: 'warn', app,
+        facts: list(app, branch && `branch ${branch}`, states.length ? states.join(', ') : null, str(o.prUrl)),
+        text: `${r.kind === 'session-review' ? 'Review session pull request' : 'Session pull request'}${pr ? ` #${pr}` : ''}${str(o.title) ? `: ${o.title}` : ''}`,
+        cmd: pr ? `gh pr view ${pr}` : branch ? `git log --oneline ${branch}` : 'factory status',
+      }
+    }
+    case 'failed-triage': return {
+      kind: r.kind, key, sev: 'bad', app, facts: list(app),
+      text: `Triage failed${str(o.reason) ? `: ${o.reason}` : ''}`,
+      cmd: key !== '—' ? `factory status ${key}` : 'factory status',
     }
   }
   const facts = Object.entries(r)
     .filter(([k, v]) => k !== 'kind' && k !== 'key' && (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'))
     .map(([k, v]) => `${k} ${String(v)}`)
-  return { kind: String(r.kind ?? 'unknown'), key, sev: 'warn', facts, text: String(r.kind ?? 'unknown'), cmd: 'factory status' }
+  return { kind: String(r.kind ?? 'unknown'), key, sev: 'warn', facts, app, text: String(r.kind ?? 'unknown'), cmd: 'factory status' }
+}
+
+/** One needs-you row per budget line (needs-you `budget`, up to 8 plain strings). */
+export function toBudgetNeeds(lines: unknown): Need[] {
+  return (Array.isArray(lines) ? lines : []).filter((l): l is string => typeof l === 'string' && !!l.trim())
+    .map(text => ({ kind: 'budget', key: '—', text, cmd: 'factory status', sev: 'warn' }))
 }
 
 export function heartValue(h: HeartbeatRow): string {
@@ -240,7 +288,7 @@ export function toConsoleData(
       factoryVersion: factoryVersionOf(status, config),
     }),
     items: arr(status.items).map(r => toItem(r, now)),
-    needs: arr(needs.rows).filter(r => r && typeof r === 'object').map(toNeed),
+    needs: [...arr(needs.rows).filter(r => r && typeof r === 'object').map(toNeed), ...toBudgetNeeds(needs.budget)],
     heart: arr(digest.heartbeat).map(toHeart),
     health: toHealth(status.health),
     // Not in the live API: shown as unavailable, never filled with sample data.
@@ -249,6 +297,7 @@ export function toConsoleData(
     metrics: toMetrics(status, n, unavailable['needs-you'] ?? 'failed'),
     runList: Array.isArray(status.items) ? runList : null,
     agentCards: toAgentCards(status, c, runList, now),
+    raw: { health: status.health, config: c ?? null },
     ...(Object.keys(unavailable).length ? { unavailable } : {}),
   }
 }
@@ -503,4 +552,22 @@ export function liveAge(s: LiveState, now: number): number | null {
 export function ageText(ageMs: number): string {
   const s = Math.max(0, Math.round(ageMs / 1000))
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min`
+}
+
+/* ---------- reads of the Machines and Context screens ---------- */
+
+/** The read-only actions only the Machines and Context screens call, each with POST {}. */
+export const SCREEN_ACTIONS = ['slots', 'vm/toolchains', 'learn/suggestions'] as const
+export type ScreenAction = (typeof SCREEN_ACTIONS)[number]
+
+/** Reads one screen action with POST {}; a failed or non-object answer is "failed". Never throws. */
+export async function readScreen<T>(action: ScreenAction, f: Fetch = fetch, signal?: AbortSignal): Promise<{ state: 'ok'; data: T } | { state: 'failed' }> {
+  try {
+    const res = await f(`/v1/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', signal })
+    if (!res.ok) return { state: 'failed' }
+    const json: unknown = await res.json()
+    return json && typeof json === 'object' && !Array.isArray(json) ? { state: 'ok', data: json as T } : { state: 'failed' }
+  } catch {
+    return { state: 'failed' }
+  }
 }

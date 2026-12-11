@@ -33,7 +33,13 @@ describe('ItemDetailPanel', () => {
     expect(container.querySelectorAll('[data-field]')).toHaveLength(0)
     fireEvent.click(container.querySelector('[data-details-toggle]')!)
     const fields = [...container.querySelectorAll('[data-field]')].map(f => f.getAttribute('data-field'))
-    expect(fields).toEqual(['Key', 'App', 'Status', 'Review tier', 'Pull request', 'Reason', 'Updated'])
+    expect(fields).toEqual([
+      'Key', 'App', 'Status', 'Waiting', 'Route', 'Agent', 'Review tier', 'Pull request', 'Reason', 'Updated',
+      // The live item's facts, as the old Work drawer listed them.
+      'origin', 'model route', 'isolation', 'egress', 'containment', 'would auto-merge', 'auto-merge blockers',
+    ])
+    expect(container.querySelector('[data-field="Route"]')?.textContent).toBe('Routeunavailable')
+    expect(container.querySelector('[data-field="Agent"]')?.textContent).toBe('Agentunavailable')
     expect(container.querySelector('[data-field="Review tier"]')?.textContent).toContain('full-review')
     expect(container.querySelector('[data-diagram-empty]')?.textContent).toBe('No design diagram yet')
     const phases = [...container.querySelectorAll('[data-phase]')].map(p => [p.getAttribute('data-phase'), p.getAttribute('data-mark'), p.textContent])
@@ -42,7 +48,9 @@ describe('ItemDetailPanel', () => {
     ])
     expect(container.textContent).toContain('In review: PR #25')
     expect(container.textContent).toContain('No open questions')
-    expect(codes(container)).toEqual([])
+    // The row's own command, to copy.
+    expect(codes(container)).toEqual(['factory status GH-100'])
+    expect(container.querySelector('[data-row-command] code')?.textContent).toBe('factory status GH-100')
     expect(container.querySelector('dl')).toBeNull()
   })
 
@@ -79,14 +87,15 @@ describe('ItemDetailPanel', () => {
     expect(container.querySelector('[data-question="1"] [data-recommended-answer]')?.textContent).toContain("7461, the service's default")
     expect(container.querySelector('[data-question="1"] [data-custom]')?.textContent).toContain('All questions go in one command')
     expect(screen.getAllByRole('button', { name: /^Copy/ })).toHaveLength(1)
+    expect(container.querySelector('[data-row-command] code')?.textContent).toBe('factory answer GH-98 1 --recommended 2 --recommended')
     // The accepted brief's question is not open.
     expect(container.querySelector('[data-brief-question]')).toBeNull()
   })
 
-  it('a running item with an accepted brief shows no open questions', () => {
+  it('a running item with an accepted brief shows no open questions, only its status command', () => {
     const { container } = panel(GH98)
     expect(container.textContent).toContain('No open questions')
-    expect(codes(container)).toEqual([])
+    expect(codes(container)).toEqual(['factory status GH-98'])
   })
 
   it('per-item status unreadable: keeps the row data and says unavailable', () => {

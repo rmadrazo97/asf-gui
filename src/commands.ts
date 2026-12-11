@@ -23,3 +23,13 @@ export function answerAllCommand(key: string, ns: readonly number[]): string {
 export function customAnswerPattern(key: string, n: number): string {
   return `factory answer ${key} ${n} "<your answer>"`
 }
+
+/**
+ * The next command for one item row: accept a waiting brief, answer parked questions,
+ * else read where it stands. The same commands the old Work drawer offered.
+ */
+export function itemCommand(key: string, wait: string | null | undefined): string {
+  if (wait === 'accept') return acceptCommand(key)
+  if (wait === 'answer') return `factory answer ${key}`
+  return `factory status ${key}`
+}

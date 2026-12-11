@@ -1,8 +1,8 @@
 import { ChevronDownIcon, XIcon } from 'lucide-react'
 import { useEffect, useRef, type ReactNode } from 'react'
-import { acceptCommand, answerAllCommand } from '../commands.ts'
-import type { Item } from '../data.ts'
-import { briefQuestions, runQuestions, stateSentence, toTimeline, waitOf } from '../inbox.ts'
+import { acceptCommand, answerAllCommand, itemCommand } from '../commands.ts'
+import type { Item, Need, StepMark } from '../data.ts'
+import { briefQuestions, needLabel, waitText, needSentence, runQuestions, stateSentence, toTimeline, waitOf } from '../inbox.ts'
 import { ago, type ExplainState, type ItemDetail } from '../live.ts'
 import { Cmd } from './CopyCommand.tsx'
 import { DiagramView } from './DiagramView.tsx'
@@ -27,8 +27,12 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
+const DOT: Record<StepMark, string> = { ok: 'ok', run: 'run', bad: 'bad', todo: '' }
+
 export interface ItemDetailPanelProps {
   item: Item
+  /** The needs-you row this panel was opened from, if any; its command is the one shown. */
+  need?: Need | null
   detail: ItemDetail
   explain: ExplainState
   paused: boolean
@@ -37,7 +41,7 @@ export interface ItemDetailPanelProps {
 }
 
 /** The right-hand panel for one item: description, details, diagram, step timeline, questions and the accept command. */
-export function ItemDetailPanel({ item, detail, explain, paused, now, onClose }: ItemDetailPanelProps) {
+export function ItemDetailPanel({ item, need = null, detail, explain, paused, now, onClose }: ItemDetailPanelProps) {
   const ref = useRef<HTMLElement>(null)
   // Escape closes the panel only while focus is in it or on the page body, never while typing elsewhere.
   useEffect(() => {
@@ -67,13 +71,21 @@ export function ItemDetailPanel({ item, detail, explain, paused, now, onClose }:
   const asked = data && wait === 'answer' ? runQuestions(run) : []
   const inBrief = data && wait === 'accept' ? briefQuestions(brief) : []
   const pending = detail.state === 'loading'
+  // The exact command for this row: the needs-you row's own, else the item's next step.
+  const answerAll = asked.length ? answerAllCommand(item.key, asked.map(q => q.n)) : null
+  const command = need?.cmd ?? answerAll ?? itemCommand(item.key, wait)
+  // Already on screen with a Copy button: the accept command, or the one command that answers every question.
+  const acceptShown = wait === 'accept' && command === acceptCommand(item.key)
+  const answerShown = answerAll !== null && command === answerAll
+  const commandShown = acceptShown || answerShown
+  const runState = s(run?.state) ?? item.run
 
   return (
-    <aside ref={ref} tabIndex={-1} className="inbox-panel outline-none grid content-start gap-4 rounded-[var(--r)] border border-border bg-card p-4" aria-label={`${item.key} details`} data-panel={item.key}>
+    <aside ref={ref} tabIndex={-1} className="inbox-panel outline-none grid content-start gap-4 rounded-[var(--r)] border border-border bg-card p-4" aria-label={`${item.key} details`} data-panel={item.key} data-panel-need={need?.kind}>
       <header className="grid gap-1.5">
         <div className="flex items-center gap-2">
           <span className="tag">{item.key}</span>
-          <span className="text-xs text-muted-foreground">{stateSentence({ state, wait, pr }, paused)}</span>
+          <span className="text-xs text-muted-foreground">{state ? stateSentence({ state, wait, pr }, paused) : need ? needSentence(need) : ''}</span>
           <Button variant="ghost" size="icon" className="ml-auto" onClick={onClose} aria-label="Close"><XIcon /></Button>
         </div>
         <h2 className="text-base font-semibold leading-snug">{title}</h2>
@@ -91,25 +103,45 @@ export function ItemDetailPanel({ item, detail, explain, paused, now, onClose }:
         <CollapsibleContent className="mt-2 grid gap-1.5" data-details>
           <Field label="Key"><span className="mono">{item.key}</span></Field>
           <Field label="App"><span className="mono">{s(data?.item?.app) ?? item.app ?? '—'}</span></Field>
-          <Field label="Status"><span className="mono">{state.replaceAll('_', ' ')}{(s(run?.state) ?? item.run) ? ` · run ${s(run?.state) ?? item.run}` : ''}</span></Field>
-          <Field label="Review tier"><span className="mono">{item.tier ?? '—'}</span></Field>
-          <Field label="Pull request">{pr ? (prUrl ? <a href={prUrl} target="_blank" rel="noreferrer">#{pr}</a> : `#${pr}`) : '—'}</Field>
+          <Field label="Status"><span className="mono">{state ? state.replaceAll('_', ' ') : '—'}{runState ? ` · run ${runState}` : ''}</span></Field>
+          <Field label="Waiting"><span className="mono">{wait ? waitText(wait) : '—'}</span></Field>
+          <Field label="Route"><span className="mono">{item.route ?? 'unavailable'}</span></Field>
+          <Field label="Agent"><span className="mono">{item.agent ?? 'unavailable'}</span></Field>
+          <Field label="Review tier"><span className="mono">{item.tier ?? need?.tier ?? '—'}{item.tierReason ? ` · ${item.tierReason}` : ''}</span></Field>
+          <Field label="Pull request">{pr ? (prUrl ? <a href={prUrl} target="_blank" rel="noreferrer">#{pr}</a> : `#${pr} on factory/${item.key.toLowerCase()}`) : '—'}</Field>
           <Field label="Reason"><span className="mono">{reason ?? '—'}</span></Field>
           <Field label="Updated">{item.updatedAt ? ago(item.updatedAt, now) : item.updated}</Field>
+          {item.facts?.map(([k, v]) => <Field key={k} label={k}><span className="mono">{v}</span></Field>)}
         </CollapsibleContent>
       </Collapsible>
+
+      {need && (
+        <Section title="Needs you">
+          <div className="grid gap-1 text-[13px]" data-need-detail={need.kind}>
+            <span className="flex items-center gap-2"><span className="sev self-stretch" style={{ background: `var(--${need.sev})` }} aria-hidden="true" /><span>{need.text}</span></span>
+            <span className="text-muted-foreground"><span className="tag">{need.key}</span> {needLabel(need.kind)} <span className="mono">({need.kind})</span>{need.tier ? ` · tier ${need.tier}` : ''}</span>
+            {!!need.facts?.length && <span className="text-muted-foreground" data-need-facts>{need.facts.join(' · ')}</span>}
+          </div>
+          {need.kind === 'raised' && <p className="note">Agent-raised items show no title here by design. Read the brief in your terminal (or on the accept page, if you switch it on) before accepting.</p>}
+        </Section>
+      )}
 
       <Separator />
       <Section title="Design"><DiagramView explain={explain} /></Section>
       <Section title="Steps">
-        {pending ? <p className="text-[13px] text-muted-foreground">Loading…</p> : <StepTimeline phases={phases} />}
+        {pending ? <p className="text-[13px] text-muted-foreground">Loading…</p>
+          : !phases && item.steps ? (
+            <ol className="steps" data-sample-steps>
+              {item.steps.map((st, i) => <li key={`${i}${st.name}`}><span className={`dot ${DOT[st.mark]}`} /><div><div>{st.name}</div>{st.note && <div className="sub">{st.note}</div>}</div><span className="sub num">{st.took}</span></li>)}
+            </ol>
+          ) : <StepTimeline phases={phases} />}
       </Section>
       {pending ? <Section title="Questions"><p className="text-[13px] text-muted-foreground">Loading…</p></Section>
         : !data ? <Section title="Questions"><p className="text-[13px] text-muted-foreground" data-questions-unavailable>Questions unavailable</p></Section>
           : asked.length ? (
             <Section title="Questions">
               <p className="text-[13px] text-muted-foreground">Answer every question in one command. This one takes all the recommended answers:</p>
-              <Cmd text={answerAllCommand(item.key, asked.map(q => q.n))} />
+              <div data-row-command={answerShown ? '' : undefined}><Cmd text={answerAll!} /></div>
               {asked.map(q => <QuestionCard key={q.n} itemKey={item.key} n={q.n} text={q.text} recommended={q.recommended} />)}
             </Section>
           ) : inBrief.length ? (
@@ -121,7 +153,13 @@ export function ItemDetailPanel({ item, detail, explain, paused, now, onClose }:
       {wait === 'accept' && (
         <Section title="Accept">
           <p className="text-[13px] text-muted-foreground">A brief is waiting for your accept. Read it, then accept it in your terminal.</p>
-          <Cmd text={acceptCommand(item.key)} />
+          <div data-row-command={acceptShown ? '' : undefined}><Cmd text={acceptCommand(item.key)} /></div>
+        </Section>
+      )}
+      {!commandShown && (
+        <Section title="Command">
+          <p className="text-[13px] text-muted-foreground">The exact command for this row. Copy it and run it in your terminal.</p>
+          <div data-row-command><Cmd text={command} /></div>
         </Section>
       )}
       <p className="note">The console is read-only: copy a command and run it in your own terminal.</p>
