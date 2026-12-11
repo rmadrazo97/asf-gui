@@ -212,9 +212,11 @@ export function Console({ view: asked, d, link, ageMs, apiPort = null, remoteEma
             </a>
           ))}
         </nav>
-        {(!!d.versions?.length || !!remoteEmail) && <div className="rail-foot" aria-label="Versions">
-          {remoteEmail && <span className="ver signed-in" title={`Signed in through Cloudflare Access as ${remoteEmail}`}>{remoteEmail}</span>}
-          {d.versions?.map(v => v.href
+        {remoteEmail && <div className="rail-signed-in" aria-label="Signed in as">
+          <span className="ver" title={`Signed in through Cloudflare Access as ${remoteEmail}`}>{remoteEmail}</span>
+        </div>}
+        {!!d.versions?.length && <div className="rail-foot" aria-label="Versions">
+          {d.versions.map(v => v.href
             ? <a key={v.label} className="ver" href={v.href} target="_blank" rel="noopener noreferrer" title={v.title}>{v.text}</a>
             : <span key={v.label} className="ver" title={v.title}>{v.text}</span>)}
         </div>}

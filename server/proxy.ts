@@ -79,16 +79,27 @@ const hostName = (host: string): string =>
   (host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.split(':')[0]).toLowerCase()
 
 /**
- * Guard against DNS rebinding. Loopback host names pass at once, as before. The configured remote
- * hostname passes only with a valid Cloudflare Access token naming an approved email (a promise,
- * as the token is checked against the team's signing keys). Every other host is refused.
+ * Headers Cloudflare adds to a request that came through its edge. A request carrying any of them is
+ * treated as remote whatever its Host says, so a tunnel that rewrites Host to localhost gets no free pass.
+ */
+export const CLOUDFLARE_HEADERS: readonly string[] = ['cf-connecting-ip', 'cf-ray', JWT_HEADER]
+
+const viaCloudflare = (req: IncomingMessage): boolean => CLOUDFLARE_HEADERS.some(h => req.headers[h] !== undefined)
+
+/**
+ * Guard against DNS rebinding. Loopback host names pass at once, as before, unless the request
+ * carries a Cloudflare header: then, like a request for the configured remote hostname, it passes
+ * only with a valid Cloudflare Access token naming an approved email (a promise, as the token is
+ * checked against the team's signing keys), and is refused when remote access is off. Every other
+ * host is refused.
  */
 export function hostOk(req: IncomingMessage, remote: RemoteAccess | null | undefined): Access | Promise<Access> {
   const host = req.headers.host
   if (!host) return { ok: false }
   const name = hostName(host)
-  if (LOOPBACK_HOSTS.has(name)) return { ok: true, email: null }
-  if (!remote?.isRemoteHost(name)) return { ok: false }
+  const loopback = LOOPBACK_HOSTS.has(name)
+  if (loopback && !viaCloudflare(req)) return { ok: true, email: null }
+  if (!remote || !(loopback || remote.isRemoteHost(name))) return { ok: false }
   const raw = req.headers[JWT_HEADER]
   return remote.verify(typeof raw === 'string' ? raw : undefined).then((email): Access => (email ? { ok: true, email } : { ok: false }))
 }

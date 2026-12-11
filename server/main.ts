@@ -3,7 +3,7 @@
 // ASF_API_URL and ASF_API_TOKEN_FILE set the factory API and token file; the flags win over them.
 import { fileURLToPath } from 'node:url'
 import { createProxyServer, HOST, readToken } from './proxy.ts'
-import { createRemoteAccess, loadRemoteConfig, RemoteConfigError, type RemoteAccess } from './remote.ts'
+import { loadRemoteAccess } from './remote.ts'
 import { listenOnFreePort, resolveSettings, SettingsError, type Settings } from './settings.ts'
 
 const fail = (e: unknown): never => {
@@ -28,14 +28,7 @@ if (!token) console.warn(`asf-gui: no API token found at ${settings.tokenFile}; 
 
 // Remote access through Cloudflare Access is on only when .factory/console/remote.yaml exists and is valid.
 const remoteFile = fileURLToPath(new URL('../.factory/console/remote.yaml', import.meta.url))
-let remote: RemoteAccess | null = null
-try {
-  const config = await loadRemoteConfig(remoteFile)
-  if (config) remote = createRemoteAccess(config)
-} catch (e) {
-  if (!(e instanceof RemoteConfigError)) throw e
-  console.warn(`asf-gui: ${e.message}; remote access is off`)
-}
+const remote = await loadRemoteAccess(remoteFile, line => console.warn(line))
 
 const server = createProxyServer({
   distDir, token, upstream: settings.apiUrl, apiPort: settings.apiPort, remote,
