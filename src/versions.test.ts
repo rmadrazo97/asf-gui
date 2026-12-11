@@ -66,7 +66,7 @@ describe('version links', () => {
 const status = { kind: 'status', health: {}, paused: false, pauseReason: null, dailyRuns: { used: 1, cap: 4 }, liveStep: null, items: [], autoMerge: null } as unknown as StatusResponse
 const config = {
   controlRepo: 'example/factory-control', owner: { login: 'example-owner' }, appliedCommit: null, lastFailedCommit: null, problems: [],
-  apps: [{ name: 'asf-gui' }], runner: { harnessVersion: '2.1.336', harnessType: 'claude-code' }, lanes: {}, dailyRunCap: 4,
+  apps: [{ name: 'asf-gui' }], runner: { harnessVersion: '2.1.336', type: 'claude-code' }, lanes: {}, dailyRunCap: 4,
   pack: { ref: SHA, commit: SHA, contentHash: 'sha256:0', git: GIT }, sandbox: null,
 } as ConfigResponse
 const NOW = Date.parse('2026-12-04T14:00:00Z')
@@ -90,6 +90,13 @@ describe('rail footer', () => {
     expect(f).toContain('href="https://github.com/anthropics/claude-code/releases/tag/v2.1.336" target="_blank"')
     expect(f).toContain('>0.4.1</a>')
     expect(f.match(/class="ver"/g)).toHaveLength(3)
+  })
+
+  it('gives a non-claude-code harness its version but no link', () => {
+    expect(harnessItem('1.2.3', 'other-harness')).toEqual({ label: 'harness', text: '1.2.3', title: 'harness other-harness 1.2.3' })
+    const f = foot(render(status, { ...config, runner: { harnessVersion: '1.2.3', type: 'other-harness' } }))
+    expect(f).toContain('<span class="ver" title="harness other-harness 1.2.3">1.2.3</span>')
+    expect(f).not.toContain('claude-code')
   })
 
   it('leaves out missing values and the factory version when not reported', () => {

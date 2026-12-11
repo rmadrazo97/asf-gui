@@ -209,7 +209,7 @@ export function toConsoleData(
     controlRepo: repoName(config.controlRepo),
     versions: versionItems({
       packRef: config.pack?.ref, packGit: config.pack?.git,
-      harnessVersion: config.runner?.harnessVersion, harnessType: (config.runner as { harnessType?: unknown } | undefined)?.harnessType,
+      harnessVersion: config.runner?.harnessVersion, harnessType: config.runner?.type,
       factoryVersion: factoryVersionOf(status, config),
     }),
     items: arr(status.items).map(r => toItem(r, now)),
