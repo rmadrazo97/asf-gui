@@ -459,31 +459,36 @@ describe('range loading', () => {
     expect(weeks()).toHaveLength(3)
   })
 
-  it('re-reads once a week answered early, or read while current and since ended', async () => {
+  it('re-reads once a week read while current and since ended', async () => {
     let now = NOW
-    const early = new Set(['2026-W47'])
     const calls: string[] = []
     const f = async (_url: string, init?: RequestInit) => {
       const week = (JSON.parse(String(init?.body)) as { week: string }).week
       calls.push(week)
-      const dg = weekDigest(week)
-      return new Response(JSON.stringify({ ...dg, window: { ...(dg.window as object), early: early.has(week) } }), { status: 200 })
+      return new Response(JSON.stringify(weekDigest(week)), { status: 200 })
     }
     const cache = createDigestCache(f, () => now)
     await cache.load(rangeWeeks(30, NOW))
     expect(calls).toEqual(['2026-W45', '2026-W46', '2026-W47', '2026-W48', '2026-W49'])
-    // W47 answered early: read once more, and not again even if still early.
+    // Ended weeks are kept; window.early (first weeks after install) does not cause re-reads.
     await cache.load(rangeWeeks(30, NOW))
-    expect(calls.slice(5)).toEqual(['2026-W47'])
-    await cache.load(rangeWeeks(30, NOW))
-    expect(calls).toHaveLength(6)
+    expect(calls).toHaveLength(5)
     // W49 was current when read; once it has ended it is read once more, then kept.
     now = Date.parse('2026-12-07T00:00:10Z') // Monday of 2026-W50
     await cache.load(weeksEnding(NOW, 5))
-    expect(calls.slice(6)).toEqual(['2026-W49'])
+    expect(calls.slice(5)).toEqual(['2026-W49'])
     now += DIGEST_REFRESH_MS * 3
     await cache.load(weeksEnding(NOW, 5))
-    expect(calls).toHaveLength(7)
+    expect(calls).toHaveLength(6)
+  })
+
+  it('a 4-week window is a gap in charts and a dash in the weekly tiles', () => {
+    const quiet = (w: string) => weekDigest(w, { window: { week: w, start: `${w}-start`, end: `${w}-end`, weeks: 4, countsOnly: false, early: false } })
+    const c = toCharts(rangeOf(30, (w, i) => ok(i === 4 ? quiet(w) : weekDigest(w))))
+    expect(c.charts.find(x => x.id === 'merged')?.points[4]).toBeNull()
+    const [m, f] = digestTiles(ok(quiet('2026-W49')))
+    expect(m).toMatchObject({ value: '—', note: 'quiet week: the factory reports a 4-week window' })
+    expect(f.value).toBe('—')
   })
 
   it('range reads run only on the Metrics view while live', () => {

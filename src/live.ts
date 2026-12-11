@@ -238,20 +238,14 @@ export const DIGEST_PARALLEL = 4
 
 /**
  * `at`: when the read was asked for (so a 60 s tick always finds the last read due). `ended`: the week had
- * ended when it was read. `early`: the factory marked the answer early (window.early). `rereads`: reads of
- * the week after it ended that replaced an earlier answer.
+ * ended when it was read. `rereads`: reads of the week after it ended that replaced an earlier answer.
  */
-interface CachedWeek { result: WeekResult; at: number; ended: boolean; early: boolean; rereads: number }
-
-const earlyWindow = (d: DigestResponse): boolean => {
-  const w = d && typeof d === 'object' ? d.window : null
-  return !!w && typeof w === 'object' && (w as { early?: unknown }).early === true
-}
+interface CachedWeek { result: WeekResult; at: number; ended: boolean; rereads: number }
 
 /**
  * In-memory cache of weekly digests for the page's lifetime. Ended weeks are read once; the current
- * week again at most every DIGEST_REFRESH_MS. A week read while it was current, or answered early, is
- * read once more after it has ended. A failed or aborted week is read again on the next load.
+ * week again at most every DIGEST_REFRESH_MS. A week read while it was current is read once more after it
+ * has ended. A failed or aborted week is read again on the next load.
  */
 export function createDigestCache(f: Fetch = fetch, clock: () => number = Date.now) {
   const cache = new Map<string, CachedWeek>()
@@ -285,7 +279,7 @@ export function createDigestCache(f: Fetch = fetch, clock: () => number = Date.n
     const c = cache.get(w)
     if (!c || c.result.state !== 'ok') return false
     if (w === currentWeekOf(now)) return now - c.at < DIGEST_REFRESH_MS
-    return (c.ended && !c.early) || c.rereads > 0
+    return c.ended || c.rereads > 0
   }
   return {
     get: (w: string): WeekResult | undefined => cache.get(w)?.result ?? (busy(w) ? { state: 'loading' } : undefined),
@@ -306,10 +300,10 @@ export function createDigestCache(f: Fetch = fetch, clock: () => number = Date.n
           const ended = w !== currentWeekOf(now)
           const prev = cache.get(w)
           const rereads = prev?.result.state === 'ok' && ended ? prev.rereads + 1 : 0
-          cache.set(w, { result: { state: 'ok', data }, at: now, ended, early: earlyWindow(data), rereads })
+          cache.set(w, { result: { state: 'ok', data }, at: now, ended, rereads })
         } catch {
           // An aborted read leaves the week uncached; a failed one is marked, unless older data is kept.
-          if (!signal?.aborted && cache.get(w)?.result.state !== 'ok') cache.set(w, { result: { state: 'failed' }, at: now, ended: false, early: false, rereads: 0 })
+          if (!signal?.aborted && cache.get(w)?.result.state !== 'ok') cache.set(w, { result: { state: 'failed' }, at: now, ended: false, rereads: 0 })
         } finally {
           if (slot) release()
           if (inFlight.get(w) === signal) inFlight.delete(w)

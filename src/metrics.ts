@@ -65,9 +65,18 @@ export function heartbeatRow(dg: DigestResponse | null | undefined, n: number, n
   return dg.heartbeat.find(r => r && typeof r === 'object' && r.n === n && (!numeric || num(r.value) !== null)) ?? null
 }
 
-/** One series value from one week's digest; null when not reported. */
+/**
+ * True when the answer's numbers cover four weeks (`window.weeks: 4`, a quiet week): they are not that
+ * week's own, so charts and the weekly tiles treat them as a gap rather than a wrong weekly number.
+ */
+export const fourWeekWindow = (dg: DigestResponse | null | undefined): boolean => {
+  const w = dg && typeof dg === 'object' ? dg.window : null
+  return !!w && typeof w === 'object' && (w as { weeks?: unknown }).weeks === 4
+}
+
+/** One series value from one week's digest; null when not reported or not a one-week number. */
 export function seriesValue(dg: DigestResponse | null | undefined, spec: SeriesSpec): number | null {
-  if (!dg || typeof dg !== 'object') return null
+  if (!dg || typeof dg !== 'object' || fourWeekWindow(dg)) return null
   if ('refusals' in spec.from) {
     if (!Array.isArray(dg.refusals)) return null
     return dg.refusals.reduce((sum, r) => sum + (num(r?.count) ?? 0), 0)
@@ -187,7 +196,12 @@ const weekNote = (w: WeekResult | undefined) =>
 
 /** Merged this week (heartbeat n1) and change fail rate (n3), from the current ISO week's digest. */
 export function digestTiles(week: WeekResult | undefined): Tile[] {
-  const dg = week?.state === 'ok' ? week.data : null
+  const raw = week?.state === 'ok' ? week.data : null
+  if (fourWeekWindow(raw)) {
+    const note = 'quiet week: the factory reports a 4-week window'
+    return [{ label: 'Merged this week', value: '—', note }, { label: 'Change fail rate', value: '—', note }]
+  }
+  const dg = raw
   const merged = seriesValue(dg, SPEC('merged'))
   const fail = heartbeatRow(dg, 3, false)
   const failValue = num(fail?.value)
