@@ -50,16 +50,23 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
 
 ## Layout
 
-- `src/App.tsx`: shell (rail, status strip) and the views. Rail: Home, Runs & agents, Metrics, Configuration,
-  Health. Hash routing in `src/views.ts`: `#home`, `#runs`, `#metrics`, `#config`, `#health`; the old `#overview`,
-  `#inbox`, `#work` and `#needs` (and unknown hashes) open Home.
+- `src/App.tsx`: shell (rail, status strip) and the views. `src/nav.ts`: hash routing;
+  rail `#home`, `#dashboard`, `#agents`, `#runs`, `#machines`, `#context`, `#health`, `#config`; aliases
+  `#inbox`, `#overview`, `#work` and `#needs` (Home), `#metrics` (Dashboard); unknown hashes open Home.
+  Dashboard is the Metrics view (`src/MetricsView.tsx`, `src/metrics.ts`).
 - Home (`src/components/Inbox.tsx`) holds every item and every needs-you row (under Waiting on you, with the
-  needs-you count badge); any row opens the shared `ItemDetailPanel` with the row's exact command to copy.
-  `src/components/Home.fields.test.tsx` maps every field of the old Work and Needs you views to its place in Home.
-- `src/components/`: the Inbox home and its reusable parts (`ItemRow`, `StatusChip`, `ItemDetailPanel`,
-  `StepTimeline`, `QuestionCard`, `DiagramView`, `CopyCommand`), each with its own test; `src/components/ui/`
+  needs-you count badge, also on the Home rail entry); any row opens the shared `ItemDetailPanel` with the row's
+  exact command to copy. `src/components/Home.fields.test.tsx` maps every field of the old Work and Needs you
+  views to its place in Home.
+- `src/components/`: the one component set. The Inbox home and its parts (`ItemRow`, `StatusChip` (filter chip
+  with a count), `ItemDetailPanel`, `StepTimeline`, `QuestionCard`, `DiagramView`, `CopyCommand`), each with its
+  own test, plus `StatePill` (a state word as a pill) and `OriginTag` ("by you" or "by agent"). `src/components/ui/`
   holds the shadcn/ui pieces (Tailwind v4, `src/tailwind.css`, no preflight). Pure inbox rules: `src/inbox.ts`;
-  CLI commands shown to copy: `src/commands.ts`.
+  CLI commands shown to copy: `src/commands.ts`; the open item's reads: `src/useItemDetail.ts`.
+- `src/AgentsRunsViews.tsx`: Agents and Runs screens, built from `src/components/` (rows are `ItemRow`, filters are
+  `StatusChip`, the detail is `ItemDetailPanel`); `src/runs.ts` maps /v1 data onto them.
+- `src/fixtures/v1-live.ts`: live `/v1` captures (status, config, needs-you), typed with `satisfies`; tests
+  build on them, never on invented shapes. `src/fixtures.ts`: item-status and explain fixtures for the Inbox.
 - `src/data.ts`: view types and **sample data**, shown whenever the factory can't be reached.
 - `src/api.ts`: `/v1` response types mirrored from `@asf/api`; `src/live.ts`: read status, needs-you and config every 15 s and digest every 60 s, each on its own
   and map them onto the views.

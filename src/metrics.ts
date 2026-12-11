@@ -96,7 +96,7 @@ export function axisShown(i: number, n: number): boolean {
 }
 
 /** The Metrics range reads digests only while the view is shown and the factory is live. */
-export const rangeReadsOn = (view: string, link: 'connecting' | 'live' | 'offline'): boolean => view === 'metrics' && link === 'live'
+export const rangeReadsOn = (view: string, link: 'connecting' | 'live' | 'offline'): boolean => (view === 'dashboard' || view === 'metrics') && link === 'live'
 
 
 export type WeekResult = { state: 'loading' } | { state: 'failed' } | { state: 'ok'; data: DigestResponse }

@@ -1,27 +1,27 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Agents, Placeholder, Runs } from './AgentsRunsViews.tsx'
+import { PILL } from './chips.ts'
 import { Cmd } from './components/CopyCommand.tsx'
 import { Home } from './components/Inbox.tsx'
 import type { ConsoleData, Tone, Unavailable as Why } from './data.ts'
 import { ageText, createDigestCache, fetchApiPort, DIGEST_REFRESH_MS, emptyLiveState, REFRESH_MS, startLive, toLiveView, type LiveState, type LiveView } from './live.ts'
 import { Metrics } from './MetricsView.tsx'
+import { RAIL, resolveView, type View, type ViewAlias } from './nav.ts'
+export type { View } from './nav.ts'
 import { rangeReadsOn, rangeWeeks, SAMPLE_NOW, sampleRange, type RangeDays, type RangeView } from './metrics.ts'
-import { viewOf, VIEWS, type View, type ViewId } from './views.ts'
 
-export type { View, ViewId } from './views.ts'
-
-const ICONS: Record<ViewId, ReactNode> = {
+const ICONS: Record<View, ReactNode> = {
   home: <path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5" />,
+  dashboard: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
+  agents: <><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" /></>,
   runs: <path d="M5 4l14 8-14 8z" />,
+  machines: <><path d="M3 4h18v12H3zM8 20h8M12 16v4" /></>,
+  context: <path d="M5 3h10l4 4v14H5zM15 3v4h4M8 12h8M8 16h6" />,
   config: <><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></>,
   health: <path d="M3 12h4l2-6 4 12 2-6h6" />,
-  metrics: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
 }
 
 /* ---------- small parts ---------- */
-const PILL: Record<string, string> = {
-  created: 'p-mute', triaged: 'p-info', queued: 'p-mute', running: 'p-acc running', in_review: 'p-warn',
-  merged: 'p-ok', failed: 'p-bad', cancelled: 'p-mute', waiting: 'p-warn', done: 'p-ok', idle: 'p-mute', scheduled: 'p-info',
-}
 const TONE: Record<Tone, string> = { ok: 'p-ok', warn: 'p-warn', bad: 'p-bad', acc: 'p-acc running', mute: 'p-mute' }
 
 function Pill({ state, label, cls }: { state?: string | null; label?: string; cls?: string }) {
@@ -54,28 +54,6 @@ function Card({ title, hint, children, className }: { title?: string; hint?: Rea
 }
 
 /* ---------- views ---------- */
-export function Runs({ d }: { d: ConsoleData }) {
-  return <>
-    <Head title="Runs & agents" lede="Each agent step runs inside the shared Lima VM on your Claude seat. Cost is what the harness reports at list price, not a bill." />
-    <Card title="Agents" hint={`from the locked core pack ${d.pack}`}>
-      {d.agents
-        ? <div className="list">{d.agents.map(a => (
-          <div className="row" key={a.name}><div className="grow"><div className="t mono">{a.name}</div><div className="sub">{a.does}</div></div><span className="sub">{a.note}</span><Pill state={a.state} /></div>
-        ))}</div>
-        : <Unavailable what="Agents" />}
-    </Card>
-    <Card title="Recent runs" hint={`daily runs ${d.dailyRuns}`}>
-      {d.runs ? <div className="tbl-wrap"><table>
-        <thead><tr><th>Run</th><th>Item</th><th>Agent</th><th>Step</th><th>State</th><th>Duration</th><th>Cost</th><th>Isolation</th><th>Egress</th></tr></thead>
-        <tbody>{d.runs.map(r => (
-          <tr key={r.id}><td className="mono">{r.id}</td><td><span className="tag">{r.key}</span></td><td className="mono">{r.agent}</td><td>{r.step}</td>
-            <td><Pill state={r.state} /></td><td className="num">{r.took}</td><td className="num">{r.cost}</td><td className="mono">{r.isolation}</td><td><Pill cls="p-warn" label={r.egress} /></td></tr>
-        ))}</tbody>
-      </table></div> : <Unavailable what="Run list" />}
-    </Card>
-  </>
-}
-
 function FileText({ text }: { text: string }) {
   return <pre className="file">{text.split('\n').map((line, i) => {
     const hash = line.indexOf('#')
@@ -133,7 +111,7 @@ export function Health({ d }: { d: ConsoleData }) {
 
 /* ---------- shell ---------- */
 function useHashView(): View {
-  const read = (): View => viewOf(location.hash)
+  const read = (): View => resolveView(location.hash.slice(1))
   const [view, setView] = useState<View>(read)
   useEffect(() => {
     const on = () => { setView(read()); window.scrollTo(0, 0) }
@@ -208,11 +186,13 @@ export default function App() {
 
 /** The whole console for one view and one live reading; pure so tests can render it. */
 export function Console({ view: asked, d, link, ageMs, apiPort = null, now, range, onRange }: {
-  view: View; apiPort?: number | null; now?: number
+  view: View | ViewAlias; apiPort?: number | null
+  /** Fixed time for the Home inbox (tests); live otherwise. */
+  now?: number
   /** Weekly digests for the Metrics view; sample weeks are shown when the factory is not live. */
   range?: RangeView; onRange?: (days: RangeDays) => void
 } & LiveView) {
-  const view: ViewId = viewOf(asked)
+  const view = resolveView(asked)
 
   const toggleTheme = () => {
     const r = document.documentElement
@@ -228,22 +208,23 @@ export function Console({ view: asked, d, link, ageMs, apiPort = null, now, rang
           <div><b>Factory Console</b><small>{`127.0.0.1:${apiPort ?? '—'}`}</small></div>
         </div>
         <nav className="nav">
-          {VIEWS.map(([id, label]) => (
+          {RAIL.map(([id, label]) => (
             <a key={id} href={`#${id}`} aria-current={id === view ? 'page' : undefined}>
               <svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[id]}</svg><span className="lbl">{label}</span>
               {id === 'home' && !d.unavailable?.['needs-you'] && <span className="count" data-needs-count title="needs-you rows">{d.needs.length}</span>}
             </a>
           ))}
         </nav>
-        <div className="rail-foot">
-          <span>core pack <span className="mono">{d.pack}</span></span>
-          <span>harness <span className="mono">{d.harness}</span></span>
-          <span>read-only door · accept stays in your terminal</span>
-        </div>
+        {!!d.versions?.length && <div className="rail-foot" aria-label="Versions">
+          {d.versions.map(v => v.href
+            ? <a key={v.label} className="ver" href={v.href} target="_blank" rel="noopener noreferrer" title={v.title}>{v.text}</a>
+            : <span key={v.label} className="ver" title={v.title}>{v.text}</span>)}
+        </div>}
       </aside>
       <div className="main">
         <header className="strip">
           <div className="crumbs"><span className="proj">{d.owner}</span><span className="sep">/</span><span>{d.app}</span></div>
+          <span className="ro" title="Read-only: this console changes nothing. Accept, answer, kill and merge stay in your terminal.">read-only</span>
           <span className="mode" title="Seat route, your own repos only. Off locally: no microVM (every run shares one Lima VM, poc-vm), open egress (no run proxy), the claude login sits in the same VM as agent commands.">LOCAL MODE</span>
           <span className="factory" title="The factory this console is connected to: its control repo (from /v1/config) and API port. Run one console per factory.">
             factory <span className="mono">{d.controlRepo}</span> · API <span className="mono">:{apiPort ?? '—'}</span>
@@ -257,10 +238,13 @@ export function Console({ view: asked, d, link, ageMs, apiPort = null, now, rang
         {link === 'offline' && <div className="offline" role="status">Factory offline - sample data</div>}
         <main className="page">
           {view === 'home' && <Home d={d} now={now} />}
-          {view === 'runs' && <Runs d={d} />}
+          {view === 'agents' && <Agents d={d} now={now} />}
+          {view === 'runs' && <Runs d={d} now={now} />}
+          {view === 'machines' && <Placeholder title="Machines" />}
+          {view === 'context' && <Placeholder title="Context" />}
           {view === 'config' && <Config d={d} />}
           {view === 'health' && <Health d={d} />}
-          {view === 'metrics' && <Metrics d={d} sample={link !== 'live'} onRange={onRange}
+          {view === 'dashboard' && <Metrics d={d} sample={link !== 'live'} onRange={onRange}
             range={link === 'live' ? (range ?? { days: 7, weeks: [], results: {} }) : sampleRange(range ?? { days: 7, weeks: rangeWeeks(7, SAMPLE_NOW) })} />}
         </main>
       </div>

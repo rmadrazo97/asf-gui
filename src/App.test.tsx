@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App.tsx'
 import { SAMPLE } from './data.ts'
 import { GH101 } from './fixtures.ts'
-import { viewOf } from './views.ts'
+import { resolveView } from './nav.ts'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); location.hash = '' })
 
@@ -45,11 +45,12 @@ describe('the rail and the Home addresses', () => {
   const offline = () => vi.stubGlobal('fetch', async () => { throw new Error('offline') })
   const rail = (c: HTMLElement) => [...c.querySelectorAll('nav.nav a')].map(a => [a.getAttribute('href'), a.querySelector('.lbl')?.textContent])
 
-  it('shows exactly Home, Runs & agents, Metrics, Configuration and Health, in that order', () => {
+  it('shows the rail with Home first and no Work, Needs you, Overview or Inbox entries', () => {
     offline()
     const { container } = render(<App />)
     expect(rail(container)).toEqual([
-      ['#home', 'Home'], ['#runs', 'Runs & agents'], ['#metrics', 'Metrics'], ['#config', 'Configuration'], ['#health', 'Health'],
+      ['#home', 'Home'], ['#dashboard', 'Dashboard'], ['#agents', 'Agents'], ['#runs', 'Runs'],
+      ['#machines', 'Machines'], ['#context', 'Context'], ['#health', 'Health'], ['#config', 'Configuration'],
     ])
     for (const gone of ['Work', 'Needs you', 'Overview', 'Inbox']) expect(rail(container).map(([, l]) => l)).not.toContain(gone)
   })
@@ -60,7 +61,7 @@ describe('the rail and the Home addresses', () => {
     const { container } = render(<App />)
     expect(container.querySelector('h1')?.textContent).toBe('Home')
     expect(container.querySelector('nav.nav a[aria-current="page"]')?.getAttribute('href')).toBe('#home')
-    expect(viewOf(hash)).toBe('home')
+    expect(resolveView(hash.slice(1))).toBe('home')
   })
 
   it('moving between hashes switches views, and the old ones come back to Home', async () => {

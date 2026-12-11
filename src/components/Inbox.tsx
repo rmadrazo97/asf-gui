@@ -1,25 +1,15 @@
 import { SearchIcon } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import type { ConsoleData, Item, Need } from '../data.ts'
 import { CHIPS, chipCounts, chipOf, DAY_GROUPS, dayGroup, matches, NEED_CHIP, needMatches, needSentence, orderNeeds, stateSentence, type Chip } from '../inbox.ts'
 import { requestCommand } from '../live.ts'
 import { useItemDetail, type Fetch } from '../useItemDetail.ts'
+import { useNow } from '../useNow.ts'
 import { Cmd } from './CopyCommand.tsx'
 import { ItemDetailPanel } from './ItemDetailPanel.tsx'
 import { ItemRow } from './ItemRow.tsx'
 import { StatusChip } from './StatusChip.tsx'
 import { Input } from './ui/input.tsx'
-
-/** The current time, ticking every 30 s, unless a fixed time is given (tests). */
-function useNow(fixed?: number): number {
-  const [now, setNow] = useState(() => fixed ?? Date.now())
-  useEffect(() => {
-    if (fixed !== undefined) return
-    const id = setInterval(() => setNow(Date.now()), 30_000)
-    return () => clearInterval(id)
-  }, [fixed])
-  return fixed ?? now
-}
 
 /** The item a needs-you row is about, or a stand-in built only from the row when no listed item has its key. */
 function itemForNeed(n: Need, items: Item[]): Item {

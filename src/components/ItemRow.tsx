@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { ago } from '../live.ts'
 import { cn } from '../lib/utils.ts'
 import { Badge } from './ui/badge.tsx'
@@ -16,10 +17,12 @@ export interface ItemRowProps {
   onOpen: () => void
   /** A needs-you row: its id and kind (instead of `data-row`), and the severity dot the old Needs you list showed. */
   need?: { id: string; kind: string; sev: 'warn' | 'accent' | 'bad' }
+  /** Small tags shown before the app badge (a run's state and origin on Runs and Agents). */
+  tags?: ReactNode
 }
 
 /** One inbox row: title, one-line state sentence, app badge and relative time. A button: click or Enter opens it. */
-export function ItemRow({ itemKey, title, sentence, app, updatedAt, now, fallbackTime, selected, onOpen, need }: ItemRowProps) {
+export function ItemRow({ itemKey, title, sentence, app, updatedAt, now, fallbackTime, selected, onOpen, need, tags }: ItemRowProps) {
   const t = title && title.trim() && title !== '(no title)' ? title : itemKey
   const when = updatedAt ? ago(updatedAt, now) : fallbackTime ?? '—'
   return (
@@ -40,6 +43,7 @@ export function ItemRow({ itemKey, title, sentence, app, updatedAt, now, fallbac
         <span className="block truncate font-medium text-foreground">{need && <span className="tag mr-2">{itemKey}</span>}{t}</span>
         <span className="block truncate text-[13px] text-muted-foreground" data-sentence>{sentence}</span>
       </span>
+      {tags && <span className="flex shrink-0 items-center gap-1.5" data-tags>{tags}</span>}
       <Badge variant="outline" className="mono text-muted-foreground" data-app>{app ?? '—'}</Badge>
       <span className="w-24 shrink-0 text-right text-xs text-faint num" data-time>{when}</span>
     </button>
