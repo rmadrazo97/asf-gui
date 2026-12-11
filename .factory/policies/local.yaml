@@ -4,7 +4,7 @@ kind: Policy
 metadata: { name: local }
 spec:
   autopilot: true
-  apps: { asf-gui: { triggers: [request] }, getrusty: { triggers: [request], reviews: optional }, factory: { triggers: [] } }
+  apps: { asf-gui: { triggers: [request] }, getrusty: { triggers: [request], reviews: optional }, factory: { triggers: [request] } }
   mergeTiers: { approveMerge: { maxLines: 200, require: [factory/verify] } }
   ceilings: { maxTurns: 200, timeoutMinutes: 180, maxOpenPRs: 10, models: [tier/coding-mid] }
   dataBoundaries: { deny: [".env*", "secrets/**"] }
