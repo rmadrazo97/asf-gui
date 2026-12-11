@@ -10,6 +10,7 @@ In dark mode the Runs list rows show a light grey background with light text, an
 - The row sets hover to `hover:bg-muted` (that is, `--sunk`) and selected to `bg-accent` (that is, `--accent-soft`), but it has no resting background token.
 - The time column uses `text-faint` (that is, `--faint`). Computed from `src/styles.css`, `--faint` reaches about 3.1:1 on `--panel` in light mode and about 3.8:1 in dark mode. Both are below 4.5:1. The same token is used for `.sub`, `th` and other secondary text across the console.
 - The state pills use tone-on-soft pairs (`.p-ok`, `.p-warn` and others in `src/styles.css`). The light pair `--warn` on `--warn-soft` comes out at about 4.4:1.
+- The light pair `--ok` on `--ok-soft` is about 4.3:1 and also fails; both it and the warn pair must reach 4.5:1.
 - Dark tokens are written twice in `src/styles.css`: once in the `prefers-color-scheme: dark` media block and once in `:root[data-theme="dark"]`.
 
 ## Change

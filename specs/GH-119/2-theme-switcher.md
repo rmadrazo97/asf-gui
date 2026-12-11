@@ -9,16 +9,19 @@ Console users need to pick a theme and keep it, without the page flashing the wr
 - The status strip has a plain "Theme" button (`toggleTheme` in `Console`, `src/App.tsx`). It flips `data-theme` on `<html>` between light and dark, never stores the choice, and has no System option.
 - With no `data-theme` set, `src/styles.css` follows `prefers-color-scheme` through a media block. The first paint therefore follows the OS, and a toggled choice is lost on reload.
 - `index.html` has no script before the app bundle. The rail footer (`.rail-foot` in `src/App.tsx`) shows only the version links.
+- Since GH-109 the rail footer also has a "Signed in as" element (`.rail-signed-in`, `src/App.tsx`), and `.rail-foot` renders only when `d.versions` is non-empty.
 
 ## Change
 
 - **Theme module** (new, for example `src/theme.ts`): pure helpers.
+  - `readTheme` and `saveTheme` wrap localStorage in try/catch: blocked storage reads as `system` and a failed write keeps the in-memory choice.
   - `readTheme()` returns `'light' | 'dark' | 'system'` from localStorage key `asf-console.theme`. A missing or unknown value is `'system'`.
   - `saveTheme(choice)` stores the choice.
   - `resolveTheme(choice, prefersDark)` returns `'light' | 'dark'`.
   - `applyTheme(choice)` sets `document.documentElement.dataset.theme` to the resolved value and `dataset.themeChoice` to the choice.
 - **Pre-paint script**: a small inline, synchronous script in `index.html`'s `<head>`, before the stylesheet and the module script. It reads the same key, resolves System with `matchMedia('(prefers-color-scheme: dark)')`, and sets `data-theme` before the first paint. It is wrapped in try/catch, so blocked storage falls back to System. The key name and resolution rules match `src/theme.ts`, and a test checks this.
 - **Theme menu** (new component, for example `src/components/ThemeMenu.tsx`) in the rail footer, above the versions.
+  - The menu renders whether or not the API reports versions, so it never disappears when the API is offline: render it outside the `d.versions?.length` condition, above the versions and the signed-in element.
   - The trigger is a button with an icon of the current choice, a visible label, and an `aria-label` that names the current theme (for example "Theme: System").
   - It opens a menu with three items: Light (sun icon), Dark (moon icon) and System (monitor icon), each with an icon and a text label. The current choice is marked with `aria-checked` on `menuitemradio`.
   - Keyboard: Enter or Space opens the menu, arrow keys move, Enter picks, and Escape closes and returns focus to the trigger. A click outside closes the menu.

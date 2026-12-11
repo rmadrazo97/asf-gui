@@ -15,6 +15,8 @@ Console users want more room for the work area. The side rail can collapse to ic
 - **Toggle**: a button at the bottom of the rail with `aria-label` "Collapse sidebar" or "Expand sidebar", and `aria-expanded` matching the state. It has an icon (for example lucide `PanelLeftClose` or `PanelLeftOpen`).
 - **Shortcut**: a window `keydown` listener toggles the rail on `b` with `metaKey` (macOS) or `ctrlKey` (others), and calls `preventDefault`. It does nothing while focus is in an input, a textarea, a select or an editable element, the same guard `ItemDetailPanel` uses for Escape.
 - **Tooltips**: while collapsed, each nav link keeps its accessible name through `aria-label`. On hover or keyboard focus it shows a tooltip with the screen's name, positioned to the right of the icon. The tooltip has `role="tooltip"` and is linked with `aria-describedby`, and Escape hides it. The theme menu trigger and the versions follow the same rule. The Home needs-you count stays visible as a small badge on the icon.
+  - The tooltip is visual only (`aria-hidden="true"`, no `aria-describedby`) so screen readers announce the link name once, through its `aria-label`.
+- **Signed-in element** (from GH-109, `.rail-signed-in`): hidden when the rail is collapsed, with the email shown as the tooltip of a user icon; shown in full in the drawer.
 - **Narrow screens (below 1024 px)**:
   - The rail is hidden from the layout.
   - The status strip gets a menu button at its start, with `aria-label` "Open navigation", `aria-expanded`, and `aria-controls` pointing to the rail.
