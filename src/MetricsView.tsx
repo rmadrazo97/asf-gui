@@ -97,7 +97,7 @@ export function Metrics({ d, sample, range, onRange }: { d: ConsoleData; sample:
   const ch = toCharts(range)
   return <div className="metrics" data-view="metrics">
     <div className="head">
-      <div><h1>Metrics</h1><p className="lede">How the factory is doing: tiles from /v1/status and /v1/needs-you, weekly charts from /v1/digest.{sample && ' Sample data.'}</p></div>
+      <div><h1>Dashboard</h1><p className="lede">How the factory is doing: tiles from /v1/status and /v1/needs-you, weekly charts from /v1/digest.{sample && ' Sample data.'}</p></div>
       <div className="seg" role="group" aria-label="Range">
         {RANGE_DAYS.map(days => <button key={days} type="button" aria-pressed={days === range.days} onClick={() => onRange?.(days)}>{days} days</button>)}
       </div>

@@ -56,6 +56,23 @@ export interface StatusItem {
   /** Langfuse trace of the item's latest run; not served today, linked only if it ever appears. */
   traceUrl?: string | null
   traceId?: string | null
+  /** Fix steps the item's latest run took, when the factory reports it. */
+  fixSteps?: number | null
+}
+
+/**
+ * One live step in status.liveStep (null, one object, or a list): the item key and the step kind.
+ * Other fields are read only when present.
+ */
+export interface LiveStep {
+  key?: string | null
+  kind?: string | null
+  step?: string | null
+  app?: string | null
+  agent?: string | null
+  lane?: string | null
+  startedAt?: string | null
+  [field: string]: unknown
 }
 
 export interface StatusResponse {
@@ -65,6 +82,10 @@ export interface StatusResponse {
   pauseReason: string | null
   dailyRuns: { used: number; cap: number }
   liveStep: unknown
+  /** Step slots in use and their cap ({used, cap}), when the factory reports them. */
+  slots?: unknown
+  /** The review agent's kit and its state, when the factory reports it. */
+  reviewAgent?: unknown
   items: StatusItem[]
   autoMerge: unknown
 }
@@ -168,7 +189,15 @@ export interface ConfigResponse {
   lastFailedCommit: string | null
   problems: unknown[]
   apps: ConfigApp[]
-  runner: { harnessVersion: string; [field: string]: unknown }
+  /** The runner every lane uses: harness type and version, model tier and limits (factory.yaml spec.runners.default). */
+  runner: {
+    harnessVersion: string
+    type?: string | null
+    model?: string | null
+    limits?: { maxTurns?: number | null; timeoutMinutes?: number | null } | null
+    [field: string]: unknown
+  }
+  /** Lanes by name, e.g. development: {triggers, agent, intake, maxOpenPRs}. */
   lanes: unknown
   dailyRunCap: number | null
   pack: { ref: string; [field: string]: unknown }

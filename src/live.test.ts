@@ -2,7 +2,8 @@ import { createElement, type ComponentType } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { ConfigResponse, DigestResponse, NeedsYouResponse, StatusResponse } from './api.ts'
-import { Config, Drawer, Health, Needs, Overview, Runs, Work } from './App.tsx'
+import { Agents, Runs } from './AgentsRunsViews.tsx'
+import { Config, Drawer, Health, Needs, Overview, Work } from './App.tsx'
 import { SAMPLE, type ConsoleData } from './data.ts'
 import {
   ago, duration, fetchLive, heartValue, REFRESH_MS, requestCommand, toConsoleData, toHealth, toHeart, toItem, toNeed,
@@ -168,14 +169,13 @@ describe('response mapping', () => {
     expect(drawer).toMatch(/Route<\/dt><dd class="mono">unavailable/)
     expect(drawer).toMatch(/Agent<\/dt><dd class="mono">unavailable/)
     expect(drawer).toContain('Steps unavailable')
-    expect(html(Runs, { d })).toContain('Run list unavailable')
-    expect(html(Runs, { d })).toContain('Agents unavailable')
+    expect(html(Agents, { d })).toContain('No lane names an agent')
     expect(html(Overview, { d })).toContain('Event feed unavailable')
     expect(html(Config, { d })).toContain('Config file text unavailable')
     expect(html(Config, { d })).toContain('Modules unavailable')
 
     // None of the sample data leaks into a live render.
-    const all = [Overview, Runs, Config, Needs, Health].map(c => html(c, { d })).join('') + html(Work, { d, open: () => {} }) + drawer
+    const all = [Overview, Runs, Agents, Config, Needs, Health].map(c => html(c, { d })).join('') + html(Work, { d, open: () => {} }) + drawer
     for (const a of SAMPLE.agents ?? []) expect(all).not.toContain(a.name)
     for (const r of SAMPLE.runs ?? []) expect(all).not.toContain(r.id)
     for (const m of SAMPLE.modules ?? []) expect(all).not.toContain(m.what)
@@ -185,6 +185,7 @@ describe('response mapping', () => {
 
   it('still renders sample data when offline', () => {
     expect(html(Runs, { d: SAMPLE })).not.toContain('unavailable')
+    expect(html(Agents, { d: SAMPLE })).not.toContain('unavailable')
     expect(html(Work, { d: SAMPLE, open: () => {} })).toContain(`factory request --app ${SAMPLE.app}`)
   })
 

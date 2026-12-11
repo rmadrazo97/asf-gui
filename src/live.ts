@@ -6,6 +6,7 @@ import {
   type NeedsYouResponse, type NeedsYouRow, type RunPrRow, type SessionBranchRow, type StatusItem, type StatusResponse,
 } from './api.ts'
 import { currentWeekOf, exportSummary, toMetrics, type WeekResult } from './metrics.ts'
+import { toAgentCards, toRunViews } from './runs.ts'
 import { SAMPLE, type ConsoleData, type Heart, type HealthLine, type Item, type Need, type Tone, type Unavailable } from './data.ts'
 
 /** Status, needs-you and config are read every 15 s; digest, which can take 5-10 s, every 60 s. */
@@ -191,6 +192,7 @@ export function toConsoleData(
   const needs = n ?? ({} as NeedsYouResponse)
   const digest = dg ?? ({} as DigestResponse)
   const config = c ?? ({} as ConfigResponse)
+  const runList = toRunViews(status, now, n)
   const runs = status.dailyRuns
   const used = num(runs?.used), cap = num(runs?.cap)
   const totals = [
@@ -214,6 +216,8 @@ export function toConsoleData(
     runs: null, agents: null, events: null, files: null, modules: null,
     needsNote: totals.length ? totals.join(' · ') : undefined,
     metrics: toMetrics(status, n, unavailable['needs-you'] ?? 'failed'),
+    runList: Array.isArray(status.items) ? runList : null,
+    agentCards: toAgentCards(status, c, runList, now),
     ...(Object.keys(unavailable).length ? { unavailable } : {}),
   }
 }

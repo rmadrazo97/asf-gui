@@ -66,7 +66,7 @@ async function settle(failing: string[] = []): Promise<LiveState> {
   return state
 }
 
-const render = (s: LiveState, view: View = 'overview') => renderToStaticMarkup(createElement(Console, { view, ...toLiveView(s, NOW) }))
+const render = (s: LiveState, view: View = 'home') => renderToStaticMarkup(createElement(Console, { view, ...toLiveView(s, NOW) }))
 
 describe('independent loading', () => {
   it('digest rejects: live needs-you and health still render, only digest panels are unavailable', async () => {

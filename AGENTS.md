@@ -46,8 +46,11 @@ Each console talks to one factory. Settings, flag over env var over default:
 
 ## Layout
 
-- `src/App.tsx`: shell (rail, status strip), the six views, the item drawer; hash routing
-  (`#overview`, `#work`, `#runs`, `#needs`, `#config`, `#health`).
+- `src/App.tsx`: shell (rail, status strip), the views, the item drawer. `src/nav.ts`: hash routing;
+  rail `#home`, `#dashboard`, `#agents`, `#runs`, `#machines`, `#context`, `#health`, `#config`; `#work`
+  and `#needs` by hash only; aliases `#overview` (Home) and `#metrics` (Dashboard).
+- `src/AgentsRunsViews.tsx`: Agents and Runs screens, built from `src/components.tsx` (StatusChip,
+  ItemRow, ItemDetailPanel, StepTimeline); `src/runs.ts` maps /v1 data onto them.
 - `src/data.ts`: view types and **sample data**, shown whenever the factory can't be reached.
 - `src/api.ts`: `/v1` response types mirrored from `@asf/api`; `src/live.ts`: read status, needs-you and config every 15 s and digest every 60 s, each on its own
   and map them onto the views.
