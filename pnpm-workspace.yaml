@@ -1,0 +1,3 @@
+# pnpm settings as code. New dependency versions must be at least 7 days old (minutes), the same
+# rule the factory's lockfile check enforces on every run.
+minimumReleaseAge: 10080
