@@ -325,15 +325,16 @@ export function Console({ view: asked, d, link, ageMs, apiPort = null, now, rang
             </a>
           ))}
         </nav>
-        <div className="rail-foot">
-          <span>core pack <span className="mono">{d.pack}</span></span>
-          <span>harness <span className="mono">{d.harness}</span></span>
-          <span>read-only door · accept stays in your terminal</span>
-        </div>
+        {!!d.versions?.length && <div className="rail-foot" aria-label="Versions">
+          {d.versions.map(v => v.href
+            ? <a key={v.label} className="ver" href={v.href} target="_blank" rel="noopener noreferrer" title={v.title}>{v.text}</a>
+            : <span key={v.label} className="ver" title={v.title}>{v.text}</span>)}
+        </div>}
       </aside>
       <div className="main">
         <header className="strip">
           <div className="crumbs"><span className="proj">{d.owner}</span><span className="sep">/</span><span>{d.app}</span></div>
+          <span className="ro" title="Read-only: this console changes nothing. Accept, answer, kill and merge stay in your terminal.">read-only</span>
           <span className="mode" title="Seat route, your own repos only. Off locally: no microVM (every run shares one Lima VM, poc-vm), open egress (no run proxy), the claude login sits in the same VM as agent commands.">LOCAL MODE</span>
           <span className="factory" title="The factory this console is connected to: its control repo (from /v1/config) and API port. Run one console per factory.">
             factory <span className="mono">{d.controlRepo}</span> · API <span className="mono">:{apiPort ?? '—'}</span>

@@ -120,6 +120,8 @@ export interface StatusResponse {
   autoMerge?: AutoMerge | null
   reviewAgent?: ReviewAgent
   appTrackers?: { app: string; repo: { owner: string; name: string }; label: string; state: string }[]
+  /** Factory version, only if the factory ever reports it. */
+  factoryVersion?: string | null
 }
 
 /* ---------- /v1/needs-you ---------- */
@@ -273,7 +275,10 @@ export interface ConfigResponse {
   dailyRunCap: number | null
   paused?: boolean
   session?: { kitText: string; mcpUrl: string }
-  pack?: { ref: string; commit?: string; contentHash?: string } | null
+  /** `git`: the core pack's git URL once the factory serves it (GH-107); `ref`: its pinned tag or commit sha. */
+  pack?: { ref: string; commit?: string; contentHash?: string; git?: string | null } | null
+  /** Factory version, only if the factory ever reports it. */
+  factoryVersion?: string | null
   oauth?: { issuer: string } | null
   budget?: unknown
   sandbox?: SandboxConfig | null

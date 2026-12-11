@@ -2,6 +2,8 @@
 // The console shows it whenever it can't read the live service; every screen then says "Sample data".
 import type { AgentCard, RunView } from './runs.ts';
 
+import { versionItems, type VersionItem } from './versions.ts';
+
 export type ItemState = 'created' | 'triaged' | 'queued' | 'running' | 'in_review' | 'merged' | 'failed' | 'cancelled';
 export type RunState = 'queued' | 'running' | 'waiting' | 'done' | 'failed' | 'cancelled';
 export type WaitKind = 'ci' | 'review' | 'answer' | 'accept' | 'level';
@@ -201,6 +203,8 @@ export interface ConsoleData {
   unavailable?: Unavailable;
   /** Tiles and Observability card of the Metrics view. */
   metrics?: MetricsData;
+  /** Rail footer version block (core pack, harness, factory); missing values have no item. */
+  versions?: VersionItem[];
   /** Rows of the Runs screen (live, then waiting, then finished); null: unavailable. */
   runList?: RunView[] | null;
   /** Cards of the Agents screen, one per lane agent; null: unavailable. */
@@ -244,6 +248,7 @@ export const SAMPLE: ConsoleData = {
   controlRepo: `${OWNER}/${APP}`,
   items: ITEMS, needs: NEEDS, runs: RUNS, agents: AGENTS, events: EVENTS,
   heart: HEART, health: HEALTH, files: FILES, modules: MODULES,
+  versions: versionItems({ packRef: 'v0.8.0', packGit: 'https://github.com/rmadrazo97/asf-pack-core', harnessVersion: '2.1.336', harnessType: 'claude-code' }),
   runList: SAMPLE_RUNS, agentCards: SAMPLE_AGENTS,
   metrics: {
     tiles: [
