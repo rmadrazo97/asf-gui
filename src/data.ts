@@ -36,8 +36,8 @@ export interface Tile {
 /** One recent run on the Observability card: only whitelisted, sanitised fields. */
 export interface TraceRun { key: string; title: string; state: string; traceUrl: string | null; traceId: string | null }
 export interface Observability {
-  /** Export check status word and its detail, as on the Health view. */
-  status: string; detail: string;
+  /** status.health.export: on/off (null when not reported), queued backlog and the oldest queued age in seconds. */
+  on: boolean | null; backlog: number | null; oldestAgeSeconds: number | null;
   /** OTLP host as a URL origin only, or null when not reported. */
   host: string | null;
   runs: TraceRun[];
@@ -202,12 +202,12 @@ export const SAMPLE: ConsoleData = {
   heart: HEART, health: HEALTH, files: FILES, modules: MODULES,
   metrics: {
     tiles: [
-      { label: 'Active agents', value: String(AGENTS.filter(a => a.state === 'running').length), note: 'core:build running' },
+      { label: 'Active agents', value: 'unavailable', note: 'the factory API does not provide it' },
       { label: 'Live steps · slot use', value: '1/1', note: 'one live step at a time (local mode)' },
       { label: 'Sessions', value: '1', note: 'open session PRs' },
       { label: 'Open items by state', value: '7', note: 'not merged or cancelled', lines: [['triaged', 1], ['queued', 1], ['running', 2], ['in_review', 2], ['failed', 1]] },
       { label: 'Runs today vs cap', value: '4/10', note: 'daily run cap', bar: { ratio: 0.4, tone: 'ok' } },
     ],
-    obs: { status: 'off', detail: 'Langfuse not configured', host: null, runs: [] },
+    obs: { on: false, backlog: 0, oldestAgeSeconds: null, host: null, runs: [] },
   },
 };

@@ -22,7 +22,7 @@ const status: StatusResponse = {
     harnessPin: { status: 'ok' },
     config: { status: 'warn', detail: 'last apply failed' },
     ciCheck: { status: 'ok' },
-    export: { status: 'off' },
+    export: { on: false, backlog: 0, oldestAgeSeconds: null },
     localMode: { status: 'on' },
     extraUsageOffConfirmedAt: '2026-12-01T09:00:00Z',
   },

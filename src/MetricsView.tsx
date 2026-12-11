@@ -2,11 +2,10 @@
 // Observability card for Langfuse export. Renders only whitelisted, sanitised fields.
 import type { ReactNode } from 'react'
 import type { ConsoleData, Observability, Tile, Tone } from './data.ts'
-import { statusTone } from './live.ts'
-import { digestTiles, RANGE_DAYS, toCharts, type Chart, type RangeDays, type RangeView, type SeriesId } from './metrics.ts'
+import { axisShown, digestTiles, exportSummary, RANGE_DAYS, toCharts, type Chart, type RangeDays, type RangeView, type SeriesId } from './metrics.ts'
 
 const TONE: Record<Tone, string> = { ok: 'p-ok', warn: 'p-warn', bad: 'p-bad', acc: 'p-acc', mute: 'p-mute' }
-const COLOR: Record<SeriesId, string> = { runs: 'var(--accent)', merged: 'var(--ok)', failed: 'var(--bad)', agentHours: 'var(--info)', spend: 'var(--warn)' }
+const COLOR: Record<SeriesId, string> = { merged: 'var(--ok)', leadTime: 'var(--info)', mergeRate: 'var(--accent)', cost: 'var(--warn)', refusals: 'var(--bad)' }
 
 function Card({ title, hint, children }: { title: string; hint?: ReactNode; children: ReactNode }) {
   return (
@@ -30,16 +29,19 @@ function TileBox({ t }: { t: Tile }) {
 }
 
 const fmt = (v: number, unit: Chart['unit']) =>
-  unit === 'hours' ? `${v.toFixed(1)} h` : unit === 'usd' ? `$${v.toFixed(2)}` : String(v)
+  unit === 'hours' ? `${v.toFixed(1)} h` : unit === 'usd' ? `$${v.toFixed(2)}` : unit === 'ratio' ? `${Math.round(v * 100)}%` : String(v)
 
 function BarChart({ c, labels }: { c: Chart; labels: string[] }) {
   const n = Math.max(1, c.points.length)
   const max = Math.max(0, ...c.points.filter((p): p is number => p !== null))
   const w = 100 / n
-  const last = [...c.points].reverse().find((p): p is number => p !== null)
+  // The latest reported week; named when it is not the last week of the range.
+  let li = c.points.length - 1
+  while (li >= 0 && c.points[li] === null) li--
+  const head = li < 0 ? '—' : `${fmt(c.points[li]!, c.unit)}${li === c.points.length - 1 ? '' : ` · ${labels[li]}`}`
   return (
     <div className="mchart" data-chart={c.id}>
-      <div className="mchart-h"><span>{c.label}</span><span className="num">{last === undefined ? '—' : fmt(last, c.unit)}</span></div>
+      <div className="mchart-h"><span>{c.label}</span><span className="num">{head}</span></div>
       {c.reported ? <>
         <svg viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label={`${c.label} per week`}>
           <line x1="0" y1="39.5" x2="100" y2="39.5" stroke="var(--line)" vectorEffect="non-scaling-stroke" />
@@ -49,7 +51,7 @@ function BarChart({ c, labels }: { c: Chart; labels: string[] }) {
             return <rect key={i} x={i * w + w * 0.2} y={39.5 - h} width={w * 0.6} height={h} fill={COLOR[c.id] ?? 'var(--accent)'}><title>{`${labels[i]}: ${fmt(p, c.unit)}`}</title></rect>
           })}
         </svg>
-        <div className="maxis">{labels.map((l, i) => <span key={l}>{c.points[i] === null ? `${l} –` : l}</span>)}</div>
+        <div className="maxis">{labels.map((l, i) => <span key={l}>{axisShown(i, labels.length) ? (c.points[i] === null ? `${l} –` : l) : ''}</span>)}</div>
       </> : <div className="sub" data-not-reported={c.id}>not reported by /v1/digest</div>}
     </div>
   )
@@ -60,9 +62,15 @@ function ObsCard({ o, sample }: { o: Observability | undefined; sample: boolean 
     return <Card title="Observability" hint="Langfuse · Sample data"><div className="card-b sub">export off · Langfuse not configured</div></Card>
   }
   if (!o) return <Card title="Observability" hint="Langfuse"><div className="card-b sub">Observability unavailable: /v1/status did not answer.</div></Card>
+  const x = exportSummary(o)
   return (
     <Card title="Observability" hint="Langfuse, via the export health check">
-      <div className="hl"><span className="name">export</span><span className={`pill ${TONE[statusTone(o.status)]}`}>{o.status}</span><span className="detail">{o.detail}</span></div>
+      <div className="hl"><span className="name">export</span><span className={`pill ${TONE[x.onTone]}`} data-export={x.value}>{x.value}</span>
+        <span className="detail">
+          {x.backlog ?? 'backlog not reported'}
+          {x.oldest && <> · <span className={x.oldestWarn ? 'pill p-warn' : undefined} data-oldest-warn={x.oldestWarn || undefined}>{x.oldest}</span></>}
+        </span>
+      </div>
       <div className="hl"><span className="name">OTLP host</span><span className="mono">{o.host ?? 'not reported'}</span><span /></div>
       <div className="list" aria-label="Recent runs">
         {o.runs.length === 0 && <div className="row sub">No recent runs.</div>}

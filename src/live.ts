@@ -5,7 +5,7 @@ import {
   type ConfigResponse, type DigestResponse, type FailedRunRow, type HealthCheck, type HeartbeatRow,
   type NeedsYouResponse, type NeedsYouRow, type RunPrRow, type SessionBranchRow, type StatusItem, type StatusResponse,
 } from './api.ts'
-import { currentWeekOf, toMetrics, type WeekResult } from './metrics.ts'
+import { currentWeekOf, exportSummary, toMetrics, type WeekResult } from './metrics.ts'
 import { SAMPLE, type ConsoleData, type Heart, type HealthLine, type Item, type Need, type Tone, type Unavailable } from './data.ts'
 
 /** Status, needs-you and config are read every 15 s; digest, which can take 5-10 s, every 60 s. */
@@ -150,6 +150,10 @@ export function statusTone(status: string): Tone {
 export function toHealth(health: StatusResponse['health'] | null | undefined): HealthLine[] {
   if (!health || typeof health !== 'object') return []
   return HEALTH_COMPONENTS.map(name => {
+    if (name === 'export') {
+      const x = exportSummary(health.export)
+      return { name, tone: x.tone, value: x.value, detail: [x.backlog, x.oldest].filter(Boolean).join(' · ') }
+    }
     const c: Partial<HealthCheck> | undefined = health[name]
     const status = str(c?.status) ?? 'unknown'
     return { name, tone: statusTone(status), value: status, detail: str(c?.detail) ?? str(c?.message) ?? str(c?.reason) ?? '' }
@@ -232,11 +236,16 @@ export function callDigestWeek(f: Fetch, week: string, signal?: AbortSignal): Pr
 /** At most this many weekly digest reads are in flight at once. */
 export const DIGEST_PARALLEL = 4
 
-interface CachedWeek { result: WeekResult; at: number }
+/**
+ * `at`: when the read was asked for (so a 60 s tick always finds the last read due). `ended`: the week had
+ * ended when it was read. `rereads`: reads of the week after it ended that replaced an earlier answer.
+ */
+interface CachedWeek { result: WeekResult; at: number; ended: boolean; rereads: number }
 
 /**
  * In-memory cache of weekly digests for the page's lifetime. Ended weeks are read once; the current
- * week again at most every DIGEST_REFRESH_MS. A failed or aborted week is read again on the next load.
+ * week again at most every DIGEST_REFRESH_MS. A week read while it was current is read once more after it
+ * has ended. A failed or aborted week is read again on the next load.
  */
 export function createDigestCache(f: Fetch = fetch, clock: () => number = Date.now) {
   const cache = new Map<string, CachedWeek>()
@@ -269,7 +278,8 @@ export function createDigestCache(f: Fetch = fetch, clock: () => number = Date.n
   const fresh = (w: string, now: number) => {
     const c = cache.get(w)
     if (!c || c.result.state !== 'ok') return false
-    return w !== currentWeekOf(now) || now - c.at < DIGEST_REFRESH_MS
+    if (w === currentWeekOf(now)) return now - c.at < DIGEST_REFRESH_MS
+    return c.ended || c.rereads > 0
   }
   return {
     get: (w: string): WeekResult | undefined => cache.get(w)?.result ?? (busy(w) ? { state: 'loading' } : undefined),
@@ -287,10 +297,13 @@ export function createDigestCache(f: Fetch = fetch, clock: () => number = Date.n
         try {
           if (!slot || signal?.aborted) return
           const data = await callDigestWeek(f, w, signal)
-          cache.set(w, { result: { state: 'ok', data }, at: clock() })
+          const ended = w !== currentWeekOf(now)
+          const prev = cache.get(w)
+          const rereads = prev?.result.state === 'ok' && ended ? prev.rereads + 1 : 0
+          cache.set(w, { result: { state: 'ok', data }, at: now, ended, rereads })
         } catch {
           // An aborted read leaves the week uncached; a failed one is marked, unless older data is kept.
-          if (!signal?.aborted && cache.get(w)?.result.state !== 'ok') cache.set(w, { result: { state: 'failed' }, at: clock() })
+          if (!signal?.aborted && cache.get(w)?.result.state !== 'ok') cache.set(w, { result: { state: 'failed' }, at: now, ended: false, rereads: 0 })
         } finally {
           if (slot) release()
           if (inFlight.get(w) === signal) inFlight.delete(w)

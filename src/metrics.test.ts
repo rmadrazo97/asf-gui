@@ -9,7 +9,7 @@ import {
   toConsoleData, type LiveView,
 } from './live.ts'
 import {
-  DIGEST_SERIES, digestTiles, isoWeek, liveStepCount, liveStepTile, openItemsTile, RANGE_DAYS, rangeWeeks, runsTodayTile,
+  axisShown, DIGEST_SERIES, digestTiles, exportSummary, rangeReadsOn, isoWeek, liveStepCount, liveStepTile, openItemsTile, RANGE_DAYS, rangeWeeks, runsTodayTile,
   safeLink, safeOrigin, sampleRange, sessionsTile, toCharts, toObservability, weeksEnding, type RangeDays, type RangeView, type WeekResult,
 } from './metrics.ts'
 
@@ -33,19 +33,19 @@ const status = (over: Partial<StatusResponse> = {}): StatusResponse => ({
   kind: 'status',
   health: {
     postgres: { status: 'ok' }, vm: { status: 'ok' }, harnessPin: { status: 'ok' }, config: { status: 'ok' }, ciCheck: { status: 'ok' },
+    // The live shape of status.health.export, plus fields the view must never render.
     export: Object.assign(
-      { status: 'ok', detail: 'exporting to Langfuse', host: 'https://CANARY-host-user-0005:pw@langfuse.example.test:4318/api/public/otel?token=CANARY-host-query-0006' },
+      { on: true, backlog: 3, oldestAgeSeconds: 42 },
       { headers: { authorization: 'Basic CANARY-auth-0004' }, otlpHeaders: 'x-langfuse=CANARY-otlp-hdr-0003', publicKey: 'CANARY-pk-lf-0001', secretKey: 'CANARY-sk-lf-0002' },
     ),
     localMode: { status: 'on' }, extraUsageOffConfirmedAt: null,
   },
   paused: false, pauseReason: null, dailyRuns: { used: 3, cap: 12 }, liveStep: null,
   items: [
-    item({ key: 'GH-20', state: 'running', updatedAt: '2026-12-04T13:59:00Z',
-      traceUrl: 'https://user:CANARY-trace-pass-0008@langfuse.example.test/project/p1/traces/t-20?k=CANARY-trace-query-0007#CANARY-trace-frag-0010' }),
-    item({ key: 'GH-19', state: 'in_review', updatedAt: '2026-12-04T13:00:00Z', traceId: 't-19' }),
+    item({ key: 'GH-20', state: 'running', updatedAt: '2026-12-04T13:59:00Z' }),
+    item({ key: 'GH-19', state: 'in_review', updatedAt: '2026-12-04T13:00:00Z' }),
     item({ key: 'GH-18', state: 'queued', updatedAt: '2026-12-04T12:00:00Z' }),
-    item({ key: 'GH-17', state: 'failed', updatedAt: '2026-12-04T11:00:00Z', traceUrl: 'javascript:alert(1)' }),
+    item({ key: 'GH-17', state: 'failed', updatedAt: '2026-12-04T11:00:00Z' }),
     item({ key: 'GH-16', state: 'merged', updatedAt: '2026-12-03T11:00:00Z' }),
     item({ key: 'GH-15', state: 'cancelled', updatedAt: '2026-12-02T11:00:00Z' }),
     item({ key: 'GH-14', state: 'created', updatedAt: '2026-12-01T11:00:00Z' }),
@@ -56,24 +56,40 @@ const status = (over: Partial<StatusResponse> = {}): StatusResponse => ({
   ...over,
 })
 
+/** The live factory serves no OTLP host and no trace fields; this adds them, as if they ever appeared. */
+function withTraces(s: StatusResponse = status()): StatusResponse {
+  const traces: Record<string, Partial<StatusItem>> = {
+    'GH-20': { traceUrl: 'https://user:CANARY-trace-pass-0008@langfuse.example.test/project/p1/traces/t-20?k=CANARY-trace-query-0007#CANARY-trace-frag-0010' },
+    'GH-19': { traceId: 't-19' },
+    'GH-17': { traceUrl: 'javascript:alert(1)' },
+  }
+  return {
+    ...s,
+    health: { ...s.health, export: { ...s.health.export, host: 'https://CANARY-host-user-0005:pw@langfuse.example.test:4318/api/public/otel?token=CANARY-host-query-0006' } },
+    items: s.items.map(i => ({ ...i, ...traces[i.key] })),
+  }
+}
+
 const needs: NeedsYouResponse = { rows: [], briefsTotal: 0, openSessionPrs: 2, sessionLane: 'attended', raisedTotal: 0 }
 
-// The digest fields DIGEST_SERIES reads: counts.runs/merged/failed and the agent-hours heartbeat row.
+// The live factory's shape (@asf/api DigestViewSchema): heartbeat rows by n, refusals per check.
 const HEARTBEAT: HeartbeatRow[] = [
-  { metric: 'agent hours', value: 12.5, unit: 'hours', trend: null },
-  { metric: 'merge rate', value: 75, unit: 'percent', trend: null },
-  { metric: 'lead time', value: 3.4, unit: 'hours', trend: null },
+  { n: 1, label: 'changes released', value: 6, count: 6, note: 'merged, not released' },
+  { n: 2, label: 'lead time, median', value: 0.5, count: 6 },
+  { n: 3, label: 'change fail rate', value: 0.2, count: 6, note: 'reverts only' },
+  { n: 5, label: 'merge rate', value: 0.48, count: 25 },
+  { n: 8, label: 'health-gate trips', value: 0, count: 0 },
 ]
 const weekDigest = (week: string, over: Partial<DigestResponse> = {}): DigestResponse => ({
   window: { week, start: `${week}-start`, end: `${week}-end`, weeks: 1, countsOnly: false, early: false },
   heartbeat: HEARTBEAT,
   localMode: true,
-  counts: { runs: 10, merged: 6, failed: 2 },
+  refusals: [{ check: 'ci-check', count: 1 }, { check: 'lockfile-check', count: 1 }],
   export: { on: false, backlog: 0, oldestAgeSeconds: null },
   langfuseSecretKey: 'CANARY-digest-0009',
   ...over,
 })
-const spend = (value: number | null): HeartbeatRow => ({ metric: 'model spend', value, unit: 'usd', trend: null })
+const cost = (value: number | null): HeartbeatRow => ({ n: 6, label: 'model cost per accepted change', value, count: 6 })
 
 const ok = (data: DigestResponse): WeekResult => ({ state: 'ok', data })
 const liveView = (s: StatusResponse = status(), n: NeedsYouResponse | null = needs): LiveView =>
@@ -151,28 +167,27 @@ describe('tiles', () => {
     expect(sessionsTile(undefined, 'loading')).toMatchObject({ value: 'unavailable', note: 'loading from /v1/needs-you' })
   })
 
-  it('merged this week and failure rate (failed / runs) from the current week', () => {
+  it('merged this week (n1) and change fail rate (n3) from the current week', () => {
     const [m, f] = digestTiles(ok(weekDigest('2026-W49')))
-    expect(m).toEqual({ label: 'Merged this week', value: '6', note: 'current ISO week' })
-    expect(f).toEqual({ label: 'Failure rate', value: '20%', note: '2 of 10 runs this ISO week' })
-    const [, third] = digestTiles(ok(weekDigest('2026-W49', { counts: { runs: 3, merged: 2, failed: 1 } })))
-    expect(third.value).toBe('33%')
-    const [, zero] = digestTiles(ok(weekDigest('2026-W49', { counts: { runs: 0, merged: 0, failed: 0 } })))
-    expect(zero).toEqual({ label: 'Failure rate', value: '—', note: 'no runs' })
-    const [mm, ff] = digestTiles(ok(weekDigest('2026-W49', { counts: undefined })))
+    expect(m).toMatchObject({ label: 'Merged this week', value: '6' })
+    expect(f).toEqual({ label: 'Change fail rate', value: '20%', note: 'reverts only' })
+    const [, zero] = digestTiles(ok(weekDigest('2026-W49', { heartbeat: [{ n: 3, label: 'change fail rate', value: 0, count: 12 }] })))
+    expect(zero).toEqual({ label: 'Change fail rate', value: '0%', note: 'current ISO week' })
+    const [mm, ff] = digestTiles(ok(weekDigest('2026-W49', { heartbeat: [] })))
     expect(mm).toMatchObject({ value: 'unavailable', note: 'not reported by /v1/digest' })
-    expect(ff).toMatchObject({ label: 'Failure rate', value: 'unavailable', note: 'not reported by /v1/digest' })
-    const [, noFailed] = digestTiles(ok(weekDigest('2026-W49', { counts: { runs: 4, merged: 1 } })))
-    expect(noFailed.value).toBe('unavailable')
-    const nulls = digestTiles(ok(weekDigest('2026-W49', { counts: { runs: null, merged: null, failed: null } })))
-    expect(nulls.map(t => t.value)).toEqual(['unavailable', 'unavailable'])
-    expect(digestTiles({ state: 'failed' })[1]).toMatchObject({ value: 'unavailable', note: '/v1/digest did not answer' })
+    expect(ff).toMatchObject({ value: 'unavailable', note: 'not reported by /v1/digest' })
+    const nulls = digestTiles(ok(weekDigest('2026-W49', { heartbeat: [{ n: 1, value: null, count: 0 }, { n: 3, value: null, count: 0 }] })))
+    expect(nulls.map(t => t.value)).toEqual(['unavailable', '—'])
+    expect(nulls[1].note).toBe('not measured this week')
+    const noted = digestTiles(ok(weekDigest('2026-W49', { heartbeat: [{ n: 3, label: 'change fail rate', value: null, count: 0, note: 'no merges yet' }] })))
+    expect(noted[1]).toEqual({ label: 'Change fail rate', value: '—', note: 'no merges yet' })
+    expect(digestTiles({ state: 'failed' })[0]).toMatchObject({ value: 'unavailable', note: '/v1/digest did not answer' })
     expect(digestTiles(undefined)[0]).toMatchObject({ value: 'unavailable', note: 'loading from /v1/digest' })
   })
 
   it('renders all seven tile labels, Active agents unavailable', () => {
     const out = render(liveView(), rangeOf(7, w => ok(weekDigest(w))))
-    for (const l of ['Active agents', 'Live steps · slot use', 'Sessions', 'Open items by state', 'Runs today vs cap', 'Merged this week', 'Failure rate']) {
+    for (const l of ['Active agents', 'Live steps · slot use', 'Sessions', 'Open items by state', 'Runs today vs cap', 'Merged this week', 'Change fail rate']) {
       expect(out).toContain(`data-tile="${l}"`)
     }
     expect(out).toMatch(/data-tile="Active agents"><span class="l">Active agents<\/span><span class="v">unavailable<\/span>/)
@@ -189,56 +204,68 @@ describe('tiles', () => {
 /* ---------- charts ---------- */
 
 describe('charts', () => {
-  it('runs, merges, failures and agent hours; no spend without a numeric usd value', () => {
+  it('merged, lead time, merge rate and gate refusals; no cost without a numeric n6 value', () => {
     const c = toCharts(rangeOf(30, w => ok(weekDigest(w))))
-    expect(c.charts.map(x => x.id)).toEqual(['runs', 'merged', 'failed', 'agentHours'])
-    expect(c.charts.find(x => x.id === 'runs')?.points).toEqual([10, 10, 10, 10, 10])
-    expect(c.charts.find(x => x.id === 'merged')?.points).toEqual([6, 6, 6, 6, 6])
-    expect(c.charts.find(x => x.id === 'failed')?.points).toEqual([2, 2, 2, 2, 2])
-    expect(c.charts.find(x => x.id === 'agentHours')).toMatchObject({ unit: 'hours', points: [12.5, 12.5, 12.5, 12.5, 12.5] })
+    expect(c.charts.map(x => x.id)).toEqual(['merged', 'leadTime', 'mergeRate', 'refusals'])
+    expect(c.charts[0].points).toEqual([6, 6, 6, 6, 6])
+    expect(c.charts.find(x => x.id === 'leadTime')?.points).toEqual([0.5, 0.5, 0.5, 0.5, 0.5])
+    expect(c.charts.find(x => x.id === 'mergeRate')).toMatchObject({ unit: 'ratio', points: [0.48, 0.48, 0.48, 0.48, 0.48] })
+    expect(c.charts.find(x => x.id === 'refusals')?.points).toEqual([2, 2, 2, 2, 2])
     const out = render(liveView(), rangeOf(30, w => ok(weekDigest(w))))
-    for (const id of ['runs', 'merged', 'failed', 'agentHours']) expect(out).toContain(`data-chart="${id}"`)
-    expect(out).toContain('<span>Runs</span><span class="num">10</span>')
-    expect(out).toContain('<span>Agent hours</span><span class="num">12.5 h</span>')
-    expect(out).not.toContain('data-chart="spend"')
-    expect(out).not.toContain('<span>Spend</span>')
-    const nullSpend = toCharts(rangeOf(7, w => ok(weekDigest(w, { heartbeat: [...HEARTBEAT, spend(null)] }))))
-    expect(nullSpend.charts.map(x => x.id)).not.toContain('spend')
+    for (const id of ['merged', 'leadTime', 'mergeRate', 'refusals']) expect(out).toContain(`data-chart="${id}"`)
+    expect(out).toContain('<span>Merge rate</span><span class="num">48%</span>')
+    expect(out).toContain('<span>Lead time (median)</span><span class="num">0.5 h</span>')
+    expect(out).not.toContain('data-chart="cost"')
+    expect(out).not.toContain('Cost per accepted change')
   })
 
-  it('spend appears when one week reports a numeric usd value', () => {
-    const r = rangeOf(30, (w, i) => ok(weekDigest(w, { heartbeat: [...HEARTBEAT, spend(i === 2 ? 6.88 : null)] })))
+  it('cost appears when one week reports a numeric n6 value', () => {
+    const r = rangeOf(30, (w, i) => ok(weekDigest(w, { heartbeat: [...HEARTBEAT, cost(i === 2 ? 6.88 : null)] })))
     const c = toCharts(r)
-    expect(c.charts.map(x => x.id)).toEqual(['runs', 'merged', 'failed', 'agentHours', 'spend'])
-    expect(c.charts.find(x => x.id === 'spend')?.points).toEqual([null, null, 6.88, null, null])
+    expect(c.charts.map(x => x.id)).toContain('cost')
+    expect(c.charts.find(x => x.id === 'cost')?.points).toEqual([null, null, 6.88, null, null])
     const out = render(liveView(), r)
-    expect(out).toContain('data-chart="spend"')
+    expect(out).toContain('data-chart="cost"')
     expect(out).toContain('$6.88')
-  })
-
-  it('agent hours need the agent-hours metric, not any hours row', () => {
-    const r = rangeOf(7, w => ok(weekDigest(w, { heartbeat: [{ metric: 'lead time', value: 3.4, unit: 'hours', trend: null }] })))
-    expect(toCharts(r).charts.find(x => x.id === 'agentHours')?.reported).toBe(false)
-    const dashed = rangeOf(7, w => ok(weekDigest(w, { heartbeat: [{ metric: 'Agent-Hours', value: 4, unit: 'hours', trend: null }] })))
-    expect(toCharts(dashed).charts.find(x => x.id === 'agentHours')?.points).toEqual([4])
   })
 
   it('missing values are gaps; a series missing everywhere says not reported', () => {
     const r = rangeOf(30, (w, i) => ok(weekDigest(w, {
-      heartbeat: i === 1 ? [] : HEARTBEAT,
-      counts: i === 3 ? undefined : { runs: 4, merged: 1 },
+      heartbeat: i === 1 ? [] : [{ n: 1, label: 'changes released', value: 1, count: 1 }],
+      refusals: i === 3 ? undefined : i === 4 ? [] : [{ check: 'ci-check', count: 3 }],
     })))
     const c = toCharts(r)
-    expect(c.charts.find(x => x.id === 'runs')?.points).toEqual([4, 4, 4, null, 4])
-    expect(c.charts.find(x => x.id === 'agentHours')?.points).toEqual([12.5, null, 12.5, 12.5, 12.5])
-    expect(c.charts.find(x => x.id === 'failed')?.reported).toBe(false)
-    expect(render(liveView(), r)).toContain('data-not-reported="failed"')
+    expect(c.charts.find(x => x.id === 'merged')?.points).toEqual([1, null, 1, 1, 1])
+    expect(c.charts.find(x => x.id === 'refusals')?.points).toEqual([3, 3, 3, null, 0])
+    expect(c.charts.find(x => x.id === 'leadTime')?.reported).toBe(false)
+    expect(render(liveView(), r)).toContain('data-not-reported="leadTime"')
+  })
+
+  it('the header number names its week when it is not the last week of the range', () => {
+    const r = rangeOf(30, (w, i) => ok(weekDigest(w, { heartbeat: i === 4 ? [] : [{ n: 1, label: 'changes released', value: 10 + i, count: 1 }] })))
+    const out = render(liveView(), r)
+    expect(out).toContain('<span>Merged changes</span><span class="num">13 · W48</span>')
+    const cur = render(liveView(), rangeOf(30, w => ok(weekDigest(w))))
+    expect(cur).toContain('<span>Merged changes</span><span class="num">6</span>')
+  })
+
+  it('x axis: 13 weeks show every other label, always the first and the last', () => {
+    expect(Array.from({ length: 13 }, (_, i) => axisShown(i, 13))).toEqual([true, false, true, false, true, false, true, false, true, false, true, false, true])
+    expect(Array.from({ length: 5 }, (_, i) => axisShown(i, 5)).every(Boolean)).toBe(true)
+    expect(Array.from({ length: 8 }, (_, i) => axisShown(i, 8))).toEqual([true, false, true, false, true, false, false, true])
+    const out = render(liveView(), rangeOf(90, w => ok(weekDigest(w))))
+    const axis = out.match(/<div class="maxis">(.*?)<\/div>/)![1]
+    const labels = [...axis.matchAll(/<span>([^<]*)<\/span>/g)].map(m => m[1])
+    expect(labels).toHaveLength(13)
+    expect(labels[0]).toBe('W37')
+    expect(labels[12]).toBe('W49')
+    expect(labels.filter(Boolean)).toEqual(['W37', 'W39', 'W41', 'W43', 'W45', 'W47', 'W49'])
   })
 
   it('caption: real window from the answers, failed weeks unavailable', () => {
     const r = rangeOf(30, (w, i) => (i === 3 ? { state: 'failed' } : ok(weekDigest(w, { window: { week: w, start: `2026-11-0${i + 1}T00:00:00Z`, end: `2026-12-0${i + 1}T00:00:00Z`, weeks: 1, countsOnly: false, early: false } }))))
     const c = toCharts(r)
-    expect(c.caption).toBe('Window 2026-11-01T00:00:00Z to 2026-12-05T00:00:00Z · 2026-W48 unavailable')
+    expect(c.caption).toBe('Window 2026-11-01 to 2026-12-04 · 2026-W48 unavailable')
     expect(c.charts[0].points[3]).toBeNull()
     expect(render(liveView(), r)).toContain('2026-W48 unavailable')
     const noWindow = toCharts(rangeOf(30, w => ok(weekDigest(w, { window: null }))))
@@ -246,11 +273,8 @@ describe('charts', () => {
   })
 
   it('DIGEST_SERIES names every series in one table', () => {
-    expect(DIGEST_SERIES.map(s => s.id)).toEqual(['runs', 'merged', 'failed', 'agentHours', 'spend'])
-    expect(DIGEST_SERIES.map(s => s.from)).toEqual([
-      { counts: 'runs' }, { counts: 'merged' }, { counts: 'failed' },
-      { heartbeat: { unit: 'hours', metric: 'agent hours' } }, { heartbeat: { unit: 'usd' } },
-    ])
+    expect(DIGEST_SERIES.map(s => s.id)).toEqual(['merged', 'leadTime', 'mergeRate', 'cost', 'refusals'])
+    expect(DIGEST_SERIES.map(s => 'heartbeat' in s.from ? s.from.heartbeat : 'refusals')).toEqual([1, 2, 5, 6, 'refusals'])
   })
 })
 
@@ -262,23 +286,46 @@ describe('Observability card', () => {
     expect(safeOrigin('ftp://langfuse.example.test')).toBeNull()
     expect(safeOrigin('not a url')).toBeNull()
     expect(safeLink('javascript:alert(1)')).toBeNull()
-    const out = render(liveView(), rangeOf(7, w => ok(weekDigest(w))))
+    const out = render(liveView(withTraces()), rangeOf(7, w => ok(weekDigest(w))))
     expect(out).toContain('https://langfuse.example.test:4318<')
     expect(out).not.toContain('/api/public/otel')
+    expect(render(liveView(), rangeOf(7, () => undefined))).toMatch(/OTLP host<\/span><span class="mono">not reported</)
+  })
+
+  it('export: on/off pill, backlog, oldest age warn above 10 minutes', () => {
+    const out = render(liveView(), rangeOf(7, w => ok(weekDigest(w))))
+    expect(out).toContain('<span class="pill p-ok" data-export="on">on</span>')
+    expect(out).toContain('backlog 3')
+    expect(out).toContain('oldest 42s')
+    expect(out).not.toContain('data-oldest-warn')
     const s = status()
-    s.health.export = { status: 'off' }
-    expect(render(liveView(s), rangeOf(7, () => undefined))).toContain('not reported')
+    s.health.export = { on: false, backlog: 120, oldestAgeSeconds: 900 }
+    const off = render(liveView(s), rangeOf(7, () => undefined))
+    expect(off).toContain('<span class="pill p-mute" data-export="off">off</span>')
+    expect(off).toContain('backlog 120')
+    expect(off).toMatch(/<span class="pill p-warn" data-oldest-warn="true">oldest 15m<\/span>/)
+    expect(exportSummary({ on: true, backlog: 0, oldestAgeSeconds: 600 })).toMatchObject({ value: 'on', tone: 'ok', oldest: 'oldest 10m', oldestWarn: false })
+    expect(exportSummary({ on: true, backlog: 2, oldestAgeSeconds: 7300 })).toMatchObject({ tone: 'warn', oldest: 'oldest 2h', oldestWarn: true })
+    expect(exportSummary(undefined)).toMatchObject({ value: 'unknown', backlog: null, oldest: null })
+  })
+
+  it('Health view export line uses the same real shape', () => {
+    const s = status()
+    s.health.export = { on: true, backlog: 5, oldestAgeSeconds: 900 }
+    expect(liveView(s).d.health.find(h => h.name === 'export')).toEqual({ name: 'export', tone: 'warn', value: 'on', detail: 'backlog 5 · oldest 15m' })
+    expect(liveView().d.health.find(h => h.name === 'export')).toEqual({ name: 'export', tone: 'ok', value: 'on', detail: 'backlog 3 · oldest 42s' })
   })
 
   it('links runs with a trace URL only, newest first, at most 10', () => {
-    const o = toObservability(status())
+    expect(toObservability(status()).runs.every(r => r.traceUrl === null && r.traceId === null)).toBe(true)
+    const o = toObservability(withTraces())
     expect(o.runs.map(r => r.key)).toEqual(['GH-20', 'GH-19', 'GH-18', 'GH-17', 'GH-16', 'GH-15', 'GH-14', 'GH-13', 'GH-12'])
     expect(o.runs[0].traceUrl).toBe('https://langfuse.example.test/project/p1/traces/t-20')
     expect(o.runs[3].traceUrl).toBeNull()
     const many = status({ items: Array.from({ length: 14 }, (_, i) => item({ key: `GH-${i}`, state: 'queued', updatedAt: `2026-12-0${(i % 9) + 1}T00:00:00Z` })) })
     expect(toObservability(many).runs).toHaveLength(10)
 
-    const out = render(liveView(), rangeOf(7, w => ok(weekDigest(w))))
+    const out = render(liveView(withTraces()), rangeOf(7, w => ok(weekDigest(w))))
     const anchors = out.match(/<a [^>]*>Langfuse trace<\/a>/g) ?? []
     expect(anchors).toEqual(['<a href="https://langfuse.example.test/project/p1/traces/t-20" target="_blank" rel="noreferrer">Langfuse trace</a>'])
     expect(out).toContain('t-19</span> · no Langfuse link reported')
@@ -297,9 +344,10 @@ describe('Observability card', () => {
     expect(out).toContain('Sample data')
     expect(out).not.toContain('OTLP host')
     expect(out).not.toContain('Langfuse trace')
-    for (const l of ['Active agents', 'Merged this week', 'Failure rate']) expect(out).toContain(`data-tile="${l}"`)
-    for (const id of ['runs', 'merged', 'failed', 'agentHours']) expect(out).toContain(`data-chart="${id}"`)
+    for (const l of ['Active agents', 'Merged this week', 'Change fail rate']) expect(out).toContain(`data-tile="${l}"`)
+    for (const id of ['merged', 'leadTime', 'mergeRate', 'refusals']) expect(out).toContain(`data-chart="${id}"`)
     expect(out).not.toContain('data-not-reported')
+    expect(out).toMatch(/data-tile="Active agents"><span class="l">Active agents<\/span><span class="v">unavailable<\/span>/)
     const r90 = sampleRange({ days: 90, weeks: rangeWeeks(90, NOW) })
     expect(Object.keys(r90.results)).toHaveLength(13)
   })
@@ -315,11 +363,14 @@ describe('secrets', () => {
     const r = rangeOf(90, w => ok(weekDigest(w)))
     const pages = [
       render(liveView(), r),
+      render(liveView(withTraces()), r),
       render({ d: SAMPLE, link: 'offline', ageMs: null }, r),
       render({ d: SAMPLE, link: 'connecting', ageMs: null }),
     ]
     for (const page of pages) for (const c of CANARIES) expect(page).not.toContain(c)
     expect(JSON.stringify(liveView().d.metrics)).not.toMatch(/CANARY/)
+    expect(JSON.stringify(liveView(withTraces()).d.metrics)).not.toMatch(/CANARY/)
+    expect(JSON.stringify(liveView().d.health)).not.toMatch(/CANARY/)
   })
 
   it('no file under src/ names the Langfuse key or OTLP header env vars, or reads files', () => {
@@ -356,7 +407,7 @@ describe('range loading', () => {
   it('callDigestWeek posts only the week', async () => {
     const { f, calls } = recorder()
     const d = await callDigestWeek(f, '2026-W49')
-    expect(d.counts?.merged).toBe(6)
+    expect(d.heartbeat.find(r => r.n === 1)?.value).toBe(6)
     expect(calls).toEqual([{ method: 'POST', url: '/v1/digest', body: '{"week":"2026-W49"}' }])
   })
 
@@ -389,6 +440,62 @@ describe('range loading', () => {
     now += 1
     await cache.load(rangeWeeks(30, NOW))
     expect(weeks().slice(5)).toEqual(['2026-W49'])
+  })
+
+  it('stamps a read when it is asked for, so the 60 s tick re-reads even after a slow answer', async () => {
+    let now = NOW
+    const { f: rec, weeks } = recorder()
+    // Each answer takes 5 s on the page clock.
+    const slow = async (url: string, init?: RequestInit) => { now += 5_000; return rec(url, init) }
+    const cache = createDigestCache(slow, () => now)
+    const tick = NOW
+    await cache.load(rangeWeeks(7, tick))
+    expect(now).toBe(NOW + 5_000)
+    now = tick + DIGEST_REFRESH_MS
+    await cache.load(rangeWeeks(7, now))
+    expect(weeks()).toEqual(['2026-W49', '2026-W49'])
+    now = tick + 2 * DIGEST_REFRESH_MS
+    await cache.load(rangeWeeks(7, now))
+    expect(weeks()).toHaveLength(3)
+  })
+
+  it('re-reads once a week read while current and since ended', async () => {
+    let now = NOW
+    const calls: string[] = []
+    const f = async (_url: string, init?: RequestInit) => {
+      const week = (JSON.parse(String(init?.body)) as { week: string }).week
+      calls.push(week)
+      return new Response(JSON.stringify(weekDigest(week)), { status: 200 })
+    }
+    const cache = createDigestCache(f, () => now)
+    await cache.load(rangeWeeks(30, NOW))
+    expect(calls).toEqual(['2026-W45', '2026-W46', '2026-W47', '2026-W48', '2026-W49'])
+    // Ended weeks are kept; window.early (first weeks after install) does not cause re-reads.
+    await cache.load(rangeWeeks(30, NOW))
+    expect(calls).toHaveLength(5)
+    // W49 was current when read; once it has ended it is read once more, then kept.
+    now = Date.parse('2026-12-07T00:00:10Z') // Monday of 2026-W50
+    await cache.load(weeksEnding(NOW, 5))
+    expect(calls.slice(5)).toEqual(['2026-W49'])
+    now += DIGEST_REFRESH_MS * 3
+    await cache.load(weeksEnding(NOW, 5))
+    expect(calls).toHaveLength(6)
+  })
+
+  it('a 4-week window is a gap in charts and a dash in the weekly tiles', () => {
+    const quiet = (w: string) => weekDigest(w, { window: { week: w, start: `${w}-start`, end: `${w}-end`, weeks: 4, countsOnly: false, early: false } })
+    const c = toCharts(rangeOf(30, (w, i) => ok(i === 4 ? quiet(w) : weekDigest(w))))
+    expect(c.charts.find(x => x.id === 'merged')?.points[4]).toBeNull()
+    const [m, f] = digestTiles(ok(quiet('2026-W49')))
+    expect(m).toMatchObject({ value: '—', note: 'quiet week: the factory reports a 4-week window' })
+    expect(f.value).toBe('—')
+  })
+
+  it('range reads run only on the Metrics view while live', () => {
+    expect(rangeReadsOn('metrics', 'live')).toBe(true)
+    expect(rangeReadsOn('metrics', 'offline')).toBe(false)
+    expect(rangeReadsOn('metrics', 'connecting')).toBe(false)
+    expect(rangeReadsOn('overview', 'live')).toBe(false)
   })
 
   it('keeps at most 4 reads in flight', async () => {
@@ -485,11 +592,11 @@ describe('theme', () => {
     expect(at).toBeGreaterThan(0)
     const section = css.slice(at).replace(/\/\*[\s\S]*?\*\//g, '')
     expect(section).toContain('var(--accent)')
-    expect(section).not.toMatch(/#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|\boklch\(|\b(white|black)\b/)
+    expect(section).not.toMatch(/#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|\boklch\(|\b(white|black)\b(?!-)/)
   })
 
   it('every fill and stroke in the Metrics markup is a token or none', () => {
-    const r = rangeOf(30, (w, i) => ok(weekDigest(w, i === 0 ? { heartbeat: [...HEARTBEAT, spend(2)] } : {})))
+    const r = rangeOf(30, (w, i) => ok(weekDigest(w, i === 0 ? { heartbeat: [...HEARTBEAT, cost(2)] } : {})))
     for (const out of [render(liveView(), r), render({ d: SAMPLE, link: 'offline', ageMs: null })]) {
       const attrs = out.match(/\b(fill|stroke)="[^"]*"/g) ?? []
       expect(attrs.length).toBeGreaterThan(4)
