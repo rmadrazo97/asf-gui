@@ -2,10 +2,12 @@
 // read-only responses onto the console's view data. Pure mapping lives here so it can be tested.
 import {
   HEALTH_COMPONENTS,
-  type ConfigResponse, type DigestResponse, type ExplainView, type ItemStatusResponse, type FailedRunRow, type HealthCheck, type HeartbeatRow,
+  type CiCheckHealth, type ConfigResponse, type DigestResponse, type ExplainView, type ItemStatusResponse, type FailedRunRow, type HealthCheck, type LocalModeHealth, type HeartbeatRow,
   type NeedsYouResponse, type NeedsYouRow, type RunPrRow, type SessionBranchRow, type StatusItem, type StatusResponse,
 } from './api.ts'
 import { currentWeekOf, exportSummary, toMetrics, type WeekResult } from './metrics.ts'
+import { factoryVersionOf, versionItems } from './versions.ts'
+import { toAgentCards, toRunViews } from './runs.ts'
 import { SAMPLE, type ConsoleData, type Heart, type HealthLine, type Item, type Need, type Tone, type Unavailable } from './data.ts'
 
 /** Status, needs-you and config are read every 15 s; digest, which can take 5-10 s, every 60 s. */
@@ -155,10 +157,33 @@ export function toHealth(health: StatusResponse['health'] | null | undefined): H
       const x = exportSummary(health.export)
       return { name, tone: x.tone, value: x.value, detail: [x.backlog, x.oldest].filter(Boolean).join(' · ') }
     }
+    if (name === 'ciCheck') return ciCheckLine(health.ciCheck)
+    if (name === 'localMode') return localModeLine(health.localMode)
     const c: Partial<HealthCheck> | undefined = health[name]
     const status = str(c?.status) ?? 'unknown'
-    return { name, tone: statusTone(status), value: status, detail: str(c?.detail) ?? str(c?.message) ?? str(c?.reason) ?? '' }
+    return { name, tone: statusTone(status), value: status, detail: str(c?.detail) ?? str(c?.message) ?? str(c?.reason) ?? str(c?.rule) ?? '' }
   })
+}
+
+/** status.health.ciCheck is one check per app: the line shows the worst status and the apps that fail. */
+function ciCheckLine(x: unknown): HealthLine {
+  const checks = (Array.isArray(x) ? x as unknown[] : []).filter((c): c is CiCheckHealth => !!c && typeof c === 'object')
+  if (!checks.length) return { name: 'ciCheck', tone: 'mute', value: 'unknown', detail: '' }
+  const status = (s: string) => checks.filter(c => str(c.status) === s)
+  const value = status('fail').length ? 'fail' : checks.every(c => str(c.status) === 'ok') ? 'ok' : 'unknown'
+  const failing = status('fail').map(c => `${str(c.app) ?? '?'}: ${arr(c.failures).length} failures`)
+  const detail = failing.length ? failing.join(' · ') : `${checks.length} apps`
+  return { name: 'ciCheck', tone: statusTone(value), value, detail }
+}
+
+/** status.health.localMode: the mode, its model route and the protections that are off; absent when not reported. */
+function localModeLine(x: unknown): HealthLine {
+  const m = x && typeof x === 'object' ? (x as Partial<LocalModeHealth>) : null
+  const mode = str(m?.mode)
+  if (!m || !mode) return { name: 'localMode', tone: 'mute', value: 'not reported', detail: '' }
+  const off = arr(m.protectionsOff).filter((p): p is string => typeof p === 'string')
+  const detail = [str(m.route) && `route ${m.route}`, off.length ? `off: ${off.join(', ')}` : null].filter(Boolean).join(' · ')
+  return { name: 'localMode', tone: off.length ? 'warn' : 'ok', value: mode, detail }
 }
 
 /** "owner/name" of the factory's control repo, or "—" when the factory did not say. */
@@ -192,6 +217,7 @@ export function toConsoleData(
   const needs = n ?? ({} as NeedsYouResponse)
   const digest = dg ?? ({} as DigestResponse)
   const config = c ?? ({} as ConfigResponse)
+  const runList = toRunViews(status, now)
   const runs = status.dailyRuns
   const used = num(runs?.used), cap = num(runs?.cap)
   const totals = [
@@ -208,6 +234,11 @@ export function toConsoleData(
     dailyRuns: used !== null && cap !== null ? `${used}/${cap}` : '—',
     applied: str(config.appliedCommit)?.slice(0, 12) ?? '—',
     controlRepo: repoName(config.controlRepo),
+    versions: versionItems({
+      packRef: config.pack?.ref, packGit: config.pack?.git,
+      harnessVersion: config.runner?.harnessVersion, harnessType: config.runner?.harnessType,
+      factoryVersion: factoryVersionOf(status, config),
+    }),
     items: arr(status.items).map(r => toItem(r, now)),
     needs: arr(needs.rows).filter(r => r && typeof r === 'object').map(toNeed),
     heart: arr(digest.heartbeat).map(toHeart),
@@ -216,6 +247,8 @@ export function toConsoleData(
     runs: null, agents: null, events: null, files: null, modules: null,
     needsNote: totals.length ? totals.join(' · ') : undefined,
     metrics: toMetrics(status, n, unavailable['needs-you'] ?? 'failed'),
+    runList: Array.isArray(status.items) ? runList : null,
+    agentCards: toAgentCards(status, c, runList, now),
     raw: { health: status.health, config: c ?? null },
     ...(Object.keys(unavailable).length ? { unavailable } : {}),
   }

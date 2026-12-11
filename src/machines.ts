@@ -103,7 +103,7 @@ export function toolchainCheck(r: VmToolchainsResponse | null | undefined): { st
 
 /** status.health.localMode; undefined when the health block or the field is missing. */
 export function localModeOf(health: unknown): { mode: string | null; route: string | null; protectionsOff: string[] | null } | undefined {
-  const lm = obj(obj(health)?.localMode) as LocalModeHealth | null
+  const lm = obj(obj(health)?.localMode) as Partial<LocalModeHealth> | null
   if (!lm) return undefined
   return { mode: str(lm.mode), route: str(lm.route), protectionsOff: strings(lm.protectionsOff) }
 }

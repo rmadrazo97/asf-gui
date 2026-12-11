@@ -50,15 +50,21 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
 
 ## Layout
 
-- `src/App.tsx`: shell (rail, status strip), the views, the item drawer; hash routing
-  (`#inbox`, the home, also opened by the old `#overview`; `#work`, `#runs`, `#needs`, `#machines`, `#context`,
-  `#config`, `#health`, `#metrics`).
+- `src/App.tsx`: shell (rail, status strip), the views, the item drawer (Work only). `src/nav.ts`: hash routing;
+  rail `#home`, `#dashboard`, `#agents`, `#runs`, `#machines`, `#context`, `#health`, `#config`; `#work`
+  and `#needs` by hash only; aliases `#inbox` and `#overview` (Home), `#metrics` (Dashboard).
+  Home is the Inbox; Dashboard is the Metrics view (`src/MetricsView.tsx`, `src/metrics.ts`).
 - `src/components/Machines.tsx`, `Context.tsx`: the Machines and Context screens; their pure mapping is in
   `src/machines.ts`. `src/components/Panel.tsx`: the shared `Card`, `Status`, `StatusRow` and `NotReported` parts.
-- `src/components/`: the Inbox home and its reusable parts (`ItemRow`, `StatusChip`, `ItemDetailPanel`,
-  `StepTimeline`, `QuestionCard`, `DiagramView`, `CopyCommand`), each with its own test; `src/components/ui/`
+- `src/components/`: the one component set. The Inbox home and its parts (`ItemRow`, `StatusChip` (filter chip
+  with a count), `ItemDetailPanel`, `StepTimeline`, `QuestionCard`, `DiagramView`, `CopyCommand`), each with its
+  own test, plus `StatePill` (a state word as a pill) and `OriginTag` ("by you" or "by agent"). `src/components/ui/`
   holds the shadcn/ui pieces (Tailwind v4, `src/tailwind.css`, no preflight). Pure inbox rules: `src/inbox.ts`;
-  CLI commands shown to copy: `src/commands.ts`.
+  CLI commands shown to copy: `src/commands.ts`; the open item's reads: `src/useItemDetail.ts`.
+- `src/AgentsRunsViews.tsx`: Agents and Runs screens, built from `src/components/` (rows are `ItemRow`, filters are
+  `StatusChip`, the detail is `ItemDetailPanel`); `src/runs.ts` maps /v1 data onto them.
+- `src/fixtures/v1-live.ts`: live `/v1` captures (status, config, needs-you), typed with `satisfies`; tests
+  build on them, never on invented shapes. `src/fixtures.ts`: item-status and explain fixtures for the Inbox.
 - `src/data.ts`: view types and **sample data**, shown whenever the factory can't be reached.
 - `src/api.ts`: `/v1` response types mirrored from `@asf/api`; `src/live.ts`: read status, needs-you and config every 15 s and digest every 60 s, each on its own
   and map them onto the views.

@@ -1,23 +1,13 @@
 import { SearchIcon } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import type { ConsoleData } from '../data.ts'
 import { CHIPS, chipCounts, chipOf, DAY_GROUPS, dayGroup, matches, stateSentence, type Chip } from '../inbox.ts'
 import { useItemDetail, type Fetch } from '../useItemDetail.ts'
+import { useNow } from '../useNow.ts'
 import { ItemDetailPanel } from './ItemDetailPanel.tsx'
 import { ItemRow } from './ItemRow.tsx'
 import { StatusChip } from './StatusChip.tsx'
 import { Input } from './ui/input.tsx'
-
-/** The current time, ticking every 30 s, unless a fixed time is given (tests). */
-function useNow(fixed?: number): number {
-  const [now, setNow] = useState(() => fixed ?? Date.now())
-  useEffect(() => {
-    if (fixed !== undefined) return
-    const id = setInterval(() => setNow(Date.now()), 30_000)
-    return () => clearInterval(id)
-  }, [fixed])
-  return fixed ?? now
-}
 
 /** The console home: status chips, search, items by day, and the detail panel beside the list. */
 export function Inbox({ d, now: fixedNow, fetcher }: { d: ConsoleData; now?: number; fetcher?: Fetch }) {

@@ -6,12 +6,34 @@
 
 /* ---------- /v1/status ---------- */
 
-/** One component check. `status` is the factory's own word for it (ok, warn, fail, off, …). */
+/** One component check. `status` is the factory's own word for it (ok, fail, unknown). */
 export interface HealthCheck {
   status: string
+  /** The rule that failed, when one did. */
+  rule?: string
   detail?: string | null
   message?: string | null
   reason?: string | null
+}
+
+/** status.health.harnessPin: the pinned harness version and the one found on the machine. */
+export interface HarnessPinHealth extends HealthCheck { pinned?: string | null; found?: string | null }
+/** status.health.config: the applied commit and the last one that failed to apply. */
+export interface ConfigHealth extends HealthCheck { appliedCommit?: string | null; lastFailedCommit?: string | null }
+
+/** One app's CI check in status.health.ciCheck (a list, one entry per app). */
+export interface CiCheckHealth {
+  status: string
+  rule?: string
+  app: string
+  failures: { file: string; line: number | null; rule: string; fix: string }[]
+}
+
+/** status.health.localMode, when the factory runs in local mode: the mode, model route and protections that are off. */
+export interface LocalModeHealth {
+  mode: string
+  route: string
+  protectionsOff: string[]
 }
 
 /** status.health.export as @asf/api serves it: telemetry export on or off, its queue and the oldest queued age. */
@@ -26,9 +48,15 @@ export interface ExportHealth {
 export const HEALTH_COMPONENTS = ['postgres', 'vm', 'harnessPin', 'config', 'ciCheck', 'export', 'localMode'] as const
 export type HealthComponent = (typeof HEALTH_COMPONENTS)[number]
 
-export type StatusHealth = { [K in Exclude<HealthComponent, 'export'>]: HealthCheck } & {
-  export: ExportHealth
+export interface StatusHealth {
+  postgres: HealthCheck
+  vm: HealthCheck
+  harnessPin: HarnessPinHealth
+  config: ConfigHealth
+  ciCheck: CiCheckHealth[]
   extraUsageOffConfirmedAt: string | null
+  export?: ExportHealth
+  localMode?: LocalModeHealth
 }
 
 export interface StatusItem {
@@ -43,7 +71,8 @@ export interface StatusItem {
   prNumber: number | null
   prUrl: string | null
   updatedAt: string
-  origin: string | null
+  /** Who asked for the item: a person, or an agent that raised it. */
+  origin?: 'person' | 'agent' | (string & {}) | null
   isolation: string | null
   egress: string | null
   containment: string | null
@@ -56,6 +85,28 @@ export interface StatusItem {
   /** Langfuse trace of the item's latest run; not served today, linked only if it ever appears. */
   traceUrl?: string | null
   traceId?: string | null
+  evidence?: string | null
+  occurrences?: number
+  meterMode?: string | null
+  budgetUsd?: number | null
+  calls?: number | null
+  callCap?: number | null
+}
+
+/** status.liveStep: the one step running now (local mode runs one at a time), or null. */
+export interface LiveStep {
+  key: string
+  kind: string
+  startedAt: string
+}
+
+/** status.reviewAgent: the review agent's kit is installed (ok) or missing. Absent: no review agent. */
+export interface ReviewAgent { kit: 'ok' | 'missing' | (string & {}) }
+
+/** status.autoMerge: the auto-merge mode and whether each app requires reviews. */
+export interface AutoMerge {
+  mode: string
+  apps: { app: string; reviews: string }[]
 }
 
 export interface StatusResponse {
@@ -64,16 +115,28 @@ export interface StatusResponse {
   paused: boolean
   pauseReason: string | null
   dailyRuns: { used: number; cap: number }
-  liveStep: unknown
+  liveStep: LiveStep | null
   items: StatusItem[]
-  autoMerge: unknown
+  autoMerge?: AutoMerge | null
+  reviewAgent?: ReviewAgent
+  appTrackers?: { app: string; repo: { owner: string; name: string }; label: string; state: string }[]
+  /** Factory version, only if the factory ever reports it. */
+  factoryVersion?: string | null
 }
 
 /* ---------- /v1/needs-you ---------- */
 
 export interface RunPrRow {
   kind: 'run-pr'
+  id?: string
   key: string
+  runId?: string
+  tierReasons?: string[]
+  /** Run state of the pull request's run, and what it waits for. */
+  state?: string
+  waitKind?: string | null
+  controlPr?: { number: number; url: string }
+  needs?: string
   app?: string | null
   title?: string | null
   prNumber?: number | null
@@ -85,7 +148,13 @@ export interface RunPrRow {
 
 export interface FailedRunRow {
   kind: 'failed-run'
+  id?: string
   key: string
+  branch?: string | null
+  branchUrl?: string | null
+  prNumber?: number | null
+  prUrl?: string | null
+  controlPr?: { number: number; url: string }
   app?: string | null
   title?: string | null
   reason?: string | null
@@ -98,7 +167,9 @@ export interface FailedRunRow {
 
 export interface SessionBranchRow {
   kind: 'session-branch'
+  id?: string
   key?: string | null
+  branchUrl?: string | null
   app?: string | null
   branch?: string | null
   prNumber?: number | null
@@ -121,6 +192,11 @@ export interface NeedsYouResponse {
   openSessionPrs: number
   sessionLane: unknown
   raisedTotal: number
+  forgeUnavailable?: boolean
+  raisedUnverified?: number
+  raisedPending?: number
+  raisedPrivate?: number
+  budget?: unknown[]
 }
 
 /* ---------- /v1/digest ---------- */
@@ -161,18 +237,51 @@ export interface ConfigApp {
   [field: string]: unknown
 }
 
+/** config.runner: the one runner every factory step uses (factory.yaml spec.runners.default). */
+export interface Runner {
+  harnessType: string
+  harnessVersion: string
+  modelTier: string
+  modelId: string | null
+  maxTurns: number
+  timeoutMinutes: number
+}
+
+/** config.lanes: the development lane (factory runs) and the attended lane (your own sessions; null when off). */
+export interface Lanes {
+  development: { maxOpenPRs: number }
+  attended: { maxOpenPRs: number } | null
+}
+
+/** config.sandbox: the sandbox adapter and what it delivers. */
+export interface SandboxConfig {
+  adapter: string
+  delivers: { isolation: string; egress: string }
+  containment: string
+  lane: { isolation: string; egress: string; allowHosts: string[] } | null
+  mirrors: { host: string; readOnly: boolean }[]
+  injection: string
+}
+
 export interface ConfigResponse {
   controlRepo: unknown
-  owner: { login: string; [field: string]: unknown }
+  owner: { login: string; id?: number }
   appliedCommit: string | null
   lastFailedCommit: string | null
   problems: unknown[]
   apps: ConfigApp[]
-  runner: { harnessVersion: string; [field: string]: unknown }
-  lanes: unknown
+  runner: Runner | null
+  lanes: Lanes | null
   dailyRunCap: number | null
-  pack: { ref: string; [field: string]: unknown }
-  sandbox: unknown
+  paused?: boolean
+  session?: { kitText: string; mcpUrl: string }
+  /** `git`: the core pack's git URL once the factory serves it (GH-107); `ref`: its pinned tag or commit sha. */
+  pack?: { ref: string; commit?: string; contentHash?: string; git?: string | null } | null
+  /** Factory version, only if the factory ever reports it. */
+  factoryVersion?: string | null
+  oauth?: { issuer: string } | null
+  budget?: unknown
+  sandbox?: SandboxConfig | null
 }
 
 /* ---------- /v1/status with {"key": "<KEY>"}: one item ---------- */
@@ -350,11 +459,4 @@ export interface CiCheckRow {
   rule?: string
   app?: string
   failures?: { file?: string; line?: number | null; rule?: string; fix?: string }[]
-}
-
-/** status.health.localMode: present only when the factory runs in local mode. */
-export interface LocalModeHealth {
-  mode?: string
-  route?: string
-  protectionsOff?: string[]
 }

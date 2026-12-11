@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Context, type ContextReads } from './components/Context.tsx'
+import { Agents, Runs } from './AgentsRunsViews.tsx'
+import { PILL } from './chips.ts'
 import { Cmd, Copy } from './components/CopyCommand.tsx'
 import { Inbox } from './components/Inbox.tsx'
 import { Machines, type MachinesReads } from './components/Machines.tsx'
@@ -13,32 +15,24 @@ import {
 } from './live.ts'
 import { explainCandidates, type Read } from './machines.ts'
 import { Metrics } from './MetricsView.tsx'
+import { RAIL, resolveView, type View, type ViewAlias } from './nav.ts'
+export type { View } from './nav.ts'
 import { rangeReadsOn, rangeWeeks, SAMPLE_NOW, sampleRange, type RangeDays, type RangeView } from './metrics.ts'
 
-export type ViewId = 'inbox' | 'work' | 'runs' | 'needs' | 'machines' | 'context' | 'config' | 'health' | 'metrics'
-/** `overview` is the old name of the home; it still opens the inbox. */
-export type View = ViewId | 'overview'
-const VIEWS: [ViewId, string][] = [
-  ['inbox', 'Inbox'], ['work', 'Work'], ['runs', 'Runs & agents'],
-  ['needs', 'Needs you'], ['machines', 'Machines'], ['context', 'Context'], ['config', 'Configuration'], ['health', 'Health'], ['metrics', 'Metrics'],
-]
-const ICONS: Record<ViewId, ReactNode> = {
-  inbox: <path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5" />,
-  work: <path d="M4 4h4v16H4zM10 4h4v10h-4zM16 4h4v13h-4z" />,
+const ICONS: Record<View, ReactNode> = {
+  home: <path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5" />,
+  dashboard: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
+  agents: <><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" /></>,
   runs: <path d="M5 4l14 8-14 8z" />,
+  machines: <><path d="M3 4h18v12H3zM8 20h8M12 16v4" /></>,
+  context: <path d="M5 3h10l4 4v14H5zM15 3v4h4M8 12h8M8 16h6" />,
+  work: <path d="M4 4h4v16H4zM10 4h4v10h-4zM16 4h4v13h-4z" />,
   needs: <path d="M12 3a6 6 0 0 0-6 6v4l-2 3h16l-2-3V9a6 6 0 0 0-6-6zM10 19a2 2 0 0 0 4 0" />,
-  machines: <><rect x="3" y="4" width="18" height="7" rx="1" /><rect x="3" y="13" width="18" height="7" rx="1" /><path d="M7 7.5h.01M7 16.5h.01" /></>,
-  context: <path d="M5 4h10l4 4v12H5zM14 4v5h5M8 13h8M8 17h5" />,
   config: <><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></>,
   health: <path d="M3 12h4l2-6 4 12 2-6h6" />,
-  metrics: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
 }
 
 /* ---------- small parts ---------- */
-const PILL: Record<string, string> = {
-  created: 'p-mute', triaged: 'p-info', queued: 'p-mute', running: 'p-acc running', in_review: 'p-warn',
-  merged: 'p-ok', failed: 'p-bad', cancelled: 'p-mute', waiting: 'p-warn', done: 'p-ok', idle: 'p-mute', scheduled: 'p-info',
-}
 function Pill({ state, label, cls }: { state?: string | null; label?: string; cls?: string }) {
   return <span className={`pill ${cls ?? PILL[state ?? ''] ?? 'p-mute'}`}>{label ?? state?.replace('_', ' ') ?? '—'}</span>
 }
@@ -109,28 +103,6 @@ export function Work({ d, open }: { d: ConsoleData; open: (k: string) => void })
           </tr>
         ))}</tbody>
       </table></div>
-    </Card>
-  </>
-}
-
-export function Runs({ d }: { d: ConsoleData }) {
-  return <>
-    <Head title="Runs & agents" lede="Each agent step runs inside the shared Lima VM on your Claude seat. Cost is what the harness reports at list price, not a bill." />
-    <Card title="Agents" hint={`from the locked core pack ${d.pack}`}>
-      {d.agents
-        ? <div className="list">{d.agents.map(a => (
-          <div className="row" key={a.name}><div className="grow"><div className="t mono">{a.name}</div><div className="sub">{a.does}</div></div><span className="sub">{a.note}</span><Pill state={a.state} /></div>
-        ))}</div>
-        : <Unavailable what="Agents" />}
-    </Card>
-    <Card title="Recent runs" hint={`daily runs ${d.dailyRuns}`}>
-      {d.runs ? <div className="tbl-wrap"><table>
-        <thead><tr><th>Run</th><th>Item</th><th>Agent</th><th>Step</th><th>State</th><th>Duration</th><th>Cost</th><th>Isolation</th><th>Egress</th></tr></thead>
-        <tbody>{d.runs.map(r => (
-          <tr key={r.id}><td className="mono">{r.id}</td><td><span className="tag">{r.key}</span></td><td className="mono">{r.agent}</td><td>{r.step}</td>
-            <td><Pill state={r.state} /></td><td className="num">{r.took}</td><td className="num">{r.cost}</td><td className="mono">{r.isolation}</td><td><Pill cls="p-warn" label={r.egress} /></td></tr>
-        ))}</tbody>
-      </table></div> : <Unavailable what="Run list" />}
     </Card>
   </>
 }
@@ -243,10 +215,7 @@ export function Drawer({ item, app, close }: { item: Item; app: string; close: (
 
 /* ---------- shell ---------- */
 function useHashView(): View {
-  const read = (): View => {
-    const v = location.hash.slice(1)
-    return (VIEWS.some(([id]) => id === v) ? v : 'inbox') as View
-  }
+  const read = (): View => resolveView(location.hash.slice(1))
   const [view, setView] = useState<View>(read)
   useEffect(() => {
     const on = () => { setView(read()); window.scrollTo(0, 0) }
@@ -371,13 +340,15 @@ const NO_SCREEN_READS = { machines: { slots: LOADING, toolchains: LOADING }, con
 
 /** The whole console for one view and one live reading; pure so tests can render it. */
 export function Console({ view: asked, d, link, ageMs, apiPort = null, now, range, onRange, screens = NO_SCREEN_READS }: {
-  view: View; apiPort?: number | null; now?: number
+  view: View | ViewAlias; apiPort?: number | null
+  /** Fixed time for the Home inbox (tests); live otherwise. */
+  now?: number
   /** Reads of the Machines and Context screens. */
   screens?: { machines: MachinesReads; context: ContextReads }
   /** Weekly digests for the Metrics view; sample weeks are shown when the factory is not live. */
   range?: RangeView; onRange?: (days: RangeDays) => void
 } & LiveView) {
-  const view: ViewId = asked === 'overview' ? 'inbox' : asked
+  const view = resolveView(asked)
   const [openKey, setOpenKey] = useState<string | null>(null)
   // Items open only from the Work view; leaving it hides the drawer.
   const item = view === 'work' ? d.items.find(i => i.key === openKey) : undefined
@@ -397,22 +368,22 @@ export function Console({ view: asked, d, link, ageMs, apiPort = null, now, rang
           <div><b>Factory Console</b><small>{`127.0.0.1:${apiPort ?? '—'}`}</small></div>
         </div>
         <nav className="nav">
-          {VIEWS.map(([id, label]) => (
+          {RAIL.map(([id, label]) => (
             <a key={id} href={`#${id}`} aria-current={id === view ? 'page' : undefined} onClick={close}>
               <svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[id]}</svg><span className="lbl">{label}</span>
-              {id === 'needs' && !d.unavailable?.['needs-you'] && <span className="count">{d.needs.length}</span>}
             </a>
           ))}
         </nav>
-        <div className="rail-foot">
-          <span>core pack <span className="mono">{d.pack}</span></span>
-          <span>harness <span className="mono">{d.harness}</span></span>
-          <span>read-only door · accept stays in your terminal</span>
-        </div>
+        {!!d.versions?.length && <div className="rail-foot" aria-label="Versions">
+          {d.versions.map(v => v.href
+            ? <a key={v.label} className="ver" href={v.href} target="_blank" rel="noopener noreferrer" title={v.title}>{v.text}</a>
+            : <span key={v.label} className="ver" title={v.title}>{v.text}</span>)}
+        </div>}
       </aside>
       <div className="main">
         <header className="strip">
           <div className="crumbs"><span className="proj">{d.owner}</span><span className="sep">/</span><span>{d.app}</span></div>
+          <span className="ro" title="Read-only: this console changes nothing. Accept, answer, kill and merge stay in your terminal.">read-only</span>
           <span className="mode" title="Seat route, your own repos only. Off locally: no microVM (every run shares one Lima VM, poc-vm), open egress (no run proxy), the claude login sits in the same VM as agent commands.">LOCAL MODE</span>
           <span className="factory" title="The factory this console is connected to: its control repo (from /v1/config) and API port. Run one console per factory.">
             factory <span className="mono">{d.controlRepo}</span> · API <span className="mono">:{apiPort ?? '—'}</span>
@@ -425,15 +396,16 @@ export function Console({ view: asked, d, link, ageMs, apiPort = null, now, rang
         </header>
         {link === 'offline' && <div className="offline" role="status">Factory offline - sample data</div>}
         <main className="page">
-          {view === 'inbox' && <Inbox d={d} now={now} />}
+          {view === 'home' && <Inbox d={d} now={now} />}
           {view === 'work' && <Work d={d} open={setOpenKey} />}
-          {view === 'runs' && <Runs d={d} />}
+          {view === 'agents' && <Agents d={d} now={now} />}
+          {view === 'runs' && <Runs d={d} now={now} />}
           {view === 'needs' && <Needs d={d} />}
           {view === 'machines' && <Machines health={d.raw?.health} reads={screens.machines} live={link === 'live'} />}
           {view === 'context' && <Context config={d.raw?.config ?? null} items={d.items} reads={screens.context} live={link === 'live'} />}
           {view === 'config' && <Config d={d} />}
           {view === 'health' && <Health d={d} />}
-          {view === 'metrics' && <Metrics d={d} sample={link !== 'live'} onRange={onRange}
+          {view === 'dashboard' && <Metrics d={d} sample={link !== 'live'} onRange={onRange}
             range={link === 'live' ? (range ?? { days: 7, weeks: [], results: {} }) : sampleRange(range ?? { days: 7, weeks: rangeWeeks(7, SAMPLE_NOW) })} />}
         </main>
       </div>
