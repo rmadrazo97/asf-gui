@@ -248,3 +248,8 @@ pre.file .k { color: var(--accent); }
 .agent h3, .agent .card-b h3 { font-size: 12px; font-weight: 500; color: var(--faint); margin: 0 0 8px; }
 .tag.origin { font-size: 11px; color: var(--muted); }
 .filters { display: flex; flex-wrap: wrap; gap: 12px 24px; }
+
+/* Machines: one card per sandbox slot; a toolchain the VM lacks or holds at another version is marked. */
+.slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 20px; }
+tr.tc-mismatch td { background: var(--bad-soft); }
+tr.tc-mismatch td:first-child { box-shadow: inset 3px 0 0 var(--bad); }

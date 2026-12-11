@@ -4,6 +4,8 @@ import type { AgentCard, RunView } from './runs.ts';
 
 import { versionItems, type VersionItem } from './versions.ts';
 
+import type { ConfigResponse } from './api.ts';
+
 export type ItemState = 'created' | 'triaged' | 'queued' | 'running' | 'in_review' | 'merged' | 'failed' | 'cancelled';
 export type RunState = 'queued' | 'running' | 'waiting' | 'done' | 'failed' | 'cancelled';
 export type WaitKind = 'ci' | 'review' | 'answer' | 'accept' | 'level';
@@ -214,6 +216,11 @@ export interface ConsoleData {
   runList?: RunView[] | null;
   /** Cards of the Agents screen, one per lane agent; null: unavailable. */
   agentCards?: AgentCard[] | null;
+  /**
+   * The live status.health block and /v1/config answer, for the Machines and Context screens.
+   * Absent with sample data: those screens then show every field as not reported.
+   */
+  raw?: { health: unknown; config: ConfigResponse | null };
 }
 
 export type Unavailable = Partial<Record<'needs-you' | 'digest' | 'config', 'loading' | 'failed'>>;

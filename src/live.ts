@@ -297,6 +297,7 @@ export function toConsoleData(
     metrics: toMetrics(status, n, unavailable['needs-you'] ?? 'failed'),
     runList: Array.isArray(status.items) ? runList : null,
     agentCards: toAgentCards(status, c, runList, now),
+    raw: { health: status.health, config: c ?? null },
     ...(Object.keys(unavailable).length ? { unavailable } : {}),
   }
 }
@@ -539,4 +540,22 @@ export function liveAge(s: LiveState, now: number): number | null {
 export function ageText(ageMs: number): string {
   const s = Math.max(0, Math.round(ageMs / 1000))
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min`
+}
+
+/* ---------- reads of the Machines and Context screens ---------- */
+
+/** The read-only actions only the Machines and Context screens call, each with POST {}. */
+export const SCREEN_ACTIONS = ['slots', 'vm/toolchains', 'learn/suggestions'] as const
+export type ScreenAction = (typeof SCREEN_ACTIONS)[number]
+
+/** Reads one screen action with POST {}; a failed or non-object answer is "failed". Never throws. */
+export async function readScreen<T>(action: ScreenAction, f: Fetch = fetch, signal?: AbortSignal): Promise<{ state: 'ok'; data: T } | { state: 'failed' }> {
+  try {
+    const res = await f(`/v1/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', signal })
+    if (!res.ok) return { state: 'failed' }
+    const json: unknown = await res.json()
+    return json && typeof json === 'object' && !Array.isArray(json) ? { state: 'ok', data: json as T } : { state: 'failed' }
+  } catch {
+    return { state: 'failed' }
+  }
 }
