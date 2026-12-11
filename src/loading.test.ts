@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ConfigResponse, DigestResponse, NeedsYouResponse, StatusResponse } from './api.ts'
 import { Console, type View } from './App.tsx'
 import { SAMPLE } from './data.ts'
+import { dayGroup } from './inbox.ts'
 import {
   ACTIONS, ageText, DIGEST_REFRESH_MS, emptyLiveState, INTERVAL_MS, liveAge, REFRESH_MS, startLive, toLiveView, type LiveState,
 } from './live.ts'
@@ -75,14 +76,15 @@ describe('independent loading', () => {
     expect(v.link).toBe('live')
     expect(v.d.unavailable).toEqual({ digest: 'failed' })
 
-    const overview = render(s)
-    expect(overview).toContain('Heartbeat unavailable: /v1/digest did not answer')
-    expect(overview).toContain('Run failed: checks')
-    expect(overview).not.toContain('Factory offline')
-    expect(overview).not.toContain('Sample data')
-    expect(overview).toContain('example-owner')
-    expect(overview.match(/data-read-unavailable="[^"]+"/g)).toEqual(['data-read-unavailable="digest"'])
-    expect(overview).not.toContain(SAMPLE.owner)
+    // The home (old #overview link) is the inbox: live items, no heartbeat, nothing unavailable on it.
+    const home = render(s)
+    expect(home).toContain('Map the API layer')
+    expect(home).not.toContain('Heartbeat')
+    expect(home).not.toContain('Factory offline')
+    expect(home).not.toContain('Sample data')
+    expect(home).toContain('example-owner')
+    expect(home.match(/data-read-unavailable="[^"]+"/g)).toBeNull()
+    expect(home).not.toContain(SAMPLE.owner)
 
     const health = render(s, 'health')
     expect(health).toContain('>postgres<')
@@ -105,12 +107,13 @@ describe('independent loading', () => {
   it('needs-you rejects: only the needs-you panels are unavailable', async () => {
     const s = await settle(['/v1/needs-you'])
     expect(toLiveView(s, NOW).d.unavailable).toEqual({ 'needs-you': 'failed' })
-    const overview = render(s)
-    expect(overview.match(/data-read-unavailable="[^"]+"/g)).toEqual(['data-read-unavailable="needs-you"'])
-    expect(overview).toContain('Needs you unavailable: /v1/needs-you did not answer')
-    expect(overview).toContain('merge rate')
-    expect(overview).toContain('example-owner')
-    expect(overview).not.toContain('Factory offline')
+    const needsView = render(s, 'needs')
+    expect(needsView.match(/data-read-unavailable="[^"]+"/g)).toEqual(['data-read-unavailable="needs-you"'])
+    const home = render(s)
+    expect(home.match(/data-read-unavailable="[^"]+"/g)).toBeNull()
+    expect(home).toContain('Map the API layer')
+    expect(home).toContain('example-owner')
+    expect(home).not.toContain('Factory offline')
     expect(render(s, 'needs')).toContain('Needs you unavailable: /v1/needs-you did not answer')
     expect(render(s, 'health')).toContain('unix socket')
   })
@@ -121,12 +124,12 @@ describe('independent loading', () => {
     const cfg = render(s, 'config')
     expect(cfg).toContain('unavailable: /v1/config did not answer')
     expect(cfg).not.toContain('example-owner')
-    const overview = render(s)
-    expect(overview.match(/data-read-unavailable="[^"]+"/g)).toBeNull()
-    expect(overview).toContain('merge rate')
-    expect(overview).toContain('Run failed: checks')
-    expect(overview).not.toContain('Factory offline')
-    expect(overview).not.toContain('Sample data')
+    const home = render(s)
+    expect(home.match(/data-read-unavailable="[^"]+"/g)).toBeNull()
+    expect(home).toContain('Map the API layer')
+    expect(render(s, 'needs')).toContain('Run failed: checks')
+    expect(home).not.toContain('Factory offline')
+    expect(home).not.toContain('Sample data')
   })
 
   it('all four answer: nothing is unavailable', async () => {
@@ -213,5 +216,41 @@ describe('Live badge age', () => {
     const s = await settle()
     const live: LiveState = { ...s, digest: { ...s.digest, at: NOW - 50_000 }, status: { ...s.status, at: NOW - 5_000 } }
     expect(render(live)).toMatch(/>Live · 50 s</)
+  })
+})
+
+describe('Inbox home', () => {
+  const textOf = (html: string) => html.replace(/<[^>]*>/g, ' ')
+  const check = (html: string) => {
+    for (const label of ['Waiting on you', 'Active', 'Blocked', 'Failed', 'Complete']) expect(html).toContain(`data-chip="${label}"`)
+    expect(html).toContain('type="search"')
+    expect(html).toContain('<h1>Inbox</h1>')
+    expect(html).not.toContain('class="kv"')
+    expect(html).not.toContain('<dl')
+    for (const gone of ['Heartbeat', 'Pipeline', 'Activity', 'class="kpis"', 'class="flow"', 'class="feed"']) expect(html).not.toContain(gone)
+    expect(textOf(html)).not.toMatch(/\w=\S/)
+  }
+
+  it('replaces the Overview, from live data, also when opened with the old #overview name', async () => {
+    const s = await settle()
+    for (const view of ['home', 'inbox', 'overview'] as const) {
+      const html = renderToStaticMarkup(createElement(Console, { view, ...toLiveView(s, NOW), now: NOW }))
+      check(html)
+      expect(html).toContain('<h2>Today</h2>')
+      expect(html).toContain('In review: PR #42')
+      expect(html).toContain('aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5"></path></svg><span class="lbl">Home')
+    }
+  })
+
+  it('shows sample items labelled "Sample data" when status cannot be read', async () => {
+    const s = await settle(['/v1/status'])
+    const html = renderToStaticMarkup(createElement(Console, { view: 'inbox', ...toLiveView(s, NOW) }))
+    check(html)
+    expect(html).toContain('Sample data')
+    expect(html).toContain(SAMPLE.items[0].title)
+    // Sample times are relative to load time, so the three groups show (Today only misses in the first minutes after midnight).
+    const groups = new Set(SAMPLE.items.map(i => dayGroup(i.updatedAt, Date.now())))
+    expect(groups.size).toBeGreaterThanOrEqual(2)
+    for (const g of groups) expect(html).toContain(`<h2>${g}</h2>`)
   })
 })

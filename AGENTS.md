@@ -44,21 +44,31 @@ Each console talks to one factory. Settings, flag over env var over default:
 - The status strip shows the factory's control repo (`controlRepo` from `/v1/config`) and API port,
   so two consoles can't be confused. The proxy serves the port at GET `/_console.json`.
 
+## Factory API shapes: never guess
+
+The factory's `/v1` answers are defined in `@asf/api`, which is in another repo. Their JSON Schemas are vendored in `docs/api/v1-schemas.json`, and `docs/api/README.md` lists the shapes that are easy to get wrong. Read a field only if it is there. Test fixtures must use these real shapes, never invented ones. A field the factory does not send shows as "unavailable"; it is never filled with sample data.
+
 ## Layout
 
-- `src/App.tsx`: shell (rail, status strip), the views, the item drawer. `src/nav.ts`: hash routing;
+- `src/App.tsx`: shell (rail, status strip), the views, the item drawer (Work only). `src/nav.ts`: hash routing;
   rail `#home`, `#dashboard`, `#agents`, `#runs`, `#machines`, `#context`, `#health`, `#config`; `#work`
-  and `#needs` by hash only; aliases `#overview` (Home) and `#metrics` (Dashboard).
-- `src/AgentsRunsViews.tsx`: Agents and Runs screens, built from `src/components.tsx` (StatusChip,
-  ItemRow, ItemDetailPanel, StepTimeline); `src/runs.ts` maps /v1 data onto them.
+  and `#needs` by hash only; aliases `#inbox` and `#overview` (Home), `#metrics` (Dashboard).
+  Home is the Inbox; Dashboard is the Metrics view (`src/MetricsView.tsx`, `src/metrics.ts`).
+- `src/components/`: the one component set. The Inbox home and its parts (`ItemRow`, `StatusChip` (filter chip
+  with a count), `ItemDetailPanel`, `StepTimeline`, `QuestionCard`, `DiagramView`, `CopyCommand`), each with its
+  own test, plus `StatePill` (a state word as a pill) and `OriginTag` ("by you" or "by agent"). `src/components/ui/`
+  holds the shadcn/ui pieces (Tailwind v4, `src/tailwind.css`, no preflight). Pure inbox rules: `src/inbox.ts`;
+  CLI commands shown to copy: `src/commands.ts`; the open item's reads: `src/useItemDetail.ts`.
+- `src/AgentsRunsViews.tsx`: Agents and Runs screens, built from `src/components/` (rows are `ItemRow`, filters are
+  `StatusChip`, the detail is `ItemDetailPanel`); `src/runs.ts` maps /v1 data onto them.
 - `src/fixtures/v1-live.ts`: live `/v1` captures (status, config, needs-you), typed with `satisfies`; tests
-  build on them, never on invented shapes.
+  build on them, never on invented shapes. `src/fixtures.ts`: item-status and explain fixtures for the Inbox.
 - `src/data.ts`: view types and **sample data**, shown whenever the factory can't be reached.
 - `src/api.ts`: `/v1` response types mirrored from `@asf/api`; `src/live.ts`: read status, needs-you and config every 15 s and digest every 60 s, each on its own
   and map them onto the views.
 - `server/`: the local proxy (node:http, no dependency). Forwards only POST `/v1/status`,
-  `/v1/needs-you`, `/v1/config`, `/v1/digest` to the factory API (default `127.0.0.1:7461`),
-  adding the bearer token. `server/settings.ts`: flags, env vars, loopback check, port choice.
+  `/v1/needs-you`, `/v1/config`, `/v1/digest` and GET `/v1/items/<KEY>/explain.json` to the factory API
+  (default `127.0.0.1:7461`), adding the bearer token. `server/settings.ts`: flags, env vars, loopback check, port choice.
 - `src/styles.css`: design tokens (light and dark) and all styles. Reuse the tokens.
 - `vite.config.ts`: dev server on `127.0.0.1:5174` only.
 

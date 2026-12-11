@@ -1,0 +1,17 @@
+// shadcn/ui separator, as a plain element (no extra Radix package for a line).
+import type { ComponentProps } from 'react'
+import { cn } from '../../lib/utils.ts'
+
+function Separator({ className, orientation = 'horizontal', decorative = true, ...props }: ComponentProps<'div'> & { orientation?: 'horizontal' | 'vertical'; decorative?: boolean }) {
+  return (
+    <div
+      data-slot="separator"
+      role={decorative ? 'none' : 'separator'}
+      aria-orientation={decorative ? undefined : orientation}
+      className={cn('shrink-0 bg-border', orientation === 'horizontal' ? 'h-px w-full' : 'h-full w-px', className)}
+      {...props}
+    />
+  )
+}
+
+export { Separator }

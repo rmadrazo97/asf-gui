@@ -131,6 +131,21 @@ export function toRunViews(status: StatusResponse, now: number): RunView[] {
     .sort((a, b) => RUN_GROUPS.indexOf(a.group) - RUN_GROUPS.indexOf(b.group) || (b.updatedMs ?? 0) - (a.updatedMs ?? 0))
 }
 
+/**
+ * The one-line sentence of a run row: run state, wait kind, the live step with its elapsed time,
+ * the pull request and the reported cost. Parts the run does not have are left out.
+ */
+export function runSentence(r: RunView): string {
+  return [
+    `run ${r.state.replace('_', ' ')}`,
+    r.wait && `waiting for ${r.wait}`,
+    r.step && `step ${r.step}${r.elapsed ? `, ${r.elapsed}` : ''}`,
+    r.pr !== null && `PR #${r.pr}`,
+    r.fixSteps !== null && `${r.fixSteps} fix steps`,
+    r.cost && `cost ${r.cost}`,
+  ].filter(Boolean).join(' · ')
+}
+
 export interface RunFilter { state: string | null; app: string | null }
 
 /** Narrows the run list by run state and by app; null means any. */

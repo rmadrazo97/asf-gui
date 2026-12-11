@@ -1,9 +1,17 @@
 // The Agents (#agents) and Runs (#runs) screens. Read-only; missing fields read "unavailable".
+// Built from the Inbox's parts in src/components/: ItemRow, StatusChip, ItemDetailPanel (with its StepTimeline).
 import { useState, type ReactNode } from 'react'
 import { NA } from './chips.ts'
-import { ItemDetailPanel, ItemRow, StatusChip } from './components.tsx'
+import { ItemDetailPanel } from './components/ItemDetailPanel.tsx'
+import { ItemRow } from './components/ItemRow.tsx'
+import { OriginTag } from './components/OriginTag.tsx'
+import { StatePill } from './components/StatePill.tsx'
+import { StatusChip } from './components/StatusChip.tsx'
 import type { ConsoleData } from './data.ts'
-import { chipValues, filterRuns, RUN_GROUPS, type AgentCard, type RunFilter, type RunView } from './runs.ts'
+import type { ExplainState, ItemDetail } from './live.ts'
+import { chipValues, filterRuns, RUN_GROUPS, runSentence, type AgentCard, type RunFilter, type RunView } from './runs.ts'
+import { useItemDetail, type Fetch } from './useItemDetail.ts'
+import { useNow } from './useNow.ts'
 
 const show = (v: string | number | null | undefined) => (v === null || v === undefined || v === '' ? NA : String(v))
 
@@ -18,6 +26,32 @@ function Why({ what, d }: { what: string; d: ConsoleData }) {
     : <div className="card-b sub" data-unavailable>{what} {NA}: {why ? '/v1/config did not answer' : '/v1/config gave no lanes'}.</div>
 }
 
+/** The detail of the open run, read by the caller (hooks stay out of the pure bodies). */
+export interface OpenDetail { detail: ItemDetail; explain: ExplainState }
+
+/** One run as main's ItemRow: title, run sentence, key, run state and origin as tags, app and time. */
+function RunRow({ run, now, selected, onOpen }: { run: RunView; now: number; selected: boolean; onOpen: (key: string) => void }) {
+  return (
+    <div data-run={run.key} data-group={run.group}>
+      <ItemRow itemKey={run.key} title={run.item.title} sentence={runSentence(run)} app={run.app}
+        updatedAt={run.item.updatedAt} now={now} fallbackTime={run.item.updated} selected={selected} onOpen={() => onOpen(run.key)}
+        tags={<><span className="tag" data-f="key">{run.key}</span><OriginTag origin={run.origin} /><span data-f="state"><StatePill state={run.state} /></span></>} />
+    </div>
+  )
+}
+
+/** The panel beside a list: main's ItemDetailPanel for the open run's item. */
+function Split({ run, open, paused, now, close, children }: {
+  run: RunView | undefined; open: OpenDetail; paused: boolean; now: number; close: () => void; children: ReactNode
+}) {
+  return (
+    <div className={run ? 'inbox-split grid items-start gap-4' : 'grid gap-4'} data-split={run ? 'open' : 'closed'}>
+      <div className="grid min-w-0 gap-4">{children}</div>
+      {run && <ItemDetailPanel item={run.item} detail={open.detail} explain={open.explain} paused={paused} now={now} onClose={close} />}
+    </div>
+  )
+}
+
 /* ---------- Agents ---------- */
 
 /** "now: GH-100 verify, 12 min"; "idle"; or unavailable when status gave no liveStep. */
@@ -27,12 +61,12 @@ function NowLine({ now }: { now: AgentCard['now'] }) {
   return <p className="sub" data-f="now">now: <span className="mono">{now.key}</span> {now.kind}{now.elapsed ? `, ${now.elapsed}` : ''}</p>
 }
 
-function AgentCardView({ a, open }: { a: AgentCard; open: (key: string) => void }) {
+function AgentCardView({ a, now, openKey, open }: { a: AgentCard; now: number; openKey: string | null; open: (key: string) => void }) {
   const r = a.runner
   return (
     <section className="card agent" data-agent={a.id} data-lane={a.lane ?? ''}>
       <div className="card-h"><h2 className="mono">{a.agent}</h2>
-        <span className="hint">{a.lane ? `lane ${a.lane} · ` : ''}<StatusChip state={a.state} cls={a.state === 'on' ? 'p-ok' : a.state === 'kit missing' ? 'p-bad' : undefined} /></span></div>
+        <span className="hint">{a.lane ? `lane ${a.lane} · ` : ''}<StatePill state={a.state} cls={a.state === 'on' ? 'p-ok' : a.state === 'kit missing' ? 'p-bad' : undefined} /></span></div>
       <div className="card-b">
         <p className="sub">{a.note}</p>
         <dl className="kv">
@@ -51,74 +85,85 @@ function AgentCardView({ a, open }: { a: AgentCard; open: (key: string) => void 
       {a.outcomes !== undefined && <div data-f="outcomes">
         <div className="card-b"><h3>Recent outcomes</h3>{a.outcomes === null && <p className="sub" data-unavailable>Recent outcomes {NA}.</p>}
           {a.outcomes?.length === 0 && <p className="sub">No finished runs yet.</p>}</div>
-        {a.outcomes && a.outcomes.length > 0 && <div className="list">{a.outcomes.map(o => <ItemRow key={o.key} run={o} onOpen={open} />)}</div>}
+        {a.outcomes && a.outcomes.length > 0 && <div>{a.outcomes.map(o => <RunRow key={o.key} run={o} now={now} selected={o.key === openKey} onOpen={open} />)}</div>}
       </div>}
     </section>
   )
 }
 
-export function Agents({ d, initialOpen = null }: { d: ConsoleData; initialOpen?: string | null }) {
+export function Agents({ d, initialOpen = null, now: fixedNow, fetcher }: { d: ConsoleData; initialOpen?: string | null; now?: number; fetcher?: Fetch }) {
+  const now = useNow(fixedNow)
   const [openKey, setOpen] = useState<string | null>(initialOpen)
   const cards = d.agentCards ?? null
   const run = openKey ? cards?.flatMap(c => c.outcomes ?? []).find(r => r.key === openKey) : undefined
+  const open = useItemDetail(run?.key ?? null, fetcher)
   return <>
     <Head title="Agents" lede="The core pack's implementer on the development lane, your own sessions on the attended lane, and the review agent." />
     {cards === null
       ? <section className="card"><Why what="Agents" d={d} /></section>
-      : <div className="agents">{cards.map(a => <AgentCardView key={a.id} a={a} open={setOpen} />)}</div>}
-    {run && <ItemDetailPanel run={run} close={() => setOpen(null)} />}
+      : <Split run={run} open={open} paused={d.paused === true} now={now} close={() => setOpen(null)}>
+        <div className="agents">{cards.map(a => <AgentCardView key={a.id} a={a} now={now} openKey={openKey} open={setOpen} />)}</div>
+      </Split>}
   </>
 }
 
 /* ---------- Runs ---------- */
 
-function Chips({ label, values, value, set }: { label: string; values: string[]; value: string | null; set: (v: string | null) => void }) {
+/** One row of filter chips (main's StatusChip, with counts); selecting the selected chip clears it. */
+function FilterChips({ label, values, count, value, set }: {
+  label: string; values: string[]; count: (v: string) => number; value: string | null; set: (v: string | null) => void
+}) {
   return (
-    <div className="chips" role="group" aria-label={label} data-chips={label}>
+    <div className="flex flex-wrap items-center gap-2" role="group" aria-label={label} data-chips={label}>
       <span className="sub">{label}</span>
-      <button type="button" aria-pressed={value === null} onClick={() => set(null)}>all</button>
-      {values.map(v => <button key={v} type="button" data-chip={v} aria-pressed={value === v} onClick={() => set(value === v ? null : v)}>{v.replace('_', ' ')}</button>)}
+      {values.map(v => <StatusChip key={v} label={v.replace('_', ' ')} count={count(v)} selected={value === v} onSelect={() => set(value === v ? null : v)} />)}
     </div>
   )
 }
 
 const GROUP_TITLE: Record<RunView['group'], string> = { live: 'Live', waiting: 'Waiting', finished: 'Finished' }
 
-/** The Runs screen body, controlled: filter and open run come from props, so tests can drive it. */
-export function RunsBody({ runs, filter, openKey, onFilter, onOpen }: {
+/** The Runs screen body, controlled and hook-free: filter, open run and its detail come from props, so tests can drive it. */
+export function RunsBody({ runs, filter, openKey, onFilter, onOpen, now, paused = false, open = { detail: { state: 'loading' }, explain: { state: 'loading' } } }: {
   runs: RunView[]; filter: RunFilter; openKey: string | null
   onFilter: (f: RunFilter) => void; onOpen: (key: string | null) => void
+  now: number; paused?: boolean; open?: OpenDetail
 }) {
   const shown = filterRuns(runs, filter)
   const run = openKey ? runs.find(r => r.key === openKey) : undefined
   return <>
     <section className="card">
       <div className="card-b filters">
-        <Chips label="Run state" values={chipValues(runs, 'state')} value={filter.state} set={state => onFilter({ ...filter, state })} />
-        <Chips label="App" values={chipValues(runs, 'app')} value={filter.app} set={app => onFilter({ ...filter, app })} />
+        <FilterChips label="Run state" values={chipValues(runs, 'state')} value={filter.state} set={state => onFilter({ ...filter, state })}
+          count={v => filterRuns(runs, { ...filter, state: v }).length} />
+        <FilterChips label="App" values={chipValues(runs, 'app')} value={filter.app} set={app => onFilter({ ...filter, app })}
+          count={v => filterRuns(runs, { ...filter, app: v }).length} />
       </div>
     </section>
-    {RUN_GROUPS.map(g => {
-      const rows = shown.filter(r => r.group === g)
-      return <section className="card" key={g} data-runs-group={g}>
-        <div className="card-h"><h2>{GROUP_TITLE[g]}</h2><span className="hint">{rows.length}</span></div>
-        {rows.length ? <div className="list">{rows.map(r => <ItemRow key={r.key} run={r} onOpen={onOpen} />)}</div>
-          : <div className="card-b sub">None.</div>}
-      </section>
-    })}
-    {run && <ItemDetailPanel run={run} close={() => onOpen(null)} />}
+    <Split run={run} open={open} paused={paused} now={now} close={() => onOpen(null)}>
+      {RUN_GROUPS.map(g => {
+        const rows = shown.filter(r => r.group === g)
+        return <section className="card overflow-hidden" key={g} data-runs-group={g}>
+          <div className="card-h"><h2>{GROUP_TITLE[g]}</h2><span className="hint">{rows.length}</span></div>
+          {rows.length ? <div>{rows.map(r => <RunRow key={r.key} run={r} now={now} selected={r.key === openKey} onOpen={onOpen} />)}</div>
+            : <div className="card-b sub">None.</div>}
+        </section>
+      })}
+    </Split>
   </>
 }
 
-export function Runs({ d, initial }: { d: ConsoleData; initial?: Partial<RunFilter> & { open?: string } }) {
+export function Runs({ d, initial, now: fixedNow, fetcher }: { d: ConsoleData; initial?: Partial<RunFilter> & { open?: string }; now?: number; fetcher?: Fetch }) {
+  const now = useNow(fixedNow)
   const [filter, setFilter] = useState<RunFilter>({ state: initial?.state ?? null, app: initial?.app ?? null })
   const [openKey, setOpen] = useState<string | null>(initial?.open ?? null)
   const runs = d.runList ?? null
+  const open = useItemDetail(openKey && runs?.some(r => r.key === openKey) ? openKey : null, fetcher)
   return <>
     <Head title="Runs" lede="Every run: live first, then waiting, then finished. Items with no run yet are on Home. Cost, when a run reports it, is the harness's figure at list price, not a bill." />
     {runs === null
       ? <section className="card"><div className="card-b sub" data-unavailable>Run list {NA}: /v1/status gave no items.</div></section>
-      : <RunsBody runs={runs} filter={filter} openKey={openKey} onFilter={setFilter} onOpen={setOpen} />}
+      : <RunsBody runs={runs} filter={filter} openKey={openKey} onFilter={setFilter} onOpen={setOpen} now={now} paused={d.paused === true} open={open} />}
   </>
 }
 

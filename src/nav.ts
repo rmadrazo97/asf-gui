@@ -3,7 +3,7 @@
 /** Screens the console can show. Work and Needs you stay reachable by hash but are not in the rail. */
 export type View = 'home' | 'dashboard' | 'agents' | 'runs' | 'machines' | 'context' | 'health' | 'config' | 'work' | 'needs'
 /** Old hashes that still open their screen under its new name. */
-export const ALIASES = { overview: 'home', metrics: 'dashboard' } as const satisfies Record<string, View>
+export const ALIASES = { inbox: 'home', overview: 'home', metrics: 'dashboard' } as const satisfies Record<string, View>
 export type ViewAlias = keyof typeof ALIASES
 /** The rail, in order. */
 export const RAIL: [View, string][] = [

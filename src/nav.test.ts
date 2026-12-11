@@ -26,14 +26,20 @@ const withFinished = (s: StatusResponse = STATUS): StatusResponse => ({ ...s, it
 
 const live = (s: StatusResponse = STATUS, c: ConfigResponse | null = CONFIG): ConsoleData =>
   toConsoleData({ status: s, needs: LIVE_NEEDS, digest: null, config: c }, NOW)
-const page = (view: View | ViewAlias, d: ConsoleData = live()) => renderToStaticMarkup(createElement(Console, { view, d, link: 'live', ageMs: 0 }))
+const page = (view: View | ViewAlias, d: ConsoleData = live()) => renderToStaticMarkup(createElement(Console, { view, d, link: 'live', ageMs: 0, now: NOW }))
 const html = (el: ReactElement) => renderToStaticMarkup(el)
 const rowKeys = (out: string) => [...out.matchAll(/data-run="([^"]+)"/g)].map(m => m[1])
-const field = (out: string, key: string, f: string) => {
-  const row = new RegExp(`data-run="${key}"[\\s\\S]*?data-f="${f}">([\\s\\S]*?)</span>(?=<span|</div>)`).exec(out)
-  return row ? row[1].replace(/<[^>]+>/g, '') : null
+/** The HTML of one run row (main's ItemRow, wrapped in a data-run div), up to the next row. */
+const rowHtml = (out: string, key: string) => {
+  const at = out.indexOf(`data-run="${key}"`)
+  expect(at).toBeGreaterThan(-1)
+  const next = out.indexOf('data-run="', at + 1)
+  return out.slice(at, next === -1 ? undefined : next)
 }
-const rowHtml = (out: string, key: string) => new RegExp(`data-run="${key}"[\\s\\S]*?</div>`).exec(out)![0]
+/** The text of a tagged field (key, origin, state) in a run row; null when the row has none. */
+const field = (out: string, key: string, f: string) => new RegExp(`data-f="${f}">(?:<[^>]+>)*([^<]*)<`).exec(rowHtml(out, key))?.[1] ?? null
+/** The row's one-line run sentence. */
+const sentence = (out: string, key: string) => /data-sentence="[^"]*">([^<]*)</.exec(rowHtml(out, key))![1]
 const card = (out: string, id: string) => {
   const at = out.indexOf(`data-agent="${id}"`)
   const next = out.indexOf('data-agent="', at + 1)
@@ -67,10 +73,23 @@ describe('rail', () => {
     }
   })
 
-  it('keeps #overview as an alias for Home and sends unknown hashes Home', () => {
+  it('keeps #inbox and #overview as aliases for Home and sends unknown hashes Home', () => {
+    expect(resolveView('inbox')).toBe('home')
     expect(resolveView('overview')).toBe('home')
     expect(resolveView('')).toBe('home')
     expect(resolveView('nope')).toBe('home')
+  })
+
+  it('opens the Inbox (chips, list, detail panel) as Home at #home, #inbox and #overview', () => {
+    for (const v of ['home', 'inbox', 'overview'] as const) {
+      const out = page(v)
+      expect(out).toContain('<h1>Inbox</h1>')
+      expect(out).toContain('aria-label="Filter by status"')
+      expect(out).toContain('<a href="#home" aria-current="page">')
+    }
+    // #work and #needs stay reachable by hash, outside the rail.
+    expect(resolveView('work')).toBe('work')
+    expect(resolveView('needs')).toBe('needs')
   })
 
   it('shows placeholders for Machines and Context, and the existing Health and Configuration screens', () => {
@@ -152,8 +171,8 @@ describe('Agents (#agents)', () => {
   it('lists finished runs as recent outcomes, newest first', () => {
     const dev = card(page('agents', live(withFinished())), 'development')
     expect(rowKeys(dev)).toEqual(['GH-95', 'GH-90'])
-    const out = html(createElement(Agents, { d: live(withFinished()), initialOpen: 'GH-90' }))
-    expect(out).toContain('data-detail="GH-90"')
+    const out = html(createElement(Agents, { d: live(withFinished()), initialOpen: 'GH-90', now: NOW }))
+    expect(out).toContain('data-panel="GH-90"')
   })
 
   it('shows unavailable for a missing runner, never sample values', () => {
@@ -186,29 +205,33 @@ describe('Runs (#runs)', () => {
     expect(all).toContain('data-run="GH-90" data-group="finished"')
   })
 
-  it('shows step and elapsed only for the live step, and "—" for fix steps', () => {
+  it('shows step and elapsed only for the live step, and no fix steps (status does not report them)', () => {
+    const runs = toRunViews(STATUS, NOW)
+    const by = (k: string) => runs.find(r => r.key === k)!
+    expect(by('GH-100')).toMatchObject({ state: 'waiting', wait: 'ci', step: 'verify', elapsed: '12 min', pr: 25, fixSteps: null, cost: null })
+    expect(by('GH-98')).toMatchObject({ state: 'running', wait: null, step: null, elapsed: null, pr: null, fixSteps: null })
+    expect(by('GH-102')).toMatchObject({ wait: 'review', pr: 27, prUrl: 'https://github.com/rmadrazo97/asf-gui/pull/27' })
+
     const out = page('runs')
     expect(field(out, 'GH-100', 'state')).toBe('waiting')
-    expect(field(out, 'GH-100', 'step')).toBe('step verify')
-    expect(field(out, 'GH-100', 'elapsed')).toBe('elapsed 12 min')
-    expect(field(out, 'GH-100', 'fix')).toBe('fix steps —')
+    expect(sentence(out, 'GH-100')).toBe('run waiting · waiting for ci · step verify, 12 min · PR #25')
     expect(field(out, 'GH-98', 'state')).toBe('running')
-    expect(field(out, 'GH-98', 'step')).toBe('step —')
-    expect(field(out, 'GH-98', 'elapsed')).toBe('elapsed —')
-    expect(field(out, 'GH-98', 'pr')).toBe('PR —')
-    expect(field(out, 'GH-102', 'wait')).toBe('wait review')
-    expect(field(out, 'GH-102', 'pr')).toBe('PR #27')
-    expect(out).toContain('href="https://github.com/rmadrazo97/asf-gui/pull/27"')
+    expect(sentence(out, 'GH-98')).toBe('run running')
+    expect(sentence(out, 'GH-102')).toBe('run waiting · waiting for review · PR #27')
+    expect(field(out, 'GH-102', 'key')).toBe('GH-102')
     expect(out).not.toContain('unavailable')
   })
 
   it('hides cost unless the run reports it', () => {
+    const runs = toRunViews(withFinished(), NOW)
+    expect(runs.filter(r => r.cost !== null).map(r => [r.key, r.cost])).toEqual([['GH-90', '$0.42']])
     const out = page('runs', live(withFinished()))
-    for (const key of ['GH-100', 'GH-98', 'GH-102', 'ASF-6', 'ASF-8', 'GH-95']) expect(rowHtml(out, key)).not.toContain('data-f="cost"')
-    expect(field(out, 'GH-90', 'cost')).toBe('cost $0.42')
+    for (const key of ['GH-100', 'GH-98', 'GH-102', 'ASF-6', 'ASF-8', 'GH-95']) expect(sentence(out, key)).not.toContain('cost')
+    expect(sentence(out, 'GH-90')).toBe('run done · PR #27 · cost $0.42')
   })
 
   it('tags each run "by you" or "by agent" from origin', () => {
+    expect(toRunViews(withFinished(), NOW).filter(r => r.key === 'GH-102' || r.key === 'GH-95').map(r => r.origin)).toEqual(['person', 'agent'])
     const out = page('runs', live(withFinished()))
     expect(field(out, 'GH-102', 'origin')).toBe('by you')
     expect(field(out, 'GH-95', 'origin')).toBe('by agent')
@@ -221,29 +244,31 @@ describe('Runs (#runs)', () => {
     expect(filterRuns(runs, { state: 'waiting', app: null }).map(r => r.key)).toEqual(['GH-100', 'GH-102', 'ASF-6', 'ASF-8'])
     expect(filterRuns(runs, { state: null, app: 'getrusty' }).map(r => r.key)).toEqual(['ASF-6', 'ASF-8'])
     expect(filterRuns(runs, { state: 'failed', app: 'getrusty' })).toEqual([])
-    const out = html(createElement(Runs, { d: live(), initial: { app: 'getrusty' } }))
+    const out = html(createElement(Runs, { d: live(), initial: { app: 'getrusty' }, now: NOW }))
     expect(rowKeys(out)).toEqual(['ASF-6', 'ASF-8'])
-    expect(out).toContain('data-chip="getrusty" aria-pressed="true"')
+    // The chips are main's StatusChip, with the count each would show.
+    expect(out).toContain('aria-pressed="true" data-chip="getrusty"')
+    expect(out).toMatch(/data-chip="factory"[\s\S]*?>factory<\/span><span[^>]*>1<\/span>/)
 
     // Clicking a chip asks for the narrowed filter.
     const onFilter = vi.fn()
-    const tree = RunsBody({ runs, filter: { state: null, app: null }, openKey: null, onFilter, onOpen: () => {} })
+    const tree = RunsBody({ runs, filter: { state: null, app: null }, openKey: null, onFilter, onOpen: () => {}, now: NOW })
     const chipsEl = find(tree, e => (e.props as { label?: string }).label === 'Run state')!
     ;(chipsEl.props as { set: (v: string | null) => void }).set('failed')
     expect(onFilter).toHaveBeenCalledWith({ state: 'failed', app: null })
   })
 
-  it('opens ItemDetailPanel for the clicked run', () => {
+  it("opens main's ItemDetailPanel for the clicked run", () => {
     const runs = toRunViews(STATUS, NOW)
     const onOpen = vi.fn()
-    const tree = RunsBody({ runs, filter: { state: null, app: null }, openKey: null, onFilter: () => {}, onOpen })
+    const tree = RunsBody({ runs, filter: { state: null, app: null }, openKey: null, onFilter: () => {}, onOpen, now: NOW })
     const row = find(tree, e => (e.props as { run?: { key: string } }).run?.key === 'GH-102')!
     ;(row.props as { onOpen: (k: string) => void }).onOpen('GH-102')
     expect(onOpen).toHaveBeenCalledWith('GH-102')
-    expect(html(row)).toContain('role="button"')
-    const opened = html(createElement(Runs, { d: live(), initial: { open: 'GH-102' } }))
-    expect(opened).toContain('data-detail="GH-102"')
-    expect(opened).toContain('role="dialog"')
+    expect(html(row)).toContain('<button type="button" data-row="GH-102"')
+    const opened = html(createElement(Runs, { d: live(), initial: { open: 'GH-102' }, now: NOW }))
+    expect(opened).toContain('data-panel="GH-102"')
+    expect(opened).toContain('data-split="open"')
     expect(opened).toContain('Console nav v2 part A: new rail order, Agents and Runs screens')
   })
 
@@ -258,14 +283,14 @@ describe('read-only', () => {
   it('the new screens read only what the console already loads: no fetch of their own', async () => {
     // server/proxy.test.ts pins the four proxy routes; here the new files must not call anything.
     const fs = (await import(/* @vite-ignore */ ['node', 'fs'].join(':'))) as { readFileSync(p: URL, enc: 'utf8'): string }
-    for (const f of ['./runs.ts', './components.tsx', './AgentsRunsViews.tsx']) {
+    for (const f of ['./runs.ts', './AgentsRunsViews.tsx', './components/StatePill.tsx', './components/OriginTag.tsx']) {
       const src = fs.readFileSync(new URL(f, import.meta.url), 'utf8')
       expect(src).not.toMatch(/\bfetch\(|XMLHttpRequest|method: 'POST'/)
     }
   })
 
   it('the Agents and Runs screens offer no write actions', () => {
-    const out = page('agents') + page('runs') + html(createElement(Runs, { d: live(), initial: { open: 'GH-102' } }))
+    const out = page('agents') + page('runs') + html(createElement(Runs, { d: live(), initial: { open: 'GH-102' }, now: NOW }))
     for (const verb of ['factory accept', 'factory answer', 'factory kill', 'gh pr merge', 'method="post"']) expect(out).not.toContain(verb)
   })
 })

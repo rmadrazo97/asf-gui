@@ -1,0 +1,45 @@
+/* Tailwind v4 for the console's new components (shadcn/ui base kit).
+   No preflight: the hand-written, unlayered styles.css keeps the look of the existing views.
+   Colours map onto the tokens in styles.css, so light and dark themes keep working. */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme inline {
+  --color-background: var(--bg);
+  --color-foreground: var(--fg);
+  --color-card: var(--panel);
+  --color-card-foreground: var(--fg);
+  --color-muted: var(--sunk);
+  --color-muted-foreground: var(--muted);
+  --color-faint: var(--faint);
+  --color-border: var(--line);
+  --color-input: var(--line);
+  --color-ring: var(--accent);
+  --color-primary: var(--accent);
+  --color-primary-foreground: var(--panel);
+  --color-secondary: var(--sunk);
+  --color-secondary-foreground: var(--fg);
+  --color-accent: var(--accent-soft);
+  --color-accent-foreground: var(--fg);
+  --color-destructive: var(--bad);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --radius-md: var(--r);
+}
+
+/* Small reset for the new components only (preflight is off). */
+@layer base {
+  [data-slot] { box-sizing: border-box; border-width: 0; border-style: solid; border-color: var(--line); }
+  .inbox h2, .inbox h3, .inbox p, .inbox ol, .inbox ul { margin: 0; padding: 0; }
+  .inbox ol, .inbox ul { list-style: none; }
+  .inbox button { border-width: 0; border-style: solid; border-color: var(--line); background: transparent; padding: 0; text-align: inherit; }
+}
