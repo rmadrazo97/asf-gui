@@ -12,6 +12,8 @@ export interface HealthCheck {
   detail?: string | null
   message?: string | null
   reason?: string | null
+  /** OTLP endpoint of the export check, when the factory reports it (assumed name; see DIGEST_SERIES). Shown as origin only. */
+  host?: string | null
 }
 
 export const HEALTH_COMPONENTS = ['postgres', 'vm', 'harnessPin', 'config', 'ciCheck', 'export', 'localMode'] as const
@@ -43,6 +45,9 @@ export interface StatusItem {
   reportedUsd: number | null
   wouldAutoMerge: boolean | null
   autoMergeBlockers: string[] | null
+  /** Langfuse trace of the item's latest run, when the factory reports it (assumed names). */
+  traceUrl?: string | null
+  traceId?: string | null
 }
 
 export interface StatusResponse {
@@ -79,6 +84,8 @@ export interface FailedRunRow {
   step?: string | null
   runId?: string | null
   failedAt?: string | null
+  traceUrl?: string | null
+  traceId?: string | null
 }
 
 export interface SessionBranchRow {
@@ -110,20 +117,33 @@ export interface NeedsYouResponse {
 
 /* ---------- /v1/digest ---------- */
 
+/**
+ * One heartbeat row. The Overview reads `metric`/`unit`/`trend`; the Metrics view reads rows by `metric` and
+ * `unit` (DIGEST_SERIES). The `n`-numbered fields are not confirmed in this repo. When present, `n` fixes the meaning (1 changes released, 2 lead time median
+ * in hours, 3 change fail rate 0..1, 4 review wait median in hours, 5 merge rate 0..1, 6 model cost per
+ * accepted change in USD, 7 review minutes per accepted change, 8 health-gate trips); rows may be missing.
+ */
 export interface HeartbeatRow {
-  metric: string
+  n?: number
+  label?: string
   value: number | null
-  unit: 'count' | 'hours' | 'percent' | 'usd'
-  events?: number | null
+  count?: number | null
   note?: string | null
+  /** Read by the Overview heartbeat and by DIGEST_SERIES (agent hours, spend). */
+  metric?: string
+  unit?: 'count' | 'hours' | 'percent' | 'usd'
+  events?: number | null
   /** Oldest first, one point per day; null when the metric is not measured. */
   trend?: number[] | null
 }
 
 export interface DigestResponse {
+  /** {week, start, end, weeks, countsOnly, early} from the live factory. */
   window: unknown
   heartbeat: HeartbeatRow[]
   localMode: unknown
+  /** Run counts of the week (`runs`, `merged`, `failed`); names assumed, see DIGEST_SERIES in src/metrics.ts. */
+  counts?: Record<string, number | null>
   [field: string]: unknown
 }
 
