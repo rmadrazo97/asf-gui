@@ -29,13 +29,17 @@ function Why({ what, d }: { what: string; d: ConsoleData }) {
 /** The detail of the open run, read by the caller (hooks stay out of the pure bodies). */
 export interface OpenDetail { detail: ItemDetail; explain: ExplainState }
 
-/** One run as main's ItemRow: title, run sentence, key, run state and origin as tags, app and time. */
-function RunRow({ run, now, selected, onOpen }: { run: RunView; now: number; selected: boolean; onOpen: (key: string) => void }) {
+/**
+ * One run as main's ItemRow: title, run sentence, tags, app and time. The tags are the key, origin and
+ * run state; `compact` (the narrow Agents cards) keeps only the run state. The wrapper carries the divider.
+ */
+function RunRow({ run, now, selected, onOpen, compact = false }: { run: RunView; now: number; selected: boolean; onOpen: (key: string) => void; compact?: boolean }) {
+  const state = <span data-f="state"><StatePill state={run.state} /></span>
   return (
-    <div data-run={run.key} data-group={run.group}>
+    <div data-run={run.key} data-group={run.group} className="border-b border-border last:border-b-0">
       <ItemRow itemKey={run.key} title={run.item.title} sentence={runSentence(run)} app={run.app}
         updatedAt={run.item.updatedAt} now={now} fallbackTime={run.item.updated} selected={selected} onOpen={() => onOpen(run.key)}
-        tags={<><span className="tag" data-f="key">{run.key}</span><OriginTag origin={run.origin} /><span data-f="state"><StatePill state={run.state} /></span></>} />
+        tags={compact ? state : <><span className="tag" data-f="key">{run.key}</span><OriginTag origin={run.origin} />{state}</>} />
     </div>
   )
 }
@@ -85,7 +89,7 @@ function AgentCardView({ a, now, openKey, open }: { a: AgentCard; now: number; o
       {a.outcomes !== undefined && <div data-f="outcomes">
         <div className="card-b"><h3>Recent outcomes</h3>{a.outcomes === null && <p className="sub" data-unavailable>Recent outcomes {NA}.</p>}
           {a.outcomes?.length === 0 && <p className="sub">No finished runs yet.</p>}</div>
-        {a.outcomes && a.outcomes.length > 0 && <div>{a.outcomes.map(o => <RunRow key={o.key} run={o} now={now} selected={o.key === openKey} onOpen={open} />)}</div>}
+        {a.outcomes && a.outcomes.length > 0 && <div>{a.outcomes.map(o => <RunRow key={o.key} run={o} now={now} selected={o.key === openKey} onOpen={open} compact />)}</div>}
       </div>}
     </section>
   )

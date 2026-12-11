@@ -280,8 +280,8 @@ describe('Runs (#runs)', () => {
 })
 
 describe('read-only', () => {
-  it('the new screens read only what the console already loads: no fetch of their own', async () => {
-    // server/proxy.test.ts pins the four proxy routes; here the new files must not call anything.
+  it('the Agents and Runs files call no fetch themselves: an open run is read through useItemDetail', async () => {
+    // server/proxy.test.ts pins the proxy routes; AgentsRunsViews.test.tsx pins the reads an open run makes.
     const fs = (await import(/* @vite-ignore */ ['node', 'fs'].join(':'))) as { readFileSync(p: URL, enc: 'utf8'): string }
     for (const f of ['./runs.ts', './AgentsRunsViews.tsx', './components/StatePill.tsx', './components/OriginTag.tsx']) {
       const src = fs.readFileSync(new URL(f, import.meta.url), 'utf8')
@@ -289,9 +289,9 @@ describe('read-only', () => {
     }
   })
 
-  it('the Agents and Runs screens offer no write actions', () => {
+  it('the Agents and Runs screens have no forms and no write buttons (commands are only shown to copy)', () => {
     const out = page('agents') + page('runs') + html(createElement(Runs, { d: live(), initial: { open: 'GH-102' }, now: NOW }))
-    for (const verb of ['factory accept', 'factory answer', 'factory kill', 'gh pr merge', 'method="post"']) expect(out).not.toContain(verb)
+    for (const verb of ['<form', 'method="post"', 'factory kill', 'gh pr merge']) expect(out).not.toContain(verb)
   })
 })
 
