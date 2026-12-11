@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ConsoleData, Item, Need, StepMark, Tone, Unavailable as Why, WaitKind } from './data.ts'
 import { ageText, createDigestCache, fetchApiPort, DIGEST_REFRESH_MS, emptyLiveState, REFRESH_MS, requestCommand, startLive, toLiveView, type LiveState, type LiveView } from './live.ts'
 import { Metrics } from './MetricsView.tsx'
-import { rangeWeeks, SAMPLE_NOW, sampleRange, type RangeDays, type RangeView } from './metrics.ts'
+import { rangeReadsOn, rangeWeeks, SAMPLE_NOW, sampleRange, type RangeDays, type RangeView } from './metrics.ts'
 
 export type View = 'overview' | 'work' | 'runs' | 'needs' | 'config' | 'health' | 'metrics'
 const VIEWS: [View, string][] = [
@@ -335,7 +335,8 @@ function useApiPort(): number | null {
 }
 
 /**
- * Weekly digests for the Metrics range, read only while the view is shown (aborted when it is left).
+ * Weekly digests for the Metrics range, read only while the view is shown and the factory is live
+ * (aborted when either stops; offline and sample mode read nothing).
  * Changing the range reads only the weeks not yet cached; the current week is re-read every 60 s.
  */
 function useRangeDigests(active: boolean): [RangeView, (days: RangeDays) => void] {
@@ -369,7 +370,7 @@ export default function App() {
   const view = useHashView()
   const live = useConsoleData()
   const apiPort = useApiPort()
-  const [range, setRange] = useRangeDigests(view === 'metrics')
+  const [range, setRange] = useRangeDigests(rangeReadsOn(view, live.link))
   return <Console view={view} {...live} apiPort={apiPort} range={range} onRange={setRange} />
 }
 

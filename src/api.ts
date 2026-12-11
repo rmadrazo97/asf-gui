@@ -12,14 +12,22 @@ export interface HealthCheck {
   detail?: string | null
   message?: string | null
   reason?: string | null
-  /** OTLP endpoint of the export check, when the factory reports it (assumed name; see DIGEST_SERIES). Shown as origin only. */
+}
+
+/** status.health.export as @asf/api serves it: telemetry export on or off, its queue and the oldest queued age. */
+export interface ExportHealth {
+  on: boolean
+  backlog: number
+  oldestAgeSeconds: number | null
+  /** OTLP endpoint, only if the factory ever reports it (it does not today). Shown as origin only. */
   host?: string | null
 }
 
 export const HEALTH_COMPONENTS = ['postgres', 'vm', 'harnessPin', 'config', 'ciCheck', 'export', 'localMode'] as const
 export type HealthComponent = (typeof HEALTH_COMPONENTS)[number]
 
-export type StatusHealth = { [K in HealthComponent]: HealthCheck } & {
+export type StatusHealth = { [K in Exclude<HealthComponent, 'export'>]: HealthCheck } & {
+  export: ExportHealth
   extraUsageOffConfirmedAt: string | null
 }
 
@@ -45,7 +53,7 @@ export interface StatusItem {
   reportedUsd: number | null
   wouldAutoMerge: boolean | null
   autoMergeBlockers: string[] | null
-  /** Langfuse trace of the item's latest run, when the factory reports it (assumed names). */
+  /** Langfuse trace of the item's latest run; not served today, linked only if it ever appears. */
   traceUrl?: string | null
   traceId?: string | null
 }
@@ -118,8 +126,7 @@ export interface NeedsYouResponse {
 /* ---------- /v1/digest ---------- */
 
 /**
- * One heartbeat row. The Overview reads `metric`/`unit`/`trend`; the Metrics view reads rows by `metric` and
- * `unit` (DIGEST_SERIES). The `n`-numbered fields are not confirmed in this repo. When present, `n` fixes the meaning (1 changes released, 2 lead time median
+ * One heartbeat row as @asf/api serves it. `n` fixes the meaning (1 changes released, 2 lead time median
  * in hours, 3 change fail rate 0..1, 4 review wait median in hours, 5 merge rate 0..1, 6 model cost per
  * accepted change in USD, 7 review minutes per accepted change, 8 health-gate trips); rows may be missing.
  */
@@ -129,7 +136,7 @@ export interface HeartbeatRow {
   value: number | null
   count?: number | null
   note?: string | null
-  /** Read by the Overview heartbeat and by DIGEST_SERIES (agent hours, spend). */
+  /** Legacy fields the Overview heartbeat still reads when present; the live factory does not send them. */
   metric?: string
   unit?: 'count' | 'hours' | 'percent' | 'usd'
   events?: number | null
@@ -142,8 +149,8 @@ export interface DigestResponse {
   window: unknown
   heartbeat: HeartbeatRow[]
   localMode: unknown
-  /** Run counts of the week (`runs`, `merged`, `failed`); names assumed, see DIGEST_SERIES in src/metrics.ts. */
-  counts?: Record<string, number | null>
+  /** Gate refusals in the week, per check. */
+  refusals?: { check: string; count: number }[]
   [field: string]: unknown
 }
 
