@@ -243,6 +243,29 @@ export function createDigestCache(f: Fetch = fetch, clock: () => number = Date.n
   // Week -> signal of its read in flight; a read under an aborted signal no longer counts.
   const inFlight = new Map<string, AbortSignal | undefined>()
   const busy = (w: string) => inFlight.has(w) && !inFlight.get(w)?.aborted
+  // One limit shared by every load() call, so overlapping loads never exceed DIGEST_PARALLEL reads.
+  let active = 0
+  const waiting: Array<() => void> = []
+  // A free slot is taken synchronously, so the read starts in the same tick as before.
+  const acquire = (signal?: AbortSignal): boolean | Promise<boolean> => {
+    if (signal?.aborted) return false
+    if (active < DIGEST_PARALLEL) { active++; return true }
+    return new Promise(resolve => {
+      const onAbort = () => {
+        const i = waiting.indexOf(grant)
+        if (i >= 0) waiting.splice(i, 1)
+        resolve(false)
+      }
+      const grant = () => { signal?.removeEventListener('abort', onAbort); resolve(true) }
+      waiting.push(grant)
+      signal?.addEventListener('abort', onAbort, { once: true })
+    })
+  }
+  const release = () => {
+    const next = waiting.shift()
+    if (next) next() // hands the slot over; `active` stays the same
+    else active--
+  }
   const fresh = (w: string, now: number) => {
     const c = cache.get(w)
     if (!c || c.result.state !== 'ok') return false
@@ -250,7 +273,7 @@ export function createDigestCache(f: Fetch = fetch, clock: () => number = Date.n
   }
   return {
     get: (w: string): WeekResult | undefined => cache.get(w)?.result ?? (busy(w) ? { state: 'loading' } : undefined),
-    /** Reads the weeks not cached (or stale), at most DIGEST_PARALLEL at a time; calls `onUpdate` after each. */
+    /** Reads the weeks not cached (or stale), at most DIGEST_PARALLEL at a time across all loads; calls `onUpdate` after each. */
     async load(weeks: string[], signal?: AbortSignal, onUpdate: () => void = () => {}): Promise<void> {
       const now = clock()
       const todo = weeks.filter(w => !busy(w) && !fresh(w, now))
@@ -259,13 +282,17 @@ export function createDigestCache(f: Fetch = fetch, clock: () => number = Date.n
         inFlight.set(w, signal)
         if (cache.get(w)?.result.state === 'failed') cache.delete(w)
         onUpdate()
+        const got = acquire(signal)
+        const slot = got === true || got === false ? got : await got
         try {
+          if (!slot || signal?.aborted) return
           const data = await callDigestWeek(f, w, signal)
           cache.set(w, { result: { state: 'ok', data }, at: clock() })
         } catch {
           // An aborted read leaves the week uncached; a failed one is marked, unless older data is kept.
           if (!signal?.aborted && cache.get(w)?.result.state !== 'ok') cache.set(w, { result: { state: 'failed' }, at: clock() })
         } finally {
+          if (slot) release()
           if (inFlight.get(w) === signal) inFlight.delete(w)
         }
         if (!signal?.aborted) onUpdate()

@@ -367,6 +367,40 @@ describe('range loading', () => {
     expect(peak).toBe(DIGEST_PARALLEL)
   })
 
+  it('keeps at most 4 reads in flight across overlapping loads', async () => {
+    let inFlight = 0, peak = 0
+    const f = async (_url: string, init?: RequestInit) => {
+      inFlight++; peak = Math.max(peak, inFlight)
+      await new Promise(r => setTimeout(r, 5))
+      inFlight--
+      return new Response(JSON.stringify(weekDigest(JSON.parse(String(init?.body)).week)), { status: 200 })
+    }
+    const cache = createDigestCache(f, () => NOW)
+    const first = new AbortController()
+    const a = cache.load(rangeWeeks(30, NOW), first.signal)
+    const b = cache.load(rangeWeeks(90, NOW))
+    const c = cache.load(rangeWeeks(90, NOW))
+    await Promise.all([a, b, c])
+    expect(peak).toBe(DIGEST_PARALLEL)
+    for (const w of rangeWeeks(90, NOW)) expect(cache.get(w)).toMatchObject({ state: 'ok' })
+  })
+
+  it('an aborted load waiting for a slot gives it up without reading', async () => {
+    const { f, weeks } = recorder()
+    let release = () => {}
+    const gate = new Promise<void>(r => { release = r })
+    const gated = async (url: string, init?: RequestInit) => { await gate; return f(url, init) }
+    const cache = createDigestCache(gated, () => NOW)
+    const a = cache.load(rangeWeeks(30, NOW))
+    const ctl = new AbortController()
+    const b = cache.load(rangeWeeks(90, NOW), ctl.signal)
+    ctl.abort()
+    await b
+    release()
+    await a
+    expect(weeks()).toHaveLength(5)
+  })
+
   it('a failed week is unavailable; an aborted load stores nothing', async () => {
     const { f } = recorder((_u, b) => b.includes('2026-W47'))
     const cache = createDigestCache(f, () => NOW)
