@@ -6,7 +6,7 @@ import { statusTone } from './live.ts'
 import { digestTiles, RANGE_DAYS, toCharts, type Chart, type RangeDays, type RangeView, type SeriesId } from './metrics.ts'
 
 const TONE: Record<Tone, string> = { ok: 'p-ok', warn: 'p-warn', bad: 'p-bad', acc: 'p-acc', mute: 'p-mute' }
-const COLOR: Record<SeriesId, string> = { merged: 'var(--ok)', leadTime: 'var(--info)', mergeRate: 'var(--accent)', cost: 'var(--warn)', refusals: 'var(--bad)' }
+const COLOR: Record<SeriesId, string> = { runs: 'var(--accent)', merged: 'var(--ok)', failed: 'var(--bad)', agentHours: 'var(--info)', spend: 'var(--warn)' }
 
 function Card({ title, hint, children }: { title: string; hint?: ReactNode; children: ReactNode }) {
   return (
@@ -30,7 +30,7 @@ function TileBox({ t }: { t: Tile }) {
 }
 
 const fmt = (v: number, unit: Chart['unit']) =>
-  unit === 'hours' ? `${v.toFixed(1)} h` : unit === 'usd' ? `$${v.toFixed(2)}` : unit === 'ratio' ? `${Math.round(v * 100)}%` : String(v)
+  unit === 'hours' ? `${v.toFixed(1)} h` : unit === 'usd' ? `$${v.toFixed(2)}` : String(v)
 
 function BarChart({ c, labels }: { c: Chart; labels: string[] }) {
   const n = Math.max(1, c.points.length)
