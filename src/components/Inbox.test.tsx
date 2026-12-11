@@ -19,6 +19,8 @@ const d: ConsoleData = {
     it_('GH-22', 'Wait for CI', 'in_review', 'ci', at(2), 31),
     it_('GH-23', 'Broken lint', 'failed', null, at(3)),
     it_('GH-24', 'Old merged work', 'merged', null, at(20), 12),
+    // Live triaged rows have no run and no wait kind (see GH101 in fixtures.ts).
+    { ...it_('GH-25', 'Merge Work into Home', 'triaged', null, at(0, 3)), run: null },
   ],
 }
 
@@ -32,33 +34,48 @@ describe('Inbox', () => {
   it('groups by day and counts chips that match the listed items', () => {
     const { container } = render(<Inbox d={d} now={NOW} fetcher={never} />)
     expect(groups(container)).toEqual(['Today', 'This week', 'Older'])
-    expect(rows(container)).toEqual(['GH-20', 'GH-21', 'GH-22', 'GH-23', 'GH-24'])
+    expect(rows(container)).toEqual(['GH-20', 'GH-21', 'GH-25', 'GH-22', 'GH-23', 'GH-24'])
+    // Triaged GH-25 waits on your accept; GH-22 waiting on CI is Active.
     expect(['Waiting on you', 'Active', 'Blocked', 'Failed', 'Complete'].map(l => chip(l).textContent)).toEqual(
-      ['Waiting on you1', 'Active1', 'Blocked1', 'Failed1', 'Complete1'])
+      ['Waiting on you2', 'Active2', 'Blocked0', 'Failed1', 'Complete1'])
+    expect(container.querySelector('[data-row="GH-25"] [data-sentence]')?.textContent).toBe('A brief is waiting for your accept')
   })
 
   it('a chip filters the list to its status; clicking it again clears the filter', () => {
     const { container } = render(<Inbox d={d} now={NOW} fetcher={never} />)
-    fireEvent.click(chip('Blocked'))
-    expect(chip('Blocked').getAttribute('aria-pressed')).toBe('true')
-    expect(rows(container)).toEqual(['GH-22'])
-    expect(groups(container)).toEqual(['This week'])
-    fireEvent.click(chip('Blocked'))
-    expect(rows(container)).toHaveLength(5)
+    fireEvent.click(chip('Waiting on you'))
+    expect(chip('Waiting on you').getAttribute('aria-pressed')).toBe('true')
+    expect(rows(container)).toEqual(['GH-20', 'GH-25'])
+    expect(groups(container)).toEqual(['Today'])
+    fireEvent.click(chip('Waiting on you'))
+    expect(rows(container)).toHaveLength(6)
   })
 
   it('search narrows the rows, their groups and the chip counts', () => {
     const { container } = render(<Inbox d={d} now={NOW} fetcher={never} />)
     const box = screen.getByRole('searchbox', { name: 'Search items' })
     fireEvent.change(box, { target: { value: 'b' } })
-    expect(rows(container)).toEqual(['GH-21', 'GH-23'])
+    expect(rows(container)).toEqual(['GH-21', 'GH-25', 'GH-23'])
     expect(groups(container)).toEqual(['Today', 'This week'])
+    expect(chip('Waiting on you').textContent).toBe('Waiting on you1')
     expect(chip('Active').textContent).toBe('Active1')
     expect(chip('Failed').textContent).toBe('Failed1')
     expect(chip('Complete').textContent).toBe('Complete0')
     fireEvent.change(box, { target: { value: 'nothing like this' } })
     expect(rows(container)).toEqual([])
     expect(container.querySelector('[data-no-match]')?.textContent).toBe('No items match')
+  })
+
+  it('Escape does not close the panel while typing in the search box', async () => {
+    const { container } = render(<Inbox d={d} now={NOW} fetcher={never} />)
+    await act(async () => { fireEvent.click(container.querySelector('[data-row="GH-22"]')!) })
+    const box = screen.getByRole('searchbox', { name: 'Search items' })
+    box.focus()
+    await act(async () => { fireEvent.keyDown(box, { key: 'Escape' }) })
+    expect(container.querySelector('[data-panel="GH-22"]')).toBeTruthy()
+    box.blur()
+    await act(async () => { fireEvent.keyDown(document.body, { key: 'Escape' }) })
+    expect(container.querySelector('[data-panel]')).toBeNull()
   })
 
   it('clicking a row opens the detail panel beside the list; Escape closes it', async () => {
@@ -71,6 +88,8 @@ describe('Inbox', () => {
     expect(split.className).toContain('inbox-split')
     expect([...split.children].map(c => c.hasAttribute('data-list') ? 'list' : c.hasAttribute('data-panel') ? 'panel' : '?')).toEqual(['list', 'panel'])
     expect(panel.textContent).toContain('Waiting for CI on PR #31')
+    // Opening moves focus into the panel, so Escape works right after the click.
+    expect(panel.contains(document.activeElement)).toBe(true)
     await act(async () => { fireEvent.keyDown(window, { key: 'Escape' }) })
     expect(container.querySelector('[data-panel]')).toBeNull()
   })

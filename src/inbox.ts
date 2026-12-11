@@ -8,25 +8,36 @@ export const CHIPS: readonly (readonly [Chip, string])[] = [
   ['waiting', 'Waiting on you'], ['active', 'Active'], ['blocked', 'Blocked'], ['failed', 'Failed'], ['complete', 'Complete'],
 ]
 
-type Row = Pick<Item, 'state' | 'wait' | 'pr'>
+type Row = Pick<Item, 'state' | 'wait' | 'pr'> & { run?: Item['run'] }
 
 const TERMINAL = new Set(['merged', 'cancelled', 'failed'])
 const WAITING_ON_YOU = new Set(['answer', 'accept', 'review', 'level'])
 
-/** Exactly one chip per item, first match wins: failed, complete, waiting on you, blocked, active. */
+/**
+ * What the item waits on. The run's wait kind when there is one; else a triaged item with no run,
+ * or whose brief is still a draft, waits on the owner's accept.
+ */
+export function waitOf(item: Row, brief?: Pick<ItemBrief, 'status'> | null): string | null {
+  if (item.wait) return item.wait
+  if (item.state === 'triaged' && (!item.run || brief?.status === 'draft')) return 'accept'
+  return null
+}
+
+/** Exactly one chip per item, first match wins: failed, complete, waiting on you, blocked (paused), active. */
 export function chipOf(item: Row, paused: boolean): Chip {
   if (item.state === 'failed') return 'failed'
   if (item.state === 'merged' || item.state === 'cancelled') return 'complete'
-  if (item.wait && WAITING_ON_YOU.has(item.wait)) return 'waiting'
-  if (paused || item.wait === 'ci') return 'blocked'
+  const wait = waitOf(item)
+  if (wait && WAITING_ON_YOU.has(wait)) return 'waiting'
+  if (paused) return 'blocked'
   return 'active'
 }
 
 /** One plain line about where the item stands. */
-export function stateSentence(item: Row, paused: boolean): string {
+export function stateSentence(item: Row, paused: boolean, brief?: Pick<ItemBrief, 'status'> | null): string {
   const pr = item.pr ? `PR #${item.pr}` : null
   if (!TERMINAL.has(item.state)) {
-    switch (item.wait) {
+    switch (waitOf(item, brief)) {
       case 'answer': return 'A question needs your answer'
       case 'accept': return 'A brief is waiting for your accept'
       case 'review': return pr ? `In review: ${pr}` : 'Waiting for your review'
@@ -65,7 +76,7 @@ export function dayGroup(updatedAt: string | null | undefined, now: number): Day
 }
 
 /** Case-insensitive substring match on key, title, app and state sentence; an empty query matches all. */
-export function matches(item: Pick<Item, 'key' | 'title' | 'app' | 'state' | 'wait' | 'pr'>, query: string, paused = false): boolean {
+export function matches(item: Pick<Item, 'key' | 'title' | 'app' | 'state' | 'wait' | 'pr'> & { run?: Item['run'] }, query: string, paused = false): boolean {
   const q = query.trim().toLowerCase()
   if (!q) return true
   return [item.key, item.title, item.app ?? '', stateSentence(item, paused)].some(f => f.toLowerCase().includes(q))
@@ -81,14 +92,14 @@ export function chipCounts(items: Row[], paused: boolean): Record<Chip, number> 
 /* ---------- step timeline ---------- */
 
 export type PhaseName = 'Triage' | 'Plan' | 'Build' | 'Review'
-export type PhaseMark = 'done' | 'running' | 'failed' | 'skipped' | 'pending'
+export type PhaseMark = 'done' | 'running' | 'failed' | 'notrun'
 export interface Phase { name: PhaseName; mark: PhaseMark; duration: string }
 
-/** The factory's step kinds grouped into the four phases the console shows. */
+/** The factory's step kinds (STEP_KINDS) grouped into the four phases the console shows. */
 export const PHASES: readonly (readonly [PhaseName, readonly string[]])[] = [
-  ['Triage', ['triage']], ['Plan', ['spec']], ['Build', ['build']], ['Review', ['verify', 'review']],
+  ['Triage', ['triage']], ['Plan', ['spec']], ['Build', ['build', 'fix']], ['Review', ['verify']],
 ]
-const phaseOf = (kind: string | null | undefined): number => PHASES.findIndex(([, kinds]) => !!kind && kinds.includes(kind))
+const phaseOf = (kind: unknown): number => PHASES.findIndex(([, kinds]) => typeof kind === 'string' && kinds.includes(kind))
 
 /** "40 s", "11 min", "1.5 h", like `duration` in live.ts. */
 export function formatMs(msValue: number): string {
@@ -98,79 +109,95 @@ export function formatMs(msValue: number): string {
   return `${(s / 3600).toFixed(1)} h`
 }
 
-interface StepRow { name: 'step.started' | 'step.ended'; phase: number; wallMs: number }
+type StepRow = { phase: number; at: number } & ({ name: 'step.started' } | { name: 'step.ended'; wallMs: number; state: string | null })
 
-/** Reads the step rows of the event log; anything with another shape is ignored. */
-function stepRows(events: ItemEvent[] | null | undefined): StepRow[] {
+/** The step rows of the event log (kind, wallMs and state under `data`); anything else is ignored. */
+function stepRows(events: ItemEvent[]): StepRow[] {
   const rows: StepRow[] = []
-  for (const e of Array.isArray(events) ? events : []) {
-    if (!e || typeof e !== 'object') continue
-    const name = [e.event, e.type, e.name].find(n => n === 'step.started' || n === 'step.ended')
-    if (!name) continue
-    const phase = phaseOf(typeof e.kind === 'string' ? e.kind : null)
+  for (const e of events) {
+    if (!e || typeof e !== 'object' || !e.data || typeof e.data !== 'object') continue
+    if (e.event !== 'step.started' && e.event !== 'step.ended') continue
+    const phase = phaseOf(e.data.kind)
     if (phase < 0) continue
-    const wallMs = typeof e.wallMs === 'number' && Number.isFinite(e.wallMs) && e.wallMs > 0 ? e.wallMs : 0
-    rows.push({ name, phase, wallMs })
+    const at = typeof e.at === 'string' ? Date.parse(e.at) : Number.NaN
+    if (e.event === 'step.started') { rows.push({ name: 'step.started', phase, at }); continue }
+    const w = e.data.wallMs
+    const wallMs = typeof w === 'number' && Number.isFinite(w) && w > 0 ? w : 0
+    rows.push({ name: 'step.ended', phase, at, wallMs, state: typeof e.data.state === 'string' ? e.data.state : null })
   }
   return rows
 }
 
+const FAILED_STEP = new Set(['failed', 'killed'])
+
 /**
- * Builds Triage, Plan, Build and Review from the step events and the current step.
- * Null when there are no usable step events and no current step: the timeline is unavailable.
+ * Triage, Plan, Build and Review from the item's step events. Repeated steps (a second build,
+ * a fix, a re-verify) add up; a phase is failed when its latest step ended failed or killed,
+ * running while the current step of that phase runs, and "not run" when no step of it ran.
+ * Null when the log is missing or empty: the timeline is unavailable.
  */
 export function toTimeline(
-  events: ItemEvent[] | null | undefined, step: ItemStep | null | undefined, run: ItemRun | null | undefined, now: number,
+  events: ItemEvent[] | null | undefined, step: ItemStep | null | undefined, _run: ItemRun | null | undefined, now: number,
 ): Phase[] | null {
+  if (!Array.isArray(events) || events.length === 0) return null
   const rows = stepRows(events)
-  const current = step && typeof step === 'object' ? phaseOf(step.kind) : -1
-  if (!rows.length && current < 0) return null
-  const running = current >= 0 && step?.state === 'running'
   const total = PHASES.map(() => 0)
-  const ended = PHASES.map(() => false)
   const ran = PHASES.map(() => false)
+  const lastEnd = PHASES.map((): string | null => null)
+  const openSince = PHASES.map((): number | null => null)
   for (const r of rows) {
     ran[r.phase] = true
-    if (r.name === 'step.ended') { ended[r.phase] = true; total[r.phase] += r.wallMs }
+    if (r.name === 'step.started') { openSince[r.phase] = r.at; continue }
+    total[r.phase] += r.wallMs
+    lastEnd[r.phase] = r.state
+    openSince[r.phase] = null
   }
+  const current = step && typeof step === 'object' && step.state === 'running' ? phaseOf(step.kind) : -1
   if (current >= 0) {
     ran[current] = true
-    const start = step?.startedAt ? Date.parse(step.startedAt) : Number.NaN
-    const end = step?.endedAt ? Date.parse(step.endedAt) : Number.NaN
-    if (running && !Number.isNaN(start)) total[current] += Math.max(0, now - start)
-    // A finished current step whose end row is not in the log still counts once.
-    if (!running && !ended[current] && !Number.isNaN(start) && !Number.isNaN(end)) { ended[current] = true; total[current] += Math.max(0, end - start) }
+    const start = step?.startedAt ? Date.parse(step.startedAt) : openSince[current] ?? Number.NaN
+    if (!Number.isNaN(start)) total[current] += Math.max(0, now - start)
   }
-  const last = current >= 0 ? current : rows[rows.length - 1].phase
-  const failed = run?.state === 'failed' ? last : -1
-  const latest = Math.max(...ran.map((r, i) => (r ? i : -1)))
   return PHASES.map(([name], i): Phase => {
-    const mark: PhaseMark = i === failed ? 'failed'
-      : running && i === current ? 'running'
-        : ended[i] ? 'done'
-          : !ran[i] && i < latest ? 'skipped'
-            : 'pending'
-    return { name, mark, duration: total[i] > 0 || mark === 'done' || mark === 'running' ? formatMs(total[i]) : '' }
+    const mark: PhaseMark = i === current ? 'running'
+      : !ran[i] ? 'notrun'
+        : lastEnd[i] !== null && FAILED_STEP.has(lastEnd[i]!) ? 'failed'
+          : 'done'
+    return { name, mark, duration: mark === 'notrun' ? '' : formatMs(total[i]) }
   })
 }
 
-/* ---------- open questions ---------- */
+/* ---------- questions ---------- */
 
-export interface Answer { text: string; recommended: boolean }
-export interface Question { n: number; text: string; answers: Answer[] }
+/** A question parked on the run, with the step's recommended answer (may be empty). */
+export interface RunQuestionView { n: number; text: string; recommended: string }
 
-/** Questions parked on the run, else the brief's questions with their default as the recommended answer. */
-export function openQuestions(run: ItemRun | null | undefined, brief: ItemBrief | null | undefined): Question[] {
-  const fromRun = Array.isArray(run?.questions) ? run.questions : null
-  const src = fromRun ?? (Array.isArray(brief?.questions) ? brief.questions.map(q => ({ n: q?.n, text: q?.text, recommended: q?.default })) : [])
-  const out: Question[] = []
-  src.forEach((q, i) => {
-    if (!q || typeof q !== 'object' || typeof q.text !== 'string' || !q.text.trim()) return
-    const n = typeof q.n === 'number' && Number.isInteger(q.n) && q.n > 0 ? q.n : i + 1
-    const rec = typeof q.recommended === 'string' && q.recommended.trim() ? q.recommended : null
-    out.push({ n, text: q.text, answers: rec ? [{ text: rec, recommended: true }] : [] })
-  })
+/** The run's open questions, only while it waits on `answer`. */
+export function runQuestions(run: ItemRun | null | undefined): RunQuestionView[] {
+  if (!run || run.waitKind !== 'answer' || !Array.isArray(run.questions)) return []
+  const out: RunQuestionView[] = []
+  for (const q of run.questions) {
+    if (!q || typeof q !== 'object' || typeof q.text !== 'string' || !q.text.trim()) continue
+    if (typeof q.n !== 'number' || !Number.isInteger(q.n) || q.n < 1) continue
+    out.push({ n: q.n, text: q.text, recommended: typeof q.recommended === 'string' ? q.recommended : '' })
+  }
   return out
+}
+
+/** A question in the brief: its text and the suggested answer from its trailing `[…]`, if any. */
+export interface BriefQuestionView { text: string; suggested: string | null }
+
+/** Splits "Question? [Suggested answer]" into its text and suggestion; no trailing bracket: no suggestion. */
+export function parseBriefQuestion(raw: string): BriefQuestionView {
+  const m = /^([\s\S]*?)\s*\[([^[\]]*)\]\s*$/.exec(raw)
+  if (m && m[1].trim() && m[2].trim()) return { text: m[1].trim(), suggested: m[2].trim() }
+  return { text: raw.trim(), suggested: null }
+}
+
+/** The brief's questions, parsed; non-strings and blanks are dropped. */
+export function briefQuestions(brief: ItemBrief | null | undefined): BriefQuestionView[] {
+  if (!brief || !Array.isArray(brief.questions)) return []
+  return brief.questions.filter((q): q is string => typeof q === 'string' && !!q.trim()).map(parseBriefQuestion)
 }
 
 /* ---------- design diagram ---------- */

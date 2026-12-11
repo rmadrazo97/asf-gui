@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Cmd, Copy } from './components/CopyCommand.tsx'
 import { Inbox } from './components/Inbox.tsx'
+import { waitOf } from './inbox.ts'
 import type { ConsoleData, Item, Need, StepMark, Tone, Unavailable as Why, WaitKind } from './data.ts'
 import { ageText, fetchApiPort, DIGEST_REFRESH_MS, emptyLiveState, REFRESH_MS, requestCommand, startLive, toLiveView, type LiveState, type LiveView } from './live.ts'
 
@@ -88,7 +89,7 @@ export function Work({ d, open }: { d: ConsoleData; open: (k: string) => void })
             <button className="tile" type="button" key={i.key} onClick={() => open(i.key)}>
               <span className="k"><span className="tag">{i.key}</span><Pill state={i.state} /></span>
               <span className="t">{i.title}</span>
-              <span className="m">{i.route && <span className="tag">{i.route}</span>}{i.pr && <span className="tag">PR #{i.pr}</span>}{i.wait && <span className="tag">{waitText(i.wait)}</span>}</span>
+              <span className="m">{i.route && <span className="tag">{i.route}</span>}{i.pr && <span className="tag">PR #{i.pr}</span>}{waitOf(i) && <span className="tag">{waitText(waitOf(i)!)}</span>}</span>
             </button>
           ))}
         </div>
@@ -100,7 +101,7 @@ export function Work({ d, open }: { d: ConsoleData; open: (k: string) => void })
         <tbody>{d.items.map(i => (
           <tr className="click" key={i.key} tabIndex={0} onClick={() => open(i.key)} onKeyDown={e => e.key === 'Enter' && open(i.key)}>
             <td><span className="tag">{i.key}</span></td>
-            <td><div className="t">{i.title}</div>{i.wait && <div className="sub">{waitText(i.wait)}</div>}{i.reason && <div className="sub">reason {i.reason}</div>}</td>
+            <td><div className="t">{i.title}</div>{waitOf(i) && <div className="sub">{waitText(waitOf(i)!)}</div>}{i.reason && <div className="sub">reason {i.reason}</div>}</td>
             <td><Pill state={i.state} /></td><td className="mono">{i.route ?? NA}</td><td className="mono">{i.tier ?? '—'}</td>
             <td className="num">{i.pr ? (i.prUrl ? <a href={i.prUrl} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}>#{i.pr}</a> : `#${i.pr}`) : '—'}</td><td className="sub">{i.updated}</td>
           </tr>
@@ -206,14 +207,15 @@ export function Drawer({ item, app, close }: { item: Item; app: string; close: (
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [close])
-  const next = item.wait === 'accept' ? `factory accept ${item.key}` : item.wait === 'answer' ? `factory answer ${item.key}` : `factory status ${item.key}`
+  const wait = waitOf(item)
+  const next = wait === 'accept' ? `factory accept ${item.key}` : wait === 'answer' ? `factory answer ${item.key}` : `factory status ${item.key}`
   return <>
     <div className="drawer-bg" onClick={close} />
     <aside className="drawer" role="dialog" aria-modal="true" aria-label={item.key}>
       <div className="drawer-h">
         <div className="top"><span className="tag">{item.key} · {app}</span><button className="close" type="button" onClick={close} aria-label="Close" autoFocus>✕</button></div>
         <h2>{item.title}</h2>
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}><Pill state={item.state} />{item.wait && <Pill cls="p-warn" label={waitText(item.wait)} />}</div>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}><Pill state={item.state} />{wait && <Pill cls="p-warn" label={waitText(wait)} />}</div>
       </div>
       <div className="drawer-b">
         <dl className="kv">

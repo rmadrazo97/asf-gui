@@ -42,7 +42,7 @@ export const ITEMS: Item[] = [
     steps: [s('triage', 'ok', '38 s', 'route spec · 3 criteria'), s('spec', 'ok', '4 min', 'specs/GH-14/SPEC.md committed'), s('accept', 'ok', '', 'accepted by you in the terminal'), s('build', 'run', '11 min so far', 'core:build on tier/coding-mid'), s('verify', 'todo'), s('review brief', 'todo')] },
   { ...at(18), key: 'GH-13', title: 'Add noindex header and a visible "not launched" banner', state: 'in_review', run: 'waiting', route: 'direct', agent: 'core:verify', pr: 31, tier: 'approve-merge', wait: 'review', updated: '18 min ago',
     steps: [s('triage', 'ok', '21 s', 'route direct'), s('build', 'ok', '6 min', '2 files, +41 −3'), s('verify', 'ok', '2 min', 'factory/verify green'), s('review brief', 'ok', '', 'tier approve-merge: one click')] },
-  { ...at(41), key: 'GH-12', title: 'Work board groups items by state', state: 'triaged', run: 'waiting', route: 'brief', agent: 'core:triage', pr: null, tier: null, wait: 'accept', updated: '41 min ago',
+  { ...at(41), key: 'GH-12', title: 'Work board groups items by state', state: 'triaged', run: null, route: 'brief', agent: 'core:triage', pr: null, tier: null, wait: null, updated: '41 min ago',
     steps: [s('triage', 'ok', '44 s', 'route brief · brief drafted'), s('accept', 'run', '', 'waiting for you'), s('build', 'todo')] },
   { ...at(60), key: 'GH-11', title: 'Health page renders factory status lines', state: 'in_review', run: 'waiting', route: 'brief', agent: 'core:verify', pr: 30, tier: 'full-review', tierReason: 'too-many-lines', wait: 'ci', updated: '1 h ago',
     steps: [s('triage', 'ok', '29 s', 'route brief'), s('build', 'ok', '14 min', '9 files, +412 −20'), s('verify', 'run', '', 'waiting for CI')] },

@@ -1,32 +1,31 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { QuestionCard } from './QuestionCard.tsx'
+import { cleanup, render } from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
+import { BriefQuestionCard, QuestionCard } from './QuestionCard.tsx'
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+afterEach(cleanup)
 
 describe('QuestionCard', () => {
-  it('numbers the answers, marks the recommended one and shows each exact command', () => {
-    const { container } = render(<QuestionCard itemKey="GH-92" n={2} text="Which port?" answers={[
-      { text: "Use 7461, it's the default", recommended: true }, { text: 'Pick a free one', recommended: false },
-    ]} />)
+  it('shows the recommended answer, its `N --recommended` part and the own-answer pattern, never the text in a command', () => {
+    const { container } = render(<QuestionCard itemKey="GH-92" n={2} text="Which port?" recommended="Use 7461, it's the default" />)
     expect(container.textContent).toContain('Q2.')
-    const answers = [...container.querySelectorAll('[data-answer]')]
-    expect(answers.map(a => a.getAttribute('data-answer'))).toEqual(['1', '2'])
-    expect(answers[0].textContent).toContain('1.')
-    expect(answers[1].textContent).toContain('2.')
-    expect(container.querySelectorAll('[data-recommended]')).toHaveLength(1)
-    expect(answers[0].querySelector('[data-recommended]')?.textContent).toBe('Recommended')
-    const codes = [...container.querySelectorAll('code')].map(c => c.textContent)
-    expect(codes).toEqual(["factory answer GH-92 2 'Use 7461, it'\\''s the default'", "factory answer GH-92 2 'Pick a free one'"])
+    expect(container.querySelector('[data-recommended]')?.textContent).toBe('Recommended')
+    expect(container.querySelector('[data-recommended-answer]')?.textContent).toContain("Use 7461, it's the default")
+    expect([...container.querySelectorAll('code')].map(c => c.textContent)).toEqual(['2 --recommended', 'factory answer GH-92 2 "<your answer>"'])
+    expect(container.querySelector('[data-custom]')?.textContent).toContain('All questions go in one command')
   })
 
-  it('Copy copies the exact command', async () => {
-    const writeText = vi.fn(() => Promise.resolve())
-    vi.stubGlobal('navigator', { clipboard: { writeText } })
-    render(<QuestionCard itemKey="GH-92" n={1} text="Ship it?" answers={[{ text: 'yes', recommended: true }]} />)
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Copy/ })) })
-    expect(writeText).toHaveBeenCalledWith("factory answer GH-92 1 'yes'")
-    expect(screen.getByRole('button', { name: /^Copy/ }).textContent).toBe('Copied')
+  it('says when there is no recommended answer', () => {
+    const { container } = render(<QuestionCard itemKey="GH-92" n={1} text="Ship it?" recommended="" />)
+    expect(container.textContent).toContain('No recommended answer.')
+  })
+})
+
+describe('BriefQuestionCard', () => {
+  it('shows the question and its suggested answer', () => {
+    const { container } = render(<BriefQuestionCard n={1} text="Wait for GH-92?" suggested="Yes" />)
+    expect(container.querySelector('[data-suggested]')?.textContent).toContain('Yes')
+    cleanup()
+    expect(render(<BriefQuestionCard n={1} text="Name?" suggested={null} />).container.textContent).toContain('No suggested answer.')
   })
 })

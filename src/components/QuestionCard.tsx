@@ -1,27 +1,36 @@
-import { answerCommand } from '../commands.ts'
-import type { Answer } from '../inbox.ts'
-import { Cmd } from './CopyCommand.tsx'
+import { customAnswerPattern, recommendedPart } from '../commands.ts'
 import { Badge } from './ui/badge.tsx'
 
-/** One open question with its numbered answers, the recommended one marked, each with its exact CLI command. */
-export function QuestionCard({ itemKey, n, text, answers }: { itemKey: string; n: number; text: string; answers: Answer[] }) {
+/**
+ * One question parked on the run: its text, the recommended answer and the `N --recommended` part
+ * of the combined command; and the pattern for an own answer (it goes in the same one command).
+ */
+export function QuestionCard({ itemKey, n, text, recommended }: { itemKey: string; n: number; text: string; recommended: string }) {
   return (
     <section className="grid gap-2 rounded-md border border-border p-3" data-question={n}>
       <h3 className="text-[13.5px] font-medium"><span className="num text-muted-foreground">Q{n}.</span> {text}</h3>
-      {answers.length ? (
-        <ol className="grid gap-2">
-          {answers.map((a, i) => (
-            <li key={i} className="grid gap-1.5" data-answer={i + 1}>
-              <div className="flex items-start gap-2 text-[13px]">
-                <span className="num font-semibold text-muted-foreground">{i + 1}.</span>
-                <span className="flex-1">{a.text}</span>
-                {a.recommended && <Badge variant="secondary" className="bg-ok-soft text-ok" data-recommended>Recommended</Badge>}
-              </div>
-              <Cmd text={answerCommand(itemKey, n, a.text)} />
-            </li>
-          ))}
-        </ol>
-      ) : <p className="text-[13px] text-muted-foreground">No suggested answer.</p>}
+      {recommended.trim() ? (
+        <div className="flex items-start gap-2 text-[13px]" data-recommended-answer>
+          <Badge variant="secondary" className="bg-ok-soft text-ok" data-recommended>Recommended</Badge>
+          <span className="flex-1">{recommended}</span>
+          <code className="mono text-xs text-muted-foreground" data-part>{recommendedPart(n)}</code>
+        </div>
+      ) : <p className="text-[13px] text-muted-foreground">No recommended answer.</p>}
+      <p className="text-xs text-muted-foreground" data-custom>
+        Your own answer: <code className="mono">{customAnswerPattern(itemKey, n)}</code>. All questions go in one command.
+      </p>
+    </section>
+  )
+}
+
+/** A question in the brief with its suggested answer; accepting the brief answers it. */
+export function BriefQuestionCard({ n, text, suggested }: { n: number; text: string; suggested: string | null }) {
+  return (
+    <section className="grid gap-2 rounded-md border border-border p-3" data-brief-question={n}>
+      <h3 className="text-[13.5px] font-medium"><span className="num text-muted-foreground">{n}.</span> {text}</h3>
+      {suggested
+        ? <p className="flex items-start gap-2 text-[13px]" data-suggested><Badge variant="secondary" className="bg-ok-soft text-ok">Suggested</Badge><span className="flex-1">{suggested}</span></p>
+        : <p className="text-[13px] text-muted-foreground">No suggested answer.</p>}
     </section>
   )
 }

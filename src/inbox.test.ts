@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { ItemEvent } from './api.ts'
 import { SAMPLE } from './data.ts'
-import { chipCounts, chipOf, dayGroup, matches, openQuestions, stateSentence, toTimeline, validDoc } from './inbox.ts'
+import { GH100, GH101, GH102, GH103, GH98 } from './fixtures.ts'
+import { briefQuestions, chipCounts, chipOf, dayGroup, matches, parseBriefQuestion, runQuestions, stateSentence, toTimeline, validDoc, waitOf } from './inbox.ts'
 
 const row = (state: string, wait: string | null = null, pr: number | null = null) => ({ state, wait, pr })
 const item = (key: string, title: string, app: string | null, state = 'running', wait: string | null = null, pr: number | null = null) =>
@@ -15,9 +15,14 @@ describe('chipOf', () => {
       expect(chipOf(row('merged'), paused)).toBe('complete')
       expect(chipOf(row('cancelled', 'review'), paused)).toBe('complete')
       for (const w of ['answer', 'accept', 'review', 'level']) expect(chipOf(row('running', w), paused)).toBe('waiting')
-      expect(chipOf(row('in_review', 'ci'), paused)).toBe('blocked')
+      // A triaged item with no run waits on the owner's accept.
+      expect(chipOf({ state: 'triaged', wait: null, pr: null, run: null }, paused)).toBe('waiting')
     }
-    for (const st of ['created', 'triaged', 'queued', 'running', 'in_review', 'something_new']) {
+    // A run waiting on CI is Active, not Blocked; only a paused factory blocks.
+    expect(chipOf(row('running', 'ci', 27), false)).toBe('active')
+    expect(chipOf(row('running', 'ci', 27), true)).toBe('blocked')
+    expect(chipOf({ state: 'triaged', wait: null, pr: null, run: 'queued' }, false)).toBe('active')
+    for (const st of ['created', 'queued', 'running', 'in_review', 'something_new']) {
       expect(chipOf(row(st), false)).toBe('active')
       expect(chipOf(row(st), true)).toBe('blocked')
     }
@@ -27,7 +32,10 @@ describe('chipOf', () => {
   it('counts add up to the list, one chip per item', () => {
     const counts = chipCounts(SAMPLE.items, false)
     expect(Object.values(counts).reduce((a, b) => a + b, 0)).toBe(SAMPLE.items.length)
-    expect(counts).toEqual({ waiting: 3, active: 2, blocked: 1, failed: 1, complete: 2 })
+    expect(counts).toEqual({ waiting: 3, active: 3, blocked: 0, failed: 1, complete: 2 })
+    // Sample GH-12 is triaged with no run, like a live one: it waits on you without a wait kind.
+    const gh12 = SAMPLE.items.find(i => i.key === 'GH-12')!
+    expect([gh12.run, gh12.wait, chipOf(gh12, false)]).toEqual([null, null, 'waiting'])
     const paused = chipCounts(SAMPLE.items, true)
     expect(paused).toEqual({ waiting: 3, active: 0, blocked: 3, failed: 1, complete: 2 })
   })
@@ -51,7 +59,8 @@ describe('stateSentence', () => {
     expect(stateSentence(row('in_review', null, 64), false)).toBe('In review: PR #64')
     expect(stateSentence(row('running'), false)).toBe('Running')
     expect(stateSentence(row('queued'), false)).toBe('Queued')
-    expect(stateSentence(row('triaged'), false)).toBe('Triaged')
+    expect(stateSentence({ state: 'triaged', wait: null, pr: null, run: null }, false)).toBe('A brief is waiting for your accept')
+    expect(stateSentence({ state: 'triaged', wait: null, pr: null, run: 'queued' }, false)).toBe('Triaged')
     expect(stateSentence(row('created'), false)).toBe('Created')
     expect(stateSentence(row('waiting_for_level_up'), false)).toBe('waiting for level up')
   })
@@ -90,54 +99,80 @@ describe('matches', () => {
   })
 })
 
-describe('toTimeline', () => {
-  const NOW = Date.parse('2026-12-04T14:00:00Z')
-  const ended = (kind: string, wallMs: number): ItemEvent => ({ event: 'step.ended', kind, wallMs })
-  const started = (kind: string): ItemEvent => ({ event: 'step.started', kind })
-
-  it('direct route: Plan never ran and is skipped', () => {
-    const t = toTimeline([started('triage'), ended('triage', 40_000), started('build'), ended('build', 660_000), started('verify'), ended('verify', 90_000)],
-      { kind: 'verify', state: 'done' }, { state: 'done' }, NOW)
-    expect(t).toEqual([
-      { name: 'Triage', mark: 'done', duration: '40 s' },
-      { name: 'Plan', mark: 'skipped', duration: '' },
-      { name: 'Build', mark: 'done', duration: '11 min' },
-      { name: 'Review', mark: 'done', duration: '2 min' },
-    ])
-  })
-
-  it('running Build adds the open span to its duration', () => {
-    const t = toTimeline([started('triage'), ended('triage', 30_000), started('spec'), ended('spec', 240_000), started('build')],
-      { kind: 'build', state: 'running', startedAt: new Date(NOW - 5 * 60_000).toISOString() }, { state: 'running' }, NOW)
-    expect(t?.map(p => [p.name, p.mark, p.duration])).toEqual([
-      ['Triage', 'done', '30 s'], ['Plan', 'done', '4 min'], ['Build', 'running', '5 min'], ['Review', 'pending', ''],
-    ])
-  })
-
-  it('failed Review is marked failed; verify and review both count as Review', () => {
-    const t = toTimeline([ended('triage', 20_000), ended('build', 420_000), ended('verify', 60_000), ended('review', 120_000)],
-      { kind: 'review', state: 'failed' }, { state: 'failed' }, NOW)
-    expect(t?.[3]).toEqual({ name: 'Review', mark: 'failed', duration: '3 min' })
-    expect(t?.[2].mark).toBe('done')
-    expect(t?.[1].mark).toBe('skipped')
-  })
-
-  it('no usable events and no current step: unavailable', () => {
-    expect(toTimeline([], null, null, NOW)).toBeNull()
-    expect(toTimeline(undefined, undefined, undefined, NOW)).toBeNull()
-    expect(toTimeline([{ event: 'run.created' }, { event: 'step.ended', kind: 'deploy', wallMs: 5 }, null as unknown as ItemEvent], { kind: 'other' }, null, NOW)).toBeNull()
+describe('waitOf', () => {
+  it('triaged with no run, or with a draft brief, waits on accept; a run wait kind wins', () => {
+    const live = (r: typeof GH101) => ({ state: r.item.state, wait: r.item.waitKind, pr: r.item.prNumber, run: r.item.runState })
+    expect(waitOf(live(GH101), GH101.brief)).toBe('accept')
+    expect(waitOf(live(GH103), GH103.brief)).toBe('accept')
+    expect(waitOf({ state: 'triaged', wait: null, pr: null, run: 'queued' }, { status: 'draft' })).toBe('accept')
+    expect(waitOf({ state: 'triaged', wait: null, pr: null, run: 'queued' }, { status: 'accepted' })).toBeNull()
+    expect(waitOf({ state: GH100.item.state, wait: GH100.item.waitKind, pr: 25, run: GH100.item.runState }, GH100.brief)).toBe('review')
+    expect(waitOf({ state: 'running', wait: 'accept', pr: null, run: 'waiting' })).toBe('accept')
+    expect(stateSentence({ state: GH102.item.state, wait: GH102.item.waitKind, pr: GH102.item.prNumber, run: GH102.item.runState }, false)).toBe('Waiting for CI on PR #27')
+    expect(chipOf({ state: GH102.item.state, wait: GH102.item.waitKind, pr: GH102.item.prNumber, run: GH102.item.runState }, false)).toBe('active')
   })
 })
 
-describe('openQuestions', () => {
-  it('takes run questions, else brief questions with their default as recommended', () => {
-    expect(openQuestions({ questions: [{ n: 2, text: 'Which port?', recommended: '7461' }] }, { questions: [{ text: 'ignored' }] }))
-      .toEqual([{ n: 2, text: 'Which port?', answers: [{ text: '7461', recommended: true }] }])
-    expect(openQuestions(null, { questions: [{ text: 'Dark theme?', default: 'yes' }, { text: 'Name?' }] })).toEqual([
-      { n: 1, text: 'Dark theme?', answers: [{ text: 'yes', recommended: true }] },
-      { n: 2, text: 'Name?', answers: [] },
+describe('toTimeline (live event shapes)', () => {
+  it('GH-100: triage, build and two verify rounds; Plan not run, verify durations summed', () => {
+    expect(toTimeline(GH100.events, GH100.step, GH100.run, Date.parse('2026-12-11T19:00:00Z'))).toEqual([
+      { name: 'Triage', mark: 'done', duration: '1 min' }, // 61292 ms
+      { name: 'Plan', mark: 'notrun', duration: '' },
+      { name: 'Build', mark: 'done', duration: '2 min' }, // 113873 ms
+      { name: 'Review', mark: 'done', duration: '2 min' }, // 107300 + 28700 ms
     ])
-    expect(openQuestions(null, null)).toEqual([])
+  })
+
+  it('GH-98: a second build is running; its open span adds to the first build', () => {
+    const now = Date.parse(GH98.step.startedAt) + 5 * 60_000
+    expect(toTimeline(GH98.events, GH98.step, GH98.run, now)?.map(p => [p.name, p.mark, p.duration])).toEqual([
+      ['Triage', 'done', '1 min'], ['Plan', 'notrun', ''], ['Build', 'running', '8 min'], ['Review', 'notrun', ''], // 191561 ms + 5 min
+    ])
+  })
+
+  it('GH-101: triaged only; the rest not run', () => {
+    expect(toTimeline(GH101.events, GH101.step, GH101.run, Date.now())?.map(p => p.mark)).toEqual(['done', 'notrun', 'notrun', 'notrun'])
+  })
+
+  it('a step that ended failed or killed marks its phase failed; fix counts as Build', () => {
+    const ev = GH100.events
+    const verifyEnd = ev.findIndex(e => e.event === 'step.ended' && e.data.kind === 'verify')
+    const failed = ev.map((e, i) => (i === verifyEnd ? { ...e, data: { ...e.data, state: 'failed' } } : e)).slice(0, verifyEnd + 1)
+    const t = toTimeline(failed, { kind: 'verify', seq: 3, state: 'failed', startedAt: '2026-12-11T18:21:00.136Z', endedAt: '2026-12-11T18:22:47.433Z' }, null, Date.now())
+    expect(t?.[3]).toEqual({ name: 'Review', mark: 'failed', duration: '2 min' })
+    const buildEnd = ev.find(e => e.event === 'step.ended' && e.data.kind === 'build')!
+    const fix = { ...buildEnd, id: 9999, data: { ...buildEnd.data, kind: 'fix', state: 'killed', wallMs: 60_000 } }
+    expect(toTimeline([...ev.slice(0, 14), fix], null, null, Date.now())?.[2]).toEqual({ name: 'Build', mark: 'failed', duration: '3 min' })
+  })
+
+  it('no events at all: unavailable', () => {
+    expect(toTimeline([], GH101.step, null, Date.now())).toBeNull()
+    expect(toTimeline(undefined, GH101.step, null, Date.now())).toBeNull()
+    expect(toTimeline(null, null, null, Date.now())).toBeNull()
+  })
+})
+
+describe('questions', () => {
+  it('parses brief questions: text and the suggested answer in a trailing [...]', () => {
+    expect(briefQuestions(GH101.brief)).toEqual([{
+      text: "Should this wait until GH-92 is merged, or can it be built on GH-92's branch?",
+      suggested: 'Wait for GH-92 to merge, then build on main',
+    }])
+    expect(briefQuestions(GH103.brief)).toEqual([])
+    expect(parseBriefQuestion('Dark theme?')).toEqual({ text: 'Dark theme?', suggested: null })
+    expect(parseBriefQuestion('Use [x] or [y]? [y]')).toEqual({ text: 'Use [x] or [y]?', suggested: 'y' })
+  })
+
+  it('takes run questions only while the run waits on answer', () => {
+    // No live run is parked on answer; the questions follow QuestionViewSchema (n, text, recommended).
+    const parked = { ...GH98.run, state: 'waiting', waitKind: 'answer', questions: [
+      { n: 1, text: 'Which port should the console use?', recommended: '7461' },
+      { n: 2, text: 'Keep the old Overview route?', recommended: 'Yes, as an alias of #home' },
+    ] }
+    expect(runQuestions(parked)).toEqual(parked.questions)
+    expect(runQuestions({ ...parked, waitKind: 'review' })).toEqual([])
+    expect(runQuestions(GH98.run)).toEqual([])
+    expect(runQuestions(null)).toEqual([])
   })
 })
 

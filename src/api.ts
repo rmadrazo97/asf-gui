@@ -150,18 +150,11 @@ export interface ConfigResponse {
 
 /* ---------- /v1/status with {"key": "<KEY>"}: one item ---------- */
 
-/** A question parked on a run while it waits for an answer; `recommended` is the suggested answer. */
+/** A question parked on a run while it waits on `answer` (QuestionViewSchema): masked text and the step's recommended answer. */
 export interface RunQuestion {
-  n?: number | null
-  text?: string | null
-  recommended?: string | null
-}
-
-/** A question in the brief; its `default` is the recommended answer. */
-export interface BriefQuestion {
-  n?: number | null
-  text?: string | null
-  default?: string | null
+  n: number
+  text: string
+  recommended: string
 }
 
 export interface ItemRun {
@@ -174,9 +167,10 @@ export interface ItemRun {
   createdAt?: string | null
   /** Present while the wait kind is `answer`. */
   questions?: RunQuestion[] | null
+  [field: string]: unknown
 }
 
-/** The item's current step only. */
+/** The item's current step only. `state` is running, ok, failed or killed. */
 export interface ItemStep {
   kind?: string | null
   seq?: number | null
@@ -185,31 +179,41 @@ export interface ItemStep {
   endedAt?: string | null
 }
 
+/** BriefViewSchema: `questions` are plain strings, the suggested answer in a trailing `[…]`. */
 export interface ItemBrief {
+  route?: string | null
   title?: string | null
   intent?: string | null
   acceptance?: string[] | null
-  questions?: BriefQuestion[] | null
+  questions?: string[] | null
+  status?: 'draft' | 'accepted' | 'superseded' | (string & {}) | null
+  [field: string]: unknown
 }
 
-/** One row of the item's event log. Step rows are `step.started` / `step.ended` with the step `kind` and `wallMs`. */
+/**
+ * One log row (RunLogEntryWireSchema). Step rows are `step.started` / `step.ended`; their `kind`,
+ * `wallMs` and end `state` live under `data`.
+ */
 export interface ItemEvent {
-  event?: string | null
-  type?: string | null
-  name?: string | null
-  kind?: string | null
-  wallMs?: number | null
+  id?: number
   at?: string | null
-  [field: string]: unknown
+  event?: string | null
+  decision?: string | null
+  reason?: string | null
+  actor?: string | null
+  runId?: string | null
+  stepId?: string | null
+  data?: Record<string, unknown> | null
 }
 
 export interface ItemStatusResponse {
   kind: 'item'
-  item?: Partial<StatusItem> | null
+  item?: (Partial<StatusItem> & { [field: string]: unknown }) | null
   brief?: ItemBrief | null
   run?: ItemRun | null
   step?: ItemStep | null
   events?: ItemEvent[] | null
+  lastLogId?: number
 }
 
 /* ---------- GET /v1/items/<KEY>/explain.json ---------- */
