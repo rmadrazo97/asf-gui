@@ -8,12 +8,10 @@ import { Machines, type MachinesReads } from './components/Machines.tsx'
 import { Card, Status, StatusRow } from './components/Panel.tsx'
 import { waitOf } from './inbox.ts'
 import type { ConsoleData, Item, Need, StepMark, Unavailable as Why, WaitKind } from './data.ts'
-import type { LearnSuggestionsResponse, SlotsResponse, VmToolchainsResponse } from './api.ts'
 import {
-  ageText, createDigestCache, fetchApiPort, fetchExplain, DIGEST_REFRESH_MS, emptyLiveState, readScreen, REFRESH_MS, requestCommand, startLive, toLiveView,
-  type ExplainState, type Link, type LiveState, type LiveView,
+  ageText, createDigestCache, fetchApiPort, DIGEST_REFRESH_MS, emptyLiveState, REFRESH_MS, requestCommand, startLive, toLiveView,
+  type LiveState, type LiveView,
 } from './live.ts'
-import { explainCandidates, type Read } from './machines.ts'
 import { Metrics } from './MetricsView.tsx'
 import { RAIL, resolveView, type View, type ViewAlias } from './nav.ts'
 export type { View } from './nav.ts'
@@ -280,52 +278,7 @@ function useRangeDigests(active: boolean): [RangeView, (days: RangeDays) => void
   return [{ days, weeks, results: Object.fromEntries(weeks.map(w => [w, cache.get(w)])) }, setDays]
 }
 
-const LOADING = { state: 'loading' } as const
-
-/**
- * Reads of the Machines and Context screens, only while that screen is shown and the factory is live:
- * POST /v1/slots and /v1/vm/toolchains (Machines), POST /v1/learn/suggestions (Context) every REFRESH_MS,
- * and GET explain.json once per checked item (Context). Nothing else; all of them are read-only.
- */
-function useScreenReads(view: View, link: Link, items: Item[]): { machines: MachinesReads; context: ContextReads } {
-  const [slots, setSlots] = useState<Read<SlotsResponse>>(LOADING)
-  const [toolchains, setToolchains] = useState<Read<VmToolchainsResponse>>(LOADING)
-  const [suggestions, setSuggestions] = useState<Read<LearnSuggestionsResponse>>(LOADING)
-  const [explains, setExplains] = useState<Record<string, ExplainState>>({})
-  const on = link === 'live' ? view : null
-  useEffect(() => {
-    if (on !== 'machines' && on !== 'context') return
-    const ctl = new AbortController()
-    const run = () => {
-      if (on === 'machines') {
-        void readScreen<SlotsResponse>('slots', fetch, ctl.signal).then(r => { if (!ctl.signal.aborted) setSlots(r) })
-        void readScreen<VmToolchainsResponse>('vm/toolchains', fetch, ctl.signal).then(r => { if (!ctl.signal.aborted) setToolchains(r) })
-      } else {
-        void readScreen<LearnSuggestionsResponse>('learn/suggestions', fetch, ctl.signal).then(r => { if (!ctl.signal.aborted) setSuggestions(r) })
-      }
-    }
-    run()
-    const id = setInterval(run, REFRESH_MS)
-    return () => { clearInterval(id); ctl.abort() }
-  }, [on])
-  const keys = on === 'context' ? explainCandidates(items).map(i => i.key).join(' ') : ''
-  // Keys read (or being read); a key whose read failed or was aborted is read again on the next visit.
-  const asked = useRef(new Set<string>())
-  useEffect(() => {
-    if (!keys) return
-    const ctl = new AbortController()
-    for (const key of keys.split(' ')) {
-      if (asked.current.has(key)) continue
-      asked.current.add(key)
-      void fetchExplain(key, fetch, ctl.signal).then(r => {
-        if (ctl.signal.aborted || r.state === 'unavailable') asked.current.delete(key)
-        if (!ctl.signal.aborted) setExplains(x => ({ ...x, [key]: r }))
-      })
-    }
-    return () => ctl.abort()
-  }, [keys])
-  return { machines: { slots, toolchains }, context: { suggestions, explains } }
-}
+import { LOADING, useScreenReads } from './useScreenReads.ts'
 
 export default function App() {
   const view = useHashView()
