@@ -1,5 +1,6 @@
 // Sample data, shaped like the factory's /v1 API (status, needs-you, digest, config).
 // The console shows it whenever it can't read the live service; every screen then says "Sample data".
+import type { AgentCard, RunView } from './runs.ts';
 
 export type ItemState = 'created' | 'triaged' | 'queued' | 'running' | 'in_review' | 'merged' | 'failed' | 'cancelled';
 export type RunState = 'queued' | 'running' | 'waiting' | 'done' | 'failed' | 'cancelled';
@@ -200,15 +201,50 @@ export interface ConsoleData {
   unavailable?: Unavailable;
   /** Tiles and Observability card of the Metrics view. */
   metrics?: MetricsData;
+  /** Rows of the Runs screen (live, then waiting, then finished); null: unavailable. */
+  runList?: RunView[] | null;
+  /** Cards of the Agents screen, one per lane agent; null: unavailable. */
+  agentCards?: AgentCard[] | null;
 }
 
 export type Unavailable = Partial<Record<'needs-you' | 'digest' | 'config', 'loading' | 'failed'>>;
+
+const SAMPLE_RUN: Record<string, Pick<RunView, 'app' | 'step' | 'elapsed' | 'cost'>> = {
+  'GH-14': { app: APP, step: 'build', elapsed: '11 min', cost: null },
+  'GH-13': { app: APP, step: null, elapsed: null, cost: '$0.41' },
+  'GH-12': { app: APP, step: null, elapsed: null, cost: '$0.06' },
+  'GH-11': { app: APP, step: null, elapsed: null, cost: '$1.92' },
+  'GH-10': { app: 'getrusty', step: null, elapsed: null, cost: '$0.77' },
+  'GH-9': { app: 'getrusty', step: null, elapsed: null, cost: null },
+  'GH-8': { app: APP, step: null, elapsed: null, cost: '$0.58' },
+  'GH-7': { app: APP, step: null, elapsed: null, cost: '$2.10' },
+  'GH-6': { app: APP, step: null, elapsed: null, cost: '$0.33' },
+};
+const sampleGroup = (i: Item): RunView['group'] => i.run === 'running' ? 'live' : i.run === 'waiting' || i.run === 'queued' ? 'waiting' : 'finished';
+/** Sample runs: only items with a run, as on the live Runs screen. */
+export const SAMPLE_RUNS: RunView[] = (['live', 'waiting', 'finished'] as const).flatMap(g => ITEMS.filter(i => i.run !== null && sampleGroup(i) === g)).map(i => ({
+  key: i.key, state: i.run ?? '', group: sampleGroup(i), wait: i.wait, pr: i.pr, prUrl: i.prUrl ?? null, fixSteps: null,
+  updatedMs: null, origin: 'person', item: i, ...SAMPLE_RUN[i.key] ?? { app: APP, step: null, elapsed: null, cost: null },
+}));
+export const SAMPLE_AGENTS: AgentCard[] = [
+  {
+    id: 'development', agent: 'implementer', lane: 'development', source: 'core pack', intake: 'triage', state: 'running', maxOpenPRs: 10,
+    runner: { harnessType: 'claude-code', harnessVersion: '2.1.336', modelTier: 'tier/coding-mid', modelId: 'claude-opus-5-5', maxTurns: 200, timeoutMinutes: 180 },
+    now: { key: 'GH-14', kind: 'build', elapsed: '11 min' },
+    outcomes: SAMPLE_RUNS.filter(r => r.group === 'finished'),
+    note: 'Builds each factory run on a factory/ branch; triage sizes the request first.',
+  },
+  { id: 'attended', agent: 'your session', lane: 'attended', source: 'your own Claude Code session', intake: null, state: 'on', maxOpenPRs: 2,
+    note: 'Session lane: you drive one item in your own session, on a session/ branch.' },
+  { id: 'review', agent: 'review agent', lane: null, source: 'core pack', intake: null, state: 'on', maxOpenPRs: null, note: 'Reviews run pull requests.' },
+];
 
 export const SAMPLE: ConsoleData = {
   owner: OWNER, app: APP, paused: false, pack: 'v0.8.0', harness: 'claude 2.1.336', dailyRuns: '4/10', applied: '4c1e9a07b2d3',
   controlRepo: `${OWNER}/${APP}`,
   items: ITEMS, needs: NEEDS, runs: RUNS, agents: AGENTS, events: EVENTS,
   heart: HEART, health: HEALTH, files: FILES, modules: MODULES,
+  runList: SAMPLE_RUNS, agentCards: SAMPLE_AGENTS,
   metrics: {
     tiles: [
       { label: 'Active agents', value: 'unavailable', note: 'the factory API does not provide it' },

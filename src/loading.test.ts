@@ -15,7 +15,7 @@ const status: StatusResponse = {
   kind: 'status',
   health: {
     postgres: { status: 'ok', detail: 'unix socket' }, vm: { status: 'ok' }, harnessPin: { status: 'ok' },
-    config: { status: 'ok' }, ciCheck: { status: 'ok' }, export: { on: false, backlog: 0, oldestAgeSeconds: null }, localMode: { status: 'on' },
+    config: { status: 'ok' }, ciCheck: [{ status: 'ok', app: 'asf-gui', failures: [] }], export: { on: false, backlog: 0, oldestAgeSeconds: null }, localMode: { mode: 'local', route: 'seat', protectionsOff: ['microvm', 'egress-proxy', 'login-separation'] },
     extraUsageOffConfirmedAt: null,
   },
   paused: false, pauseReason: null, dailyRuns: { used: 3, cap: 12 }, liveStep: null,
@@ -25,7 +25,7 @@ const status: StatusResponse = {
     isolation: null, egress: null, containment: null, deniedEgress: null, modelRoute: null, spendUsd: null, reportedUsd: null,
     wouldAutoMerge: null, autoMergeBlockers: null,
   }],
-  autoMerge: { enabled: false },
+  autoMerge: { mode: 'agent-reviewed', apps: [{ app: 'asf-gui', reviews: 'required' }] },
 }
 const needs: NeedsYouResponse = {
   rows: [{ kind: 'failed-run', key: 'GH-8', app: 'asf-gui', reason: 'checks', step: 'verify', runId: 'r-9' }],
@@ -39,8 +39,8 @@ const digest: DigestResponse = {
 const config: ConfigResponse = {
   controlRepo: { owner: 'example', name: 'factory-control' }, owner: { login: 'example-owner' },
   appliedCommit: '4c1e9a07b2d3e5f6a7b8', lastFailedCommit: null, problems: [], apps: [{ name: 'asf-gui' }],
-  runner: { harnessVersion: '2.1.336', type: 'claude-code' }, lanes: {}, dailyRunCap: 12, pack: { ref: 'v0.8.0' },
-  sandbox: { isolation: 'poc-vm' },
+  runner: { harnessType: 'claude-code', harnessVersion: '2.1.336', modelTier: 'tier/coding-mid', modelId: 'claude-opus-5-5', maxTurns: 200, timeoutMinutes: 180 }, lanes: { development: { maxOpenPRs: 10 }, attended: { maxOpenPRs: 2 } }, dailyRunCap: 12, pack: { ref: 'v0.8.0' },
+  sandbox: null,
 }
 const BODIES: Record<string, unknown> = { '/v1/status': status, '/v1/needs-you': needs, '/v1/digest': digest, '/v1/config': config }
 
@@ -67,7 +67,7 @@ async function settle(failing: string[] = []): Promise<LiveState> {
   return state
 }
 
-const render = (s: LiveState, view: View = 'overview') => renderToStaticMarkup(createElement(Console, { view, ...toLiveView(s, NOW) }))
+const render = (s: LiveState, view: View = 'home') => renderToStaticMarkup(createElement(Console, { view, ...toLiveView(s, NOW) }))
 
 describe('independent loading', () => {
   it('digest rejects: live needs-you and health still render, only digest panels are unavailable', async () => {
@@ -233,12 +233,12 @@ describe('Inbox home', () => {
 
   it('replaces the Overview, from live data, also when opened with the old #overview name', async () => {
     const s = await settle()
-    for (const view of ['inbox', 'overview'] as const) {
+    for (const view of ['home', 'inbox', 'overview'] as const) {
       const html = renderToStaticMarkup(createElement(Console, { view, ...toLiveView(s, NOW), now: NOW }))
       check(html)
       expect(html).toContain('<h2>Today</h2>')
       expect(html).toContain('In review: PR #42')
-      expect(html).toContain('aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5"></path></svg><span class="lbl">Inbox')
+      expect(html).toContain('aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5"></path></svg><span class="lbl">Home')
     }
   })
 
