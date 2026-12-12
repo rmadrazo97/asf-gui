@@ -283,6 +283,12 @@ pre.file .k { color: var(--accent); }
 
 /* ---------- metrics (tokens only: no color literals in this section) ---------- */
 .metrics { display: flex; flex-direction: column; gap: 20px; }
+/* The three result numbers: side by side, one column on a phone. */
+.results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; }
+.result { display: grid; gap: 4px; align-content: start; padding: 16px; font-size: 13px; color: var(--muted); }
+.result .v { font-size: 28px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--fg); }
+.more > summary { cursor: pointer; width: fit-content; color: var(--muted); font-weight: 500; }
+.more[open] > summary { margin-bottom: 20px; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); overflow: hidden; }
 .seg button { border: 0; border-right: 1px solid var(--line); background: none; padding: 5px 12px; cursor: pointer; font-size: 12.5px; color: var(--muted); }
 .seg button:last-child { border-right: 0; }

@@ -1,4 +1,4 @@
-// Pure mapping for the Metrics view: KPI tiles, weekly digest series, the Observability card,
+// Pure mapping for the Results page (the Metrics view): the three result numbers, KPI tiles, weekly digest series, the Observability card,
 // ISO weeks and URL sanitising. Only whitelisted fields are read; nothing renders a response generically.
 import type { DigestResponse, ExportHealth, FailedRunRow, HeartbeatRow, NeedsYouResponse, StatusItem, StatusResponse } from './api.ts'
 import type { MetricsData, Observability, Tile, Tone, TraceRun } from './data.ts'
@@ -216,6 +216,48 @@ export function digestTiles(week: WeekResult | undefined): Tile[] {
   return [mergedTile, rate]
 }
 
+/* ---------- the three result numbers ---------- */
+
+export interface ResultsView {
+  /** What the numbers cover, or why there are none. */
+  lede: string
+  tiles: Tile[]
+}
+
+const hoursText = (h: number): string => (h < 1 ? `${Math.round(h * 60)} min` : `${h} h`)
+
+/**
+ * The three numbers of the digest's `results`, as the factory worked them out: nothing is added up here, and a
+ * four-week window is named, not left out. A number that is null or absent says why in words, never 0.
+ */
+export function resultsView(week: WeekResult | undefined): ResultsView {
+  const dg = week?.state === 'ok' ? week.data : null
+  const r = dg?.results && typeof dg.results === 'object' ? dg.results : null
+  const w = (dg?.window && typeof dg.window === 'object' ? dg.window : {}) as { weeks?: unknown; countsOnly?: unknown }
+  const period = w.weeks === 4 ? ' in the last 4 weeks' : w.weeks === 1 ? ' this week' : ''
+  const merged = num(r?.merged), times = num(r?.timesNeeded), hours = num(r?.hoursToLive), share = num(r?.waitingShare)
+
+  const why: Pick<Tile, 'value' | 'note'> =
+    !week || week.state === 'loading' ? { value: 'Loading', note: 'Reading the factory' }
+    : week.state === 'failed' ? { value: 'Not known', note: 'The factory did not answer' }
+    : merged === null ? { value: 'Not known', note: 'This factory does not report these numbers yet' }
+    : merged === 0 ? { value: 'Not known', note: `No change was merged${period}` }
+    : w.countsOnly === true ? { value: 'Not shown', note: 'Too few merged changes' }
+    : { value: 'Not known', note: 'The factory could not work it out' }
+  // The factory hides the two numbers about people together, and still sends the hours.
+  const people = hours !== null && times === null && share === null
+    ? { value: 'Not shown', note: 'The factory shows it only with three or more reviewers' } : why
+
+  return {
+    lede: !merged ? why.note : `Over ${merged} merged change${merged === 1 ? '' : 's'}${period}`,
+    tiles: [
+      { label: 'Times a person was needed, per change', ...(times === null ? people : { value: String(times), note: 'On average' }) },
+      { label: 'From request to live, typical', ...(hours === null ? why : { value: hoursText(hours), note: 'Live means merged' }) },
+      { label: 'Waiting for a person', ...(share === null ? people : { value: `${Math.round(share * 100)}%`, note: 'Of the time from request to live' }) },
+    ],
+  }
+}
+
 /* ---------- Observability (Langfuse) ---------- */
 
 const parseHttp = (x: unknown): URL | null => {
@@ -333,6 +375,7 @@ export function sampleRange({ days, weeks: asked }: { days: RangeDays; weeks: st
           { n: 8, label: 'health-gate trips', value: 0, count: 0 },
         ],
         refusals: SAMPLE_WEEKS.refusals[k] ? [{ check: 'ci-check', count: SAMPLE_WEEKS.refusals[k] }] : [],
+        results: { merged, timesNeeded: 2.1, hoursToLive: 8.2, waitingShare: 0.61 },
       },
     }
   })

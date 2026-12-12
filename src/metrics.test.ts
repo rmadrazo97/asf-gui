@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import type { DigestResponse, HeartbeatRow, NeedsYouResponse, StatusItem, StatusResponse } from './api.ts'
+import type { DigestResponse, DigestResults, HeartbeatRow, NeedsYouResponse, StatusItem, StatusResponse } from './api.ts'
 import { Console } from './App.tsx'
 import { SAMPLE } from './data.ts'
 import {
@@ -9,7 +9,7 @@ import {
   toConsoleData, type LiveView,
 } from './live.ts'
 import {
-  axisShown, DIGEST_SERIES, digestTiles, exportSummary, rangeReadsOn, isoWeek, liveStepCount, liveStepTile, openItemsTile, RANGE_DAYS, rangeWeeks, runsTodayTile,
+  axisShown, DIGEST_SERIES, digestTiles, exportSummary, rangeReadsOn, isoWeek, liveStepCount, liveStepTile, openItemsTile, RANGE_DAYS, rangeWeeks, resultsView, runsTodayTile,
   safeLink, safeOrigin, sampleRange, sessionsTile, toCharts, toObservability, weeksEnding, type RangeDays, type RangeView, type WeekResult,
 } from './metrics.ts'
 
@@ -197,6 +197,84 @@ describe('tiles', () => {
   it('needs-you missing: only the Sessions tile is unavailable', () => {
     const out = render(liveView(status(), null), rangeOf(7, w => ok(weekDigest(w))))
     expect(out).toMatch(/data-tile="Sessions"><span class="l">Sessions<\/span><span class="v">unavailable<\/span><span class="n">\/v1\/needs-you did not answer/)
+  })
+})
+
+/* ---------- the three result numbers ---------- */
+
+describe('Results page', () => {
+  const [TIMES, LIVE, WAITING] = ['Times a person was needed, per change', 'From request to live, typical', 'Waiting for a person']
+  const full: DigestResults = { merged: 6, timesNeeded: 2.1, hoursToLive: 0.8, waitingShare: 0.614 }
+  const none = { timesNeeded: null, hoursToLive: null, waitingShare: null }
+  const window = (over: object) => ({ week: '2026-W49', start: '2026-11-30T00:00:00Z', end: '2026-12-07T00:00:00Z', weeks: 1, countsOnly: false, early: false, ...over })
+  const view = (results: DigestResults | undefined, over: object = {}) => resultsView(ok(weekDigest('2026-W49', { results, window: window(over) })))
+  const cells = (v: ReturnType<typeof resultsView>) => v.tiles.map(t => [t.value, t.note])
+
+  it('shows the three numbers as the factory sends them, with what they cover', () => {
+    const v = view(full)
+    expect(v.lede).toBe('Over 6 merged changes this week')
+    expect(v.tiles).toEqual([
+      { label: TIMES, value: '2.1', note: 'On average' },
+      { label: LIVE, value: '48 min', note: 'Live means merged' },
+      { label: WAITING, value: '61%', note: 'Of the time from request to live' },
+    ])
+    expect(view({ ...full, merged: 1, hoursToLive: 2.2 })).toMatchObject({ lede: 'Over 1 merged change this week', tiles: [{}, { value: '2.2 h' }, {}] })
+  })
+
+  it('a real zero is shown as zero', () => {
+    expect(view({ merged: 5, timesNeeded: 0, hoursToLive: 1, waitingShare: 0 }).tiles.map(t => t.value)).toEqual(['0', '1 h', '0%'])
+  })
+
+  it('a four-week window keeps its numbers and is named', () => {
+    const v = view(full, { weeks: 4 })
+    expect(v.lede).toBe('Over 6 merged changes in the last 4 weeks')
+    expect(v.tiles.map(t => t.value)).toEqual(['2.1', '48 min', '61%'])
+  })
+
+  it('under three reviewers the two numbers about people say so, and the hours still show', () => {
+    const hidden = ['Not shown', 'The factory shows it only with three or more reviewers']
+    expect(cells(view({ merged: 6, timesNeeded: null, hoursToLive: 3, waitingShare: null }))).toEqual([hidden, ['3 h', 'Live means merged'], hidden])
+  })
+
+  it('every other missing number says why, never zero', () => {
+    const all = (value: string, note: string) => [[value, note], [value, note], [value, note]]
+    const cases: [ReturnType<typeof resultsView>, string, string][] = [
+      [resultsView(undefined), 'Loading', 'Reading the factory'],
+      [resultsView({ state: 'loading' }), 'Loading', 'Reading the factory'],
+      [resultsView({ state: 'failed' }), 'Not known', 'The factory did not answer'],
+      [view(undefined), 'Not known', 'This factory does not report these numbers yet'],
+      [view({ merged: 0, ...none }, { weeks: 4, countsOnly: true }), 'Not known', 'No change was merged in the last 4 weeks'],
+      [view({ merged: 2, ...none }, { weeks: 4, countsOnly: true }), 'Not shown', 'Too few merged changes'],
+      [view({ merged: 6, ...none }), 'Not known', 'The factory could not work it out'],
+    ]
+    for (const [v, value, note] of cases) {
+      expect(cells(v)).toEqual(all(value, note))
+      expect(JSON.stringify(v)).not.toMatch(/"value":"0/)
+    }
+    // Under the heading the same words stand alone as a sentence, so they name what is missing.
+    expect(view(undefined).lede).toBe('This factory does not report these numbers yet')
+    expect(view({ ...full, waitingShare: null }).tiles[2]).toMatchObject({ value: 'Not known', note: 'The factory could not work it out' })
+  })
+
+  it('renders the current week first, whatever the range; tiles and charts are folded below', () => {
+    const r = rangeOf(30, (w, i) => ok(weekDigest(w, { results: { ...full, timesNeeded: i === 4 ? 2.1 : 9.9 } })))
+    const out = render(liveView(), r)
+    expect(out).toContain('<h1>Results</h1>')
+    expect(out).toContain(`data-result="${TIMES}"><span class="l">${TIMES}</span><span class="v">2.1</span>`)
+    expect(out.match(/data-result="/g)).toHaveLength(3)
+    expect(out).not.toContain('9.9')
+    const fold = out.indexOf('<details class="more"><summary>More numbers</summary>')
+    expect(fold).toBeGreaterThan(out.lastIndexOf('data-result="'))
+    expect(out.slice(fold)).toContain('<p class="lede">The factory right now, and week by week.</p>')
+    for (const part of ['aria-label="Range"', 'data-tile="', 'data-chart="', 'Observability']) expect(out.indexOf(part)).toBeGreaterThan(fold)
+  })
+
+  it('sample mode shows sample numbers, labelled', () => {
+    const out = render({ d: SAMPLE, link: 'offline', ageMs: null })
+    expect(out).toContain('Over 6 merged changes. Sample data.')
+    for (const [label, value] of [[TIMES, '2.1'], [LIVE, '8.2 h'], [WAITING, '61%']]) {
+      expect(out).toContain(`data-result="${label}"><span class="l">${label}</span><span class="v">${value}</span>`)
+    }
   })
 })
 
