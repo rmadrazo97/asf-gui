@@ -1,10 +1,11 @@
 import { SearchIcon } from 'lucide-react'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ConsoleData, Item, Need } from '../data.ts'
 import { CHIPS, chipCounts, chipOf, DAY_GROUPS, dayGroup, matches, NEED_CHIP, needIdentity, needMatches, needSentence, orderNeeds, stateSentence, type Chip } from '../inbox.ts'
 import { requestCommand } from '../live.ts'
 import { useItemDetail, type Fetch } from '../useItemDetail.ts'
 import { useNow } from '../useNow.ts'
+import { usePanelClose } from '../usePanelClose.ts'
 import { Cmd } from './CopyCommand.tsx'
 import { ItemDetailPanel } from './ItemDetailPanel.tsx'
 import { ItemRow } from './ItemRow.tsx'
@@ -33,10 +34,12 @@ type Open = { type: 'item'; key: string } | { type: 'need'; id: string }
  * The console home: status chips, search, the needs-you rows under Waiting on you, every item by day,
  * and the shared detail panel beside the list.
  */
-export function Home({ d, now: fixedNow, fetcher, link = null, onLink }: {
+export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = true }: {
   d: ConsoleData; now?: number; fetcher?: Fetch
   /** The item a deep link (`#home/GH-12`) opens; `onLink` reports the open item row (null for none or a needs-you row). */
   link?: string | null; onLink?: (key: string | null) => void
+  /** The data has loaded (not the sample shown while connecting), so an unlisted deep-link key can be dropped. */
+  loaded?: boolean
 }) {
   const now = useNow(fixedNow)
   const [query, setQuery] = useState('')
@@ -77,6 +80,14 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink }: {
   const { detail, explain } = useItemDetail(openItem?.key ?? null, fetcher)
   // Expanded stays set while items change and resets when the panel closes.
   if (!openItem && expanded) setExpanded(false)
+  // A deep link to a key that is not in the loaded list leaves the URL, so its panel never opens by itself later.
+  const unknownLink = loaded && !!link && !d.items.some(i => i.key === link)
+  if (unknownLink && opened?.type === 'item' && opened.key === link) setOpened(null)
+  useEffect(() => { if (unknownLink) onLink?.(null) }, [unknownLink, onLink])
+  const list = useRef<HTMLDivElement>(null)
+  // Stable across renders, and hands focus back to the row that opened the panel.
+  const onClose = usePanelClose(list, !!openItem, close)
+  const onExpand = useCallback(() => setExpanded(x => !x), [])
 
   return (
     <div className="inbox grid gap-4">
@@ -99,7 +110,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink }: {
       {d.needsNote && !needsWhy && <p className="sub" data-needs-note>{`Needs you: ${d.needsNote}`}</p>}
       <div className={openItem ? 'inbox-split grid items-start gap-4' : 'grid gap-4'} data-split={openItem ? 'open' : 'closed'}
         data-panel-size={openItem ? (expanded ? 'full' : 'normal') : undefined}>
-        <div className="grid min-w-0 gap-4" data-list>
+        <div ref={list} className="grid min-w-0 gap-4" data-list>
           {showNeedsState && (
             <section className="card overflow-hidden" aria-label="Needs you" data-group="Needs you">
               <div className="card-h"><h2>Needs you</h2></div>
@@ -142,8 +153,8 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink }: {
             )
           })}
         </div>
-        {openItem && <ItemDetailPanel item={openItem} need={openNeed} detail={detail} explain={explain} paused={paused} now={now} onClose={close}
-          expanded={expanded} onExpand={() => setExpanded(x => !x)} />}
+        {openItem && <ItemDetailPanel item={openItem} need={openNeed} detail={detail} explain={explain} paused={paused} now={now} onClose={onClose}
+          expanded={expanded} onExpand={onExpand} />}
       </div>
     </div>
   )

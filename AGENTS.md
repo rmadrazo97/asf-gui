@@ -19,6 +19,7 @@ Node 24, pnpm (CI pins pnpm 11.1.3).
 
 - Install: `pnpm install --frozen-lockfile`
 - Lint: `pnpm lint` (oxlint)
+- Type-check: `pnpm typecheck` (`tsc -b`: the root tsconfig lists no files, so a plain `tsc --noEmit` checks nothing)
 - Build (type-check + bundle): `pnpm build`
 - Tests: `pnpm test` (Vitest); keep `pnpm build` and `pnpm lint` green.
 - Run: `pnpm start` builds, then serves the app and the `/v1` proxy on the first free port from

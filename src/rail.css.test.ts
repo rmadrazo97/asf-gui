@@ -32,3 +32,15 @@ describe('rail and drawer CSS', () => {
     expect(rule).toMatch(/max-width: calc\(100vw - 56px - \d+px\);/)
   })
 })
+
+describe('expanded detail panel CSS', () => {
+  it('the expanded panel hides the list only above 900 px; at 900 px and below Expand only changes the state', async () => {
+    const fs = (await import(/* @vite-ignore */ ['node', 'fs'].join(':'))) as { readFileSync(p: URL, enc: 'utf8'): string }
+    const css = fs.readFileSync(new URL('./styles.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const hide = /\.inbox-split\[data-panel-size="full"\] > \[data-list\] \{ display: none; \}/g
+    const all = [...css.matchAll(hide)]
+    expect(all).toHaveLength(1)
+    const wide = /@media \(min-width: 901px\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? ''
+    expect(wide).toMatch(hide)
+  })
+})

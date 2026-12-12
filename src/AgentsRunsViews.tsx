@@ -1,6 +1,6 @@
 // The Agents (#agents) and Runs (#runs) screens. Read-only; missing fields read "unavailable".
 // Built from the Inbox's parts in src/components/: ItemRow, StatusChip, ItemDetailPanel (with its StepTimeline).
-import { useCallback, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { NA } from './chips.ts'
 import { ItemDetailPanel } from './components/ItemDetailPanel.tsx'
 import { ItemRow } from './components/ItemRow.tsx'
@@ -12,6 +12,7 @@ import type { ExplainState, ItemDetail } from './live.ts'
 import { chipValues, filterRuns, RUN_GROUPS, runSentence, type AgentCard, type RunFilter, type RunView } from './runs.ts'
 import { useItemDetail, type Fetch } from './useItemDetail.ts'
 import { useNow } from './useNow.ts'
+import { usePanelClose } from './usePanelClose.ts'
 
 const show = (v: string | number | null | undefined) => (v === null || v === undefined || v === '' ? NA : String(v))
 
@@ -46,9 +47,12 @@ function RunRow({ run, now, selected, onOpen, compact = false }: { run: RunView;
 
 /**
  * The open row's key, opened by a row click, a deep link (`link`, as `#runs/GH-12`) or the `initial` key tests use.
- * Opening or closing a row reports it to `onLink`, so the hash follows it.
+ * Opening or closing a row reports it to `onLink`, so the hash follows it. `listed` says whether a key is in the
+ * loaded list (null while the list has not loaded): a deep link to a key that is not listed is then dropped from
+ * the URL, so its panel never opens by itself later.
  */
-function useLinkedOpen(initial: string | null, link: string | null, onLink?: (key: string | null) => void): [string | null, (key: string | null) => void] {
+function useLinkedOpen(initial: string | null, link: string | null, onLink: ((key: string | null) => void) | undefined,
+  listed: ((key: string) => boolean) | null): [string | null, (key: string | null) => void] {
   const [openKey, setOpenKey] = useState<string | null>(initial ?? link)
   const [linked, setLinked] = useState(link)
   if (link !== linked) {
@@ -59,6 +63,9 @@ function useLinkedOpen(initial: string | null, link: string | null, onLink?: (ke
     setOpenKey(key)
     if (onLink) { setLinked(key); onLink(key) }
   }, [onLink])
+  const unknown = !!link && listed !== null && !listed(link)
+  if (unknown && openKey === link) setOpenKey(null)
+  useEffect(() => { if (unknown) onLink?.(null) }, [unknown, onLink])
   return [openKey, open]
 }
 
@@ -69,12 +76,16 @@ function Split({ run, open, paused, now, close, children }: {
   const [expanded, setExpanded] = useState(false)
   // Expanded stays set while runs change and resets when the panel closes.
   if (!run && expanded) setExpanded(false)
+  const list = useRef<HTMLDivElement>(null)
+  // Stable across renders, and hands focus back to the row that opened the panel.
+  const onClose = usePanelClose(list, !!run, close)
+  const onExpand = useCallback(() => setExpanded(x => !x), [])
   return (
     <div className={run ? 'inbox-split grid items-start gap-4' : 'grid gap-4'} data-split={run ? 'open' : 'closed'}
       data-panel-size={run ? (expanded ? 'full' : 'normal') : undefined}>
-      <div className="grid min-w-0 gap-4" data-list>{children}</div>
-      {run && <ItemDetailPanel item={run.item} detail={open.detail} explain={open.explain} paused={paused} now={now} onClose={close}
-        expanded={expanded} onExpand={() => setExpanded(x => !x)} />}
+      <div ref={list} className="grid min-w-0 gap-4" data-list>{children}</div>
+      {run && <ItemDetailPanel item={run.item} detail={open.detail} explain={open.explain} paused={paused} now={now} onClose={onClose}
+        expanded={expanded} onExpand={onExpand} />}
     </div>
   )
 }
@@ -118,14 +129,17 @@ function AgentCardView({ a, now, openKey, open }: { a: AgentCard; now: number; o
   )
 }
 
-export function Agents({ d, initialOpen = null, now: fixedNow, fetcher, link = null, onLink }: {
+export function Agents({ d, initialOpen = null, now: fixedNow, fetcher, link = null, onLink, loaded = true }: {
   d: ConsoleData; initialOpen?: string | null; now?: number; fetcher?: Fetch
   /** The run a deep link (`#agents/GH-12`) opens; `onLink` reports the open row. */
   link?: string | null; onLink?: (key: string | null) => void
+  /** The data has loaded (not the sample shown while connecting), so an unlisted deep-link key can be dropped. */
+  loaded?: boolean
 }) {
   const now = useNow(fixedNow)
-  const [openKey, setOpen] = useLinkedOpen(initialOpen, link, onLink)
   const cards = d.agentCards ?? null
+  const [openKey, setOpen] = useLinkedOpen(initialOpen, link, onLink,
+    loaded && cards !== null ? key => cards.some(c => c.outcomes?.some(r => r.key === key)) : null)
   const run = openKey ? cards?.flatMap(c => c.outcomes ?? []).find(r => r.key === openKey) : undefined
   const open = useItemDetail(run?.key ?? null, fetcher)
   return <>
@@ -184,15 +198,18 @@ export function RunsBody({ runs, filter, openKey, onFilter, onOpen, now, paused 
   </>
 }
 
-export function Runs({ d, initial, now: fixedNow, fetcher, link = null, onLink }: {
+export function Runs({ d, initial, now: fixedNow, fetcher, link = null, onLink, loaded = true }: {
   d: ConsoleData; initial?: Partial<RunFilter> & { open?: string }; now?: number; fetcher?: Fetch
   /** The run a deep link (`#runs/GH-12`) opens; `onLink` reports the open row. */
   link?: string | null; onLink?: (key: string | null) => void
+  /** The data has loaded (not the sample shown while connecting), so an unlisted deep-link key can be dropped. */
+  loaded?: boolean
 }) {
   const now = useNow(fixedNow)
   const [filter, setFilter] = useState<RunFilter>({ state: initial?.state ?? null, app: initial?.app ?? null })
-  const [openKey, setOpen] = useLinkedOpen(initial?.open ?? null, link, onLink)
   const runs = d.runList ?? null
+  const [openKey, setOpen] = useLinkedOpen(initial?.open ?? null, link, onLink,
+    loaded && runs !== null ? key => runs.some(r => r.key === key) : null)
   const open = useItemDetail(openKey && runs?.some(r => r.key === openKey) ? openKey : null, fetcher)
   return <>
     <Head title="Runs" lede="Every run: live first, then waiting, then finished. Items with no run yet are on Home. Cost, when a run reports it, is the harness's figure at list price, not a bill." />
