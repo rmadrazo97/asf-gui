@@ -12,7 +12,7 @@ const OPTIONS: Record<ThemeChoice, { label: string; Icon: LucideIcon }> = {
 }
 
 /** Theme menu in the rail footer: Light, Dark or System, stored and applied at once. */
-export function ThemeMenu() {
+export function ThemeMenu({ onOpenChange }: { onOpenChange?: (open: boolean) => void } = {}) {
   const [choice, setChoice] = useState<ThemeChoice>(readTheme)
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
@@ -22,6 +22,7 @@ export function ThemeMenu() {
   const menuId = useId()
 
   useEffect(() => followTheme(choice), [choice])
+  useEffect(() => { onOpenChange?.(open) }, [open, onOpenChange])
 
   useEffect(() => {
     if (!open) return

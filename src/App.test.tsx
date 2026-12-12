@@ -258,3 +258,99 @@ describe('the theme control', () => {
     expect(container.querySelector('aside.rail [data-theme-menu]')).toBeTruthy()
   })
 })
+
+describe('rail keyboard, focus and accessibility (drawer and collapsed rail)', () => {
+  const narrowScreen = () => vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 1023px)', media: q, addEventListener() {}, removeEventListener() {} }))
+  const openDrawer = (c: HTMLElement) => act(() => { fireEvent.click(c.querySelector<HTMLButtonElement>('button[aria-label="Open navigation"]')!) })
+  afterEach(() => { localStorage.clear(); document.body.style.overflow = '' })
+
+  it('Escape in the open theme menu closes only the menu; a second Escape closes the drawer', () => {
+    narrowScreen()
+    const { container } = render(<Console view="home" d={SAMPLE} link="offline" ageMs={null} />)
+    openDrawer(container)
+    const rail = container.querySelector('#rail')!
+    const trigger = container.querySelector<HTMLButtonElement>('.rail-theme .theme-trigger')!
+    act(() => { fireEvent.click(trigger) })
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    const item = container.querySelector<HTMLElement>('[role="menuitemradio"][tabindex="0"]')!
+    expect(document.activeElement).toBe(item)
+    act(() => { fireEvent.keyDown(item, { key: 'Escape' }) })
+    expect(container.querySelector('[role="menu"]')).toBeNull()
+    expect(rail.getAttribute('data-drawer')).toBe('open')
+    expect(document.activeElement).toBe(trigger)
+    act(() => { fireEvent.keyDown(trigger, { key: 'Escape' }) })
+    expect(rail.getAttribute('data-drawer')).toBe('closed')
+  })
+
+  it('in the collapsed rail the signed-in and version icons are labelled images, out of the tab order', () => {
+    localStorage.setItem('asf-console.rail', 'collapsed')
+    const versions = [{ label: 'harness', text: 'claude-code 2.1.336', title: 'Harness claude-code 2.1.336' }]
+    const { container } = render(<Console view="home" d={{ ...SAMPLE, versions }} link="offline" ageMs={null} remoteEmail="owner@example.test" />)
+    const signedIn = container.querySelector<HTMLElement>('.rail-signed-in .rail-icon')!
+    const version = container.querySelector<HTMLElement>('.rail-foot .rail-icon')!
+    for (const [el, name] of [[signedIn, 'Signed in as owner@example.test'], [version, 'Harness claude-code 2.1.336']] as const) {
+      expect(el.tagName).toBe('SPAN')
+      expect(el.getAttribute('role')).toBe('img')
+      expect(el.getAttribute('aria-label')).toBe(name)
+      expect(el.hasAttribute('tabindex')).toBe(false)
+      expect(el.tabIndex).toBe(-1)
+    }
+    // A mouse still shows their tooltip.
+    fireEvent.mouseEnter(signedIn)
+    expect(signedIn.querySelector('[role="tooltip"]')?.textContent).toBe('owner@example.test')
+  })
+
+  it('while the drawer is open the main content is inert and Tab cycles only over drawer elements, skipping tabindex=-1', () => {
+    narrowScreen()
+    localStorage.setItem('asf-console.theme', 'light')
+    const { container } = render(<Console view="home" d={{ ...SAMPLE, versions: [] }} link="offline" ageMs={null} />)
+    const main = container.querySelector('.main')!
+    expect(main.hasAttribute('inert')).toBe(false)
+    openDrawer(container)
+    expect(main.hasAttribute('inert')).toBe(true)
+    const close = container.querySelector<HTMLButtonElement>('button[aria-label="Close navigation"]')!
+    // Open the theme menu: its other options carry tabindex=-1 and are the drawer's last buttons.
+    act(() => { fireEvent.click(container.querySelector<HTMLButtonElement>('.rail-theme .theme-trigger')!) })
+    const options = [...container.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
+    expect(options.map(o => o.getAttribute('tabindex'))).toEqual(['0', '-1', '-1'])
+    act(() => { close.focus() })
+    act(() => { fireEvent.keyDown(close, { key: 'Tab', shiftKey: true }) })
+    expect(document.activeElement).toBe(options[0])
+    act(() => { fireEvent.keyDown(options[0], { key: 'Tab' }) })
+    expect(document.activeElement).toBe(close)
+    act(() => { fireEvent.click(close) })
+    expect(main.hasAttribute('inert')).toBe(false)
+  })
+
+  it('the open drawer locks the page scroll; closing or unmounting restores it', () => {
+    narrowScreen()
+    document.body.style.overflow = 'scroll'
+    const { container, unmount } = render(<Console view="home" d={SAMPLE} link="offline" ageMs={null} />)
+    expect(document.body.style.overflow).toBe('scroll')
+    openDrawer(container)
+    expect(document.body.style.overflow).toBe('hidden')
+    act(() => { fireEvent.click(container.querySelector('.scrim')!) })
+    expect(document.body.style.overflow).toBe('scroll')
+    openDrawer(container)
+    expect(document.body.style.overflow).toBe('hidden')
+    unmount()
+    expect(document.body.style.overflow).toBe('scroll')
+  })
+
+  it('the Theme tooltip is hidden while its menu is open', () => {
+    localStorage.setItem('asf-console.rail', 'collapsed')
+    const { container } = render(<Console view="home" d={SAMPLE} link="offline" ageMs={null} />)
+    const trigger = container.querySelector<HTMLButtonElement>('.rail-theme .theme-trigger')!
+    act(() => { trigger.focus() })
+    expect(container.querySelector('.rail-theme [role="tooltip"]')?.textContent).toBe('Theme')
+    act(() => { fireEvent.click(trigger) })
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.mouseEnter(container.querySelector('.rail-theme')!)
+    expect(container.querySelector('.rail-theme [role="tooltip"]')).toBeNull()
+    act(() => { fireEvent.keyDown(document.activeElement!, { key: 'Escape' }) })
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    // Escape also hides the tooltip; once the menu is closed, hovering shows it again.
+    fireEvent.mouseEnter(container.querySelector('.rail-theme')!)
+    expect(container.querySelector('.rail-theme [role="tooltip"]')?.textContent).toBe('Theme')
+  })
+})

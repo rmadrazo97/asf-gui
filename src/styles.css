@@ -99,6 +99,8 @@ button { font: inherit; color: inherit; }
   .shell[data-rail="collapsed"] .brand { padding: 4px 7px; }
   .shell[data-rail="collapsed"] .brand-text, .shell[data-rail="collapsed"] .nav .lbl, .shell[data-rail="collapsed"] .rail-theme .lbl { display: none; }
   .shell[data-rail="collapsed"] .rail-theme { padding: 0; display: grid; justify-items: center; }
+  /* In the 56px rail the menu opens beside its trigger, bottom-aligned with it, so it stays inside the viewport. */
+  .shell[data-rail="collapsed"] .theme-list { left: calc(100% + 10px); bottom: 0; max-width: calc(100vw - 56px - 16px); }
   .shell[data-rail="collapsed"] .nav a { position: relative; justify-content: center; padding: 8px; }
   .shell[data-rail="collapsed"] .nav .count { position: absolute; top: 1px; right: 0; margin: 0; font-size: 10px; line-height: 15px; min-width: 15px; padding: 0 4px; text-align: center; }
   .shell[data-rail="collapsed"] .rail-foot, .shell[data-rail="collapsed"] .rail-signed-in { padding: 0; justify-items: center; display: grid; }

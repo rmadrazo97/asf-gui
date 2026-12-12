@@ -58,6 +58,19 @@ describe('collapsible rail', () => {
     expect(shell(container).getAttribute('data-rail')).toBe('expanded')
   })
 
+  it('holding the shortcut toggles once: repeated keydowns are ignored', () => {
+    const { container } = mount()
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', ctrlKey: true, bubbles: true, cancelable: true })) })
+    expect(shell(container).getAttribute('data-rail')).toBe('collapsed')
+    for (let i = 0; i < 5; i++) {
+      const ev = new KeyboardEvent('keydown', { key: 'b', ctrlKey: true, repeat: true, bubbles: true, cancelable: true })
+      act(() => { window.dispatchEvent(ev) })
+      expect(ev.defaultPrevented).toBe(true)
+    }
+    expect(shell(container).getAttribute('data-rail')).toBe('collapsed')
+    expect(localStorage.getItem(RAIL_KEY)).toBe('collapsed')
+  })
+
   it('B pressed while an input has focus does not toggle it', () => {
     const { container } = mount()
     const input = container.querySelector('input')!

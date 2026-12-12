@@ -51,7 +51,7 @@ export type Rail = {
 
 /**
  * The side rail: collapsed or expanded on wide screens (kept in localStorage), an overlay drawer below 1024 px.
- * Cmd/Ctrl+B toggles whichever applies, except while typing in a field.
+ * Cmd/Ctrl+B toggles whichever applies, except while typing in a field; a held key toggles once.
  */
 export function useRail(): Rail {
   const [collapsed, setCollapsed] = useState(readRailCollapsed)
@@ -65,6 +65,8 @@ export function useRail(): Rail {
     const onKey = (e: KeyboardEvent) => {
       if (!isRailShortcut(e) || isTyping(document.activeElement)) return
       e.preventDefault()
+      // Holding the keys down toggles once: auto-repeated keydowns are ignored.
+      if (e.repeat) return
       if (narrow) setDrawerOpen(o => !o)
       else toggle()
     }
