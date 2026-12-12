@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { PILL } from './chips'
 
 // Runs rows: every text/background token pair must reach WCAG AA (4.5:1) in both themes.
 // jsdom does not compute colours, so the check reads the token values from styles.css.
@@ -64,6 +65,35 @@ const ownPairs: [string, string][] = [
 const menuPairs: [string, string][] = [['muted', 'panel'], ['fg', 'sunk'], ['fg', 'panel'], ['accent', 'accent-soft']]
 const pairs: [string, string][] = [...menuPairs, ...rowTexts.flatMap((t) => rowBackgrounds.map((b): [string, string] => [t, b])), ...ownPairs]
 
+// PILL classes that only add motion to a colour class and set no colour of their own.
+const pillModifiers = ['running']
+
+/** One message per PILL class whose text/background token pair is not among `checked`. */
+function uncheckedPillClasses(pill: Record<string, string>, checked: [string, string][], from = css): string[] {
+  const classes = [...new Set(Object.values(pill).flatMap((v) => v.split(/\s+/).filter(Boolean)))]
+  const out: string[] = []
+  for (const cls of classes) {
+    if (pillModifiers.includes(cls)) {
+      const esc = cls.replace(/[-]/g, '\\-')
+      for (const m of from.matchAll(new RegExp(`\\.${esc}\\b[^{}]*\\{([^{}]*)\\}`, 'g')))
+        if (/(?:^|[;\s])(?:color|background(?:-color)?)\s*:\s*(?!currentcolor)/i.test(m[1])) out.push(`PILL class ${cls} is a modifier but sets a colour`)
+      continue
+    }
+    let body: string
+    try {
+      body = block(`.${cls}`, from)
+    } catch {
+      out.push(`PILL class ${cls} has no rule in styles.css, so no checked contrast pair`)
+      continue
+    }
+    const fg = /(?:^|[;\s])color\s*:\s*var\(--([\w-]+)\)/.exec(body)?.[1]
+    const bg = /(?:^|[;\s])background(?:-color)?\s*:\s*var\(--([\w-]+)\)/.exec(body)?.[1]
+    if (!fg || !bg || !checked.some(([t, b]) => t === fg && b === bg))
+      out.push(`PILL class ${cls} (--${fg ?? '?'} on --${bg ?? '?'}) has no checked contrast pair`)
+  }
+  return out
+}
+
 describe('Runs row contrast', () => {
   it('contrast helper follows WCAG', () => {
     expect(contrast('000000', 'ffffff')).toBeCloseTo(21, 5)
@@ -76,11 +106,30 @@ describe('Runs row contrast', () => {
     })
   }
 
+  it('checks a contrast pair for every PILL class', () => {
+    const missing = uncheckedPillClasses(PILL, pairs)
+    expect(missing, missing.join('; ')).toEqual([])
+  })
+
+  it('names a PILL class that has no checked contrast pair', () => {
+    const extra = `${css}\n.p-new { color: var(--faint); background: var(--bad-soft); }`
+    expect(uncheckedPillClasses({ ...PILL, fresh: 'p-new' }, pairs, extra)).toEqual(['PILL class p-new (--faint on --bad-soft) has no checked contrast pair'])
+    expect(uncheckedPillClasses({ ...PILL, ghost: 'p-ghost' }, pairs)).toEqual(['PILL class p-ghost has no rule in styles.css, so no checked contrast pair'])
+  })
+
+  it('draws the global :focus-visible outline in --accent', () => {
+    expect(block(':focus-visible')).toMatch(/outline\s*:[^;]*var\(--accent\)/)
+  })
+
   for (const [name, theme] of [['light', light], ['dark', dark]] as const) {
     it(`${name}: the --accent focus ring reaches 3:1 on the menu and row surfaces`, () => {
       for (const bg of ['panel', 'sunk', 'accent-soft']) expect(contrast(hex(theme, 'accent'), hex(theme, bg)), bg).toBeGreaterThanOrEqual(3)
     })
   }
+
+  it('light: --faint on --accent-soft keeps a margin above AA (4.7:1)', () => {
+    expect(contrast(hex(light, 'faint'), hex(light, 'accent-soft'))).toBeGreaterThanOrEqual(4.7)
+  })
 
   it('keeps --faint a lighter tone than --muted', () => {
     for (const theme of [light, dark]) {
