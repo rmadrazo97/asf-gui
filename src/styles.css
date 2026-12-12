@@ -6,11 +6,11 @@
   --line: #e1e4ea;
   --fg: #12151c;
   --muted: #5f6675;
-  --faint: #8b92a1;
+  --faint: #646b7b;
   --accent: #1f5fd1;
   --accent-soft: #e5edfb;
-  --ok: #17804a;   --ok-soft: #e2f3e9;
-  --warn: #a45c00; --warn-soft: #fbefdc;
+  --ok: #15784a;   --ok-soft: #e2f3e9;
+  --warn: #9c5800; --warn-soft: #fbefdc;
   --bad: #c0332b;  --bad-soft: #fbe5e3;
   --info: #5a4bc4; --info-soft: #ecebfb;
   --font-ui: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -20,7 +20,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #0d0f14; --panel: #14171e; --sunk: #1a1e27; --line: #262b36;
-    --fg: #e8eaf0; --muted: #9aa1b1; --faint: #6c7383;
+    --fg: #e8eaf0; --muted: #9aa1b1; --faint: #878e9e;
     --accent: #6b9cff; --accent-soft: #1a2640;
     --ok: #4cc488; --ok-soft: #12291d; --warn: #e3a14a; --warn-soft: #2c2113;
     --bad: #f07a72; --bad-soft: #2f1615; --info: #a598ff; --info-soft: #1f1b38;
@@ -29,7 +29,7 @@
 }
 :root[data-theme="dark"] {
   --bg: #0d0f14; --panel: #14171e; --sunk: #1a1e27; --line: #262b36;
-  --fg: #e8eaf0; --muted: #9aa1b1; --faint: #6c7383;
+  --fg: #e8eaf0; --muted: #9aa1b1; --faint: #878e9e;
   --accent: #6b9cff; --accent-soft: #1a2640;
   --ok: #4cc488; --ok-soft: #12291d; --warn: #e3a14a; --warn-soft: #2c2113;
   --bad: #f07a72; --bad-soft: #2f1615; --info: #a598ff; --info-soft: #1f1b38;
@@ -64,6 +64,20 @@ button { font: inherit; color: inherit; }
 .rail-signed-in { margin-top: auto; padding: 0 8px 4px; min-width: 0; }
 .rail-signed-in .ver { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 11px; line-height: 1.5; color: var(--fg); }
 .rail-signed-in + .rail-foot { margin-top: 0; }
+/* Theme menu (rail footer): it takes the footer's auto margin, so what follows sits right under it. */
+.rail-theme { margin-top: auto; padding: 0 4px; position: relative; }
+.rail-theme ~ .rail-signed-in, .rail-theme ~ .rail-foot { margin-top: 0; }
+.theme-menu { position: relative; }
+.theme-trigger, .theme-list [role="menuitemradio"] { display: flex; align-items: center; gap: 8px; min-height: 28px; min-width: 28px; border: 0; border-radius: 6px; background: var(--panel); color: var(--muted); font-size: 12.5px; font-weight: 500; cursor: pointer; text-align: left; }
+.theme-trigger { padding: 4px 6px; }
+.theme-trigger svg, .theme-list svg { width: 16px; height: 16px; flex: none; stroke: currentColor; }
+.theme-trigger:hover, .theme-trigger[aria-expanded="true"] { background: var(--sunk); color: var(--fg); }
+.theme-list { position: absolute; left: 0; bottom: calc(100% + 4px); z-index: 20; min-width: 140px; display: grid; gap: 2px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); box-shadow: 0 6px 20px rgb(0 0 0 / 0.12); animation: theme-menu-in 120ms ease-out; }
+.theme-list [role="menuitemradio"] { width: 100%; padding: 4px 8px; color: var(--fg); }
+.theme-list [role="menuitemradio"]:hover, .theme-list [role="menuitemradio"]:focus-visible { background: var(--sunk); color: var(--fg); }
+.theme-list [role="menuitemradio"][aria-checked="true"] { background: var(--accent-soft); color: var(--accent); }
+@keyframes theme-menu-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .theme-list { animation: none; } }
 
 /* ---------- rail: collapse, tooltips and the narrow-screen drawer (animates transform and opacity only) ---------- */
 .brand-text { min-width: 0; flex: 1; }
@@ -72,7 +86,7 @@ button { font: inherit; color: inherit; }
 .rail-btn:hover { background: var(--sunk); color: var(--fg); }
 .rail-btn svg { width: 18px; height: 18px; }
 .rail-toggle { margin-top: auto; margin-left: 4px; position: relative; }
-.rail-foot + .rail-toggle, .rail-signed-in + .rail-toggle { margin-top: 0; }
+.rail-foot + .rail-toggle, .rail-signed-in + .rail-toggle, .rail-theme ~ .rail-toggle { margin-top: 0; }
 .rail-icon { position: relative; display: inline-grid; place-items: center; width: 32px; height: 28px; border-radius: 6px; color: var(--muted); }
 .rail-icon:hover { background: var(--sunk); color: var(--fg); }
 .rail-icon svg { width: 15px; height: 15px; }
@@ -83,7 +97,8 @@ button { font: inherit; color: inherit; }
   .shell[data-rail="collapsed"] { grid-template-columns: 56px minmax(0, 1fr); }
   .shell[data-rail="collapsed"] .rail { padding: 16px 8px; z-index: 7; }
   .shell[data-rail="collapsed"] .brand { padding: 4px 7px; }
-  .shell[data-rail="collapsed"] .brand-text, .shell[data-rail="collapsed"] .nav .lbl { display: none; }
+  .shell[data-rail="collapsed"] .brand-text, .shell[data-rail="collapsed"] .nav .lbl, .shell[data-rail="collapsed"] .rail-theme .lbl { display: none; }
+  .shell[data-rail="collapsed"] .rail-theme { padding: 0; display: grid; justify-items: center; }
   .shell[data-rail="collapsed"] .nav a { position: relative; justify-content: center; padding: 8px; }
   .shell[data-rail="collapsed"] .nav .count { position: absolute; top: 1px; right: 0; margin: 0; font-size: 10px; line-height: 15px; min-width: 15px; padding: 0 4px; text-align: center; }
   .shell[data-rail="collapsed"] .rail-foot, .shell[data-rail="collapsed"] .rail-signed-in { padding: 0; justify-items: center; display: grid; }

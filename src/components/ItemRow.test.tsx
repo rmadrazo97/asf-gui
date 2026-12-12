@@ -30,4 +30,21 @@ describe('ItemRow', () => {
     expect(b.querySelector('[data-time]')?.textContent).toBe('5 h ago')
     expect(b.getAttribute('aria-current')).toBe('true')
   })
+
+  it('owns its button reset and uses the surface, hover and selected tokens', () => {
+    const { rerender } = render(<ItemRow itemKey="GH-17" title="Map the API layer" sentence="In review" app="asf-gui"
+      updatedAt={null} now={NOW} selected={false} onOpen={() => {}} />)
+    const rest = screen.getByRole('button')
+    const cls = rest.className.split(/\s+/)
+    for (const c of ['bg-card', 'hover:bg-muted', 'border-0', 'border-b', 'border-border', 'text-inherit', '[font:inherit]']) expect(cls).toContain(c)
+    expect(cls).not.toContain('bg-accent')
+    expect(rest.getAttribute('aria-current')).toBeNull()
+    expect(rest.querySelector('[data-time]')?.classList.contains('text-faint')).toBe(true)
+    rerender(<ItemRow itemKey="GH-17" title="Map the API layer" sentence="In review" app="asf-gui"
+      updatedAt={null} now={NOW} selected onOpen={() => {}} />)
+    const sel = screen.getByRole('button')
+    expect(sel.className.split(/\s+/)).toContain('bg-accent')
+    expect(sel.className.split(/\s+/)).not.toContain('bg-card')
+    expect(sel.getAttribute('aria-current')).toBe('true')
+  })
 })

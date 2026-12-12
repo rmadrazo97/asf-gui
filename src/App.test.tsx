@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import App from './App.tsx'
+import App, { Console } from './App.tsx'
 import { SAMPLE } from './data.ts'
 import { Context } from './components/Context.tsx'
 import type { Item } from './data.ts'
@@ -178,6 +178,15 @@ describe('collapsed rail tooltips and the narrow-screen drawer', () => {
     expect(container.querySelector('[role="tooltip"]')?.textContent).toBe('Agents')
   })
 
+  it('when collapsed, focusing the theme menu trigger shows a Theme tooltip', () => {
+    offline()
+    localStorage.setItem('asf-console.rail', 'collapsed')
+    const { container } = render(<App />)
+    const trigger = container.querySelector<HTMLButtonElement>('.rail-theme button')!
+    act(() => { trigger.focus() })
+    expect(container.querySelector('.rail-theme [role="tooltip"]')?.textContent).toBe('Theme')
+  })
+
   it('shows no tooltip while expanded', () => {
     offline()
     const { container } = render(<App />)
@@ -224,5 +233,28 @@ describe('collapsed rail tooltips and the narrow-screen drawer', () => {
     act(() => { fireEvent.click(container.querySelector('nav.nav a[href="#runs"]')!) })
     expect(rail.getAttribute('data-drawer')).toBe('closed')
     expect(document.activeElement).toBe(menu)
+  })
+})
+
+describe('the theme control', () => {
+  it('the strip has no Theme button; the rail footer has the theme menu above the versions', () => {
+    const { container } = render(<Console view="home" d={SAMPLE} link="offline" ageMs={null} remoteEmail="owner@example.test" />)
+    const strip = container.querySelector('header.strip')!
+    expect([...strip.querySelectorAll('button')].map(b => b.textContent)).not.toContain('Theme')
+    expect(strip.querySelector('[data-theme-menu]')).toBeNull()
+    const rail = container.querySelector('aside.rail')!
+    const menus = container.querySelectorAll('[data-theme-menu]')
+    expect(menus.length).toBe(1)
+    expect(rail.contains(menus[0])).toBe(true)
+    const order = [...rail.children].map(el => el.className)
+    // The collapse toggle stays at the very bottom of the rail, under the footer.
+    expect(order.slice(-4)).toEqual(['rail-theme', 'rail-signed-in', 'rail-foot', 'rail-btn rail-toggle'])
+    expect(menus[0].querySelector('button')?.getAttribute('aria-label')).toMatch(/^Theme: (Light|Dark|System)$/)
+  })
+
+  it('the menu stays when the API reports no versions', () => {
+    const { container } = render(<Console view="home" d={{ ...SAMPLE, versions: [] }} link="offline" ageMs={null} />)
+    expect(container.querySelector('.rail-foot')).toBeNull()
+    expect(container.querySelector('aside.rail [data-theme-menu]')).toBeTruthy()
   })
 })

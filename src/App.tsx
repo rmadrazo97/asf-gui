@@ -5,6 +5,7 @@ import { Cmd } from './components/CopyCommand.tsx'
 import { Home } from './components/Inbox.tsx'
 import { Machines, type MachinesReads } from './components/Machines.tsx'
 import { Card, Status, StatusRow } from './components/Panel.tsx'
+import { ThemeMenu } from './components/ThemeMenu.tsx'
 import type { ConsoleData, Unavailable as Why } from './data.ts'
 import { ageText, createDigestCache, fetchConsoleInfo, DIGEST_REFRESH_MS, emptyLiveState, REFRESH_MS, startLive, toLiveView, type ConsoleInfo, type LiveState, type LiveView } from './live.ts'
 import { Metrics } from './MetricsView.tsx'
@@ -205,12 +206,6 @@ export function Console({ view: asked, d, link, ageMs, apiPort = null, remoteEma
 } & LiveView) {
   const view = resolveView(asked)
 
-  const toggleTheme = () => {
-    const r = document.documentElement
-    const dark = r.dataset.theme ? r.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches
-    r.dataset.theme = dark ? 'light' : 'dark'
-  }
-
   const rail = useRail()
   const { narrow, drawerOpen, setDrawerOpen } = rail
   const collapsed = rail.collapsed && !narrow
@@ -279,6 +274,10 @@ export function Console({ view: asked, d, link, ageMs, apiPort = null, remoteEma
             </a>
           })}
         </nav>
+        {(() => {
+          const { tipProps, tipEl } = tipOf('theme', 'Theme')
+          return <div className="rail-theme" {...tipProps}><ThemeMenu />{tipEl}</div>
+        })()}
         {remoteEmail && (collapsed
           ? (() => {
             const { tipProps, tipEl } = tipOf('signed-in', remoteEmail)
@@ -322,7 +321,6 @@ export function Console({ view: asked, d, link, ageMs, apiPort = null, remoteEma
           {link === 'live'
             ? <span className="live" title={`Age of the oldest data on screen. Status, needs-you and config are read every ${REFRESH_MS / 1000} s, digest every ${DIGEST_REFRESH_MS / 1000} s.`}>{ageMs === null ? 'Live' : `Live · ${ageText(ageMs)}`}</span>
             : <span className="sample">Sample data</span>}
-          <button className="theme-btn" type="button" onClick={toggleTheme}>Theme</button>
         </header>
         {link === 'offline' && <div className="offline" role="status">Factory offline - sample data</div>}
         <main className="page">
