@@ -101,11 +101,11 @@ describe('rail', () => {
     expect(resolveView('nope')).toBe('home')
   })
 
-  it('opens the Inbox (chips, list, detail panel) as Home at #home, #inbox, #overview, #work and #needs', () => {
+  it('opens the Requests page at #home, #inbox, #overview, #work and #needs', () => {
     for (const v of ['home', 'inbox', 'overview', 'work', 'needs'] as const) {
       const out = page(v)
-      expect(out).toContain('<h1>Home</h1>')
-      expect(out).toContain('aria-label="Filter by status"')
+      expect(out).toContain('<h1>Requests</h1>')
+      expect([...out.matchAll(/data-group="([^"]+)"/g)].map(m => m[1])).toEqual(['Needs you', 'Working', 'Live'])
       expect(out).toContain('<a href="#home" aria-current="page">')
     }
   })

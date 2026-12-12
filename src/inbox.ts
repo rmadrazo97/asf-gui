@@ -1,17 +1,11 @@
-// Pure rules for the Inbox home: which chip an item belongs to, its one-line state sentence,
-// its day group, search matching, chip counts, the step timeline and the open questions.
+// Pure rules for the Requests page and the detail panel: which section a request belongs to, search matching,
+// the step timeline and the open questions.
 import type { ExplainDoc, ItemBrief, ItemEvent, ItemRun, ItemStep } from './api.ts'
-import type { Item, Need } from './data.ts'
-
-export type Chip = 'waiting' | 'active' | 'blocked' | 'failed' | 'complete'
-export const CHIPS: readonly (readonly [Chip, string])[] = [
-  ['waiting', 'Waiting on you'], ['active', 'Active'], ['blocked', 'Blocked'], ['failed', 'Failed'], ['complete', 'Complete'],
-]
+import type { ConsoleData, Item, Need } from './data.ts'
 
 type Row = Pick<Item, 'state' | 'wait' | 'pr'> & { run?: Item['run'] }
 
 const TERMINAL = new Set(['merged', 'cancelled', 'failed'])
-const WAITING_ON_YOU = new Set(['answer', 'accept', 'review', 'level'])
 
 /**
  * What the item waits on. The run's wait kind when there is one; else a triaged item with no run,
@@ -30,17 +24,10 @@ const WAIT: Record<string, string> = {
 /** The wait kind in words, as the old Work view showed it. */
 export const waitText = (w: string): string => WAIT[w] ?? `waiting: ${w}`
 
-/** Exactly one chip per item, first match wins: failed, complete, waiting on you, blocked (paused), active. */
-export function chipOf(item: Row, paused: boolean): Chip {
-  if (item.state === 'failed') return 'failed'
-  if (item.state === 'merged' || item.state === 'cancelled') return 'complete'
-  const wait = waitOf(item)
-  if (wait && WAITING_ON_YOU.has(wait)) return 'waiting'
-  if (paused) return 'blocked'
-  return 'active'
-}
-
-/** One plain line about where the item stands. */
+/**
+ * The detail panel's own line about where the item stands. The Requests page shows the factory's sentence instead.
+ * Goes away once the panel shows `plain` too.
+ */
 export function stateSentence(item: Row, paused: boolean, brief?: Pick<ItemBrief, 'status'> | null): string {
   const pr = item.pr ? `PR #${item.pr}` : null
   if (!TERMINAL.has(item.state)) {
@@ -68,48 +55,17 @@ export function stateSentence(item: Row, paused: boolean, brief?: Pick<ItemBrief
   }
 }
 
-export type DayGroup = 'Today' | 'This week' | 'Older'
-export const DAY_GROUPS: readonly DayGroup[] = ['Today', 'This week', 'Older']
-
-/** Today: same local calendar day as now. This week: earlier, within the last 7 days. Older: the rest. */
-export function dayGroup(updatedAt: string | null | undefined, now: number): DayGroup {
-  const t = updatedAt ? Date.parse(updatedAt) : Number.NaN
-  if (Number.isNaN(t)) return 'Older'
-  const start = new Date(now)
-  start.setHours(0, 0, 0, 0)
-  if (t >= start.getTime()) return 'Today'
-  if (t >= now - 7 * 86_400_000) return 'This week'
-  return 'Older'
-}
-
 /**
- * A needs-you row's stable identity: kind, key and exact command. Live refreshes reorder and drop rows,
+ * A needs-you row's stable identity: kind, key and exact command, and the text of a row with no key (budget lines). Live refreshes reorder and drop rows,
  * so an open row is never tracked by its position in the needs list.
  */
 export function needIdentity(n: Need): string {
-  return JSON.stringify([n.kind, n.key, n.cmd])
+  return JSON.stringify([n.kind, n.key, n.cmd, ...(n.key === '—' ? [n.text] : [])])
 }
 
-/** Case-insensitive substring match on key, title, app and state sentence; an empty query matches all. */
-export function matches(item: Pick<Item, 'key' | 'title' | 'app' | 'state' | 'wait' | 'pr'> & { run?: Item['run'] }, query: string, paused = false): boolean {
-  const q = query.trim().toLowerCase()
-  if (!q) return true
-  return [item.key, item.title, item.app ?? '', stateSentence(item, paused)].some(f => f.toLowerCase().includes(q))
-}
+/* ---------- needs-you rows ---------- */
 
-/** Counts per chip over the given (search-filtered) list; they add up to its length. */
-export function chipCounts(items: Row[], paused: boolean): Record<Chip, number> {
-  const out: Record<Chip, number> = { waiting: 0, active: 0, blocked: 0, failed: 0, complete: 0 }
-  for (const i of items) out[chipOf(i, paused)]++
-  return out
-}
-
-/* ---------- needs-you rows on Home ---------- */
-
-/** Every needs-you row sits under Waiting on you. */
-export const NEED_CHIP: Chip = 'waiting'
-
-/** Needs-you kinds in the order Home lists them; kinds the console does not know come last. */
+/** Needs-you kinds in the order the Requests page lists them; kinds the console does not know come last. */
 export const NEED_KINDS: readonly (readonly [string, string])[] = [
   ['brief', 'Brief to accept'], ['question', 'Questions'], ['run-pr', 'Pull request to review'],
   ['failed-run', 'Failed run'], ['failed-triage', 'Failed triage'],
@@ -127,22 +83,86 @@ export function needLabel(kind: string): string {
   return NEED_KINDS.find(([k]) => k === kind)?.[1] ?? kind
 }
 
-/** The second line of a needs-you row: its kind, and the review tier for a pull request. */
+/** A needs-you row's kind in words, and the review tier for a pull request. */
 export function needSentence(n: Pick<Need, 'kind' | 'tier'>): string {
   return n.tier ? `${needLabel(n.kind)} · tier ${n.tier}` : needLabel(n.kind)
 }
 
-/** Needs-you rows in Home order, each with its index in the original list; the sort is stable. */
-export function orderNeeds(needs: readonly Need[]): { need: Need; i: number }[] {
-  return needs.map((need, i) => ({ need, i }))
-    .sort((a, b) => kindIndex(a.need.kind) - kindIndex(b.need.kind) || tierIndex(a.need.tier) - tierIndex(b.need.tier) || a.i - b.i)
+/** Needs-you rows in the order the page lists them; the sort is stable. */
+export function orderNeeds(needs: readonly Need[]): Need[] {
+  return [...needs].sort((a, b) => kindIndex(a.kind) - kindIndex(b.kind) || tierIndex(a.tier) - tierIndex(b.tier))
 }
 
-/** Case-insensitive substring match on key, text, kind, app and facts; an empty query matches all. */
-export function needMatches(n: Need, query: string): boolean {
+/* ---------- the Requests page ---------- */
+
+/** One row of the Requests page. The sentence and the percentage are the factory's, word for word. */
+export interface RequestLine {
+  /** The request's key, or the needs-you row's when that is all there is. */
+  key: string
+  title: string
+  app: string | null
+  /** What a needs-you row is, else the step the request is in. */
+  label: string
+  /** What a row asks when that is not the request's own next step (a session, an agent's request); else null. */
+  ask: string | null
+  /** What the factory says about it; null when it says nothing. */
+  sentence: string | null
+  /** Why the percentage went down. */
+  back: string | null
+  percent: number | null
+  updatedAt: string | null
+  updated: string | null
+  /** The listed request, and the needs-you row with its exact command; a line has at least one of them. */
+  item: Item | null
+  need: Need | null
+}
+
+/** The factory's step names (PROGRESS_STEPS) and hand-over states, as words. */
+const STEP_LABEL: Record<string, string> = { understand: 'Understand', plan: 'Plan', build: 'Build', check: 'Check', ready: 'Ready', live: 'Live' }
+const HAND_OVER_LABEL: Record<string, string> = { ready: 'Ready for you', decision: 'Needs your decision' }
+
+/** Needs-you kinds that are beside the request's own steps: their row keeps its own text too. */
+const ASIDE = new Set(['raised', 'session-pr', 'session-review', 'session-branch'])
+
+function toLine(item: Item | null, need: Need | null): RequestLine {
+  const step = item?.progress?.step
+  const given = need?.handOver
+  return {
+    key: item?.key ?? need?.key ?? '—', app: item?.app ?? need?.app ?? null, item, need,
+    title: item ? (item.title && item.title !== '(no title)' ? item.title : item.key) : need?.title ?? need?.text ?? '—',
+    label: (given && HAND_OVER_LABEL[given.state]) ?? (need ? needLabel(need.kind) : step ? STEP_LABEL[step] ?? step : item?.state ? item.state.replaceAll('_', ' ') : '—'),
+    ask: item && need && ASIDE.has(need.kind) ? need.text : null,
+    sentence: item?.plain?.text ?? given?.reason ?? null,
+    back: item?.progress?.back ?? null, percent: item?.progress?.percent ?? null,
+    updatedAt: item?.updatedAt ?? null, updated: item?.updated ?? null,
+  }
+}
+
+/** A person acts next, says the factory. */
+const onPerson = (i: Item) => i.plain?.who === 'owner' || i.plain?.who === 'requester'
+
+export interface Requests { needs: RequestLine[]; working: RequestLine[]; live: RequestLine[] | null }
+
+/**
+ * Every request in one section. Needs you: the needs-you rows (a request has one for each thing it asks), then the requests that wait on a person and have no row. Working:
+ * the other open ones. Live: the last merged ones, null when the factory does not list them.
+ */
+export function toRequests(d: Pick<ConsoleData, 'items' | 'needs' | 'merged' | 'unavailable'>): Requests {
+  const needs = d.unavailable?.['needs-you'] ? [] : orderNeeds(d.needs)
+  const asked = new Set(needs.map(n => n.key))
+  const rest = d.items.filter(i => !asked.has(i.key))
+  return {
+    needs: [...needs.map(n => toLine(d.items.find(i => i.key === n.key) ?? null, n)), ...rest.filter(onPerson).map(i => toLine(i, null))],
+    working: rest.filter(i => !onPerson(i)).map(i => toLine(i, null)),
+    live: d.merged?.map(i => toLine(i, null)) ?? null,
+  }
+}
+
+/** Case-insensitive substring match on what the row shows and on the needs-you row's own facts; an empty query matches all. */
+export function lineMatches(l: RequestLine, query: string): boolean {
   const q = query.trim().toLowerCase()
   if (!q) return true
-  return [n.key, n.text, n.kind, needSentence(n), n.app ?? '', ...(n.facts ?? [])].some(f => f.toLowerCase().includes(q))
+  return [l.key, l.title, l.app, l.label, l.sentence, l.back, l.need?.text, l.need?.kind, ...(l.need?.facts ?? [])].some(f => f?.toLowerCase().includes(q))
 }
 
 /* ---------- step timeline ---------- */

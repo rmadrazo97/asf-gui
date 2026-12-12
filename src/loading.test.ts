@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ConfigResponse, DigestResponse, NeedsYouResponse, StatusResponse } from './api.ts'
 import { Console, type View } from './App.tsx'
 import { SAMPLE } from './data.ts'
-import { dayGroup } from './inbox.ts'
 import {
   ACTIONS, ageText, DIGEST_REFRESH_MS, emptyLiveState, INTERVAL_MS, liveAge, REFRESH_MS, startLive, toLiveView, type LiveState,
 } from './live.ts'
@@ -220,12 +219,13 @@ describe('Live badge age', () => {
   })
 })
 
-describe('Home', () => {
+describe('Requests', () => {
   const textOf = (html: string) => html.replace(/<[^>]*>/g, ' ')
   const check = (html: string) => {
-    for (const label of ['Waiting on you', 'Active', 'Blocked', 'Failed', 'Complete']) expect(html).toContain(`data-chip="${label}"`)
+    for (const title of ['Needs you', 'Working', 'Live']) expect(html).toContain(`<h2>${title}</h2>`)
+    expect(html).not.toContain('data-chip')
     expect(html).toContain('type="search"')
-    expect(html).toContain('<h1>Home</h1>')
+    expect(html).toContain('<h1>Requests</h1>')
     expect(html).not.toContain('class="kv"')
     expect(html).not.toContain('<dl')
     for (const gone of ['Heartbeat', 'Pipeline', 'Activity', 'class="kpis"', 'class="flow"', 'class="feed"']) expect(html).not.toContain(gone)
@@ -237,8 +237,7 @@ describe('Home', () => {
     for (const view of ['home', 'overview', 'inbox', 'work', 'needs'] as const) {
       const html = renderToStaticMarkup(createElement(Console, { view, ...toLiveView(s, NOW), now: NOW }))
       check(html)
-      expect(html).toContain('<h2>Today</h2>')
-      expect(html).toContain('In review: PR #42')
+      expect(html).toContain('Map the API layer')
       expect(html).toContain('aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5"></path></svg><span class="lbl">Requests')
     }
   })
@@ -249,9 +248,7 @@ describe('Home', () => {
     check(html)
     expect(html).toContain('Sample data')
     expect(html).toContain(SAMPLE.items[0].title)
-    // Sample times are relative to load time, so the three groups show (Today only misses in the first minutes after midnight).
-    const groups = new Set(SAMPLE.items.map(i => dayGroup(i.updatedAt, Date.now())))
-    expect(groups.size).toBeGreaterThanOrEqual(2)
-    for (const g of groups) expect(html).toContain(`<h2>${g}</h2>`)
+    expect(html).toContain(SAMPLE.merged![0].title)
+    expect(html).not.toContain('data-empty')
   })
 })

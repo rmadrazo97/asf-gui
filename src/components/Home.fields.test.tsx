@@ -15,10 +15,10 @@ const base = SAMPLE.items.find(i => i.key === 'GH-11')!
 const FULL: Item = {
   ...base, key: 'GH-11', title: 'Health page renders factory status lines', state: 'in_review', run: 'waiting', route: 'brief', agent: 'core:verify',
   pr: 30, prUrl: 'https://github.com/example/asf-gui/pull/30', tier: 'full-review', tierReason: 'too-many-lines', wait: 'ci', reason: 'checks',
-  updated: '1 h ago', updatedAt: null, app: 'asf-gui', facts: [['isolation', 'poc-vm'], ['spend', '$1.23']],
+  updated: '1 h ago', updatedAt: null, app: 'asf-gui', plain: { text: 'Testing the change', who: 'factory' }, progress: { percent: 50, step: 'check' }, facts: [['isolation', 'poc-vm'], ['spend', '$1.23']],
 }
 /** A pull request with no link: the drawer named its branch. */
-const NO_LINK: Item = { ...base, key: 'GH-9', title: 'Pin Playwright', state: 'queued', run: 'queued', pr: 29, prUrl: null, wait: null, updatedAt: null, updated: '2 h ago' }
+const NO_LINK: Item = { ...base, key: 'GH-9', title: 'Pin Playwright', state: 'queued', run: 'queued', pr: 29, prUrl: null, wait: null, updatedAt: null, updated: '2 h ago', plain: { text: 'Waiting for a free machine', who: 'factory' }, progress: { percent: 33, step: 'build' } }
 const RAISED: Need = { kind: 'raised', key: 'GH-15', app: 'asf-gui', text: 'Agent-raised by security:scanner · evidence checked', cmd: 'factory accept GH-15', sev: 'bad', facts: ['asf-gui', 'raised by security:scanner'] }
 const PR: Need = { kind: 'run-pr', key: 'GH-11', app: 'asf-gui', tier: 'full-review', text: 'Review pull request #30: Health page', cmd: 'gh pr view 30', sev: 'accent', facts: ['asf-gui', 'tier full-review'] }
 const D: ConsoleData = { ...SAMPLE, app: 'asf-gui', items: [FULL, NO_LINK], needs: [PR, RAISED], needsNote: '2 briefs · 1 raised · 1 open session PRs' }
@@ -51,22 +51,25 @@ const field = (p: HTMLElement, label: string) => p.querySelector(`[data-field="$
 const row = (c: HTMLElement, key: string) => c.querySelector(`[data-row="${key}"]`)!
 const needRow = (c: HTMLElement, kind: string) => c.querySelector(`[data-need="${kind}"]`)!
 
+/** Each section's title and count. */
+const counts = (c: HTMLElement) => [...c.querySelectorAll('[data-group]')].map(g => [g.getAttribute('data-group'), g.querySelector('[data-count]')?.textContent])
+
 /** Where Home shows each old field, and the check that it does. */
 const WHERE: Record<OldField, [place: string, check: () => Promise<void>]> = {
   'work.request command': ['Home header', async () => { expect(home().querySelector('.head code')?.textContent).toBe(requestCommand('asf-gui')) }],
-  'work.item count': ['line under the chips', async () => { expect(home().querySelector('[data-state-counts]')?.textContent).toContain('2 items') }],
-  'work.items per state': ['line under the chips', async () => { expect(home().querySelector('[data-state-counts]')?.textContent).toBe('2 items · in review 1 · queued 1') }],
-  'work.key': ['row tag and panel Key', async () => { const c = home(); expect(row(c, 'GH-11')).toBeTruthy(); expect(field(await open(c, '[data-row="GH-11"]'), 'Key')).toContain('GH-11') }],
+  'work.item count': ['count of each section', async () => { expect(counts(home())).toEqual([['Needs you', '2'], ['Working', '1'], ['Live', '2']]) }],
+  'work.items per state': ['row step, or what a needs-you row is', async () => { const c = home(); expect(['GH-11', 'GH-9'].map(k => row(c, k).querySelector('[data-label]')?.textContent)).toEqual(['Pull request to review', 'Build']) }],
+  'work.key': ['row key and panel Key', async () => { const c = home(); expect(row(c, 'GH-11')).toBeTruthy(); expect(field(await open(c, '[data-row="GH-11"]'), 'Key')).toContain('GH-11') }],
   'work.title': ['row title', async () => { expect(row(home(), 'GH-11').textContent).toContain(FULL.title) }],
   'work.state': ['row sentence and panel Status', async () => {
-    const c = home(); expect(row(c, 'GH-11').querySelector('[data-sentence]')?.textContent).toBe('Waiting for CI on PR #30')
+    const c = home(); expect(row(c, 'GH-11').querySelector('[data-sentence]')?.textContent).toBe('Testing the change')
     expect(field(await open(c, '[data-row="GH-11"]'), 'Status')).toContain('in review')
   }],
   'work.wait': ['panel Waiting', async () => { expect(field(await open(home(), '[data-row="GH-11"]'), 'Waiting')).toContain('waiting for CI') }],
   'work.route': ['panel Route', async () => { expect(field(await open(home(), '[data-row="GH-11"]'), 'Route')).toContain('brief') }],
   'work.tier': ['panel Review tier', async () => { expect(field(await open(home(), '[data-row="GH-11"]'), 'Review tier')).toContain('full-review') }],
-  'work.pull request': ['row sentence and panel Pull request', async () => {
-    const c = home(); expect(row(c, 'GH-11').textContent).toContain('PR #30'); expect(field(await open(c, '[data-row="GH-11"]'), 'Pull request')).toContain('#30')
+  'work.pull request': ['panel Pull request', async () => {
+    const c = home(); expect(field(await open(c, '[data-row="GH-11"]'), 'Pull request')).toContain('#30')
   }],
   'work.pull request link': ['panel Pull request link', async () => {
     expect((await open(home(), '[data-row="GH-11"]')).querySelector('[data-field="Pull request"] a')?.getAttribute('href')).toBe(FULL.prUrl)
@@ -76,7 +79,7 @@ const WHERE: Record<OldField, [place: string, check: () => Promise<void>]> = {
     const c = home(); expect(row(c, 'GH-11').querySelector('[data-time]')?.textContent).toBe('1 h ago'); expect(field(await open(c, '[data-row="GH-11"]'), 'Updated')).toContain('1 h ago')
   }],
   'drawer.key': ['panel tag', async () => { expect((await open(home(), '[data-row="GH-11"]')).querySelector('header .tag')?.textContent).toBe('GH-11') }],
-  'drawer.app': ['row app badge and panel App', async () => {
+  'drawer.app': ['row app and panel App', async () => {
     const c = home(); expect(row(c, 'GH-11').querySelector('[data-app]')?.textContent).toBe('asf-gui'); expect(field(await open(c, '[data-row="GH-11"]'), 'App')).toContain('asf-gui')
   }],
   'drawer.title': ['panel heading', async () => { expect((await open(home(), '[data-row="GH-11"]')).querySelector('h2')?.textContent).toBe(FULL.title) }],
@@ -104,24 +107,24 @@ const WHERE: Record<OldField, [place: string, check: () => Promise<void>]> = {
     const steps = c.querySelector('[data-sample-steps]')?.textContent ?? ''
     for (const st of FULL.steps!) { expect(steps).toContain(st.name); if (st.note) expect(steps).toContain(st.note); if (st.took) expect(steps).toContain(st.took) }
   }],
-  'drawer.next command': ['panel Command', async () => { expect((await open(home(), '[data-row="GH-11"]')).querySelector('[data-row-command] code')?.textContent).toBe('factory status GH-11') }],
-  'needs.text': ['needs-you row title and panel', async () => {
-    const c = home(); expect(needRow(c, 'run-pr').textContent).toContain(PR.text); expect((await open(c, '[data-need="run-pr"]')).querySelector('[data-need-detail]')?.textContent).toContain(PR.text)
+  'drawer.next command': ['panel Command', async () => { expect((await open(home(), '[data-row="GH-9"]')).querySelector('[data-row-command] code')?.textContent).toBe('factory status GH-9') }],
+  'needs.text': ['row title when its request is not listed, a line of its own for a session or an agent-raised row, and panel', async () => {
+    const c = home(); expect(needRow(c, 'raised').textContent).toContain(RAISED.text); expect((await open(c, '[data-need="run-pr"]')).querySelector('[data-need-detail]')?.textContent).toContain(PR.text)
   }],
-  'needs.key': ['needs-you row tag and panel', async () => {
-    const c = home(); expect(needRow(c, 'raised').querySelector('.tag')?.textContent).toBe('GH-15'); expect((await open(c, '[data-need="raised"]')).getAttribute('data-panel')).toBe('GH-15')
+  'needs.key': ['row key and panel', async () => {
+    const c = home(); expect(needRow(c, 'raised').querySelector('[data-request-key]')?.textContent).toBe('GH-15'); expect((await open(c, '[data-need="raised"]')).getAttribute('data-panel')).toBe('GH-15')
   }],
-  'needs.kind': ['needs-you row sentence and panel', async () => {
-    const c = home(); expect(needRow(c, 'run-pr').querySelector('[data-sentence]')?.textContent).toBe('Pull request to review · tier full-review')
+  'needs.kind': ['row label, and panel', async () => {
+    const c = home(); expect(['raised', 'run-pr'].map(k => needRow(c, k).querySelector('[data-label]')?.textContent)).toEqual(['Agent-raised', 'Pull request to review'])
     expect((await open(c, '[data-need="run-pr"]')).querySelector('[data-need-detail]')?.textContent).toContain('(run-pr)')
   }],
   'needs.facts': ['panel Needs you', async () => { expect((await open(home(), '[data-need="raised"]')).querySelector('[data-need-facts]')?.textContent).toBe(RAISED.facts!.join(' · ')) }],
-  'needs.severity': ['row dot', async () => { expect(needRow(home(), 'raised').querySelector('[data-sev]')?.getAttribute('data-sev')).toBe('bad') }],
+  'needs.severity': ['row step colour', async () => { const c = home(); expect(['raised', 'run-pr'].map(k => needRow(c, k).querySelector('.pill')?.className)).toEqual(['pill p-bad', 'pill p-warn']) }],
   'needs.command': ['panel Command', async () => { expect((await open(home(), '[data-need="run-pr"]')).querySelector('[data-row-command] code')?.textContent).toBe('gh pr view 30') }],
   'needs.copy': ['panel Command Copy button', async () => {
     expect((await open(home(), '[data-need="run-pr"]')).querySelector('[data-row-command] button')?.getAttribute('aria-label')).toBe('Copy: gh pr view 30')
   }],
-  'needs.totals': ['line under the chips', async () => { expect(home().querySelector('[data-needs-note]')?.textContent).toContain(D.needsNote!) }],
+  'needs.totals': ['last line of the Needs you section', async () => { expect(home().querySelector('[data-needs-note]')?.textContent).toContain(D.needsNote!) }],
   'needs.unavailable': ['Needs you section', async () => {
     expect(home({ ...D, unavailable: { 'needs-you': 'failed' } }).querySelector('[data-read-unavailable="needs-you"]')?.textContent).toContain('/v1/needs-you did not answer')
   }],

@@ -117,7 +117,9 @@ describe('rail footer', () => {
     expect(foot(html)).not.toContain('@')
     expect(foot(html)).not.toBe('')
     const local = renderToStaticMarkup(createElement(Console, { view: 'overview', d, link: 'live', ageMs: 0 }))
-    expect(local).not.toContain('@')
+    // Class names may hold an "@" (container queries); an address has a word on both sides of it.
+    expect(html).toMatch(/\w@\w/)
+    expect(local).not.toMatch(/\w@\w/)
     expect(local).not.toContain('signed-in')
   })
 

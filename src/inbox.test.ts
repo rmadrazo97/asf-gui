@@ -1,45 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { SAMPLE } from './data.ts'
+import { SAMPLE, type Item, type Need } from './data.ts'
 import { GH100, GH101, GH102, GH103, GH98 } from './fixtures.ts'
-import { briefQuestions, chipCounts, chipOf, dayGroup, matches, parseBriefQuestion, runQuestions, stateSentence, toTimeline, validDoc, waitOf } from './inbox.ts'
+import { briefQuestions, lineMatches, parseBriefQuestion, runQuestions, stateSentence, toRequests, toTimeline, validDoc, waitOf } from './inbox.ts'
 
 const row = (state: string, wait: string | null = null, pr: number | null = null) => ({ state, wait, pr })
-const item = (key: string, title: string, app: string | null, state = 'running', wait: string | null = null, pr: number | null = null) =>
-  ({ key, title, app, state, wait, pr })
-
-describe('chipOf', () => {
-  it('maps every state and wait kind to exactly one chip, in precedence order', () => {
-    for (const paused of [false, true]) {
-      expect(chipOf(row('failed'), paused)).toBe('failed')
-      expect(chipOf(row('failed', 'answer'), paused)).toBe('failed')
-      expect(chipOf(row('merged'), paused)).toBe('complete')
-      expect(chipOf(row('cancelled', 'review'), paused)).toBe('complete')
-      for (const w of ['answer', 'accept', 'review', 'level']) expect(chipOf(row('running', w), paused)).toBe('waiting')
-      // A triaged item with no run waits on the owner's accept.
-      expect(chipOf({ state: 'triaged', wait: null, pr: null, run: null }, paused)).toBe('waiting')
-    }
-    // A run waiting on CI is Active, not Blocked; only a paused factory blocks.
-    expect(chipOf(row('running', 'ci', 27), false)).toBe('active')
-    expect(chipOf(row('running', 'ci', 27), true)).toBe('blocked')
-    expect(chipOf({ state: 'triaged', wait: null, pr: null, run: 'queued' }, false)).toBe('active')
-    for (const st of ['created', 'queued', 'running', 'in_review', 'something_new']) {
-      expect(chipOf(row(st), false)).toBe('active')
-      expect(chipOf(row(st), true)).toBe('blocked')
-    }
-    expect(chipOf(row('running', 'unknown-wait'), false)).toBe('active')
-  })
-
-  it('counts add up to the list, one chip per item', () => {
-    const counts = chipCounts(SAMPLE.items, false)
-    expect(Object.values(counts).reduce((a, b) => a + b, 0)).toBe(SAMPLE.items.length)
-    expect(counts).toEqual({ waiting: 3, active: 3, blocked: 0, failed: 1, complete: 2 })
-    // Sample GH-12 is triaged with no run, like a live one: it waits on you without a wait kind.
-    const gh12 = SAMPLE.items.find(i => i.key === 'GH-12')!
-    expect([gh12.run, gh12.wait, chipOf(gh12, false)]).toEqual([null, null, 'waiting'])
-    const paused = chipCounts(SAMPLE.items, true)
-    expect(paused).toEqual({ waiting: 3, active: 0, blocked: 3, failed: 1, complete: 2 })
-  })
-})
 
 describe('stateSentence', () => {
   it('says where the item stands in one plain line', () => {
@@ -66,36 +30,80 @@ describe('stateSentence', () => {
   })
 })
 
-describe('dayGroup', () => {
-  const now = new Date(2026, 11, 11, 15, 30).getTime()
-  const iso = (d: Date) => d.toISOString()
-  it('puts items under Today, This week or Older by local calendar day', () => {
-    expect(dayGroup(iso(new Date(2026, 11, 11, 0, 0, 0)), now)).toBe('Today')
-    expect(dayGroup(iso(new Date(2026, 11, 10, 23, 59, 59)), now)).toBe('This week')
-    expect(dayGroup(iso(new Date(now - 6 * 86_400_000)), now)).toBe('This week')
-    expect(dayGroup(iso(new Date(now - 8 * 86_400_000)), now)).toBe('Older')
-    expect(dayGroup(null, now)).toBe('Older')
-    expect(dayGroup('not a time', now)).toBe('Older')
+/* ---------- the Requests page ---------- */
+
+const listed = (key: string, over: Partial<Item> = {}): Item => ({
+  key, title: `Title of ${key}`, state: 'running', run: 'running', route: null, agent: null, pr: null, tier: null, wait: null,
+  updated: '1 h ago', steps: null, app: 'asf-gui', updatedAt: null, ...over,
+})
+const says = (text: string, who: string, step: string, percent: number, back?: string): Pick<Item, 'plain' | 'progress'> =>
+  ({ plain: { text, who }, progress: { percent, step, ...(back ? { back } : {}) } })
+const need = (kind: string, key: string, over: Partial<Need> = {}): Need => ({ kind, key, text: `Text of ${key}`, cmd: `factory status ${key}`, sev: 'warn', app: 'asf-gui', ...over })
+const READY = { state: 'ready', reason: 'Ready. Waiting for the owner to approve.' }
+const keys = (ls: { key: string }[] | null) => ls && ls.map(l => l.key)
+
+describe('toRequests', () => {
+  const items = [
+    listed('GH-1', says('Fixing the change: the tests failed', 'factory', 'build', 33, 'Back to Build: the tests failed')),
+    listed('GH-2', says('Ready. Waiting for the owner to approve.', 'owner', 'ready', 66)),
+    listed('GH-3', says('Waiting: the factory is paused', 'owner', 'build', 33)),
+    listed('GH-4', says('Waiting for the person who asked to answer its questions', 'requester', 'plan', 16)),
+    listed('GH-5', { state: 'in_review', wait: 'review', pr: 42 }),
+  ]
+  const d = { items, needs: [need('run-pr', 'GH-2', { handOver: READY, tier: 'full-review' }), need('brief', 'GH-9')], merged: [listed('GH-7', says('Merged', 'nobody', 'live', 100))] }
+
+  it('lists every request once: a person acts next, the factory does, or it is merged', () => {
+    const r = toRequests(d)
+    expect(keys(r.needs)).toEqual(['GH-9', 'GH-2', 'GH-3', 'GH-4'])
+    expect(keys(r.working)).toEqual(['GH-1', 'GH-5'])
+    expect(keys(r.live)).toEqual(['GH-7'])
   })
 
-  it('sample data shows all three groups', () => {
-    const groups = new Set(SAMPLE.items.map(i => dayGroup(i.updatedAt, Date.now())))
-    expect(groups.has('This week')).toBe(true)
-    expect(groups.has('Older')).toBe(true)
+  it("shows the factory's sentence, percentage and reason for going back as they are sent", () => {
+    const r = toRequests(d)
+    for (const l of [...r.needs, ...r.working, ...r.live!]) {
+      if (!l.item) continue
+      expect([l.sentence, l.percent, l.back]).toEqual([l.item.plain?.text ?? null, l.item.progress?.percent ?? null, l.item.progress?.back ?? null])
+    }
+    expect(r.working[0]).toMatchObject({ label: 'Build', sentence: 'Fixing the change: the tests failed', percent: 33, back: 'Back to Build: the tests failed' })
+    expect(r.needs[1]).toMatchObject({ label: 'Ready for you', title: 'Title of GH-2', percent: 66 })
+  })
+
+  it('makes up nothing for a request the factory says nothing about', () => {
+    const nothing = { key: 'GH-5', sentence: null, percent: null, back: null }
+    expect(toRequests(d).working[1]).toMatchObject({ ...nothing, label: 'in review' })
+    // Nor when needs-you has a row for it without a hand-over: the label then says what the row is.
+    expect(toRequests({ ...d, needs: [need('run-pr', 'GH-5', { tier: 'full-review' })] }).needs[0]).toMatchObject({ ...nothing, label: 'Pull request to review', ask: null })
+  })
+
+  it('a failed request is only a needs-you row: its hand-over says why, or else the row says what it is', () => {
+    const reason = "Needs the owner's decision: the tests still fail after the last fix"
+    const of = (over: Partial<Need>) => toRequests({ items: [], merged: null, needs: [need('failed-run', 'GH-8', { text: 'Run failed: checks', title: 'CI fix', ...over })] }).needs[0]
+    expect(of({ handOver: { state: 'decision', reason } })).toMatchObject({ label: 'Needs your decision', title: 'CI fix', sentence: reason, percent: null })
+    expect(of({})).toMatchObject({ label: 'Failed run', title: 'CI fix', sentence: null })
+    expect(of({ title: null })).toMatchObject({ title: 'Run failed: checks' })
+  })
+
+  it('without the needs-you answer the factory still says who acts next; without a merged list Live is not known', () => {
+    const r = toRequests({ ...d, merged: null, unavailable: { 'needs-you': 'failed' } })
+    expect(keys(r.needs)).toEqual(['GH-2', 'GH-3', 'GH-4'])
+    expect(r.live).toBeNull()
+  })
+
+  it('search matches the key, title, app, step, sentence and the facts of the needs-you row', () => {
+    const [, ready] = toRequests({ ...d, needs: [need('brief', 'GH-9'), need('run-pr', 'GH-2', { handOver: READY, facts: ['tier full-review'] })] }).needs
+    for (const q of ['', '  ', 'gh-2', ' TITLE of ', 'ASF-GUI', 'ready for you', 'to approve', 'full-review']) expect(lineMatches(ready, q), q).toBe(true)
+    expect(lineMatches(ready, 'merged')).toBe(false)
   })
 })
 
-describe('matches', () => {
-  const a = item('GH-17', 'Map the API layer', 'asf-gui', 'in_review', 'review', 42)
-  it('matches key, title, app and state sentence, case-insensitively', () => {
-    expect(matches(a, '')).toBe(true)
-    expect(matches(a, '   ')).toBe(true)
-    expect(matches(a, 'gh-17')).toBe(true)
-    expect(matches(a, ' API ')).toBe(true)
-    expect(matches(a, 'ASF-GUI')).toBe(true)
-    expect(matches(a, 'pr #42')).toBe(true)
-    expect(matches(a, 'merged')).toBe(false)
-    expect(matches(item('GH-1', 'x', null), 'asf')).toBe(false)
+describe('sample data', () => {
+  it('has what the factory sends: a sentence and a percentage for every request, the merged ones on their own', () => {
+    for (const i of [...SAMPLE.items, ...SAMPLE.merged!]) expect([i.key, !!i.plain?.text, typeof i.progress?.percent]).toEqual([i.key, true, 'number'])
+    const r = toRequests(SAMPLE)
+    expect(keys(r.needs)).toHaveLength(SAMPLE.needs.length)
+    expect(keys(r.working)).toEqual(['GH-14', 'GH-11', 'GH-9'])
+    expect(keys(r.live)).toEqual(['GH-7', 'GH-6'])
   })
 })
 
@@ -109,7 +117,6 @@ describe('waitOf', () => {
     expect(waitOf({ state: GH100.item.state, wait: GH100.item.waitKind, pr: 25, run: GH100.item.runState }, GH100.brief)).toBe('review')
     expect(waitOf({ state: 'running', wait: 'accept', pr: null, run: 'waiting' })).toBe('accept')
     expect(stateSentence({ state: GH102.item.state, wait: GH102.item.waitKind, pr: GH102.item.prNumber, run: GH102.item.runState }, false)).toBe('Waiting for CI on PR #27')
-    expect(chipOf({ state: GH102.item.state, wait: GH102.item.waitKind, pr: GH102.item.prNumber, run: GH102.item.runState }, false)).toBe('active')
   })
 })
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 
-/** The list row that opened the panel: an item or needs-you row marked as the current one. */
-const OPEN_ROW = '[data-row][aria-current="true"], [data-need-row][aria-current="true"]'
+/** The list row that opened the panel, marked as the current one. */
+const OPEN_ROW = '[data-row][aria-current="true"]'
 
 /**
  * The detail panel's close handler, with a stable identity across renders (so the panel's Escape listener is

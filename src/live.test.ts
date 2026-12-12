@@ -1,7 +1,7 @@
 import { createElement, type ComponentType } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import type { ConfigResponse, DigestResponse, NeedsYouResponse, StatusResponse } from './api.ts'
+import type { ConfigResponse, DigestResponse, NeedsYouResponse, StatusItem, StatusResponse } from './api.ts'
 import { Agents, Runs } from './AgentsRunsViews.tsx'
 import { Config, Health } from './App.tsx'
 import { Home } from './components/Inbox.tsx'
@@ -138,7 +138,46 @@ describe('response mapping', () => {
 
     const d = live()
     // Home shows these in the opened row's detail panel: see Home.fields.test.tsx.
-    expect(home(d)).toContain('In review: PR #42')
+    // The factory says nothing about this one, so the row has no sentence of the console's own.
+    expect(home(d)).not.toContain('In review: PR #42')
+  })
+
+  it("carries the factory's sentence, percentage, hand-over and merged requests to the page, word for word", () => {
+    const row = (key: string, text: string, who: string, step: string, percent: number, back?: string): StatusItem =>
+      ({ ...status.items[0], key, title: `Title of ${key}`, plain: { text, who }, progress: { percent, step, ...(back ? { back } : {}) } })
+    const s: StatusResponse = {
+      ...status,
+      items: [row('GH-20', 'Fixing the change: the tests failed', 'factory', 'build', 33, 'Back to Build: the tests failed'), row('GH-21', 'Testing the change', 'factory', 'check', 50)],
+      merged: [row('GH-19', 'Merged', 'nobody', 'live', 100)],
+    }
+    const reason = 'Needs a decision: the tests still fail after the last fix'
+    const n: NeedsYouResponse = { ...needs, rows: [{ kind: 'failed-run', key: 'GH-8', app: 'asf-gui', title: 'Broken lint', reason: 'checks', handOver: { state: 'decision', reason } }] }
+    const d = toConsoleData({ status: s, needs: n, digest, config }, NOW)
+    const out = home(d)
+    for (const r of [...s.items, ...s.merged!]) {
+      expect(out).toContain(`>${r.plain!.text}</span>`)
+      expect(out).toContain(`>${r.progress!.percent}%</span>`)
+    }
+    expect(out).toContain('>Back to Build: the tests failed</span>')
+    expect(out).toContain(`>${reason}</span>`)
+    expect(out).toContain('Broken lint')
+    // A malformed field is left out, never half shown.
+    const bad = toItem({ ...status.items[0], plain: {} as never, progress: { percent: '50', step: 'check' } as never }, NOW)
+    expect([bad.plain, bad.progress]).toEqual([undefined, undefined])
+    const progress = (p: object) => toItem({ ...status.items[0], progress: { percent: 50, step: 'check', ...p } as never }, NOW).progress
+    for (const back of [{}, 5, ['x'], '']) expect(progress({ back })).toEqual({ percent: 50, step: 'check' })
+    for (const percent of [-5, 250, 33.3, Number.NaN, null]) expect(progress({ percent })).toBeUndefined()
+    for (const percent of [0, 100]) expect(progress({ percent })).toEqual({ percent, step: 'check' })
+  })
+
+  it('says so when the factory does not list merged requests, or could not read every needs-you row', () => {
+    expect(live()).toMatchObject({ merged: null, needsPartial: false })
+    expect(home(live())).toContain('Live unavailable: this factory does not list merged requests.')
+    const d = toConsoleData({ status: { ...status, items: [], merged: [] }, needs: { ...needs, rows: [], forgeUnavailable: true }, digest, config }, NOW)
+    const out = home(d)
+    expect(out).toContain('Nothing is live yet.')
+    expect(out).toContain('Some rows are missing')
+    expect(out).not.toContain('Nothing needs you.')
   })
 
   it('renders needs-you rows by kind, and unknown kinds generically', () => {
@@ -154,8 +193,10 @@ describe('response mapping', () => {
     const d = live()
     expect(d.needsNote).toBe('2 briefs · 0 raised · 1 open session PRs')
     const out = home(d)
-    expect(out).toContain('Review pull request #42')
-    expect(out).toContain('Run failed: checks')
+    // A row about a listed request shows the request's title and says what the row is, also when the factory sends no sentence.
+    expect(out).toContain('Map the API layer')
+    expect(out).toContain('Pull request to review')
+    expect(out).toContain('data-need="failed-run"')
     expect(out).toContain('session/fix-strip')
     expect(out).toContain('brand-new-kind')
   })
