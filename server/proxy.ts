@@ -70,6 +70,11 @@ export interface ProxyOptions {
   fetch?: typeof fetch
   /** Remote access through Cloudflare Access (from .factory/console/remote.yaml); null or absent keeps it off. */
   remote?: RemoteAccess | null
+  /**
+   * The console's own port, for the POST guard's allowed hosts and origins (next to 5174). Defaults
+   * to the TCP port the server is bound to; tests on a Unix socket pass it.
+   */
+  port?: number
 }
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]'])
@@ -193,7 +198,14 @@ async function serveStatic(res: ServerResponse, pathname: string, distDir: strin
 
 export function createProxyServer(opts: ProxyOptions): Server {
   const log = opts.log ?? (() => {})
-  return createServer((req, res) => {
+  // The port the console is bound to, for the POST guard's own hosts and origins. main.ts picks it
+  // only at listen time (the first free port from 5174 to 5199), so it is read per request.
+  const boundPort = (): number | null => {
+    if (opts.port !== undefined) return opts.port
+    const a = server.address()
+    return a !== null && typeof a === 'object' ? a.port : null
+  }
+  const server = createServer((req, res) => {
     const method = req.method ?? 'GET'
     let pathname = '/'
     try {
@@ -208,7 +220,7 @@ export function createProxyServer(opts: ProxyOptions): Server {
       // Origin (or Referer) are the console's own, and its body is application/json that parses.
       let body: Buffer | null = null
       if (method === 'POST') {
-        const check = checkPostHeaders(req, opts.remote)
+        const check = checkPostHeaders(req, opts.remote, boundPort())
         if (!check.ok) {
           send(res, check.status, JSON.stringify({ error: check.error }))
           return check.status
@@ -254,4 +266,5 @@ export function createProxyServer(opts: ProxyOptions): Server {
     if (!access.ok) { forbidden(); return }
     void run(access)
   })
+  return server
 }

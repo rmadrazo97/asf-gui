@@ -7,19 +7,30 @@ and which secrets it holds.
 
 Every POST, whatever its route, passes `server/guard.ts` before any handler runs:
 
-- **Host**: must be `127.0.0.1:5174`, `localhost:5174` or the remote hostname from
-  `.factory/console/remote.yaml` (no port or `:443`). Anything else gets 403. This is on top of the
-  existing DNS-rebinding and Cloudflare Access checks, which apply to every request as before.
-- **Origin**: must be `http://127.0.0.1:5174`, `http://localhost:5174` or `https://<remote hostname>`.
-  Anything else, including `null`, gets 403. Without an Origin header, the Referer must be on one of
-  those origins, or the request gets 403. A request with neither header (not a browser) goes on to the
-  next checks.
-- **Content-Type**: only `application/json` (optionally `; charset=utf-8`). Form-encoded, multipart,
-  `text/plain` and every other type get 415, so a cross-site HTML form cannot reach a POST route.
+- **Host**: must be `127.0.0.1:<port>` or `localhost:<port>`, where `<port>` is the port the console
+  is bound to (the first free one from 5174 to 5199, or `--port`) or 5174, or the remote hostname
+  from `.factory/console/remote.yaml` (no port or `:443`). Anything else gets 403. This is on top of
+  the existing DNS-rebinding and Cloudflare Access checks, which apply to every request as before.
+- **Origin**: must be `http://127.0.0.1:<port>` or `http://localhost:<port>` for the same ports, or
+  `https://<remote hostname>`. Anything else, including `null`, gets 403. Without an Origin header,
+  the Referer must be on one of those origins, or the request gets 403. A request with neither header
+  gets 403: browsers send at least one on the console's own POSTs, and local scripts (curl and the
+  like) call the factory API directly, not the console.
+- **Content-Type**: only `application/json` (optionally `; charset=utf-8`). A missing Content-Type,
+  form-encoded, multipart, `text/plain` and every other type get 415, so a cross-site HTML form cannot
+  reach a POST route. The console's own fetches (`src/live.ts`) always send `application/json`.
 - **Body**: parsed strictly as UTF-8 JSON; malformed JSON gets 400 and never reaches the handler.
 
-A console started on a port other than 5174 (for example a second console) therefore cannot POST:
-the allowed hosts and origins are fixed to 5174 and the remote hostname.
+Port 5174 stays allowed on every console because the Vite dev server and `vite preview` serve the
+page there and send their POSTs through the proxy (`pnpm dev:proxy` on 5175). A console on 5175 or
+above therefore accepts POSTs from its own page and from 5174, and from no other port.
+
+## CORS
+
+The console sends no CORS headers on any route: no `Access-Control-Allow-Origin` or any other
+`Access-Control-*` header, on an `OPTIONS` preflight, a POST or a GET, and it never passes one on from
+the factory API. Other sites' pages therefore cannot read its responses, which the factory's decision
+nonce in the status response relies on. `server/guard.test.ts` checks this.
 
 ## Session cookies
 

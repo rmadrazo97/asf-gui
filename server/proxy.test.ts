@@ -31,9 +31,13 @@ const listen = (s: Server, path: string) => new Promise<string>(ok => s.listen(p
 const close = (s: Server) => new Promise<void>(ok => s.close(() => ok()))
 
 interface Reply { status: number; headers: IncomingHttpHeaders; body: string }
+// A POST carries what the console's own page sends (its Origin and a JSON Content-Type) unless a
+// test overrides them; server/guard.test.ts covers the POST guard itself.
+const PAGE_POST = { origin: 'http://127.0.0.1:5174', 'content-type': 'application/json' }
 function call(socketPath: string, method: string, path: string, opts: { body?: string; headers?: Record<string, string> } = {}): Promise<Reply> {
   return new Promise((ok, fail) => {
-    const req = request({ socketPath, method, path, headers: { host: '127.0.0.1:5174', ...opts.headers } }, res => {
+    const headers = { host: '127.0.0.1:5174', ...(method === 'POST' ? PAGE_POST : {}), ...opts.headers }
+    const req = request({ socketPath, method, path, headers }, res => {
       const chunks: Buffer[] = []
       res.on('data', c => chunks.push(c))
       res.on('end', () => ok({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }))
