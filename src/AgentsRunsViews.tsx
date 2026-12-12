@@ -1,6 +1,6 @@
 // The Agents (#agents) and Runs (#runs) screens. Read-only; missing fields read "unavailable".
 // Built from the Inbox's parts in src/components/: ItemRow, StatusChip, ItemDetailPanel (with its StepTimeline).
-import { useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import { NA } from './chips.ts'
 import { ItemDetailPanel } from './components/ItemDetailPanel.tsx'
 import { ItemRow } from './components/ItemRow.tsx'
@@ -44,14 +44,37 @@ function RunRow({ run, now, selected, onOpen, compact = false }: { run: RunView;
   )
 }
 
-/** The panel beside a list: main's ItemDetailPanel for the open run's item. */
+/**
+ * The open row's key, opened by a row click, a deep link (`link`, as `#runs/GH-12`) or the `initial` key tests use.
+ * Opening or closing a row reports it to `onLink`, so the hash follows it.
+ */
+function useLinkedOpen(initial: string | null, link: string | null, onLink?: (key: string | null) => void): [string | null, (key: string | null) => void] {
+  const [openKey, setOpenKey] = useState<string | null>(initial ?? link)
+  const [linked, setLinked] = useState(link)
+  if (link !== linked) {
+    setLinked(link)
+    setOpenKey(link)
+  }
+  const open = useCallback((key: string | null) => {
+    setOpenKey(key)
+    if (onLink) { setLinked(key); onLink(key) }
+  }, [onLink])
+  return [openKey, open]
+}
+
+/** The panel beside a list: main's ItemDetailPanel for the open run's item. It can expand to the full content area. */
 function Split({ run, open, paused, now, close, children }: {
   run: RunView | undefined; open: OpenDetail; paused: boolean; now: number; close: () => void; children: ReactNode
 }) {
+  const [expanded, setExpanded] = useState(false)
+  // Expanded stays set while runs change and resets when the panel closes.
+  if (!run && expanded) setExpanded(false)
   return (
-    <div className={run ? 'inbox-split grid items-start gap-4' : 'grid gap-4'} data-split={run ? 'open' : 'closed'}>
-      <div className="grid min-w-0 gap-4">{children}</div>
-      {run && <ItemDetailPanel item={run.item} detail={open.detail} explain={open.explain} paused={paused} now={now} onClose={close} />}
+    <div className={run ? 'inbox-split grid items-start gap-4' : 'grid gap-4'} data-split={run ? 'open' : 'closed'}
+      data-panel-size={run ? (expanded ? 'full' : 'normal') : undefined}>
+      <div className="grid min-w-0 gap-4" data-list>{children}</div>
+      {run && <ItemDetailPanel item={run.item} detail={open.detail} explain={open.explain} paused={paused} now={now} onClose={close}
+        expanded={expanded} onExpand={() => setExpanded(x => !x)} />}
     </div>
   )
 }
@@ -95,9 +118,13 @@ function AgentCardView({ a, now, openKey, open }: { a: AgentCard; now: number; o
   )
 }
 
-export function Agents({ d, initialOpen = null, now: fixedNow, fetcher }: { d: ConsoleData; initialOpen?: string | null; now?: number; fetcher?: Fetch }) {
+export function Agents({ d, initialOpen = null, now: fixedNow, fetcher, link = null, onLink }: {
+  d: ConsoleData; initialOpen?: string | null; now?: number; fetcher?: Fetch
+  /** The run a deep link (`#agents/GH-12`) opens; `onLink` reports the open row. */
+  link?: string | null; onLink?: (key: string | null) => void
+}) {
   const now = useNow(fixedNow)
-  const [openKey, setOpen] = useState<string | null>(initialOpen)
+  const [openKey, setOpen] = useLinkedOpen(initialOpen, link, onLink)
   const cards = d.agentCards ?? null
   const run = openKey ? cards?.flatMap(c => c.outcomes ?? []).find(r => r.key === openKey) : undefined
   const open = useItemDetail(run?.key ?? null, fetcher)
@@ -157,10 +184,14 @@ export function RunsBody({ runs, filter, openKey, onFilter, onOpen, now, paused 
   </>
 }
 
-export function Runs({ d, initial, now: fixedNow, fetcher }: { d: ConsoleData; initial?: Partial<RunFilter> & { open?: string }; now?: number; fetcher?: Fetch }) {
+export function Runs({ d, initial, now: fixedNow, fetcher, link = null, onLink }: {
+  d: ConsoleData; initial?: Partial<RunFilter> & { open?: string }; now?: number; fetcher?: Fetch
+  /** The run a deep link (`#runs/GH-12`) opens; `onLink` reports the open row. */
+  link?: string | null; onLink?: (key: string | null) => void
+}) {
   const now = useNow(fixedNow)
   const [filter, setFilter] = useState<RunFilter>({ state: initial?.state ?? null, app: initial?.app ?? null })
-  const [openKey, setOpen] = useState<string | null>(initial?.open ?? null)
+  const [openKey, setOpen] = useLinkedOpen(initial?.open ?? null, link, onLink)
   const runs = d.runList ?? null
   const open = useItemDetail(openKey && runs?.some(r => r.key === openKey) ? openKey : null, fetcher)
   return <>

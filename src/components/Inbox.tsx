@@ -33,12 +33,31 @@ type Open = { type: 'item'; key: string } | { type: 'need'; id: string }
  * The console home: status chips, search, the needs-you rows under Waiting on you, every item by day,
  * and the shared detail panel beside the list.
  */
-export function Home({ d, now: fixedNow, fetcher }: { d: ConsoleData; now?: number; fetcher?: Fetch }) {
+export function Home({ d, now: fixedNow, fetcher, link = null, onLink }: {
+  d: ConsoleData; now?: number; fetcher?: Fetch
+  /** The item a deep link (`#home/GH-12`) opens; `onLink` reports the open item row (null for none or a needs-you row). */
+  link?: string | null; onLink?: (key: string | null) => void
+}) {
   const now = useNow(fixedNow)
   const [query, setQuery] = useState('')
   const [chip, setChip] = useState<Chip | null>(null)
-  const [opened, setOpened] = useState<Open | null>(null)
-  const close = useCallback(() => setOpened(null), [])
+  const [opened, setOpened] = useState<Open | null>(link ? { type: 'item', key: link } : null)
+  const [expanded, setExpanded] = useState(false)
+  // A new deep link opens its item (or closes the panel); links this screen wrote itself are already open.
+  const [linked, setLinked] = useState(link)
+  if (link !== linked) {
+    setLinked(link)
+    setOpened(link ? { type: 'item', key: link } : null)
+  }
+  const open = (o: Open | null) => {
+    const key = o?.type === 'item' ? o.key : null
+    setOpened(o)
+    if (onLink) { setLinked(key); onLink(key) }
+  }
+  const close = useCallback(() => {
+    setOpened(null)
+    if (onLink) { setLinked(null); onLink(null) }
+  }, [onLink])
   const paused = d.paused === true
   const needsWhy = d.unavailable?.['needs-you']
 
@@ -56,6 +75,8 @@ export function Home({ d, now: fixedNow, fetcher }: { d: ConsoleData; now?: numb
   if (needGone) setOpened(null)
   const openItem = opened?.type === 'item' ? d.items.find(i => i.key === opened.key) ?? null : openNeed ? itemForNeed(openNeed, d.items) : null
   const { detail, explain } = useItemDetail(openItem?.key ?? null, fetcher)
+  // Expanded stays set while items change and resets when the panel closes.
+  if (!openItem && expanded) setExpanded(false)
 
   return (
     <div className="inbox grid gap-4">
@@ -76,7 +97,8 @@ export function Home({ d, now: fixedNow, fetcher }: { d: ConsoleData; now?: numb
       </div>
       <p className="sub" data-state-counts>{stateCounts(d.items)}</p>
       {d.needsNote && !needsWhy && <p className="sub" data-needs-note>{`Needs you: ${d.needsNote}`}</p>}
-      <div className={openItem ? 'inbox-split grid items-start gap-4' : 'grid gap-4'} data-split={openItem ? 'open' : 'closed'}>
+      <div className={openItem ? 'inbox-split grid items-start gap-4' : 'grid gap-4'} data-split={openItem ? 'open' : 'closed'}
+        data-panel-size={openItem ? (expanded ? 'full' : 'normal') : undefined}>
         <div className="grid min-w-0 gap-4" data-list>
           {showNeedsState && (
             <section className="card overflow-hidden" aria-label="Needs you" data-group="Needs you">
@@ -96,7 +118,7 @@ export function Home({ d, now: fixedNow, fetcher }: { d: ConsoleData; now?: numb
                   return (
                     <ItemRow key={`need-${i}`} itemKey={need.key} title={need.text} sentence={needSentence(need)} app={need.app ?? item?.app}
                       updatedAt={item?.updatedAt} now={now} fallbackTime={item?.updated} selected={opened?.type === 'need' && opened.id === id}
-                      onOpen={() => setOpened({ type: 'need', id })} need={{ id: `need-${i}`, kind: need.kind, sev: need.sev }} />
+                      onOpen={() => open({ type: 'need', id })} need={{ id: `need-${i}`, kind: need.kind, sev: need.sev }} />
                   )
                 })}
               </div>
@@ -113,14 +135,15 @@ export function Home({ d, now: fixedNow, fetcher }: { d: ConsoleData; now?: numb
                   {rows.map(i => (
                     <ItemRow key={i.key} itemKey={i.key} title={i.title} sentence={stateSentence(i, paused)} app={i.app}
                       updatedAt={i.updatedAt} now={now} fallbackTime={i.updated} selected={opened?.type === 'item' && opened.key === i.key}
-                      onOpen={() => setOpened({ type: 'item', key: i.key })} />
+                      onOpen={() => open({ type: 'item', key: i.key })} />
                   ))}
                 </div>
               </section>
             )
           })}
         </div>
-        {openItem && <ItemDetailPanel item={openItem} need={openNeed} detail={detail} explain={explain} paused={paused} now={now} onClose={close} />}
+        {openItem && <ItemDetailPanel item={openItem} need={openNeed} detail={detail} explain={explain} paused={paused} now={now} onClose={close}
+          expanded={expanded} onExpand={() => setExpanded(x => !x)} />}
       </div>
     </div>
   )

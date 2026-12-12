@@ -266,6 +266,15 @@ pre.file .k { color: var(--accent); }
   .inbox-panel { position: static; max-height: none; }
 }
 .inbox-panel > header h2 { font-size: 16px; line-height: 1.35; }
+/* Expanded: the panel spans the whole content area; the list stays mounted but hidden. The column change is not animated. */
+.inbox-split[data-panel-size="full"] { grid-template-columns: minmax(0, 1fr); }
+.inbox-split[data-panel-size="full"] > [data-list] { display: none; }
+/* Expanding or collapsing fades the panel in; opacity only, and off under reduced motion. */
+.inbox-panel[data-expanded="true"] { animation: panel-in-full .16s ease-out; }
+.inbox-panel[data-expanded="false"] { animation: panel-in-normal .16s ease-out; }
+@keyframes panel-in-full { from { opacity: .6; } }
+@keyframes panel-in-normal { from { opacity: .6; } }
+@media (prefers-reduced-motion: reduce) { .inbox-panel[data-expanded] { animation: none; } }
 
 /* ---------- metrics (tokens only: no color literals in this section) ---------- */
 .metrics { display: flex; flex-direction: column; gap: 20px; }
