@@ -156,6 +156,86 @@ describe('Context explain reads', () => {
   })
 })
 
+describe('collapsed rail tooltips and the narrow-screen drawer', () => {
+  const offline = () => vi.stubGlobal('fetch', async () => { throw new Error('offline') })
+  afterEach(() => localStorage.clear())
+
+  it('when collapsed, focusing a nav link shows a tooltip with its name, and Escape hides it', () => {
+    offline()
+    localStorage.setItem('asf-console.rail', 'collapsed')
+    const { container } = render(<App />)
+    expect(container.querySelector('.shell')?.getAttribute('data-rail')).toBe('collapsed')
+    const runs = container.querySelector<HTMLAnchorElement>('nav.nav a[href="#runs"]')!
+    expect(runs.getAttribute('aria-label')).toBe('Runs')
+    expect(container.querySelector('[role="tooltip"]')).toBeNull()
+    act(() => { runs.focus() })
+    const tip = container.querySelector('[role="tooltip"]')!
+    expect(tip.textContent).toBe('Runs')
+    expect(runs.contains(tip)).toBe(true)
+    fireEvent.keyDown(runs, { key: 'Escape' })
+    expect(container.querySelector('[role="tooltip"]')).toBeNull()
+    fireEvent.mouseEnter(container.querySelector('nav.nav a[href="#agents"]')!)
+    expect(container.querySelector('[role="tooltip"]')?.textContent).toBe('Agents')
+  })
+
+  it('when collapsed, focusing the theme menu trigger shows a Theme tooltip', () => {
+    offline()
+    localStorage.setItem('asf-console.rail', 'collapsed')
+    const { container } = render(<App />)
+    const trigger = container.querySelector<HTMLButtonElement>('.rail-theme button')!
+    act(() => { trigger.focus() })
+    expect(container.querySelector('.rail-theme [role="tooltip"]')?.textContent).toBe('Theme')
+  })
+
+  it('shows no tooltip while expanded', () => {
+    offline()
+    const { container } = render(<App />)
+    const runs = container.querySelector<HTMLAnchorElement>('nav.nav a[href="#runs"]')!
+    act(() => { runs.focus() })
+    expect(container.querySelector('[role="tooltip"]')).toBeNull()
+    expect(runs.hasAttribute('aria-label')).toBe(false)
+  })
+
+  it('below 1024 px a labelled menu button opens the rail as a drawer; Escape closes it and returns focus', () => {
+    offline()
+    localStorage.setItem('asf-console.rail', 'collapsed')
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 1023px)', media: q, addEventListener() {}, removeEventListener() {} }))
+    const { container } = render(<App />)
+    const menu = container.querySelector<HTMLButtonElement>('button[aria-label="Open navigation"]')!
+    expect(menu).toBeTruthy()
+    expect(menu.getAttribute('aria-controls')).toBe('rail')
+    expect(menu.getAttribute('aria-expanded')).toBe('false')
+    const rail = container.querySelector('#rail')!
+    expect(rail.getAttribute('data-drawer')).toBe('closed')
+    expect(rail.hasAttribute('inert')).toBe(true)
+    // The saved collapse state does not apply to the drawer, and there is no collapse toggle in it.
+    expect(container.querySelector('.shell')?.getAttribute('data-rail')).toBe('expanded')
+    expect(container.querySelector('.rail-toggle')).toBeNull()
+
+    act(() => { menu.focus(); fireEvent.click(menu) })
+    expect(menu.getAttribute('aria-expanded')).toBe('true')
+    expect(rail.getAttribute('data-drawer')).toBe('open')
+    expect(rail.hasAttribute('inert')).toBe(false)
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Close navigation')
+
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(menu.getAttribute('aria-expanded')).toBe('false')
+    expect(rail.getAttribute('data-drawer')).toBe('closed')
+    expect(document.activeElement).toBe(menu)
+    expect(localStorage.getItem('asf-console.rail')).toBe('collapsed')
+
+    // Ctrl+B opens it at this width; a click on the scrim or a nav link closes it.
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', ctrlKey: true, bubbles: true })) })
+    expect(rail.getAttribute('data-drawer')).toBe('open')
+    act(() => { fireEvent.click(container.querySelector('.scrim')!) })
+    expect(rail.getAttribute('data-drawer')).toBe('closed')
+    act(() => { fireEvent.click(menu) })
+    act(() => { fireEvent.click(container.querySelector('nav.nav a[href="#runs"]')!) })
+    expect(rail.getAttribute('data-drawer')).toBe('closed')
+    expect(document.activeElement).toBe(menu)
+  })
+})
+
 describe('the theme control', () => {
   it('the strip has no Theme button; the rail footer has the theme menu above the versions', () => {
     const { container } = render(<Console view="home" d={SAMPLE} link="offline" ageMs={null} remoteEmail="owner@example.test" />)
@@ -167,7 +247,8 @@ describe('the theme control', () => {
     expect(menus.length).toBe(1)
     expect(rail.contains(menus[0])).toBe(true)
     const order = [...rail.children].map(el => el.className)
-    expect(order.slice(-3)).toEqual(['rail-theme', 'rail-signed-in', 'rail-foot'])
+    // The collapse toggle stays at the very bottom of the rail, under the footer.
+    expect(order.slice(-4)).toEqual(['rail-theme', 'rail-signed-in', 'rail-foot', 'rail-btn rail-toggle'])
     expect(menus[0].querySelector('button')?.getAttribute('aria-label')).toMatch(/^Theme: (Light|Dark|System)$/)
   })
 

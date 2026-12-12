@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { Context, type ContextReads } from './components/Context.tsx'
 import { Agents, Runs } from './AgentsRunsViews.tsx'
 import { Cmd } from './components/CopyCommand.tsx'
@@ -9,6 +9,7 @@ import { ThemeMenu } from './components/ThemeMenu.tsx'
 import type { ConsoleData, Unavailable as Why } from './data.ts'
 import { ageText, createDigestCache, fetchConsoleInfo, DIGEST_REFRESH_MS, emptyLiveState, REFRESH_MS, startLive, toLiveView, type ConsoleInfo, type LiveState, type LiveView } from './live.ts'
 import { Metrics } from './MetricsView.tsx'
+import { useRail } from './rail.ts'
 import { itemHash, parseHash, RAIL, resolveView, type View, type ViewAlias } from './nav.ts'
 export type { View } from './nav.ts'
 import { rangeReadsOn, rangeWeeks, SAMPLE_NOW, sampleRange, type RangeDays, type RangeView } from './metrics.ts'
@@ -22,6 +23,19 @@ const ICONS: Record<View, ReactNode> = {
   context: <path d="M5 3h10l4 4v14H5zM15 3v4h4M8 12h8M8 16h6" />,
   config: <><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></>,
   health: <path d="M3 12h4l2-6 4 12 2-6h6" />,
+}
+
+/** Icons of the rail's own controls; stroke and fill come from CSS (.rail svg), like the nav icons. */
+const GLYPHS = {
+  menu: <path d="M4 6h16M4 12h16M4 18h16" />,
+  close: <path d="M6 6l12 12M18 6L6 18" />,
+  collapse: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16M16 9l-3 3 3 3" /></>,
+  expand: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16M13 9l3 3-3 3" /></>,
+  user: <><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" /></>,
+  tag: <><path d="M3 3h8l10 10-8 8L3 11z" /><circle cx="7.5" cy="7.5" r="1.5" /></>,
+}
+function Glyph({ name }: { name: keyof typeof GLYPHS }) {
+  return <svg className="glyph" viewBox="0 0 24 24" aria-hidden="true">{GLYPHS[name]}</svg>
 }
 
 /* ---------- small parts ---------- */
@@ -203,33 +217,111 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, apiP
 } & LiveView) {
   const view = resolveView(asked)
 
+  const rail = useRail()
+  const { narrow, drawerOpen, setDrawerOpen } = rail
+  const collapsed = rail.collapsed && !narrow
+  const asideRef = useRef<HTMLElement>(null)
+  const menuRef = useRef<HTMLButtonElement>(null)
+  const closeRef = useRef<HTMLButtonElement>(null)
+  const wasOpen = useRef(false)
+  // The drawer takes focus when it opens and gives it back to the menu button when it closes.
+  useEffect(() => {
+    if (drawerOpen) closeRef.current?.focus()
+    else if (wasOpen.current) menuRef.current?.focus()
+    wasOpen.current = drawerOpen
+  }, [drawerOpen])
+  useEffect(() => {
+    if (!drawerOpen) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); setDrawerOpen(false) } }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [drawerOpen, setDrawerOpen])
+  /** Keeps Tab inside the open drawer. */
+  const trapFocus = (e: ReactKeyboardEvent) => {
+    if (!drawerOpen || e.key !== 'Tab' || !asideRef.current) return
+    const all = [...asideRef.current.querySelectorAll<HTMLElement>('a[href], button:not([disabled])')]
+    if (!all.length) return
+    const first = all[0], last = all[all.length - 1]
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
+  }
+
+  // Tooltips of the collapsed rail: one at a time, on hover or keyboard focus, hidden by Escape.
+  const [tip, setTip] = useState<string | null>(null)
+  const tipOf = (id: string, text: string) => collapsed ? {
+    tipProps: {
+      onMouseEnter: () => setTip(id), onMouseLeave: () => setTip(t => t === id ? null : t),
+      onFocus: () => setTip(id), onBlur: () => setTip(t => t === id ? null : t),
+      onKeyDown: (e: ReactKeyboardEvent) => { if (e.key === 'Escape') setTip(null) },
+    },
+    tipEl: tip === id ? <span className="rail-tip" role="tooltip" aria-hidden="true">{text}</span> : null,
+  } : { tipProps: {}, tipEl: null }
+
+  const needs = !d.unavailable?.['needs-you'] ? d.needs.length : null
+  const toggleLabel = rail.collapsed ? 'Expand sidebar' : 'Collapse sidebar'
+  const toggleTip = tipOf('toggle', toggleLabel)
+
   return <>
-    <div className="shell">
-      <aside className="rail" aria-label="Views">
+    <div className="shell" data-rail={collapsed ? 'collapsed' : 'expanded'}>
+      {narrow && <div className="scrim" data-open={drawerOpen} aria-hidden="true" onClick={() => setDrawerOpen(false)} />}
+      <aside className="rail" id="rail" aria-label="Views" ref={asideRef} onKeyDown={trapFocus}
+        data-drawer={narrow ? (drawerOpen ? 'open' : 'closed') : undefined} inert={narrow && !drawerOpen}>
         <div className="brand">
           <div className="mark" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 13V6l4 3V6l4 3V3h4v10z" fill="var(--panel)" /></svg></div>
-          <div><b>Factory Console</b><small>{`127.0.0.1:${apiPort ?? '—'}`}</small></div>
+          <div className="brand-text"><b>Factory Console</b><small>{`127.0.0.1:${apiPort ?? '—'}`}</small></div>
+          {narrow && <button ref={closeRef} className="rail-btn rail-close" type="button" aria-label="Close navigation" onClick={() => setDrawerOpen(false)}>
+            <Glyph name="close" />
+          </button>}
         </div>
         <nav className="nav">
-          {RAIL.map(([id, label]) => (
-            <a key={id} href={`#${id}`} aria-current={id === view ? 'page' : undefined}>
+          {RAIL.map(([id, label]) => {
+            const { tipProps, tipEl } = tipOf(id, label)
+            return <a key={id} href={`#${id}`} aria-current={id === view ? 'page' : undefined}
+              aria-label={collapsed ? (id === 'home' && needs !== null ? `${label}, ${needs} needs-you rows` : label) : undefined}
+              onClick={narrow ? () => setDrawerOpen(false) : undefined} {...tipProps}>
               <svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[id]}</svg><span className="lbl">{label}</span>
-              {id === 'home' && !d.unavailable?.['needs-you'] && <span className="count" data-needs-count title="needs-you rows">{d.needs.length}</span>}
+              {id === 'home' && needs !== null && <span className="count" data-needs-count title="needs-you rows">{needs}</span>}
+              {tipEl}
             </a>
-          ))}
+          })}
         </nav>
-        <div className="rail-theme"><ThemeMenu /></div>
-        {remoteEmail && <div className="rail-signed-in" aria-label="Signed in as">
-          <span className="ver" title={`Signed in through Cloudflare Access as ${remoteEmail}`}>{remoteEmail}</span>
-        </div>}
+        {(() => {
+          const { tipProps, tipEl } = tipOf('theme', 'Theme')
+          return <div className="rail-theme" {...tipProps}><ThemeMenu />{tipEl}</div>
+        })()}
+        {remoteEmail && (collapsed
+          ? (() => {
+            const { tipProps, tipEl } = tipOf('signed-in', remoteEmail)
+            return <div className="rail-signed-in" aria-label="Signed in as">
+              <span className="rail-icon" tabIndex={0} aria-label={`Signed in as ${remoteEmail}`} {...tipProps}><Glyph name="user" />{tipEl}</span>
+            </div>
+          })()
+          : <div className="rail-signed-in" aria-label="Signed in as">
+            <span className="ver" title={`Signed in through Cloudflare Access as ${remoteEmail}`}>{remoteEmail}</span>
+          </div>)}
         {!!d.versions?.length && <div className="rail-foot" aria-label="Versions">
-          {d.versions.map(v => v.href
-            ? <a key={v.label} className="ver" href={v.href} target="_blank" rel="noopener noreferrer" title={v.title}>{v.text}</a>
-            : <span key={v.label} className="ver" title={v.title}>{v.text}</span>)}
+          {d.versions.map(v => {
+            if (!collapsed) return v.href
+              ? <a key={v.label} className="ver" href={v.href} target="_blank" rel="noopener noreferrer" title={v.title}>{v.text}</a>
+              : <span key={v.label} className="ver" title={v.title}>{v.text}</span>
+            const { tipProps, tipEl } = tipOf(`ver:${v.label}`, v.title)
+            return v.href
+              ? <a key={v.label} className="rail-icon" href={v.href} target="_blank" rel="noopener noreferrer" aria-label={v.title} {...tipProps}><Glyph name="tag" />{tipEl}</a>
+              : <span key={v.label} className="rail-icon" tabIndex={0} aria-label={v.title} {...tipProps}><Glyph name="tag" />{tipEl}</span>
+          })}
         </div>}
+        {!narrow && <button className="rail-btn rail-toggle" type="button" aria-label={toggleLabel} aria-expanded={!rail.collapsed} aria-controls="rail"
+          onClick={rail.toggle} {...toggleTip.tipProps}>
+          {rail.collapsed ? <Glyph name="expand" /> : <Glyph name="collapse" />}
+          {toggleTip.tipEl}
+        </button>}
       </aside>
       <div className="main">
         <header className="strip">
+          {narrow && <button ref={menuRef} className="rail-btn menu-btn" type="button" aria-label="Open navigation"
+            aria-expanded={drawerOpen} aria-controls="rail" onClick={() => setDrawerOpen(true)}>
+            <Glyph name="menu" />
+          </button>}
           <div className="crumbs"><span className="proj">{d.owner}</span><span className="sep">/</span><span>{d.app}</span></div>
           <span className="ro" title="Read-only: this console changes nothing. Accept, answer, kill and merge stay in your terminal.">read-only</span>
           <span className="mode" title="Seat route, your own repos only. Off locally: no microVM (every run shares one Lima VM, poc-vm), open egress (no run proxy), the claude login sits in the same VM as agent commands.">LOCAL MODE</span>
