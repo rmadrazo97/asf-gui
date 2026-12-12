@@ -232,22 +232,35 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, apiP
   }, [drawerOpen])
   useEffect(() => {
     if (!drawerOpen) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); setDrawerOpen(false) } }
+    // An Escape already handled inside the drawer (the theme menu closing) does not close the drawer too.
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); setDrawerOpen(false) } }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [drawerOpen, setDrawerOpen])
-  /** Keeps Tab inside the open drawer. */
+  // The page behind the open drawer does not scroll; the previous overflow comes back on close or unmount.
+  useEffect(() => {
+    if (!drawerOpen) return
+    const body = document.body
+    const before = body.style.overflow
+    body.style.overflow = 'hidden'
+    return () => { body.style.overflow = before }
+  }, [drawerOpen])
+  /** Keeps Tab inside the open drawer, over its tabbable elements only (tabindex=-1 is skipped). */
   const trapFocus = (e: ReactKeyboardEvent) => {
     if (!drawerOpen || e.key !== 'Tab' || !asideRef.current) return
-    const all = [...asideRef.current.querySelectorAll<HTMLElement>('a[href], button:not([disabled])')]
+    const all = [...asideRef.current.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), [tabindex]')]
+      .filter(el => el.tabIndex >= 0 && el.getAttribute('tabindex') !== '-1')
     if (!all.length) return
     const first = all[0], last = all[all.length - 1]
-    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
-    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
+    const at = all.indexOf(document.activeElement as HTMLElement)
+    if (e.shiftKey && at <= 0) { e.preventDefault(); last.focus() }
+    else if (!e.shiftKey && (at === -1 || at === all.length - 1)) { e.preventDefault(); first.focus() }
   }
 
   // Tooltips of the collapsed rail: one at a time, on hover or keyboard focus, hidden by Escape.
   const [tip, setTip] = useState<string | null>(null)
+  // The Theme tooltip stays hidden while its menu is open.
+  const [themeOpen, setThemeOpen] = useState(false)
   const tipOf = (id: string, text: string) => collapsed ? {
     tipProps: {
       onMouseEnter: () => setTip(id), onMouseLeave: () => setTip(t => t === id ? null : t),
@@ -287,13 +300,13 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, apiP
         </nav>
         {(() => {
           const { tipProps, tipEl } = tipOf('theme', 'Theme')
-          return <div className="rail-theme" {...tipProps}><ThemeMenu />{tipEl}</div>
+          return <div className="rail-theme" {...tipProps}><ThemeMenu onOpenChange={setThemeOpen} />{themeOpen ? null : tipEl}</div>
         })()}
         {remoteEmail && (collapsed
           ? (() => {
             const { tipProps, tipEl } = tipOf('signed-in', remoteEmail)
             return <div className="rail-signed-in" aria-label="Signed in as">
-              <span className="rail-icon" tabIndex={0} aria-label={`Signed in as ${remoteEmail}`} {...tipProps}><Glyph name="user" />{tipEl}</span>
+              <span className="rail-icon" role="img" aria-label={`Signed in as ${remoteEmail}`} {...tipProps}><Glyph name="user" />{tipEl}</span>
             </div>
           })()
           : <div className="rail-signed-in" aria-label="Signed in as">
@@ -307,7 +320,7 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, apiP
             const { tipProps, tipEl } = tipOf(`ver:${v.label}`, v.title)
             return v.href
               ? <a key={v.label} className="rail-icon" href={v.href} target="_blank" rel="noopener noreferrer" aria-label={v.title} {...tipProps}><Glyph name="tag" />{tipEl}</a>
-              : <span key={v.label} className="rail-icon" tabIndex={0} aria-label={v.title} {...tipProps}><Glyph name="tag" />{tipEl}</span>
+              : <span key={v.label} className="rail-icon" role="img" aria-label={v.title} {...tipProps}><Glyph name="tag" />{tipEl}</span>
           })}
         </div>}
         {!narrow && <button className="rail-btn rail-toggle" type="button" aria-label={toggleLabel} aria-expanded={!rail.collapsed} aria-controls="rail"
@@ -316,7 +329,7 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, apiP
           {toggleTip.tipEl}
         </button>}
       </aside>
-      <div className="main">
+      <div className="main" inert={drawerOpen}>
         <header className="strip">
           {narrow && <button ref={menuRef} className="rail-btn menu-btn" type="button" aria-label="Open navigation"
             aria-expanded={drawerOpen} aria-controls="rail" onClick={() => setDrawerOpen(true)}>

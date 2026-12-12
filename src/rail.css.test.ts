@@ -19,4 +19,16 @@ describe('rail and drawer CSS', () => {
     expect(reduced).toMatch(/\.rail, \.scrim \{ transition: none; \}/)
     expect(reduced).toMatch(/\.rail-tip \{ animation: none; \}/)
   })
+
+  it('in the 56px collapsed rail the theme menu opens beside its trigger, inside the viewport', async () => {
+    const fs = (await import(/* @vite-ignore */ ['node', 'fs'].join(':'))) as { readFileSync(p: URL, enc: 'utf8'): string }
+    const css = fs.readFileSync(new URL('./styles.css', import.meta.url), 'utf8')
+    const wide = /@media \(min-width: 1024px\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? ''
+    expect(wide).toMatch(/\.shell\[data-rail="collapsed"\] \{ grid-template-columns: 56px /)
+    const rule = /\.shell\[data-rail="collapsed"\] \.theme-list \{([^}]*)\}/.exec(wide)?.[1] ?? ''
+    // Right of the 56px rail (which starts at the viewport's left edge), bottom-aligned with the trigger, never wider than the room left.
+    expect(rule).toMatch(/left: calc\(100% \+ \d+px\);/)
+    expect(rule).toMatch(/bottom: 0;/)
+    expect(rule).toMatch(/max-width: calc\(100vw - 56px - \d+px\);/)
+  })
 })
