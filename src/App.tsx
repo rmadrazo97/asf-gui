@@ -10,7 +10,7 @@ import type { ConsoleData, Unavailable as Why } from './data.ts'
 import { ageText, createDigestCache, fetchConsoleInfo, DIGEST_REFRESH_MS, emptyLiveState, REFRESH_MS, startLive, toLiveView, type ConsoleInfo, type LiveState, type LiveView } from './live.ts'
 import { Metrics } from './MetricsView.tsx'
 import { useRail } from './rail.ts'
-import { itemHash, parseHash, RAIL, resolveView, type View, type ViewAlias } from './nav.ts'
+import { itemHash, parseHash, RAIL, railEntry, resolveView, SETTINGS, type View, type ViewAlias } from './nav.ts'
 export type { View } from './nav.ts'
 import { rangeReadsOn, rangeWeeks, SAMPLE_NOW, sampleRange, type RangeDays, type RangeView } from './metrics.ts'
 
@@ -23,6 +23,7 @@ const ICONS: Record<View, ReactNode> = {
   context: <path d="M5 3h10l4 4v14H5zM15 3v4h4M8 12h8M8 16h6" />,
   config: <><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></>,
   health: <path d="M3 12h4l2-6 4 12 2-6h6" />,
+  settings: <><circle cx="12" cy="12" r="3" /><circle cx="12" cy="12" r="7" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" /></>,
 }
 
 /** Icons of the rail's own controls; stroke and fill come from CSS (.rail svg), like the nav icons. */
@@ -109,6 +110,23 @@ export function Health({ d }: { d: ConsoleData }) {
       <StatusRow key={h.name} name={h.name} detail={h.detail}><Status tone={h.tone} label={h.value} /></StatusRow>
     ))}</Card>
     <p className="note">Local mode sets aside three protections a cloud install has: no microVM per run, open egress, and your login in the same VM as the agent's commands. The console shows this on every screen.</p>
+  </>
+}
+
+/** The way to every screen that has no rail entry of its own. */
+function Settings() {
+  return <>
+    <Head title="Settings" lede="How the factory is set up and how it runs. The console only shows it." />
+    <Card>{SETTINGS.map(([id, label, what]) => (
+      <a key={id} href={`#${id}`} data-setting={id}
+        className="flex items-center gap-3 px-4 py-3 border-0 border-solid border-b border-border last:border-b-0 text-inherit no-underline transition-colors hover:bg-muted">
+        <svg viewBox="0 0 24 24" className="size-4 shrink-0 fill-none stroke-current text-muted-foreground" strokeWidth={1.7} aria-hidden="true">{ICONS[id]}</svg>
+        <span className="min-w-0">
+          <span className="block font-medium text-foreground">{label}</span>
+          <span className="block text-[13px] text-muted-foreground">{what}</span>
+        </span>
+      </a>
+    ))}</Card>
   </>
 }
 
@@ -289,7 +307,7 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, apiP
         <nav className="nav">
           {RAIL.map(([id, label]) => {
             const { tipProps, tipEl } = tipOf(id, label)
-            return <a key={id} href={`#${id}`} aria-current={id === view ? 'page' : undefined}
+            return <a key={id} href={`#${id}`} aria-current={id === railEntry(view) ? 'page' : undefined}
               aria-label={collapsed ? (id === 'home' && needs !== null ? `${label}, ${needs} needs-you rows` : label) : undefined}
               onClick={narrow ? () => setDrawerOpen(false) : undefined} {...tipProps}>
               <svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[id]}</svg><span className="lbl">{label}</span>
@@ -355,6 +373,7 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, apiP
           {view === 'context' && <Context config={d.raw?.config ?? null} items={d.items} reads={screens.context} live={link === 'live'} />}
           {view === 'config' && <Config d={d} />}
           {view === 'health' && <Health d={d} />}
+          {view === 'settings' && <Settings />}
           {view === 'dashboard' && <Metrics d={d} sample={link !== 'live'} onRange={onRange}
             range={link === 'live' ? (range ?? { days: 7, weeks: [], results: {} }) : sampleRange(range ?? { days: 7, weeks: rangeWeeks(7, SAMPLE_NOW) })} />}
         </main>

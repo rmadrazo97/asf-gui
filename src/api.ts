@@ -59,6 +59,17 @@ export interface StatusHealth {
   localMode?: LocalModeHealth
 }
 
+/** The factory's one sentence about a request and who acts next (nobody: it ended). Shown as it is. */
+export interface Plain { text: string; who: 'factory' | 'requester' | 'owner' | 'nobody' | (string & {}) }
+
+/** How far a request is: the steps finished out of six, as a whole percentage. */
+export interface Progress {
+  percent: number
+  step: 'understand' | 'plan' | 'build' | 'check' | 'ready' | 'live' | (string & {})
+  /** Why the percentage went down; absent unless work went back to an earlier step. */
+  back?: string
+}
+
 export interface StatusItem {
   key: string
   app: string
@@ -91,6 +102,9 @@ export interface StatusItem {
   budgetUsd?: number | null
   calls?: number | null
   callCap?: number | null
+  /** Both absent from a factory older than them. */
+  plain?: Plain
+  progress?: Progress
 }
 
 /** status.liveStep: the one step running now (local mode runs one at a time), or null. */
@@ -116,7 +130,10 @@ export interface StatusResponse {
   pauseReason: string | null
   dailyRuns: { used: number; cap: number }
   liveStep: LiveStep | null
+  /** Open requests only. */
   items: StatusItem[]
+  /** The last merged requests (at most 20), newest first; absent from a factory older than the field. */
+  merged?: StatusItem[]
   autoMerge?: AutoMerge | null
   reviewAgent?: ReviewAgent
   appTrackers?: { app: string; repo: { owner: string; name: string }; label: string; state: string }[]
@@ -125,6 +142,9 @@ export interface StatusResponse {
 }
 
 /* ---------- /v1/needs-you ---------- */
+
+/** A change the factory has finished with: only the approval is left (ready), or a person decides something first. */
+export interface HandOver { state: 'ready' | 'decision' | (string & {}); reason: string }
 
 export interface RunPrRow {
   kind: 'run-pr'
@@ -144,6 +164,8 @@ export interface RunPrRow {
   tier?: string | null
   wouldAutoMerge?: boolean | null
   autoMergeBlockers?: string[] | null
+  /** Absent while the factory still works on the change, or from an older factory. */
+  handOver?: HandOver
 }
 
 export interface FailedRunRow {
@@ -163,6 +185,8 @@ export interface FailedRunRow {
   failedAt?: string | null
   traceUrl?: string | null
   traceId?: string | null
+  /** Always `decision` here: a failed run is never ready. */
+  handOver?: HandOver
 }
 
 export interface SessionBranchRow {
@@ -221,6 +245,20 @@ export interface HeartbeatRow {
   trend?: number[] | null
 }
 
+/**
+ * The three numbers of the Results page, over the `merged` requests of the digest's window. Null: not known, or
+ * hidden by the factory's rules; never to be shown as zero.
+ */
+export interface DigestResults {
+  merged: number
+  /** How often somebody had to act per merged request (mean). */
+  timesNeeded: number | null
+  /** Hours from the request to its merge (median). */
+  hoursToLive: number | null
+  /** The part of that time spent waiting for somebody, 0 to 1. */
+  waitingShare: number | null
+}
+
 export interface DigestResponse {
   /** {week, start, end, weeks, countsOnly, early} from the live factory. */
   window: unknown
@@ -228,6 +266,8 @@ export interface DigestResponse {
   localMode: unknown
   /** Gate refusals in the week, per check. */
   refusals?: { check: string; count: number }[]
+  /** Absent from a factory older than the field. */
+  results?: DigestResults
   [field: string]: unknown
 }
 

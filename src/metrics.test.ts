@@ -610,7 +610,7 @@ describe('Dashboard tab (the former Metrics view)', () => {
   it('is in the rail with hash #dashboard', () => {
     const out = renderToStaticMarkup(createElement(Console, { view: 'home', d: SAMPLE, link: 'offline', ageMs: null }))
     expect(out).toContain('href="#dashboard"')
-    expect(out).toContain('>Dashboard<')
+    expect(out).toContain('>Results<')
   })
 
   it('reads the digest range on #dashboard and on its #metrics alias', () => {

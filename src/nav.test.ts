@@ -5,7 +5,7 @@ import type { ConfigResponse, StatusItem, StatusResponse } from './api.ts'
 import { Agents, Runs, RunsBody } from './AgentsRunsViews.tsx'
 import { Console } from './App.tsx'
 import { LIVE_CONFIG, LIVE_NEEDS, LIVE_STATUS } from './fixtures/v1-live.ts'
-import { itemHash, parseHash, RAIL, resolveView, type View, type ViewAlias } from './nav.ts'
+import { itemHash, parseHash, RAIL, railEntry, resolveView, SETTINGS, type View, type ViewAlias } from './nav.ts'
 import { SAMPLE, type ConsoleData } from './data.ts'
 import { toConsoleData } from './live.ts'
 import { chipValues, filterRuns, toAgentCards, toRunViews } from './runs.ts'
@@ -52,15 +52,34 @@ const NO_RUN = STATUS.items.filter(i => i.runState === null).map(i => i.key)
 /* ---------- rail and routing ---------- */
 
 describe('rail', () => {
-  const ORDER = ['Home', 'Dashboard', 'Agents', 'Runs', 'Machines', 'Context', 'Health', 'Configuration']
+  const ORDER = ['Requests', 'Results', 'Settings']
 
-  it('shows exactly Home, Dashboard, Agents, Runs, Machines, Context, Health, Configuration in that order', () => {
+  it('shows exactly Requests, Results and Settings in that order', () => {
     expect(RAIL.map(([, label]) => label)).toEqual(ORDER)
     for (const d of [SAMPLE, live()]) {
       const nav = /<nav class="nav">([\s\S]*?)<\/nav>/.exec(page('home', d))![1]
       expect([...nav.matchAll(/<span class="lbl">([^<]+)<\/span>/g)].map(m => m[1])).toEqual(ORDER)
-      expect([...nav.matchAll(/href="#([^"]+)"/g)].map(m => m[1])).toEqual(['home', 'dashboard', 'agents', 'runs', 'machines', 'context', 'health', 'config'])
+      expect([...nav.matchAll(/href="#([^"]+)"/g)].map(m => m[1])).toEqual(['home', 'dashboard', 'settings'])
     }
+  })
+
+  it('lists every screen without a rail entry on Settings, and Settings is the current entry while one of them is open', () => {
+    const behind: View[] = ['agents', 'runs', 'machines', 'context', 'health', 'config']
+    expect(SETTINGS.map(([id]) => id)).toEqual(behind)
+    const out = page('settings')
+    expect(out).toContain('<h1>Settings</h1>')
+    expect([...out.matchAll(/<a href="#([^"]+)" data-setting=/g)].map(m => m[1])).toEqual(behind)
+    for (const v of ['settings', ...behind] as const) {
+      expect(railEntry(v)).toBe('settings')
+      expect([...page(v).matchAll(/<a href="([^"]+)" aria-current="page"/g)].map(m => m[1])).toEqual(['#settings'])
+    }
+  })
+
+  it('opens Requests and Results under their own names too, with a request when the link has one', () => {
+    expect(parseHash('requests')).toEqual({ view: 'home', item: null })
+    expect(parseHash('requests/GH-12')).toEqual({ view: 'home', item: 'GH-12' })
+    expect(parseHash('results')).toEqual({ view: 'dashboard', item: null })
+    expect(parseHash('settings/GH-12')).toEqual({ view: 'settings', item: null })
   })
 
   it('opens the former Metrics view at #dashboard and at its #metrics alias', () => {
@@ -322,6 +341,10 @@ describe('item deep links: #<screen>/<KEY>', () => {
       expect(parseHash(h)).toEqual({ view: resolveView(h), item: null })
     }
     expect(parseHash('nope/GH-12')).toEqual({ view: 'home', item: null })
+  })
+
+  it('a name every object inherits is an unknown hash too', () => {
+    for (const h of ['constructor', 'toString', '__proto__', 'constructor/GH-12']) expect(parseHash(h)).toEqual({ view: 'home', item: null })
   })
 
   it('a malformed key, or a screen with no panel, gives item: null', () => {

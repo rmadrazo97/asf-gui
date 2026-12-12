@@ -1,5 +1,5 @@
 {
- "$comment": "Generated from @asf/api (core/packages/api) at factory commit 1cd3974d: the input and output JSON Schema of every read-only factory action the console may call, plus explain.json. The source of truth for /v1 shapes. Regenerate with docs/api/README.md.",
+ "$comment": "Generated from @asf/api (core/packages/api) at factory commit fad2d5be: the input and output JSON Schema of every read-only factory action the console may call, plus explain.json. The source of truth for /v1 shapes. Regenerate with docs/api/README.md.",
  "actions": {
   "/v1/needs-you": {
    "action": "needsYou",
@@ -152,6 +152,7 @@
              "diff-truncated",
              "data-unavailable",
              "check-weakening",
+             "verify-incomplete",
              "program",
              "onboarding"
             ]
@@ -177,7 +178,8 @@
               "review",
               "answer",
               "accept",
-              "level"
+              "level",
+              "blocked"
              ]
             },
             {
@@ -207,6 +209,28 @@
           "needs": {
            "type": "string",
            "const": "conflict"
+          },
+          "handOver": {
+           "type": "object",
+           "properties": {
+            "state": {
+             "type": "string",
+             "enum": [
+              "ready",
+              "decision"
+             ]
+            },
+            "reason": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 300
+            }
+           },
+           "required": [
+            "state",
+            "reason"
+           ],
+           "additionalProperties": false
           }
          },
          "required": [
@@ -271,7 +295,9 @@
             "proxy-lost",
             "budget",
             "route-changed",
-            "review"
+            "review",
+            "no-change",
+            "blocked-prerequisite"
            ]
           },
           "branch": {
@@ -337,6 +363,55 @@
            "required": [
             "number",
             "url"
+           ],
+           "additionalProperties": false
+          },
+          "noChange": {
+           "type": "object",
+           "properties": {
+            "reason": {
+             "anyOf": [
+              {
+               "type": "string",
+               "minLength": 1,
+               "maxLength": 300
+              },
+              {
+               "type": "null"
+              }
+             ]
+            },
+            "next": {
+             "type": "string",
+             "enum": [
+              "retry-later",
+              "answer",
+              "close"
+             ]
+            }
+           },
+           "required": [
+            "reason",
+            "next"
+           ],
+           "additionalProperties": false
+          },
+          "handOver": {
+           "type": "object",
+           "properties": {
+            "state": {
+             "type": "string",
+             "const": "decision"
+            },
+            "reason": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 300
+            }
+           },
+           "required": [
+            "state",
+            "reason"
            ],
            "additionalProperties": false
           }
@@ -438,7 +513,9 @@
             "proxy-lost",
             "budget",
             "route-changed",
-            "review"
+            "review",
+            "no-change",
+            "blocked-prerequisite"
            ]
           }
          },
@@ -1258,7 +1335,9 @@
               "proxy-lost",
               "budget",
               "route-changed",
-              "review"
+              "review",
+              "no-change",
+              "blocked-prerequisite"
              ]
             },
             {
@@ -1304,7 +1383,8 @@
               "review",
               "answer",
               "accept",
-              "level"
+              "level",
+              "blocked"
              ]
             },
             {
@@ -1563,6 +1643,518 @@
              "type": "null"
             }
            ]
+          },
+          "verifyIncomplete": {
+           "anyOf": [
+            {
+             "type": "string",
+             "enum": [
+              "max-turns",
+              "time-limit"
+             ]
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "plain": {
+           "type": "object",
+           "properties": {
+            "text": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 300
+            },
+            "who": {
+             "type": "string",
+             "enum": [
+              "factory",
+              "requester",
+              "owner",
+              "nobody"
+             ]
+            }
+           },
+           "required": [
+            "text",
+            "who"
+           ],
+           "additionalProperties": false
+          },
+          "progress": {
+           "type": "object",
+           "properties": {
+            "percent": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 100
+            },
+            "step": {
+             "type": "string",
+             "enum": [
+              "understand",
+              "plan",
+              "build",
+              "check",
+              "ready",
+              "live"
+             ]
+            },
+            "back": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 300
+            }
+           },
+           "required": [
+            "percent",
+            "step"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "key",
+          "app",
+          "state",
+          "reason",
+          "title",
+          "runState",
+          "waitKind",
+          "tier",
+          "prNumber",
+          "prUrl",
+          "updatedAt"
+         ],
+         "additionalProperties": false
+        }
+       },
+       "merged": {
+        "maxItems": 20,
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "key": {
+           "type": "string",
+           "pattern": "^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$"
+          },
+          "app": {
+           "type": "string",
+           "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"
+          },
+          "state": {
+           "type": "string",
+           "enum": [
+            "created",
+            "triaged",
+            "queued",
+            "running",
+            "in_review",
+            "merged",
+            "failed",
+            "cancelled"
+           ]
+          },
+          "reason": {
+           "anyOf": [
+            {
+             "type": "string",
+             "enum": [
+              "limit",
+              "preflight",
+              "checks",
+              "harness",
+              "forbidden-path",
+              "hidden-text",
+              "interrupted",
+              "ci-check",
+              "sandbox",
+              "expired",
+              "killed",
+              "closed",
+              "isolation-unavailable",
+              "proxy-lost",
+              "budget",
+              "route-changed",
+              "review",
+              "no-change",
+              "blocked-prerequisite"
+             ]
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "title": {
+           "anyOf": [
+            {
+             "type": "string",
+             "maxLength": 80
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "runState": {
+           "anyOf": [
+            {
+             "type": "string",
+             "enum": [
+              "queued",
+              "running",
+              "waiting",
+              "done",
+              "failed",
+              "cancelled"
+             ]
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "waitKind": {
+           "anyOf": [
+            {
+             "type": "string",
+             "enum": [
+              "ci",
+              "review",
+              "answer",
+              "accept",
+              "level",
+              "blocked"
+             ]
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "tier": {
+           "anyOf": [
+            {
+             "type": "string",
+             "enum": [
+              "approve-merge",
+              "full-review"
+             ]
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "prNumber": {
+           "anyOf": [
+            {
+             "type": "integer",
+             "exclusiveMinimum": 0,
+             "maximum": 9007199254740991
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "prUrl": {
+           "anyOf": [
+            {
+             "type": "string",
+             "format": "uri"
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "updatedAt": {
+           "type": "string",
+           "format": "date-time",
+           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "origin": {
+           "type": "string",
+           "enum": [
+            "person",
+            "agent"
+           ]
+          },
+          "evidence": {
+           "anyOf": [
+            {
+             "type": "string",
+             "enum": [
+              "checked",
+              "unverified"
+             ]
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "occurrences": {
+           "type": "integer",
+           "exclusiveMinimum": 0,
+           "maximum": 9007199254740991
+          },
+          "wouldAutoMerge": {
+           "type": [
+            "boolean",
+            "null"
+           ]
+          },
+          "autoMergeBlockers": {
+           "anyOf": [
+            {
+             "maxItems": 19,
+             "type": "array",
+             "items": {
+              "type": "string",
+              "enum": [
+               "no-auto-merge-tier",
+               "not-approve-merge",
+               "app-not-listed",
+               "path-outside",
+               "too-many-lines",
+               "required-status-missing",
+               "required-status-not-green",
+               "verify-not-pass",
+               "coverage-unknown",
+               "coverage-red",
+               "dependency-manifest",
+               "agent-raised",
+               "not-a-run",
+               "diff-truncated",
+               "data-unavailable",
+               "non-member",
+               "no-owner",
+               "below-ship",
+               "cooldown-exception"
+              ]
+             }
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "isolation": {
+           "anyOf": [
+            {
+             "type": "string",
+             "enum": [
+              "vm",
+              "gvisor",
+              "container",
+              "poc-vm"
+             ]
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "egress": {
+           "anyOf": [
+            {
+             "type": "string",
+             "enum": [
+              "none",
+              "package-mirrors",
+              "open"
+             ]
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "containment": {
+           "anyOf": [
+            {
+             "type": "string",
+             "enum": [
+              "candidate-a",
+              "in-sandbox"
+             ]
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "deniedEgress": {
+           "anyOf": [
+            {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 9007199254740991
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "modelRoute": {
+           "anyOf": [
+            {
+             "type": "string",
+             "enum": [
+              "seat",
+              "anthropic-api",
+              "openrouter"
+             ]
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "meterMode": {
+           "anyOf": [
+            {
+             "type": "string",
+             "enum": [
+              "count",
+              "usage"
+             ]
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "spendUsd": {
+           "anyOf": [
+            {
+             "type": "number",
+             "minimum": 0
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "reportedUsd": {
+           "anyOf": [
+            {
+             "type": "number",
+             "minimum": 0
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "budgetUsd": {
+           "anyOf": [
+            {
+             "type": "number",
+             "minimum": 0
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "calls": {
+           "anyOf": [
+            {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 9007199254740991
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "callCap": {
+           "anyOf": [
+            {
+             "type": "integer",
+             "exclusiveMinimum": 0,
+             "maximum": 9007199254740991
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "verifyIncomplete": {
+           "anyOf": [
+            {
+             "type": "string",
+             "enum": [
+              "max-turns",
+              "time-limit"
+             ]
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "plain": {
+           "type": "object",
+           "properties": {
+            "text": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 300
+            },
+            "who": {
+             "type": "string",
+             "enum": [
+              "factory",
+              "requester",
+              "owner",
+              "nobody"
+             ]
+            }
+           },
+           "required": [
+            "text",
+            "who"
+           ],
+           "additionalProperties": false
+          },
+          "progress": {
+           "type": "object",
+           "properties": {
+            "percent": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 100
+            },
+            "step": {
+             "type": "string",
+             "enum": [
+              "understand",
+              "plan",
+              "build",
+              "check",
+              "ready",
+              "live"
+             ]
+            },
+            "back": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 300
+            }
+           },
+           "required": [
+            "percent",
+            "step"
+           ],
+           "additionalProperties": false
           }
          },
          "required": [
@@ -1688,6 +2280,18 @@
          ],
          "additionalProperties": false
         }
+       },
+       "decisionDoors": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "enum": [
+          "cli",
+          "console",
+          "mcp",
+          "chat"
+         ]
+        }
        }
       },
       "required": [
@@ -1753,7 +2357,9 @@
              "proxy-lost",
              "budget",
              "route-changed",
-             "review"
+             "review",
+             "no-change",
+             "blocked-prerequisite"
             ]
            },
            {
@@ -1799,7 +2405,8 @@
              "review",
              "answer",
              "accept",
-             "level"
+             "level",
+             "blocked"
             ]
            },
            {
@@ -2059,6 +2666,75 @@
            }
           ]
          },
+         "verifyIncomplete": {
+          "anyOf": [
+           {
+            "type": "string",
+            "enum": [
+             "max-turns",
+             "time-limit"
+            ]
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "plain": {
+          "type": "object",
+          "properties": {
+           "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+           },
+           "who": {
+            "type": "string",
+            "enum": [
+             "factory",
+             "requester",
+             "owner",
+             "nobody"
+            ]
+           }
+          },
+          "required": [
+           "text",
+           "who"
+          ],
+          "additionalProperties": false
+         },
+         "progress": {
+          "type": "object",
+          "properties": {
+           "percent": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+           },
+           "step": {
+            "type": "string",
+            "enum": [
+             "understand",
+             "plan",
+             "build",
+             "check",
+             "ready",
+             "live"
+            ]
+           },
+           "back": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+           }
+          },
+          "required": [
+           "percent",
+           "step"
+          ],
+          "additionalProperties": false
+         },
          "route": {
           "anyOf": [
            {
@@ -2153,6 +2829,45 @@
              "minLength": 1,
              "maxLength": 300
             }
+           },
+           "network": {
+            "type": "object",
+            "properties": {
+             "sources": {
+              "minItems": 1,
+              "maxItems": 5,
+              "type": "array",
+              "items": {
+               "type": "object",
+               "properties": {
+                "url": {
+                 "type": "string",
+                 "minLength": 1,
+                 "maxLength": 300,
+                 "pattern": "^https:\\/\\/[\\x21-\\x7e]+$",
+                 "description": "The source: an https URL, at most 300 characters, with no user name or password."
+                },
+                "pin": {
+                 "type": "string",
+                 "minLength": 1,
+                 "maxLength": 100,
+                 "pattern": "^[\\x21-\\x7e]+$",
+                 "description": "The commit SHA, tag or version, from the request only. A git source (a repository, or a raw file in one) is pinned to its full 40-hex commit SHA, because tags can move."
+                }
+               },
+               "required": [
+                "url",
+                "pin"
+               ],
+               "additionalProperties": false
+              }
+             }
+            },
+            "required": [
+             "sources"
+            ],
+            "additionalProperties": false,
+            "description": "Only when the change needs content read from outside the app (vendoring, a pinned upstream file, a dataset): 1 to 5 sources. Without a pin in the request, ask for one in questions with a recommended pin policy instead. Otherwise leave network out; never an empty list."
            },
            "crossApp": {
             "type": "object",
@@ -2270,7 +2985,8 @@
                "review",
                "answer",
                "accept",
-               "level"
+               "level",
+               "blocked"
               ]
              },
              {
@@ -2299,7 +3015,9 @@
                "proxy-lost",
                "budget",
                "route-changed",
-               "review"
+               "review",
+               "no-change",
+               "blocked-prerequisite"
               ]
              },
              {
@@ -2359,6 +3077,20 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+           },
+           "verifyIncomplete": {
+            "anyOf": [
+             {
+              "type": "string",
+              "enum": [
+               "max-turns",
+               "time-limit"
+              ]
+             },
+             {
+              "type": "null"
+             }
+            ]
            },
            "harnessVersion": {
             "type": "string"
@@ -2426,6 +3158,28 @@
              ],
              "additionalProperties": false
             }
+           },
+           "blocker": {
+            "type": "object",
+            "properties": {
+             "kind": {
+              "type": "string",
+              "enum": [
+               "rule-conflict",
+               "missing-access",
+               "other"
+              ]
+             },
+             "reason": {
+              "type": "string",
+              "maxLength": 300
+             }
+            },
+            "required": [
+             "kind",
+             "reason"
+            ],
+            "additionalProperties": false
            },
            "controlPr": {
             "type": "object",
@@ -2617,6 +3371,15 @@
               "type": "null"
              }
             ]
+           },
+           "errorCode": {
+            "type": "string",
+            "enum": [
+             "max-turns",
+             "plan-limit",
+             "bad-output",
+             "crash"
+            ]
            }
           },
           "required": [
@@ -2673,6 +3436,8 @@
             "checks.finished",
             "review.received",
             "verify.done",
+            "verify.incomplete",
+            "verify.retry",
             "tier.chosen",
             "merge.decision",
             "fix.started",
@@ -2741,7 +3506,9 @@
             "crossapp.leg",
             "crossapp.flagged",
             "review.agent",
-            "followup.created"
+            "followup.created",
+            "run.no_change",
+            "run.blocked"
            ]
           },
           "decision": {
@@ -2775,7 +3542,9 @@
               "proxy-lost",
               "budget",
               "route-changed",
-              "review"
+              "review",
+              "no-change",
+              "blocked-prerequisite"
              ]
             },
             {
@@ -2836,6 +3605,10 @@
         "type": "integer",
         "minimum": 0,
         "maximum": 9007199254740991
+       },
+       "decisionNonce": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{43}$"
        }
       },
       "required": [
@@ -3131,6 +3904,36 @@
      "paused": {
       "type": "boolean"
      },
+     "decisionDoors": {
+      "type": "object",
+      "properties": {
+       "doors": {
+        "maxItems": 4,
+        "type": "array",
+        "items": {
+         "type": "string",
+         "enum": [
+          "cli",
+          "console",
+          "mcp",
+          "chat"
+         ]
+        }
+       },
+       "origin": {
+        "type": "string",
+        "enum": [
+         "default",
+         "policy"
+        ]
+       }
+      },
+      "required": [
+       "doors",
+       "origin"
+      ],
+      "additionalProperties": false
+     },
      "session": {
       "type": "object",
       "properties": {
@@ -3167,6 +3970,16 @@
          "contentHash": {
           "type": "string",
           "pattern": "^sha256:[0-9a-f]{64}$"
+         },
+         "git": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+         },
+         "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
          }
         },
         "required": [
@@ -3561,6 +4374,45 @@
            "minLength": 1,
            "maxLength": 300
           }
+         },
+         "network": {
+          "type": "object",
+          "properties": {
+           "sources": {
+            "minItems": 1,
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "url": {
+               "type": "string",
+               "minLength": 1,
+               "maxLength": 300,
+               "pattern": "^https:\\/\\/[\\x21-\\x7e]+$",
+               "description": "The source: an https URL, at most 300 characters, with no user name or password."
+              },
+              "pin": {
+               "type": "string",
+               "minLength": 1,
+               "maxLength": 100,
+               "pattern": "^[\\x21-\\x7e]+$",
+               "description": "The commit SHA, tag or version, from the request only. A git source (a repository, or a raw file in one) is pinned to its full 40-hex commit SHA, because tags can move."
+              }
+             },
+             "required": [
+              "url",
+              "pin"
+             ],
+             "additionalProperties": false
+            }
+           }
+          },
+          "required": [
+           "sources"
+          ],
+          "additionalProperties": false,
+          "description": "Only when the change needs content read from outside the app (vendoring, a pinned upstream file, a dataset): 1 to 5 sources. Without a pin in the request, ask for one in questions with a recommended pin policy instead. Otherwise leave network out; never an empty list."
          }
         },
         "required": [
@@ -3621,6 +4473,45 @@
            "minLength": 1,
            "maxLength": 300
           }
+         },
+         "network": {
+          "type": "object",
+          "properties": {
+           "sources": {
+            "minItems": 1,
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "url": {
+               "type": "string",
+               "minLength": 1,
+               "maxLength": 300,
+               "pattern": "^https:\\/\\/[\\x21-\\x7e]+$",
+               "description": "The source: an https URL, at most 300 characters, with no user name or password."
+              },
+              "pin": {
+               "type": "string",
+               "minLength": 1,
+               "maxLength": 100,
+               "pattern": "^[\\x21-\\x7e]+$",
+               "description": "The commit SHA, tag or version, from the request only. A git source (a repository, or a raw file in one) is pinned to its full 40-hex commit SHA, because tags can move."
+              }
+             },
+             "required": [
+              "url",
+              "pin"
+             ],
+             "additionalProperties": false
+            }
+           }
+          },
+          "required": [
+           "sources"
+          ],
+          "additionalProperties": false,
+          "description": "Only when the change needs content read from outside the app (vendoring, a pinned upstream file, a dataset): 1 to 5 sources. Without a pin in the request, ask for one in questions with a recommended pin policy instead. Otherwise leave network out; never an empty list."
          }
         },
         "required": [
@@ -3654,6 +4545,69 @@
          "required": [
           "name",
           "conclusion"
+         ],
+         "additionalProperties": false
+        }
+       },
+       "failures": {
+        "maxItems": 20,
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "check": {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 200
+          },
+          "path": {
+           "anyOf": [
+            {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 300
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "line": {
+           "anyOf": [
+            {
+             "type": "integer",
+             "exclusiveMinimum": 0,
+             "maximum": 9007199254740991
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "title": {
+           "anyOf": [
+            {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 300
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "message": {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 2000
+          }
+         },
+         "required": [
+          "check",
+          "path",
+          "line",
+          "title",
+          "message"
          ],
          "additionalProperties": false
         }
@@ -3728,6 +4682,45 @@
            "minLength": 1,
            "maxLength": 300
           }
+         },
+         "network": {
+          "type": "object",
+          "properties": {
+           "sources": {
+            "minItems": 1,
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "url": {
+               "type": "string",
+               "minLength": 1,
+               "maxLength": 300,
+               "pattern": "^https:\\/\\/[\\x21-\\x7e]+$",
+               "description": "The source: an https URL, at most 300 characters, with no user name or password."
+              },
+              "pin": {
+               "type": "string",
+               "minLength": 1,
+               "maxLength": 100,
+               "pattern": "^[\\x21-\\x7e]+$",
+               "description": "The commit SHA, tag or version, from the request only. A git source (a repository, or a raw file in one) is pinned to its full 40-hex commit SHA, because tags can move."
+              }
+             },
+             "required": [
+              "url",
+              "pin"
+             ],
+             "additionalProperties": false
+            }
+           }
+          },
+          "required": [
+           "sources"
+          ],
+          "additionalProperties": false,
+          "description": "Only when the change needs content read from outside the app (vendoring, a pinned upstream file, a dataset): 1 to 5 sources. Without a pin in the request, ask for one in questions with a recommended pin policy instead. Otherwise leave network out; never an empty list."
          }
         },
         "required": [
@@ -3833,6 +4826,45 @@
            "minLength": 1,
            "maxLength": 300
           }
+         },
+         "network": {
+          "type": "object",
+          "properties": {
+           "sources": {
+            "minItems": 1,
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "url": {
+               "type": "string",
+               "minLength": 1,
+               "maxLength": 300,
+               "pattern": "^https:\\/\\/[\\x21-\\x7e]+$",
+               "description": "The source: an https URL, at most 300 characters, with no user name or password."
+              },
+              "pin": {
+               "type": "string",
+               "minLength": 1,
+               "maxLength": 100,
+               "pattern": "^[\\x21-\\x7e]+$",
+               "description": "The commit SHA, tag or version, from the request only. A git source (a repository, or a raw file in one) is pinned to its full 40-hex commit SHA, because tags can move."
+              }
+             },
+             "required": [
+              "url",
+              "pin"
+             ],
+             "additionalProperties": false
+            }
+           }
+          },
+          "required": [
+           "sources"
+          ],
+          "additionalProperties": false,
+          "description": "Only when the change needs content read from outside the app (vendoring, a pinned upstream file, a dataset): 1 to 5 sources. Without a pin in the request, ask for one in questions with a recommended pin policy instead. Otherwise leave network out; never an empty list."
          }
         },
         "required": [
@@ -3888,6 +4920,45 @@
            "minLength": 1,
            "maxLength": 300
           }
+         },
+         "network": {
+          "type": "object",
+          "properties": {
+           "sources": {
+            "minItems": 1,
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "url": {
+               "type": "string",
+               "minLength": 1,
+               "maxLength": 300,
+               "pattern": "^https:\\/\\/[\\x21-\\x7e]+$",
+               "description": "The source: an https URL, at most 300 characters, with no user name or password."
+              },
+              "pin": {
+               "type": "string",
+               "minLength": 1,
+               "maxLength": 100,
+               "pattern": "^[\\x21-\\x7e]+$",
+               "description": "The commit SHA, tag or version, from the request only. A git source (a repository, or a raw file in one) is pinned to its full 40-hex commit SHA, because tags can move."
+              }
+             },
+             "required": [
+              "url",
+              "pin"
+             ],
+             "additionalProperties": false
+            }
+           }
+          },
+          "required": [
+           "sources"
+          ],
+          "additionalProperties": false,
+          "description": "Only when the change needs content read from outside the app (vendoring, a pinned upstream file, a dataset): 1 to 5 sources. Without a pin in the request, ask for one in questions with a recommended pin policy instead. Otherwise leave network out; never an empty list."
          }
         },
         "required": [
@@ -5025,7 +6096,7 @@
       }
      },
      "refusals": {
-      "maxItems": 49,
+      "maxItems": 52,
       "type": "array",
       "items": {
        "type": "object",
@@ -5048,6 +6119,9 @@
           "door",
           "app-exists",
           "cross-app-plan",
+          "door-off",
+          "bad-nonce",
+          "stale-proof",
           "owner-mismatch",
           "extra-usage-unconfirmed",
           "harness-version",
@@ -5899,6 +6973,57 @@
       "required": [
        "alerts",
        "capped"
+      ],
+      "additionalProperties": false
+     },
+     "results": {
+      "type": "object",
+      "properties": {
+       "merged": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+       },
+       "timesNeeded": {
+        "anyOf": [
+         {
+          "type": "number",
+          "minimum": 0
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "hoursToLive": {
+        "anyOf": [
+         {
+          "type": "number",
+          "minimum": 0
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "waitingShare": {
+        "anyOf": [
+         {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "required": [
+       "merged",
+       "timesNeeded",
+       "hoursToLive",
+       "waitingShare"
       ],
       "additionalProperties": false
      },
