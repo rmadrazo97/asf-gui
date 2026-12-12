@@ -76,6 +76,8 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   `/v1/needs-you`, `/v1/config`, `/v1/digest`, `/v1/slots`, `/v1/vm/toolchains`, `/v1/learn/suggestions`
   and GET `/v1/items/<KEY>/explain.json` to the factory API
   (default `127.0.0.1:7461`), adding the bearer token. `server/settings.ts`: flags, env vars, loopback check, port choice.
+  `server/guard.ts`: checks on every POST (Host and Origin or Referer must be the console's own, else 403;
+  only `application/json`, else 415; strict JSON, else 400) and the session cookie helper. See `docs/security.md`.
 - `src/styles.css`: design tokens (light and dark) and all styles. Reuse the tokens.
 - `vite.config.ts`: dev server on `127.0.0.1:5174` only.
 
@@ -85,6 +87,10 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
 - **Secrets never reach the browser.** The factory API takes a bearer token from
   `~/.config/asf/api-token`; only a server-side process on the owner's machine may read it.
   Never log, print, bundle or commit a token value.
+- The console server calls the factory only with its own console API token file, never the CLI API
+  token or the Slack tokens. A GitHub token from a web sign-in never leaves the server (no HTML, JS,
+  local storage, URL or log). Session cookies: HttpOnly, SameSite=Strict, Path=/, no Domain, Secure on
+  the remote host. See `docs/security.md`.
 - Loopback only: never bind `0.0.0.0` or another interface.
 - Sample data stays labelled "Sample data" wherever it is shown.
 - TypeScript strict as configured; no new runtime dependency without a reason in the PR.

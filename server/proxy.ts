@@ -1,11 +1,13 @@
 // A small local, read-only door to the factory API. It serves the built console and forwards
 // only read-only routes to the factory: seven actions with POST (status also answers one item for a
 // {"key"} body) and one item's explain.json with GET, adding the bearer token itself. The token is
-// read once at startup and never reaches the browser, a response or a log line.
+// read once at startup and never reaches the browser, a response or a log line. Every POST first
+// passes the guard in guard.ts (Host, Origin or Referer, JSON only); see docs/security.md.
 import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { homedir } from 'node:os'
 import { extname, join, normalize, resolve, sep } from 'node:path'
+import { checkPostHeaders, jsonBodyOk } from './guard.ts'
 import { JWT_HEADER, type RemoteAccess } from './remote.ts'
 
 export const HOST = '127.0.0.1'
@@ -127,19 +129,12 @@ export function redact(text: string, token: string | null): string {
   return token ? text.split(token).join('[redacted]') : text
 }
 
-async function forward(req: IncomingMessage, res: ServerResponse, path: string, opts: ProxyOptions, method: 'POST' | 'GET' = 'POST'): Promise<number> {
+/** Forwards one allowed action. A POST's body was already read and checked by the POST guard. */
+async function forward(res: ServerResponse, path: string, opts: ProxyOptions, method: 'POST' | 'GET' = 'POST', body: Buffer | null = null): Promise<number> {
   const { token } = opts
   if (!token) {
     send(res, 503, JSON.stringify({ error: 'no factory API token on this machine' }))
     return 503
-  }
-  let body: Buffer | null = null
-  if (method === 'POST') {
-    body = await readBody(req)
-    if (body === null) {
-      send(res, 413, JSON.stringify({ error: 'request too large' }))
-      return 413
-    }
   }
   let upstream: Response
   try {
@@ -209,9 +204,28 @@ export function createProxyServer(opts: ProxyOptions): Server {
     const forbidden = () => { send(res, 403, JSON.stringify({ error: 'forbidden' })); done(403) }
 
     const handle = async (access: { email: string | null }): Promise<number> => {
+      // Every POST, whatever its route, passes the POST guard before any handler runs: its Host and
+      // Origin (or Referer) are the console's own, and its body is application/json that parses.
+      let body: Buffer | null = null
+      if (method === 'POST') {
+        const check = checkPostHeaders(req, opts.remote)
+        if (!check.ok) {
+          send(res, check.status, JSON.stringify({ error: check.error }))
+          return check.status
+        }
+        body = await readBody(req)
+        if (body === null) {
+          send(res, 413, JSON.stringify({ error: 'request too large' }))
+          return 413
+        }
+        if (!jsonBodyOk(body)) {
+          send(res, 400, JSON.stringify({ error: 'body is not valid JSON' }))
+          return 400
+        }
+      }
       if (pathname === '/v1' || pathname.startsWith('/v1/')) {
-        if (method === 'POST' && ALLOWED_ACTIONS.has(pathname)) return forward(req, res, pathname, opts)
-        if (method === 'GET' && EXPLAIN_PATH.test(pathname)) return forward(req, res, pathname, opts, 'GET')
+        if (method === 'POST' && ALLOWED_ACTIONS.has(pathname)) return forward(res, pathname, opts, 'POST', body)
+        if (method === 'GET' && EXPLAIN_PATH.test(pathname)) return forward(res, pathname, opts, 'GET')
         notFound(res)
         return 404
       }
