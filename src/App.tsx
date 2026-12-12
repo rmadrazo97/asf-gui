@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Context, type ContextReads } from './components/Context.tsx'
 import { Agents, Runs } from './AgentsRunsViews.tsx'
 import { Cmd } from './components/CopyCommand.tsx'
@@ -8,7 +8,7 @@ import { Card, Status, StatusRow } from './components/Panel.tsx'
 import type { ConsoleData, Unavailable as Why } from './data.ts'
 import { ageText, createDigestCache, fetchConsoleInfo, DIGEST_REFRESH_MS, emptyLiveState, REFRESH_MS, startLive, toLiveView, type ConsoleInfo, type LiveState, type LiveView } from './live.ts'
 import { Metrics } from './MetricsView.tsx'
-import { RAIL, resolveView, type View, type ViewAlias } from './nav.ts'
+import { itemHash, parseHash, RAIL, resolveView, type View, type ViewAlias } from './nav.ts'
 export type { View } from './nav.ts'
 import { rangeReadsOn, rangeWeeks, SAMPLE_NOW, sampleRange, type RangeDays, type RangeView } from './metrics.ts'
 
@@ -98,15 +98,24 @@ export function Health({ d }: { d: ConsoleData }) {
 }
 
 /* ---------- shell ---------- */
-function useHashView(): View {
-  const read = (): View => resolveView(location.hash.slice(1))
-  const [view, setView] = useState<View>(read)
+/**
+ * The screen and the open item from the hash. `link` writes the open item back with `history.replaceState`,
+ * so the URL is always a working deep link without a history entry or the hashchange scroll.
+ */
+function useHashRoute(): { view: View; item: string | null; link: (item: string | null) => void } {
+  const read = () => parseHash(location.hash.slice(1))
+  const [route, setRoute] = useState(read)
   useEffect(() => {
-    const on = () => { setView(read()); window.scrollTo(0, 0) }
+    const on = () => { setRoute(read()); window.scrollTo(0, 0) }
     window.addEventListener('hashchange', on)
     return () => window.removeEventListener('hashchange', on)
   }, [])
-  return view
+  const link = useCallback((item: string | null) => {
+    const { view } = read()
+    history.replaceState(history.state, '', itemHash(view, item))
+    setRoute({ view, item })
+  }, [])
+  return { ...route, link }
 }
 
 /** Reads each live action on its own timer; the badge age ticks every second. */
@@ -167,19 +176,21 @@ function useRangeDigests(active: boolean): [RangeView, (days: RangeDays) => void
 import { LOADING, useScreenReads } from './useScreenReads.ts'
 
 export default function App() {
-  const view = useHashView()
+  const { view, item, link } = useHashRoute()
   const live = useConsoleData()
   const { apiPort, email } = useConsoleInfo()
   const [range, setRange] = useRangeDigests(rangeReadsOn(view, live.link))
   const screens = useScreenReads(view, live.link, live.d.items)
-  return <Console view={view} {...live} apiPort={apiPort} remoteEmail={email} range={range} onRange={setRange} screens={screens} />
+  return <Console view={view} item={item} onItem={link} {...live} apiPort={apiPort} remoteEmail={email} range={range} onRange={setRange} screens={screens} />
 }
 
 const NO_SCREEN_READS = { machines: { slots: LOADING, toolchains: LOADING }, context: { suggestions: LOADING, explains: {} } }
 
 /** The whole console for one view and one live reading; pure so tests can render it. */
-export function Console({ view: asked, d, link, ageMs, apiPort = null, remoteEmail = null, now, range, onRange, screens = NO_SCREEN_READS }: {
+export function Console({ view: asked, item = null, onItem, d, link, ageMs, apiPort = null, remoteEmail = null, now, range, onRange, screens = NO_SCREEN_READS }: {
   view: View | ViewAlias; apiPort?: number | null
+  /** The item a deep link (`#runs/GH-12`) opens; `onItem` reports the open row so the hash can follow it. */
+  item?: string | null; onItem?: (item: string | null) => void
   /** Verified email of a remote (Cloudflare Access) visitor; null on loopback, where none is shown. */
   remoteEmail?: string | null
   /** Fixed time for the Home inbox (tests); live otherwise. */
@@ -237,9 +248,9 @@ export function Console({ view: asked, d, link, ageMs, apiPort = null, remoteEma
         </header>
         {link === 'offline' && <div className="offline" role="status">Factory offline - sample data</div>}
         <main className="page">
-          {view === 'home' && <Home d={d} now={now} />}
-          {view === 'agents' && <Agents d={d} now={now} />}
-          {view === 'runs' && <Runs d={d} now={now} />}
+          {view === 'home' && <Home d={d} now={now} link={item} onLink={onItem} />}
+          {view === 'agents' && <Agents d={d} now={now} link={item} onLink={onItem} />}
+          {view === 'runs' && <Runs d={d} now={now} link={item} onLink={onItem} />}
           {view === 'machines' && <Machines health={d.raw?.health} reads={screens.machines} live={link === 'live'} />}
           {view === 'context' && <Context config={d.raw?.config ?? null} items={d.items} reads={screens.context} live={link === 'live'} />}
           {view === 'config' && <Config d={d} />}
