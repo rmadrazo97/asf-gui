@@ -64,6 +64,20 @@ button { font: inherit; color: inherit; }
 .rail-signed-in { margin-top: auto; padding: 0 8px 4px; min-width: 0; }
 .rail-signed-in .ver { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 11px; line-height: 1.5; color: var(--fg); }
 .rail-signed-in + .rail-foot { margin-top: 0; }
+/* Theme menu (rail footer): it takes the footer's auto margin, so what follows sits right under it. */
+.rail-theme { margin-top: auto; padding: 0 4px; position: relative; }
+.rail-theme ~ .rail-signed-in, .rail-theme ~ .rail-foot { margin-top: 0; }
+.theme-menu { position: relative; }
+.theme-trigger, .theme-list [role="menuitemradio"] { display: flex; align-items: center; gap: 8px; min-height: 28px; min-width: 28px; border: 0; border-radius: 6px; background: var(--panel); color: var(--muted); font-size: 12.5px; font-weight: 500; cursor: pointer; text-align: left; }
+.theme-trigger { padding: 4px 6px; }
+.theme-trigger svg, .theme-list svg { width: 16px; height: 16px; flex: none; stroke: currentColor; }
+.theme-trigger:hover, .theme-trigger[aria-expanded="true"] { background: var(--sunk); color: var(--fg); }
+.theme-list { position: absolute; left: 0; bottom: calc(100% + 4px); z-index: 20; min-width: 140px; display: grid; gap: 2px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); box-shadow: 0 6px 20px rgb(0 0 0 / 0.12); animation: theme-menu-in 120ms ease-out; }
+.theme-list [role="menuitemradio"] { width: 100%; padding: 4px 8px; color: var(--fg); }
+.theme-list [role="menuitemradio"]:hover, .theme-list [role="menuitemradio"]:focus-visible { background: var(--sunk); color: var(--fg); }
+.theme-list [role="menuitemradio"][aria-checked="true"] { background: var(--accent-soft); color: var(--accent); }
+@keyframes theme-menu-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .theme-list { animation: none; } }
 
 .main { min-width: 0; display: flex; flex-direction: column; }
 .strip { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--panel); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-block: 10px; padding-left: max(24px, env(safe-area-inset-left, 0px)); padding-right: max(24px, env(safe-area-inset-right, 0px)); }
@@ -192,6 +206,9 @@ pre.file .k { color: var(--accent); }
   .shell { grid-template-columns: minmax(0, 1fr); }
   .rail { position: static; height: auto; flex-direction: row; align-items: center; gap: 8px; padding: 8px max(16px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px)); border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
   .brand small, .rail-foot, .rail-signed-in { display: none; }
+  .rail-theme { margin: 0 0 0 auto; padding: 0; position: static; }
+  .theme-menu { position: static; }
+  .theme-list { position: fixed; left: auto; right: max(16px, env(safe-area-inset-right, 0px)); top: calc(env(safe-area-inset-top, 0px) + 52px); bottom: auto; }
   .brand { padding: 0; }
   .nav { flex-direction: row; }
   .nav a { white-space: nowrap; padding: 6px 10px; }

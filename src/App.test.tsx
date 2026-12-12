@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import App from './App.tsx'
+import App, { Console } from './App.tsx'
 import { SAMPLE } from './data.ts'
 import { Context } from './components/Context.tsx'
 import type { Item } from './data.ts'
@@ -153,5 +153,27 @@ describe('Context explain reads', () => {
     expect(container.querySelector('[data-loading="explain"]')).toBeNull()
     expect(calls.filter(c => c.includes('GH-101'))).toHaveLength(2)
     expect(calls.filter(c => c.includes('GH-102'))).toHaveLength(1)
+  })
+})
+
+describe('the theme control', () => {
+  it('the strip has no Theme button; the rail footer has the theme menu above the versions', () => {
+    const { container } = render(<Console view="home" d={SAMPLE} link="offline" ageMs={null} remoteEmail="owner@example.test" />)
+    const strip = container.querySelector('header.strip')!
+    expect([...strip.querySelectorAll('button')].map(b => b.textContent)).not.toContain('Theme')
+    expect(strip.querySelector('[data-theme-menu]')).toBeNull()
+    const rail = container.querySelector('aside.rail')!
+    const menus = container.querySelectorAll('[data-theme-menu]')
+    expect(menus.length).toBe(1)
+    expect(rail.contains(menus[0])).toBe(true)
+    const order = [...rail.children].map(el => el.className)
+    expect(order.slice(-3)).toEqual(['rail-theme', 'rail-signed-in', 'rail-foot'])
+    expect(menus[0].querySelector('button')?.getAttribute('aria-label')).toMatch(/^Theme: (Light|Dark|System)$/)
+  })
+
+  it('the menu stays when the API reports no versions', () => {
+    const { container } = render(<Console view="home" d={{ ...SAMPLE, versions: [] }} link="offline" ageMs={null} />)
+    expect(container.querySelector('.rail-foot')).toBeNull()
+    expect(container.querySelector('aside.rail [data-theme-menu]')).toBeTruthy()
   })
 })

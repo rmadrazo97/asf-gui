@@ -59,7 +59,10 @@ const ownPairs: [string, string][] = [
   ['muted', 'sunk'], // key tag, origin tag, p-mute pill
   ['ok', 'ok-soft'], ['warn', 'warn-soft'], ['bad', 'bad-soft'], ['info', 'info-soft'], ['accent', 'accent-soft'],
 ]
-const pairs: [string, string][] = [...rowTexts.flatMap((t) => rowBackgrounds.map((b): [string, string] => [t, b])), ...ownPairs]
+// Theme menu (rail footer): trigger at rest, trigger hover/open and item hover/focus,
+// item labels on the menu surface, checked item.
+const menuPairs: [string, string][] = [['muted', 'panel'], ['fg', 'sunk'], ['fg', 'panel'], ['accent', 'accent-soft']]
+const pairs: [string, string][] = [...menuPairs, ...rowTexts.flatMap((t) => rowBackgrounds.map((b): [string, string] => [t, b])), ...ownPairs]
 
 describe('Runs row contrast', () => {
   it('contrast helper follows WCAG', () => {
@@ -70,6 +73,12 @@ describe('Runs row contrast', () => {
   for (const [name, theme] of [['light', light], ['dark', dark]] as const) {
     it.each(pairs)(`${name}: --%s on --%s reaches 4.5:1`, (text, bg) => {
       expect(contrast(hex(theme, text), hex(theme, bg))).toBeGreaterThanOrEqual(4.5)
+    })
+  }
+
+  for (const [name, theme] of [['light', light], ['dark', dark]] as const) {
+    it(`${name}: the --accent focus ring reaches 3:1 on the menu and row surfaces`, () => {
+      for (const bg of ['panel', 'sunk', 'accent-soft']) expect(contrast(hex(theme, 'accent'), hex(theme, bg)), bg).toBeGreaterThanOrEqual(3)
     })
   }
 
