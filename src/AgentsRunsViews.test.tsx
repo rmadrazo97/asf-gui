@@ -5,7 +5,7 @@ import App from './App.tsx'
 import { GH102 } from './fixtures.ts'
 import { LIVE_CONFIG, LIVE_NEEDS, LIVE_STATUS } from './fixtures/v1-live.ts'
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); location.hash = '' })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); location.hash = '' })
 
 describe('Runs opens a run in the Inbox detail panel', () => {
   it('clicking a run reads only POST /v1/status with its key and GET its explain.json', async () => {
@@ -37,5 +37,73 @@ describe('Runs opens a run in the Inbox detail panel', () => {
       'POST /v1/config {}', 'POST /v1/digest {}', 'POST /v1/needs-you {}',
       'POST /v1/status {"key":"GH-102"}', 'POST /v1/status {}',
     ])
+  })
+})
+
+describe('item deep links (#<screen>/<KEY>)', () => {
+  const stub = () => vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    const body = typeof init?.body === 'string' ? init.body : ''
+    if (url === '/v1/status' && body.includes('"key"')) return new Response(JSON.stringify(GH102), { status: 200 })
+    if (url === '/v1/status') return new Response(JSON.stringify(LIVE_STATUS), { status: 200 })
+    if (url === '/v1/config') return new Response(JSON.stringify(LIVE_CONFIG), { status: 200 })
+    if (url === '/v1/needs-you') return new Response(JSON.stringify(LIVE_NEEDS), { status: 200 })
+    if (url.endsWith('/explain.json')) return new Response('{"error":"not found"}', { status: 404 })
+    if (url === '/_console.json') return new Response('{"apiPort":7461}', { status: 200 })
+    return new Response('{}', { status: 200 })
+  })
+  const go = async (hash: string) => { await act(async () => { location.hash = hash; window.dispatchEvent(new HashChangeEvent('hashchange')) }) }
+  const expandBtn = (c: HTMLElement) => c.querySelector('[data-panel-expand]')!
+
+  for (const screen of ['runs', 'home'] as const) {
+    it(`#${screen}/<KEY> opens that item's panel, before and after the panel is expanded`, async () => {
+      stub()
+      vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+      location.hash = `#${screen}/GH-102`
+      const { container } = render(<App />)
+      await vi.waitFor(() => expect(container.querySelector('[data-panel="GH-102"]')).toBeTruthy())
+      expect(container.querySelector('[data-split]')!.getAttribute('data-panel-size')).toBe('normal')
+
+      await act(async () => { fireEvent.click(expandBtn(container)) })
+      expect(expandBtn(container).getAttribute('aria-expanded')).toBe('true')
+      expect(location.hash).toBe(`#${screen}/GH-102`)
+
+      // Following another item's link while expanded shows that item, still expanded.
+      await go(`#${screen}/GH-100`)
+      await vi.waitFor(() => expect(container.querySelector('[data-panel="GH-100"]')).toBeTruthy())
+      expect(container.querySelector('[data-panel="GH-102"]')).toBeNull()
+      expect(container.querySelector('[data-split]')!.getAttribute('data-panel-size')).toBe('full')
+      expect(expandBtn(container).getAttribute('aria-expanded')).toBe('true')
+
+      // And back to the first link: the panel follows again.
+      await go(`#${screen}/GH-102`)
+      await vi.waitFor(() => expect(container.querySelector('[data-panel="GH-102"]')).toBeTruthy())
+      expect(expandBtn(container).getAttribute('aria-expanded')).toBe('true')
+    })
+  }
+
+  it('clicking a row writes its link with replaceState; closing the panel clears it', async () => {
+    stub()
+    location.hash = '#runs'
+    const replace = vi.spyOn(history, 'replaceState')
+    const before = history.length
+    const { container } = render(<App />)
+    await vi.waitFor(() => expect(container.querySelector('[data-row="GH-102"]')).toBeTruthy())
+    await act(async () => { fireEvent.click(container.querySelector('[data-row="GH-102"]')!) })
+    expect(location.hash).toBe('#runs/GH-102')
+    expect(replace).toHaveBeenCalled()
+    expect(history.length).toBe(before)
+    await act(async () => { fireEvent.click(container.querySelector('[aria-label="Close"]')!) })
+    expect(container.querySelector('[data-panel]')).toBeNull()
+    expect(location.hash).toBe('#runs')
+    replace.mockRestore()
+  })
+
+  it('a link to a key not in the list leaves the panel closed and shows the list', async () => {
+    stub()
+    location.hash = '#runs/GH-9999'
+    const { container } = render(<App />)
+    await vi.waitFor(() => expect(container.querySelector('[data-row="GH-102"]')).toBeTruthy())
+    expect(container.querySelector('[data-panel]')).toBeNull()
+    expect(container.querySelector('[data-split="closed"]')).toBeTruthy()
   })
 })

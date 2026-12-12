@@ -2,8 +2,11 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ItemStatusResponse } from '../api.ts'
+import { Runs } from '../AgentsRunsViews.tsx'
 import { GH100, GH101, GH103, GH98 } from '../fixtures.ts'
-import { toItem } from '../live.ts'
+import { LIVE_CONFIG, LIVE_NEEDS, LIVE_STATUS } from '../fixtures/v1-live.ts'
+import { toConsoleData, toItem } from '../live.ts'
+import { Home } from './Inbox.tsx'
 import { ItemDetailPanel } from './ItemDetailPanel.tsx'
 
 afterEach(cleanup)
@@ -135,4 +138,63 @@ describe('ItemDetailPanel', () => {
       expect(onClose).toHaveBeenCalledTimes(3)
     } finally { input.remove(); textarea.remove() }
   })
+})
+
+describe('ItemDetailPanel expand button', () => {
+  const LIVE = toConsoleData({ status: LIVE_STATUS, needs: LIVE_NEEDS, digest: null, config: LIVE_CONFIG }, NOW)
+  const never = () => new Promise<Response>(() => {})
+  const expand = (c: HTMLElement) => c.querySelector<HTMLButtonElement>('[data-panel-expand]')!
+
+  it('has no expand button when the panel is shown on its own', () => {
+    const { container } = panel(GH100)
+    expect(container.querySelector('[data-panel-expand]')).toBeNull()
+  })
+
+  for (const [name, view] of [
+    ['Runs', () => render(<Runs d={LIVE} now={NOW} fetcher={never} initial={{ open: 'GH-102' }} />)],
+    ['Home', () => render(<Home d={LIVE} now={NOW} fetcher={never} link="GH-102" />)],
+  ] as const) {
+    it(`${name}: toggles between normal width and the full content area, by click and by keyboard`, () => {
+      const { container } = view()
+      const split = () => container.querySelector('[data-split]')!
+      const btn = expand(container)
+      // Icon-only, labelled, a native button reachable with Tab, next to Close, controlling the panel.
+      expect(btn.tagName).toBe('BUTTON')
+      expect(btn.tabIndex).toBe(0)
+      expect(btn.getAttribute('aria-label')).toBe('Expand panel')
+      expect(btn.getAttribute('aria-expanded')).toBe('false')
+      expect(btn.getAttribute('aria-controls')).toBe(container.querySelector('[data-panel="GH-102"]')!.id)
+      expect(btn.className).toContain('size-8')
+      expect(btn.className).toContain('focus-visible:ring-2')
+      expect(btn.nextElementSibling?.getAttribute('aria-label')).toBe('Close')
+      expect(split().getAttribute('data-panel-size')).toBe('normal')
+
+      fireEvent.click(btn)
+      expect(expand(container).getAttribute('aria-expanded')).toBe('true')
+      expect(expand(container).getAttribute('aria-label')).toBe('Collapse panel')
+      expect(split().getAttribute('data-panel-size')).toBe('full')
+      // The list stays mounted (hidden by CSS), so the open row keeps its state.
+      expect(container.querySelector('[data-list]')).toBeTruthy()
+      expect(container.querySelector('[data-row="GH-102"]')).toBeTruthy()
+
+      // Keyboard: Tab focus lands on the native button; Enter or Space on it dispatches a click.
+      expand(container).focus()
+      expect(document.activeElement).toBe(expand(container))
+      fireEvent.click(document.activeElement!)
+      expect(expand(container).getAttribute('aria-expanded')).toBe('false')
+      expect(expand(container).getAttribute('aria-label')).toBe('Expand panel')
+      expect(split().getAttribute('data-panel-size')).toBe('normal')
+    })
+
+    it(`${name}: closing the panel resets the expanded state`, () => {
+      const { container } = view()
+      fireEvent.click(expand(container))
+      expect(container.querySelector('[data-split]')!.getAttribute('data-panel-size')).toBe('full')
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+      expect(container.querySelector('[data-panel]')).toBeNull()
+      expect(container.querySelector('[data-split]')!.hasAttribute('data-panel-size')).toBe(false)
+      fireEvent.click(container.querySelector('[data-row="GH-102"]')!)
+      expect(expand(container).getAttribute('aria-expanded')).toBe('false')
+    })
+  }
 })

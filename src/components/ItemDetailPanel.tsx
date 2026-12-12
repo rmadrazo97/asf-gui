@@ -1,5 +1,5 @@
-import { ChevronDownIcon, XIcon } from 'lucide-react'
-import { useEffect, useRef, type ReactNode } from 'react'
+import { ChevronDownIcon, Maximize2Icon, Minimize2Icon, XIcon } from 'lucide-react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { acceptCommand, answerAllCommand, itemCommand } from '../commands.ts'
 import type { Item, Need, StepMark } from '../data.ts'
 import { briefQuestions, needLabel, waitText, needSentence, runQuestions, stateSentence, toTimeline, waitOf } from '../inbox.ts'
@@ -38,11 +38,16 @@ export interface ItemDetailPanelProps {
   paused: boolean
   now: number
   onClose: () => void
+  /** The panel spans the full content area (the split owner keeps this state). */
+  expanded?: boolean
+  /** Toggles `expanded`; without it the panel has no Expand button. */
+  onExpand?: () => void
 }
 
 /** The right-hand panel for one item: description, details, diagram, step timeline, questions and the accept command. */
-export function ItemDetailPanel({ item, need = null, detail, explain, paused, now, onClose }: ItemDetailPanelProps) {
+export function ItemDetailPanel({ item, need = null, detail, explain, paused, now, onClose, expanded = false, onExpand }: ItemDetailPanelProps) {
   const ref = useRef<HTMLElement>(null)
+  const id = useId()
   // Escape closes the panel only while focus is in it or on the page body, never while typing elsewhere.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -81,12 +86,18 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
   const runState = s(run?.state) ?? item.run
 
   return (
-    <aside ref={ref} tabIndex={-1} className="inbox-panel outline-none grid content-start gap-4 rounded-[var(--r)] border border-border bg-card p-4" aria-label={`${item.key} details`} data-panel={item.key} data-panel-need={need?.kind}>
+    <aside ref={ref} id={id} tabIndex={-1} className="inbox-panel outline-none grid content-start gap-4 rounded-[var(--r)] border border-border bg-card p-4" aria-label={`${item.key} details`} data-panel={item.key} data-panel-need={need?.kind} data-expanded={onExpand ? String(expanded) : undefined}>
       <header className="grid gap-1.5">
         <div className="flex items-center gap-2">
           <span className="tag">{item.key}</span>
           <span className="text-xs text-muted-foreground">{state ? stateSentence({ state, wait, pr }, paused) : need ? needSentence(need) : ''}</span>
-          <Button variant="ghost" size="icon" className="ml-auto" onClick={onClose} aria-label="Close"><XIcon /></Button>
+          {onExpand && (
+            <Button variant="ghost" size="icon" className="ml-auto" onClick={onExpand} aria-label={expanded ? 'Collapse panel' : 'Expand panel'}
+              aria-expanded={expanded} aria-controls={id} title={expanded ? 'Collapse panel' : 'Expand panel'} data-panel-expand>
+              {expanded ? <Minimize2Icon aria-hidden="true" /> : <Maximize2Icon aria-hidden="true" />}
+            </Button>
+          )}
+          <Button variant="ghost" size="icon" className={onExpand ? undefined : 'ml-auto'} onClick={onClose} aria-label="Close"><XIcon /></Button>
         </div>
         <h2 className="text-base font-semibold leading-snug">{title}</h2>
         <p className="line-clamp-2 text-[13px] text-muted-foreground" data-description>

@@ -5,7 +5,7 @@ import type { ConfigResponse, StatusItem, StatusResponse } from './api.ts'
 import { Agents, Runs, RunsBody } from './AgentsRunsViews.tsx'
 import { Console } from './App.tsx'
 import { LIVE_CONFIG, LIVE_NEEDS, LIVE_STATUS } from './fixtures/v1-live.ts'
-import { RAIL, resolveView, type View, type ViewAlias } from './nav.ts'
+import { itemHash, parseHash, RAIL, resolveView, type View, type ViewAlias } from './nav.ts'
 import { SAMPLE, type ConsoleData } from './data.ts'
 import { toConsoleData } from './live.ts'
 import { chipValues, filterRuns, toAgentCards, toRunViews } from './runs.ts'
@@ -308,3 +308,33 @@ function find(node: ReactNode, test: (e: ReactElement) => boolean): ReactElement
   if (test(node)) return node
   return find((node.props as { children?: ReactNode }).children, test)
 }
+
+describe('item deep links: #<screen>/<KEY>', () => {
+  it('parseHash gives the screen and the item key', () => {
+    expect(parseHash('runs/GH-12')).toEqual({ view: 'runs', item: 'GH-12' })
+    expect(parseHash('agents/GETRUSTY-54')).toEqual({ view: 'agents', item: 'GETRUSTY-54' })
+    expect(parseHash('home/ASF-6')).toEqual({ view: 'home', item: 'ASF-6' })
+    expect(parseHash('work/GH-100')).toEqual({ view: 'home', item: 'GH-100' })
+  })
+
+  it('resolves aliases and unknown hashes as before, with no item', () => {
+    for (const h of ['', 'home', 'dashboard', 'agents', 'runs', 'machines', 'context', 'health', 'config', 'inbox', 'overview', 'work', 'needs', 'metrics', 'nope']) {
+      expect(parseHash(h)).toEqual({ view: resolveView(h), item: null })
+    }
+    expect(parseHash('nope/GH-12')).toEqual({ view: 'home', item: null })
+  })
+
+  it('a malformed key, or a screen with no panel, gives item: null', () => {
+    for (const h of ['runs/gh-12', 'runs/GH12', 'runs/GH-', 'runs/GH-012', 'runs/-12', 'runs/GH-12/x', 'runs/', 'runs/GH-1a']) {
+      expect(parseHash(h)).toEqual({ view: 'runs', item: null })
+    }
+    expect(parseHash('config/GH-12')).toEqual({ view: 'config', item: null })
+  })
+
+  it('itemHash writes the link parseHash reads', () => {
+    expect(itemHash('runs', 'GH-12')).toBe('#runs/GH-12')
+    expect(itemHash('runs', null)).toBe('#runs')
+    expect(itemHash('health', 'GH-12')).toBe('#health')
+    expect(parseHash(itemHash('agents', 'GH-102').slice(1))).toEqual({ view: 'agents', item: 'GH-102' })
+  })
+})
