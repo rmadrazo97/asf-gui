@@ -2,7 +2,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ItemStatusResponse } from '../api.ts'
-import { Runs } from '../AgentsRunsViews.tsx'
+import { useState } from 'react'
+import { Agents, Runs } from '../AgentsRunsViews.tsx'
 import { GH100, GH101, GH103, GH98 } from '../fixtures.ts'
 import { LIVE_CONFIG, LIVE_NEEDS, LIVE_STATUS } from '../fixtures/v1-live.ts'
 import { toConsoleData, toItem } from '../live.ts'
@@ -197,4 +198,95 @@ describe('ItemDetailPanel expand button', () => {
       expect(expand(container).getAttribute('aria-expanded')).toBe('false')
     })
   }
+})
+
+describe('panel review follow-ups (GH-138)', () => {
+  const LIVE = toConsoleData({ status: LIVE_STATUS, needs: LIVE_NEEDS, digest: null, config: LIVE_CONFIG }, NOW)
+  // Agents lists a lane's recent outcomes; give the development lane the fixture runs so its rows open the panel.
+  const AGENTS = { ...LIVE, agentCards: LIVE.agentCards!.map(c => (c.id === 'development' ? { ...c, outcomes: LIVE.runList! } : c)) }
+  const never = () => new Promise<Response>(() => {})
+  const row = (c: HTMLElement, key: string) => c.querySelector<HTMLElement>(`[data-row="${key}"]`)!
+  const views = [
+    ['Runs', () => render(<Runs d={LIVE} now={NOW} fetcher={never} />)],
+    ['Agents', () => render(<Agents d={AGENTS} now={NOW} fetcher={never} />)],
+    ['Home', () => render(<Home d={LIVE} now={NOW} fetcher={never} />)],
+  ] as const
+
+  for (const [name, view] of views) {
+    for (const how of ['Escape', 'Close'] as const) {
+      it(`${name}: closing the panel with ${how} moves focus back to the row that opened it`, async () => {
+        const { container } = view()
+        await act(async () => { fireEvent.click(row(container, 'GH-102')) })
+        const panelEl = container.querySelector('[data-panel="GH-102"]')!
+        expect(panelEl.contains(document.activeElement)).toBe(true)
+        if (how === 'Escape') await act(async () => { fireEvent.keyDown(window, { key: 'Escape' }) })
+        else await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Close' })) })
+        expect(container.querySelector('[data-panel]')).toBeNull()
+        expect(document.activeElement).toBe(row(container, 'GH-102'))
+      })
+    }
+
+    it(`${name}: re-renders that keep the panel open do not re-register the Escape listener`, async () => {
+      const add = vi.spyOn(window, 'addEventListener')
+      const remove = vi.spyOn(window, 'removeEventListener')
+      const keydown = (spy: typeof add) => spy.mock.calls.filter(([type]) => type === 'keydown').length
+      const { container } = view()
+      await act(async () => { fireEvent.click(row(container, 'GH-102')) })
+      const added = keydown(add)
+      expect(added).toBeGreaterThan(0)
+      const removed = keydown(remove)
+      // Expanding, collapsing and opening another row re-render the owner and the panel; the listener stays put.
+      await act(async () => { fireEvent.click(container.querySelector('[data-panel-expand]')!) })
+      await act(async () => { fireEvent.click(container.querySelector('[data-panel-expand]')!) })
+      await act(async () => { fireEvent.click(row(container, 'GH-100')) })
+      expect(container.querySelector('[data-panel="GH-100"]')).toBeTruthy()
+      expect(keydown(add)).toBe(added)
+      expect(keydown(remove)).toBe(removed)
+      add.mockRestore(); remove.mockRestore()
+    })
+  }
+
+  describe('a deep link to a key not in the loaded list', () => {
+    const MORE = toConsoleData({
+      status: { ...LIVE_STATUS, items: [...LIVE_STATUS.items, { ...LIVE_STATUS.items.find(i => i.key === 'GH-102')!, key: 'GH-9999' }] },
+      needs: LIVE_NEEDS, digest: null, config: LIVE_CONFIG,
+    }, NOW)
+    type D = typeof LIVE
+    /** The App's hash route in small: `onLink` writes the open key back, as `history.replaceState` does. */
+    function Linked({ screenName, d, loaded, start, onLink }: { screenName: 'Runs' | 'Home'; d: D; loaded: boolean; start: string; onLink: (k: string | null) => void }) {
+      const [link, setLink] = useState<string | null>(start)
+      const report = (k: string | null) => { onLink(k); setLink(k) }
+      return screenName === 'Runs'
+        ? <Runs d={d} now={NOW} fetcher={never} link={link} onLink={report} loaded={loaded} />
+        : <Home d={d} now={NOW} fetcher={never} link={link} onLink={report} loaded={loaded} />
+    }
+
+    for (const screenName of ['Runs', 'Home'] as const) {
+      it(`${screenName}: is removed from the URL once data has loaded, and its panel never opens later`, () => {
+        const onLink = vi.fn()
+        const { container, rerender } = render(<Linked screenName={screenName} d={LIVE} loaded={false} start="GH-9999" onLink={onLink} />)
+        // Still loading: the key may yet arrive, so the link stays.
+        expect(onLink).not.toHaveBeenCalled()
+        rerender(<Linked screenName={screenName} d={LIVE} loaded start="GH-9999" onLink={onLink} />)
+        expect(onLink).toHaveBeenCalledWith(null)
+        expect(container.querySelector('[data-panel]')).toBeNull()
+        // The key shows up in a later read: no panel opens by itself.
+        rerender(<Linked screenName={screenName} d={MORE} loaded start="GH-9999" onLink={onLink} />)
+        expect(row(container, 'GH-9999')).toBeTruthy()
+        expect(container.querySelector('[data-panel]')).toBeNull()
+      })
+
+      it(`${screenName}: a listed key still opens its panel, also when it arrives with the loaded data`, () => {
+        const onLink = vi.fn()
+        const { container, rerender } = render(<Linked screenName={screenName} d={LIVE} loaded={false} start="GH-9999" onLink={onLink} />)
+        rerender(<Linked screenName={screenName} d={MORE} loaded start="GH-9999" onLink={onLink} />)
+        expect(container.querySelector('[data-panel="GH-9999"]')).toBeTruthy()
+        expect(onLink).not.toHaveBeenCalled()
+        cleanup()
+        const valid = render(<Linked screenName={screenName} d={LIVE} loaded start="GH-102" onLink={onLink} />)
+        expect(valid.container.querySelector('[data-panel="GH-102"]')).toBeTruthy()
+        expect(onLink).not.toHaveBeenCalled()
+      })
+    }
+  })
 })

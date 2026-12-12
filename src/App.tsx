@@ -348,9 +348,9 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, apiP
         </header>
         {link === 'offline' && <div className="offline" role="status">Factory offline - sample data</div>}
         <main className="page">
-          {view === 'home' && <Home d={d} now={now} link={item} onLink={onItem} />}
-          {view === 'agents' && <Agents d={d} now={now} link={item} onLink={onItem} />}
-          {view === 'runs' && <Runs d={d} now={now} link={item} onLink={onItem} />}
+          {view === 'home' && <Home d={d} now={now} link={item} onLink={onItem} loaded={link !== 'connecting'} />}
+          {view === 'agents' && <Agents d={d} now={now} link={item} onLink={onItem} loaded={link !== 'connecting'} />}
+          {view === 'runs' && <Runs d={d} now={now} link={item} onLink={onItem} loaded={link !== 'connecting'} />}
           {view === 'machines' && <Machines health={d.raw?.health} reads={screens.machines} live={link === 'live'} />}
           {view === 'context' && <Context config={d.raw?.config ?? null} items={d.items} reads={screens.context} live={link === 'live'} />}
           {view === 'config' && <Config d={d} />}

@@ -106,4 +106,14 @@ describe('item deep links (#<screen>/<KEY>)', () => {
     expect(container.querySelector('[data-panel]')).toBeNull()
     expect(container.querySelector('[data-split="closed"]')).toBeTruthy()
   })
+
+  for (const screen of ['runs', 'home', 'agents'] as const) {
+    it(`#${screen}/<KEY> with a key not in the loaded list drops the key from the URL once data has loaded`, async () => {
+      stub()
+      location.hash = `#${screen}/GH-9999`
+      const { container } = render(<App />)
+      await vi.waitFor(() => expect(location.hash).toBe(`#${screen}`))
+      expect(container.querySelector('[data-panel]')).toBeNull()
+    })
+  }
 })
