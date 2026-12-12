@@ -34,8 +34,10 @@ export function ItemRow({ itemKey, title, sentence, app, updatedAt, now, fallbac
       aria-current={selected ? 'true' : undefined}
       onClick={onOpen}
       className={cn(
-        'flex w-full items-center gap-3 px-4 py-3 text-left cursor-pointer border-b border-border last:border-b-0 transition-colors',
-        selected ? 'bg-accent' : 'hover:bg-muted',
+        // The row owns its button reset (Tailwind runs without preflight): no default border apart from its divider,
+        // inherited font and colour, and token backgrounds for rest (surface), hover and selected.
+        'flex w-full items-center gap-3 px-4 py-3 text-left cursor-pointer border-0 border-solid border-b border-border last:border-b-0 [font:inherit] text-inherit transition-colors',
+        selected ? 'bg-accent' : 'bg-card hover:bg-muted',
       )}
     >
       {need && <span className="sev shrink-0" data-sev={need.sev} style={{ background: `var(--${need.sev})` }} aria-hidden="true" />}

@@ -1,92 +1,96 @@
 import { describe, expect, it } from 'vitest'
 
-/* WCAG contrast of the colour tokens in styles.css, in both themes.
-   jsdom computes no colours, so the hex values are read from the CSS file itself. */
+// Runs rows: every text/background token pair must reach WCAG AA (4.5:1) in both themes.
+// jsdom does not compute colours, so the check reads the token values from styles.css.
+// Read the file as src/metrics.test.ts does: Vitest serves CSS ?raw imports empty, and src/ has no Node types.
+const fs = (await import(/* @vite-ignore */ ['node', 'fs'].join(':'))) as { readFileSync(p: URL, enc: 'utf8'): string }
+const css = fs.readFileSync(new URL('./styles.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
 
-const css = async () => {
-  const fs = (await import(/* @vite-ignore */ ['node', 'fs'].join(':'))) as { readFileSync(p: URL, enc: 'utf8'): string }
-  return fs.readFileSync(new URL('./styles.css', import.meta.url), 'utf8')
-}
-
-/** The declarations of the first block whose selector is exactly `selector`. */
-function block(src: string, selector: string): string {
-  const at = src.indexOf(`${selector} {`)
-  if (at < 0) throw new Error(`styles.css: no block for ${selector}`)
-  const open = src.indexOf('{', at)
-  return src.slice(open + 1, src.indexOf('}', open))
+/** The declarations of the first rule whose selector is exactly `selector`. Fails loudly when it is missing. */
+function block(selector: string, from = css): string {
+  const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const m = new RegExp(`(?:^|[}\\s])${esc}\\s*\\{([^{}]*)\\}`).exec(from)
+  if (!m) throw new Error(`styles.css: no rule for ${selector}`)
+  return m[1]
 }
 
 function tokens(body: string): Record<string, string> {
   const out: Record<string, string> = {}
-  for (const m of body.matchAll(/(--[a-z-]+)\s*:\s*(#[0-9a-f]{6})\b/gi)) out[m[1]] = m[2].toLowerCase()
+  for (const m of body.matchAll(/--([\w-]+)\s*:\s*([^;]+);/g)) out[m[1]] = m[2].trim().toLowerCase()
   return out
 }
 
-function luminance(hex: string): number {
-  const n = parseInt(hex.slice(1), 16)
-  const [r, g, b] = [n >> 16, (n >> 8) & 255, n & 255].map(v => {
-    const c = v / 255
+function mediaDarkBody(): string {
+  const at = css.indexOf('@media (prefers-color-scheme: dark)')
+  if (at < 0) throw new Error('styles.css: no prefers-color-scheme: dark block')
+  return block(':root:not([data-theme="light"])', css.slice(at))
+}
+
+const light = tokens(block(':root'))
+const dark = tokens(block(':root[data-theme="dark"]'))
+const mediaDark = tokens(mediaDarkBody())
+
+function hex(theme: Record<string, string>, name: string): string {
+  const v = theme[name]
+  if (!v) throw new Error(`styles.css: token --${name} not found`)
+  const m = /^#([0-9a-f]{6}|[0-9a-f]{3})$/.exec(v)
+  if (!m) throw new Error(`styles.css: --${name} is not a hex colour (${v})`)
+  return m[1].length === 3 ? m[1].replace(/./g, (c) => c + c) : m[1]
+}
+
+function luminance(h: string): number {
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const c = parseInt(h.slice(i, i + 2), 16) / 255
     return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
   })
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
 function contrast(a: string, b: string): number {
-  const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p)
-  return (x + 0.05) / (y + 0.05)
+  const [x, y] = [luminance(a), luminance(b)]
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
 }
 
-const get = (set: Record<string, string>, name: string) => {
-  const v = set[name]
-  if (!v) throw new Error(`styles.css: token ${name} not found`)
-  return v
-}
-
-/** Text tokens a Runs row shows, and the backgrounds they can sit on. */
-const ROW_TEXT = ['--fg', '--muted', '--faint']
-const ROW_BACKGROUNDS = ['--panel', '--sunk', '--accent-soft']
-/** Pill and tag tones, each on its own soft background. */
-const TONE_PAIRS: [string, string][] = [
-  ['--ok', '--ok-soft'], ['--warn', '--warn-soft'], ['--bad', '--bad-soft'],
-  ['--info', '--info-soft'], ['--accent', '--accent-soft'], ['--muted', '--sunk'],
+// What a Runs row can show. Plain texts (title, sentence, app badge, time) sit on the row's rest, hover and
+// selected backgrounds; tags and pills sit on their own background.
+const rowBackgrounds = ['panel', 'sunk', 'accent-soft']
+const rowTexts = ['fg', 'muted', 'faint']
+const ownPairs: [string, string][] = [
+  ['muted', 'sunk'], // key tag, origin tag, p-mute pill
+  ['ok', 'ok-soft'], ['warn', 'warn-soft'], ['bad', 'bad-soft'], ['info', 'info-soft'], ['accent', 'accent-soft'],
 ]
-/** The theme menu: trigger and item labels on the menu surface, hover and checked states. */
-const MENU_PAIRS: [string, string][] = [
-  ['--muted', '--panel'], // trigger at rest
-  ['--fg', '--sunk'], // trigger hover or open
-  ['--fg', '--panel'], // item label on the menu surface
-  ['--fg', '--sunk'], // item hover or focus
-  ['--accent', '--accent-soft'], // checked item
-]
+// Theme menu (rail footer): trigger at rest, trigger hover/open and item hover/focus,
+// item labels on the menu surface, checked item.
+const menuPairs: [string, string][] = [['muted', 'panel'], ['fg', 'sunk'], ['fg', 'panel'], ['accent', 'accent-soft']]
+const pairs: [string, string][] = [...menuPairs, ...rowTexts.flatMap((t) => rowBackgrounds.map((b): [string, string] => [t, b])), ...ownPairs]
 
-describe('contrast in both themes', async () => {
-  const src = await css()
-  const light = tokens(block(src, ':root'))
-  const dark = tokens(block(src, ':root[data-theme="dark"]'))
-  const darkMedia = tokens(block(src, ':root:not([data-theme="light"])'))
-
-  it('the two dark token blocks are identical', () => {
-    expect(Object.keys(dark).length).toBeGreaterThan(10)
-    expect(darkMedia).toEqual(dark)
+describe('Runs row contrast', () => {
+  it('contrast helper follows WCAG', () => {
+    expect(contrast('000000', 'ffffff')).toBeCloseTo(21, 5)
+    expect(contrast('777777', '777777')).toBe(1)
   })
 
-  for (const [name, set] of [['light', light], ['dark', dark]] as const) {
-    it(`${name}: Runs row text on every row background is at least 4.5:1`, () => {
-      for (const fg of ROW_TEXT) for (const bg of ROW_BACKGROUNDS) {
-        expect(contrast(get(set, fg), get(set, bg)), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5)
-      }
-    })
-    it(`${name}: pill and tag tones on their own background are at least 4.5:1`, () => {
-      for (const [fg, bg] of TONE_PAIRS) expect(contrast(get(set, fg), get(set, bg)), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5)
-    })
-    it(`${name}: theme menu labels, hover and checked states are at least 4.5:1`, () => {
-      for (const [fg, bg] of MENU_PAIRS) expect(contrast(get(set, fg), get(set, bg)), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5)
-    })
-    it(`${name}: the focus ring stands out from the menu surface (3:1)`, () => {
-      for (const bg of ['--panel', '--sunk']) expect(contrast(get(set, '--accent'), get(set, bg)), `--accent on ${bg}`).toBeGreaterThanOrEqual(3)
-    })
-    it(`${name}: faint text stays a step softer than muted`, () => {
-      expect(contrast(get(set, '--faint'), get(set, '--panel'))).toBeLessThan(contrast(get(set, '--muted'), get(set, '--panel')))
+  for (const [name, theme] of [['light', light], ['dark', dark]] as const) {
+    it.each(pairs)(`${name}: --%s on --%s reaches 4.5:1`, (text, bg) => {
+      expect(contrast(hex(theme, text), hex(theme, bg))).toBeGreaterThanOrEqual(4.5)
     })
   }
+
+  for (const [name, theme] of [['light', light], ['dark', dark]] as const) {
+    it(`${name}: the --accent focus ring reaches 3:1 on the menu and row surfaces`, () => {
+      for (const bg of ['panel', 'sunk', 'accent-soft']) expect(contrast(hex(theme, 'accent'), hex(theme, bg)), bg).toBeGreaterThanOrEqual(3)
+    })
+  }
+
+  it('keeps --faint a lighter tone than --muted', () => {
+    for (const theme of [light, dark]) {
+      const panel = hex(theme, 'panel')
+      expect(contrast(hex(theme, 'faint'), panel)).toBeLessThan(contrast(hex(theme, 'muted'), panel))
+    }
+  })
+
+  it('writes the same dark tokens in the media block and the data-theme block', () => {
+    expect(Object.keys(dark).length).toBeGreaterThan(10)
+    expect(mediaDark).toEqual(dark)
+  })
 })
