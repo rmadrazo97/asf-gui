@@ -106,9 +106,9 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
         <Cmd text={requestCommand(d.app)} max={420} />
       </div>
       <label className="relative w-full max-w-72">
-        <span className="sr-only">Search by title or number</span>
+        <span className="sr-only">Search requests</span>
         <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-faint" aria-hidden="true" />
-        <Input type="search" placeholder="Search by title or number" value={query} onChange={e => setQuery(e.target.value)} className="pl-8" />
+        <Input type="search" placeholder="Search requests" value={query} onChange={e => setQuery(e.target.value)} className="pl-8" />
       </label>
       <div className={openItem ? 'inbox-split grid items-start gap-4' : 'grid gap-4'} data-split={openItem ? 'open' : 'closed'}
         data-panel-size={openItem ? (expanded ? 'full' : 'normal') : undefined}>

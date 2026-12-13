@@ -66,17 +66,9 @@ describe('Requests', () => {
     expect(empty()).toEqual(['Nothing is in progress.'])
   })
 
-  it('the empty search box hints that it searches by title or number', () => {
-    render(<Inbox d={d} now={NOW} fetcher={never} />)
-    const box = screen.getByRole('searchbox', { name: 'Search by title or number' }) as HTMLInputElement
-    expect(box.value).toBe('')
-    expect(box.placeholder).toBe('Search by title or number')
-    expect(screen.queryByPlaceholderText('Search requests')).toBeNull()
-  })
-
   it('search narrows the rows and the counts of every section', () => {
     const { container } = render(<Inbox d={d} now={NOW} fetcher={never} />)
-    const box = screen.getByRole('searchbox', { name: 'Search by title or number' })
+    const box = screen.getByRole('searchbox', { name: 'Search requests' })
     fireEvent.change(box, { target: { value: 'merge' } })
     expect(rows(container)).toEqual(['GH-25', 'GH-24'])
     expect([...container.querySelectorAll('[data-count]')].map(c => c.textContent)).toEqual(['1', '0', '1'])
@@ -88,7 +80,7 @@ describe('Requests', () => {
   it('Escape does not close the panel while typing in the search box', async () => {
     const { container } = render(<Inbox d={d} now={NOW} fetcher={never} />)
     await act(async () => { fireEvent.click(container.querySelector('[data-row="GH-22"]')!) })
-    const box = screen.getByRole('searchbox', { name: 'Search by title or number' })
+    const box = screen.getByRole('searchbox', { name: 'Search requests' })
     box.focus()
     await act(async () => { fireEvent.keyDown(box, { key: 'Escape' }) })
     expect(container.querySelector('[data-panel="GH-22"]')).toBeTruthy()
