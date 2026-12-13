@@ -197,6 +197,9 @@ describe('questions', () => {
     expect(briefAssumptions({ ...GH101.brief, assumptions: ['Amounts are in euros [EUR].', ' '] })).toEqual(['Amounts are in euros [EUR].'])
     expect(briefAssumptions(GH101.brief)).toEqual([])
     expect(briefAssumptions(null)).toEqual([])
+    const sent = (assumptions: unknown) => briefAssumptions({ ...GH101.brief, assumptions } as never)
+    for (const malformed of ['Amounts are in euros.', null, {}, 2, []]) expect(sent(malformed)).toEqual([])
+    expect(sent([1, {}, null, '', 'One file per month.'])).toEqual(['One file per month.'])
   })
 
   it('takes run questions only while the run waits on answer', () => {

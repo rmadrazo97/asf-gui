@@ -29,7 +29,7 @@ export interface Item {
   takenBackBy?: string;
 }
 /** One needs-you row: what it asks, the exact command for it, and its app and review tier when the factory sends them. */
-export interface Need { kind: string; key: string; text: string; cmd: string; sev: 'warn' | 'accent' | 'bad'; facts?: string[]; app?: string | null; tier?: string | null;
+export interface Need { kind: string; key: string; text: string; cmd: string; sev: 'warn' | 'accent' | 'bad'; facts?: string[]; /** How many assumptions a brief row counts; absent when none. */ assumptionCount?: number; app?: string | null; tier?: string | null;
   /** The request's title and the factory's hand-over (ready, or why a person must decide), when it sends them. */
   title?: string | null; handOver?: HandOver }
 export interface RunRow { id: string; key: string; agent: string; step: string; state: RunState; took: string; cost: string; isolation: string; egress: string }

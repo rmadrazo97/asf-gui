@@ -151,6 +151,13 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
             </ol>
           ) : <StepTimeline phases={phases} />}
       </Section>
+      {!data && !!need?.assumptionCount && (
+        <Section title="What we assumed">
+          <p className="text-[13px] text-muted-foreground" data-assumptions-unavailable={pending ? undefined : ''}>
+            {pending ? 'Loading…' : 'Assumptions unavailable: reload to read them before accepting.'}
+          </p>
+        </Section>
+      )}
       {assumed.length > 0 && (
         <Section title="What we assumed">
           <ul className="m-0 grid list-disc gap-1 pl-5 text-[13px]" data-assumptions>

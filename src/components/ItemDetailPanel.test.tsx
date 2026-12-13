@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { Agents, Runs } from '../AgentsRunsViews.tsx'
 import { GH100, GH101, GH103, GH98 } from '../fixtures.ts'
 import { LIVE_CONFIG, LIVE_NEEDS, LIVE_STATUS } from '../fixtures/v1-live.ts'
-import { toConsoleData, toItem } from '../live.ts'
+import { toConsoleData, toItem, toNeed } from '../live.ts'
 import { Home } from './Inbox.tsx'
 import { ItemDetailPanel } from './ItemDetailPanel.tsx'
 
@@ -331,6 +331,20 @@ describe('what the brief assumed', () => {
     const { container } = panel(GH101)
     expect(section()).toBeNull()
     expect(container.querySelector('[data-note-command]')).toBeNull()
+  })
+
+  it('says so while the assumptions its row counts are loading or unavailable, beside the accept command', () => {
+    const unread = (state: 'loading' | 'unavailable', over: object) => render(<ItemDetailPanel item={toItem({ ...GH101.item, waitKind: 'accept' } as Parameters<typeof toItem>[0], NOW)}
+      need={toNeed({ ...LIVE_NEEDS.rows[0], key: 'GH-101', ...over } as Parameters<typeof toNeed>[0])} detail={{ state }} explain={{ state: 'none' }} paused={false} now={NOW} onClose={() => {}} />)
+    for (const [state, text] of [['loading', 'Loading…'], ['unavailable', 'Assumptions unavailable: reload to read them before accepting.']] as const) {
+      const { container } = unread(state, { assumptionCount: 2 })
+      expect(section()?.querySelector('p')?.textContent).toBe(text)
+      expect(codes(container)).toContain('factory accept GH-101')
+      cleanup()
+      unread(state, {})
+      expect(section()).toBeNull()
+      cleanup()
+    }
   })
 
   it('offers the note only while the brief is a draft that can go back', () => {
