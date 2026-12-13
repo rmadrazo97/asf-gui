@@ -167,15 +167,16 @@ export function lineMatches(l: RequestLine, query: string): boolean {
 
 /* ---------- step timeline ---------- */
 
-export type PhaseName = 'Triage' | 'Plan' | 'Build' | 'Review'
 export type PhaseMark = 'done' | 'running' | 'failed' | 'notrun'
-export interface Phase { name: PhaseName; mark: PhaseMark; duration: string }
+export interface Phase { name: string; mark: PhaseMark; duration: string }
 
-/** The factory's step kinds (STEP_KINDS) grouped into the four phases the console shows. */
-export const PHASES: readonly (readonly [PhaseName, readonly string[]])[] = [
-  ['Triage', ['triage']], ['Plan', ['spec']], ['Build', ['build', 'fix']], ['Review', ['verify']],
+/** The factory's step kinds (RUN_STEP_KINDS) grouped into the four phases the console shows; an undo's step takes the place of the build. */
+export const PHASES: readonly (readonly [string, readonly string[]])[] = [
+  ['Triage', ['triage']], ['Plan', ['spec']], ['Build', ['build', 'fix', 'undo']], ['Review', ['verify']],
 ]
-const phaseOf = (kind: unknown): number => PHASES.findIndex(([, kinds]) => typeof kind === 'string' && kinds.includes(kind))
+const kindOf = (kind: unknown): string | null => (typeof kind === 'string' && kind.trim() ? kind : null)
+/** A step kind as words: "context-review" is "Context review". */
+const kindWords = (kind: string): string => { const w = kind.replace(/[-_\s]+/g, ' ').trim() || kind; return w[0].toUpperCase() + w.slice(1) }
 
 /** "40 s", "11 min", "1.5 h", like `duration` in live.ts. */
 export function formatMs(msValue: number): string {
@@ -185,7 +186,7 @@ export function formatMs(msValue: number): string {
   return `${(s / 3600).toFixed(1)} h`
 }
 
-type StepRow = { phase: number; at: number } & ({ name: 'step.started' } | { name: 'step.ended'; wallMs: number; state: string | null })
+type StepRow = { kind: string; at: number } & ({ name: 'step.started' } | { name: 'step.ended'; wallMs: number; state: string | null })
 
 /** The step rows of the event log (kind, wallMs and state under `data`); anything else is ignored. */
 function stepRows(events: ItemEvent[]): StepRow[] {
@@ -193,13 +194,13 @@ function stepRows(events: ItemEvent[]): StepRow[] {
   for (const e of events) {
     if (!e || typeof e !== 'object' || !e.data || typeof e.data !== 'object') continue
     if (e.event !== 'step.started' && e.event !== 'step.ended') continue
-    const phase = phaseOf(e.data.kind)
-    if (phase < 0) continue
+    const kind = kindOf(e.data.kind)
+    if (!kind) continue
     const at = typeof e.at === 'string' ? Date.parse(e.at) : Number.NaN
-    if (e.event === 'step.started') { rows.push({ name: 'step.started', phase, at }); continue }
+    if (e.event === 'step.started') { rows.push({ name: 'step.started', kind, at }); continue }
     const w = e.data.wallMs
     const wallMs = typeof w === 'number' && Number.isFinite(w) && w > 0 ? w : 0
-    rows.push({ name: 'step.ended', phase, at, wallMs, state: typeof e.data.state === 'string' ? e.data.state : null })
+    rows.push({ name: 'step.ended', kind, at, wallMs, state: typeof e.data.state === 'string' ? e.data.state : null })
   }
   return rows
 }
@@ -207,7 +208,8 @@ function stepRows(events: ItemEvent[]): StepRow[] {
 const FAILED_STEP = new Set(['failed', 'killed'])
 
 /**
- * Triage, Plan, Build and Review from the item's step events. Repeated steps (a second build,
+ * Triage, Plan, Build (Undo, when that ran) and Review from the item's step events, then a phase of its own for
+ * each step kind the console does not know. Repeated steps (a second build,
  * a fix, a re-verify) add up; a phase is failed when its latest step ended failed or killed,
  * running while the current step of that phase runs, and "not run" when no step of it ran.
  * Null when the log is missing or empty: the timeline is unavailable.
@@ -217,29 +219,36 @@ export function toTimeline(
 ): Phase[] | null {
   if (!Array.isArray(events) || events.length === 0) return null
   const rows = stepRows(events)
-  const total = PHASES.map(() => 0)
-  const ran = PHASES.map(() => false)
-  const lastEnd = PHASES.map((): string | null => null)
-  const openSince = PHASES.map((): number | null => null)
+  const currentKind = step && typeof step === 'object' && step.state === 'running' ? kindOf(step.kind) : null
+  const kinds = new Set(rows.map(r => r.kind))
+  if (currentKind) kinds.add(currentKind)
+  const unknown = [...kinds].filter(k => !PHASES.some(([, known]) => known.includes(k)))
+  const phases = [...PHASES, ...unknown.map(k => [kindWords(k), [k]] as const)]
+  const phaseOf = (kind: string): number => phases.findIndex(([, known]) => known.includes(kind))
+  const total = phases.map(() => 0)
+  const ran = phases.map(() => false)
+  const lastEnd = phases.map((): string | null => null)
+  const openSince = phases.map((): number | null => null)
   for (const r of rows) {
-    ran[r.phase] = true
-    if (r.name === 'step.started') { openSince[r.phase] = r.at; continue }
-    total[r.phase] += r.wallMs
-    lastEnd[r.phase] = r.state
-    openSince[r.phase] = null
+    const phase = phaseOf(r.kind)
+    ran[phase] = true
+    if (r.name === 'step.started') { openSince[phase] = r.at; continue }
+    total[phase] += r.wallMs
+    lastEnd[phase] = r.state
+    openSince[phase] = null
   }
-  const current = step && typeof step === 'object' && step.state === 'running' ? phaseOf(step.kind) : -1
+  const current = currentKind ? phaseOf(currentKind) : -1
   if (current >= 0) {
     ran[current] = true
     const start = step?.startedAt ? Date.parse(step.startedAt) : openSince[current] ?? Number.NaN
     if (!Number.isNaN(start)) total[current] += Math.max(0, now - start)
   }
-  return PHASES.map(([name], i): Phase => {
+  return phases.map(([name, known], i): Phase => {
     const mark: PhaseMark = i === current ? 'running'
       : !ran[i] ? 'notrun'
         : lastEnd[i] !== null && FAILED_STEP.has(lastEnd[i]!) ? 'failed'
           : 'done'
-    return { name, mark, duration: mark === 'notrun' ? '' : formatMs(total[i]) }
+    return { name: known.includes('undo') && kinds.has('undo') ? 'Undo' : name, mark, duration: mark === 'notrun' ? '' : formatMs(total[i]) }
   })
 }
 

@@ -58,7 +58,7 @@ describe('ItemDetailPanel', () => {
     expect(container.querySelector('dl')).toBeNull()
   })
 
-  it('GH-101 triaged: waiting on your accept, the brief question with its suggestion, and the accept command', () => {
+  it('GH-101 triaged: waiting on your accept, the brief question with its suggestion, and the commands that answer it and accept', () => {
     const { container } = panel(GH101)
     expect(container.textContent).toContain('A brief is waiting for your accept')
     const q = container.querySelector('[data-brief-question="1"]')!
@@ -66,7 +66,14 @@ describe('ItemDetailPanel', () => {
     expect(q.textContent).not.toContain('[')
     expect(q.querySelector('[data-suggested]')?.textContent).toContain('Wait for GH-92 to merge, then build on main')
     expect(screen.getByRole('region', { name: 'Questions in the brief' })).toBeTruthy()
-    expect(codes(container)).toEqual(['factory accept GH-101'])
+    expect(codes(container)).toEqual(['factory adjust GH-101 --answer 1=""', 'factory accept GH-101'])
+    expect(container.querySelector('[data-row-command] code')?.textContent).toBe('factory accept GH-101')
+  })
+
+  it('a command wider than the panel scrolls in its own box: the panel and its sections have one column that can shrink', () => {
+    const { container } = panel(GH101)
+    expect(container.querySelector('[data-panel]')?.classList.contains('grid-cols-1')).toBe(true)
+    for (const section of container.querySelectorAll('[data-panel] > section')) expect(section.classList.contains('grid-cols-1')).toBe(true)
   })
 
   it('GH-103 triaged with no questions: accept command and "No open questions"', () => {
@@ -75,8 +82,9 @@ describe('ItemDetailPanel', () => {
     expect(container.textContent).toContain('No open questions')
   })
 
-  it('a run waiting on accept keeps the accept command', () => {
-    const { container } = panel({ ...GH98, run: { ...GH98.run, state: 'waiting', waitKind: 'accept' } })
+  it('a run waiting on accept keeps only the accept command: the service takes answers with a first accept', () => {
+    const { container } = panel({ ...GH98, brief: { ...GH98.brief, status: 'draft' }, run: { ...GH98.run, state: 'waiting', waitKind: 'accept' } })
+    expect(container.querySelector('[data-brief-question]')).not.toBeNull()
     expect(codes(container)).toEqual(['factory accept GH-98'])
   })
 

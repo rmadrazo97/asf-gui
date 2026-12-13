@@ -152,6 +152,29 @@ describe('toTimeline (live event shapes)', () => {
     expect(toTimeline([...ev.slice(0, 14), fix], null, null, Date.now())?.[2]).toEqual({ name: 'Build', mark: 'failed', duration: '3 min' })
   })
 
+  // GH-100's build rows under another step kind.
+  const buildAs = (kind: string, end: Record<string, unknown> = {}) =>
+    GH100.events.map(e => ('kind' in e.data && e.data.kind === 'build' ? { ...e, data: { ...e.data, kind, ...(e.event === 'step.ended' ? end : {}) } } : e))
+
+  it('an undo takes the place of the build and is named Undo', () => {
+    const marks = (events: Parameters<typeof toTimeline>[0], step: Parameters<typeof toTimeline>[1] = GH100.step) =>
+      toTimeline(events, step, null, Date.now())?.map(p => [p.name, p.mark])
+    expect(toTimeline(buildAs('undo'), GH100.step, null, Date.now())?.[2]).toEqual({ name: 'Undo', mark: 'done', duration: '2 min' })
+    expect(marks(buildAs('undo'))).toEqual([['Triage', 'done'], ['Plan', 'notrun'], ['Undo', 'done'], ['Review', 'done']])
+    expect(marks(buildAs('undo', { state: 'failed' }))?.[2]).toEqual(['Undo', 'failed'])
+    expect(marks(GH101.events, { ...GH101.step, kind: 'undo', state: 'running' })?.[2]).toEqual(['Undo', 'running'])
+  })
+
+  it('a step kind the console does not know gets a phase of its own, done, failed or running', () => {
+    const now = Date.parse(GH101.step.startedAt) + 60_000
+    expect(toTimeline(buildAs('context-review'), GH100.step, null, now)?.slice(2)).toEqual([
+      { name: 'Build', mark: 'notrun', duration: '' }, { name: 'Review', mark: 'done', duration: '2 min' },
+      { name: 'Context review', mark: 'done', duration: '2 min' },
+    ])
+    expect(toTimeline(buildAs('onboard', { state: 'killed' }), GH100.step, null, now)?.[4]).toEqual({ name: 'Onboard', mark: 'failed', duration: '2 min' })
+    expect(toTimeline(GH101.events, { ...GH101.step, kind: 'onboard', state: 'running' }, null, now)?.[4]).toEqual({ name: 'Onboard', mark: 'running', duration: '1 min' })
+  })
+
   it('no events at all: unavailable', () => {
     expect(toTimeline([], GH101.step, null, Date.now())).toBeNull()
     expect(toTimeline(undefined, GH101.step, null, Date.now())).toBeNull()

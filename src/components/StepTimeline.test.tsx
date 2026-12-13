@@ -21,6 +21,13 @@ describe('StepTimeline', () => {
     expect(screen.getByRole('img', { name: 'running' })).toBeTruthy()
   })
 
+  it('puts two phases in a row, and four only where the timeline itself is wide enough', () => {
+    render(<StepTimeline phases={[{ name: 'Triage', mark: 'done', duration: '40 s' }]} />)
+    const list = screen.getByRole('list', { name: 'Steps' })
+    expect([...list.classList].filter(c => c.includes('grid-cols'))).toEqual(['grid-cols-2', '@min-[400px]:grid-cols-4'])
+    expect(list.parentElement?.className).toBe('@container')
+  })
+
   it('shows a failed mark, and an unavailable line without a timeline', () => {
     render(<StepTimeline phases={[{ name: 'Triage', mark: 'failed', duration: '1 min' }]} />)
     expect(screen.getByRole('img', { name: 'failed' })).toBeTruthy()

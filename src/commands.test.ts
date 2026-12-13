@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { acceptCommand, answerAllCommand, customAnswerPattern, recommendedPart } from './commands.ts'
+import { acceptCommand, adjustAnswerCommand, answerAllCommand, customAnswerPattern, recommendedPart } from './commands.ts'
 
 describe('CLI commands', () => {
   it('builds the accept command', () => {
     expect(acceptCommand('GH-92')).toBe('factory accept GH-92')
+  })
+
+  it('answers every question of a draft brief in one command, with nothing filled in', () => {
+    expect(adjustAnswerCommand('GH-8', 1)).toBe('factory adjust GH-8 --answer 1=""')
+    expect(adjustAnswerCommand('GH-8', 3)).toBe('factory adjust GH-8 --answer 1="" 2="" 3=""')
   })
 
   it('answers every open question in one command, never quoting question text', () => {
