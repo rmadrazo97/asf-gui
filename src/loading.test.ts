@@ -239,7 +239,7 @@ describe('Home', () => {
       check(html)
       expect(html).toContain('<h2>Today</h2>')
       expect(html).toContain('In review: PR #42')
-      expect(html).toContain('aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5"></path></svg><span class="lbl">Home')
+      expect(html).toContain('aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5"></path></svg><span class="lbl">Requests')
     }
   })
 

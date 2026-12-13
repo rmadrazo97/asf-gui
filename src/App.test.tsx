@@ -48,14 +48,24 @@ describe('the rail and the Home addresses', () => {
   const offline = () => vi.stubGlobal('fetch', async () => { throw new Error('offline') })
   const rail = (c: HTMLElement) => [...c.querySelectorAll('nav.nav a')].map(a => [a.getAttribute('href'), a.querySelector('.lbl')?.textContent])
 
-  it('shows the rail with Home first and no Work, Needs you, Overview or Inbox entries', () => {
+  it('shows the rail with Requests first and no entry for the old screens', () => {
     offline()
     const { container } = render(<App />)
-    expect(rail(container)).toEqual([
-      ['#home', 'Home'], ['#dashboard', 'Dashboard'], ['#agents', 'Agents'], ['#runs', 'Runs'],
-      ['#machines', 'Machines'], ['#context', 'Context'], ['#health', 'Health'], ['#config', 'Configuration'],
+    expect(rail(container)).toEqual([['#home', 'Requests'], ['#dashboard', 'Results'], ['#settings', 'Settings']])
+  })
+
+  it('every old screen opens from Settings and at its old address', async () => {
+    offline()
+    location.hash = '#settings'
+    const { container } = render(<App />)
+    const links = [...container.querySelectorAll<HTMLAnchorElement>('a[data-setting]')].map(a => [a.getAttribute('href')!, a.querySelector('span span')!.textContent])
+    expect(links).toEqual([
+      ['#agents', 'Agents'], ['#runs', 'Runs'], ['#machines', 'Machines'], ['#context', 'Context'], ['#health', 'Health'], ['#config', 'Configuration'],
     ])
-    for (const gone of ['Work', 'Needs you', 'Overview', 'Inbox']) expect(rail(container).map(([, l]) => l)).not.toContain(gone)
+    for (const [hash, name] of links) {
+      await act(async () => { location.hash = hash!; window.dispatchEvent(new HashChangeEvent('hashchange')) })
+      expect(container.querySelector('h1')?.textContent).toBe(name)
+    }
   })
 
   it.each(['#home', '#overview', '#inbox', '#work', '#needs', ''])('opening %s shows the Home view', hash => {
@@ -88,8 +98,9 @@ describe('the rail and the Home addresses', () => {
   })
 })
 
-describe('the Machines and Context screens only read', () => {
+describe('the Settings, Machines and Context screens only read', () => {
   it.each([
+    ['#settings', [], '[data-setting="runs"]'],
     ['#machines', ['POST /v1/slots {}', 'POST /v1/vm/toolchains {}'], '[data-slot="1"]'],
     ['#context', ['GET /v1/items/GH-101/explain.json', 'POST /v1/learn/suggestions {}'], '[data-suggestion="asf-gui"]'],
   ])('%s calls only the allowed read-only routes', async (hash, own, shown) => {
@@ -165,17 +176,17 @@ describe('collapsed rail tooltips and the narrow-screen drawer', () => {
     localStorage.setItem('asf-console.rail', 'collapsed')
     const { container } = render(<App />)
     expect(container.querySelector('.shell')?.getAttribute('data-rail')).toBe('collapsed')
-    const runs = container.querySelector<HTMLAnchorElement>('nav.nav a[href="#runs"]')!
-    expect(runs.getAttribute('aria-label')).toBe('Runs')
+    const results = container.querySelector<HTMLAnchorElement>('nav.nav a[href="#dashboard"]')!
+    expect(results.getAttribute('aria-label')).toBe('Results')
     expect(container.querySelector('[role="tooltip"]')).toBeNull()
-    act(() => { runs.focus() })
+    act(() => { results.focus() })
     const tip = container.querySelector('[role="tooltip"]')!
-    expect(tip.textContent).toBe('Runs')
-    expect(runs.contains(tip)).toBe(true)
-    fireEvent.keyDown(runs, { key: 'Escape' })
+    expect(tip.textContent).toBe('Results')
+    expect(results.contains(tip)).toBe(true)
+    fireEvent.keyDown(results, { key: 'Escape' })
     expect(container.querySelector('[role="tooltip"]')).toBeNull()
-    fireEvent.mouseEnter(container.querySelector('nav.nav a[href="#agents"]')!)
-    expect(container.querySelector('[role="tooltip"]')?.textContent).toBe('Agents')
+    fireEvent.mouseEnter(container.querySelector('nav.nav a[href="#settings"]')!)
+    expect(container.querySelector('[role="tooltip"]')?.textContent).toBe('Settings')
   })
 
   it('when collapsed, focusing the theme menu trigger shows a Theme tooltip', () => {
@@ -190,10 +201,10 @@ describe('collapsed rail tooltips and the narrow-screen drawer', () => {
   it('shows no tooltip while expanded', () => {
     offline()
     const { container } = render(<App />)
-    const runs = container.querySelector<HTMLAnchorElement>('nav.nav a[href="#runs"]')!
-    act(() => { runs.focus() })
+    const results = container.querySelector<HTMLAnchorElement>('nav.nav a[href="#dashboard"]')!
+    act(() => { results.focus() })
     expect(container.querySelector('[role="tooltip"]')).toBeNull()
-    expect(runs.hasAttribute('aria-label')).toBe(false)
+    expect(results.hasAttribute('aria-label')).toBe(false)
   })
 
   it('below 1024 px a labelled menu button opens the rail as a drawer; Escape closes it and returns focus', () => {
@@ -230,7 +241,7 @@ describe('collapsed rail tooltips and the narrow-screen drawer', () => {
     act(() => { fireEvent.click(container.querySelector('.scrim')!) })
     expect(rail.getAttribute('data-drawer')).toBe('closed')
     act(() => { fireEvent.click(menu) })
-    act(() => { fireEvent.click(container.querySelector('nav.nav a[href="#runs"]')!) })
+    act(() => { fireEvent.click(container.querySelector('nav.nav a[href="#dashboard"]')!) })
     expect(rail.getAttribute('data-drawer')).toBe('closed')
     expect(document.activeElement).toBe(menu)
   })
