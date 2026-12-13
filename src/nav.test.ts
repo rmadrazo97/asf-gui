@@ -87,7 +87,7 @@ describe('rail', () => {
     expect(resolveView('metrics')).toBe('dashboard')
     for (const v of ['dashboard', 'metrics'] as const) {
       const out = page(v, SAMPLE)
-      expect(out).toContain('<h1>Dashboard</h1>')
+      expect(out).toContain('<h1>Results</h1>')
       expect(out).toContain('<a href="#dashboard" aria-current="page">')
     }
   })

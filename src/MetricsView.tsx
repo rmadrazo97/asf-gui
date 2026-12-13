@@ -1,8 +1,8 @@
-// The Metrics view: KPI tiles, weekly charts from /v1/digest over 7, 30 or 90 days, and the
-// Observability card for Langfuse export. Renders only whitelisted, sanitised fields.
+// The Results page: the three numbers of /v1/digest `results`. Folded below them, the former Metrics view:
+// KPI tiles, weekly charts from /v1/digest over 7, 30 or 90 days, and the Observability card for Langfuse export. Renders only whitelisted, sanitised fields.
 import type { ReactNode } from 'react'
 import type { ConsoleData, Observability, Tile, Tone } from './data.ts'
-import { axisShown, digestTiles, exportSummary, RANGE_DAYS, toCharts, type Chart, type RangeDays, type RangeView, type SeriesId } from './metrics.ts'
+import { axisShown, digestTiles, exportSummary, RANGE_DAYS, resultsView, toCharts, type Chart, type RangeDays, type RangeView, type SeriesId } from './metrics.ts'
 
 const TONE: Record<Tone, string> = { ok: 'p-ok', warn: 'p-warn', bad: 'p-bad', acc: 'p-acc', mute: 'p-mute' }
 const COLOR: Record<SeriesId, string> = { merged: 'var(--ok)', leadTime: 'var(--info)', mergeRate: 'var(--accent)', cost: 'var(--warn)', refusals: 'var(--bad)' }
@@ -95,19 +95,31 @@ export function Metrics({ d, sample, range, onRange }: { d: ConsoleData; sample:
   const current = range.results[range.weeks[range.weeks.length - 1]]
   const tiles = [...(m?.tiles ?? []), ...digestTiles(current)]
   const ch = toCharts(range)
+  const res = resultsView(current)
   return <div className="metrics" data-view="metrics">
-    <div className="head">
-      <div><h1>Dashboard</h1><p className="lede">How the factory is doing: tiles from /v1/status and /v1/needs-you, weekly charts from /v1/digest.{sample && ' Sample data.'}</p></div>
-      <div className="seg" role="group" aria-label="Range">
-        {RANGE_DAYS.map(days => <button key={days} type="button" aria-pressed={days === range.days} onClick={() => onRange?.(days)}>{days} days</button>)}
+    <div><h1>Results</h1><p className="lede">{res.lede}.{sample && ' Sample data.'}</p></div>
+    <section className="results" aria-label="Results">
+      {res.tiles.map(t => <div className="card result" key={t.label} data-result={t.label}>
+        <span className="l">{t.label}</span><span className="v">{t.value}</span><span className="n">{t.note}</span>
+      </div>)}
+    </section>
+    <details className="more">
+      <summary>More numbers</summary>
+      <div className="metrics">
+        <div className="head">
+          <p className="lede">The factory right now, and week by week.</p>
+          <div className="seg" role="group" aria-label="Range">
+            {RANGE_DAYS.map(days => <button key={days} type="button" aria-pressed={days === range.days} onClick={() => onRange?.(days)}>{days} days</button>)}
+          </div>
+        </div>
+        {m ? <section className="kpis mkpis" aria-label="Key figures">{tiles.map(t => <TileBox key={t.label} t={t} />)}</section>
+          : <Card title="Key figures"><div className="card-b sub">Tiles unavailable: /v1/status did not answer.</div></Card>}
+        <Card title="Per week" hint={sample ? 'Sample data' : `last ${range.weeks.length} ISO week${range.weeks.length > 1 ? 's' : ''}`}>
+          <div className="mcharts">{ch.charts.map(c => <BarChart key={c.id} c={c} labels={ch.labels} />)}</div>
+          <div className="mcaption" data-caption>{ch.caption}</div>
+        </Card>
+        <ObsCard o={m?.obs} sample={sample} />
       </div>
-    </div>
-    {m ? <section className="kpis mkpis" aria-label="Key figures">{tiles.map(t => <TileBox key={t.label} t={t} />)}</section>
-      : <Card title="Key figures"><div className="card-b sub">Tiles unavailable: /v1/status did not answer.</div></Card>}
-    <Card title="Per week" hint={sample ? 'Sample data' : `last ${range.weeks.length} ISO week${range.weeks.length > 1 ? 's' : ''}`}>
-      <div className="mcharts">{ch.charts.map(c => <BarChart key={c.id} c={c} labels={ch.labels} />)}</div>
-      <div className="mcaption" data-caption>{ch.caption}</div>
-    </Card>
-    <ObsCard o={m?.obs} sample={sample} />
+    </details>
   </div>
 }
