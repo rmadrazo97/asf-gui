@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { NeedsYouResponse } from '../api.ts'
 import { itemCommand } from '../commands.ts'
@@ -13,70 +14,73 @@ afterEach(cleanup)
 const NOW = new Date(2026, 11, 11, 15, 0).getTime()
 const at = (daysAgo: number, hours = 0) => new Date(NOW - daysAgo * 86_400_000 - hours * 3_600_000).toISOString()
 const base = SAMPLE.items[0]
-const it_ = (key: string, title: string, state: string, wait: string | null, updatedAt: string, pr: number | null = null): Item =>
-  ({ ...base, key, title, state, wait, pr, updatedAt, app: 'asf-gui', updated: '' })
+const it_ = (key: string, title: string, state: string, wait: string | null, updatedAt: string, pr: number | null, text: string, who: string, step: string, percent: number): Item =>
+  ({ ...base, key, title, state, wait, pr, updatedAt, app: 'asf-gui', updated: '', plain: { text, who }, progress: { percent, step } })
 const d: ConsoleData = {
   ...SAMPLE,
   needs: [],
   items: [
-    it_('GH-20', 'Answer the port question', 'running', 'answer', at(0, 1)),
-    it_('GH-21', 'Build the board', 'running', null, at(0, 2)),
-    it_('GH-22', 'Wait for CI', 'in_review', 'ci', at(2), 31),
-    it_('GH-23', 'Broken lint', 'failed', null, at(3)),
-    it_('GH-24', 'Old merged work', 'merged', null, at(20), 12),
+    it_('GH-20', 'Answer the port question', 'running', 'answer', at(0, 1), null, 'Waiting for the person who asked to answer its questions', 'requester', 'plan', 16),
+    it_('GH-21', 'Build the board', 'running', null, at(0, 2), null, 'Building the change', 'factory', 'build', 33),
+    it_('GH-22', 'Wait for CI', 'in_review', 'ci', at(2), 31, 'Testing the change', 'factory', 'check', 50),
     // Live triaged rows have no run and no wait kind (see GH101 in fixtures.ts).
-    { ...it_('GH-25', 'Merge Work into Home', 'triaged', null, at(0, 3)), run: null },
+    { ...it_('GH-25', 'Merge Work into Home', 'triaged', null, at(0, 3), null, 'Waiting for the owner to accept the plan', 'owner', 'plan', 16), run: null },
   ],
+  merged: [it_('GH-24', 'Old merged work', 'merged', null, at(20), 12, 'Merged', 'nobody', 'live', 100)],
 }
 
-/** Rows that appear, and the day groups they sit under. */
-const rows = (c: HTMLElement) => [...c.querySelectorAll('[data-row]')].map(r => r.getAttribute('data-row'))
-const groups = (c: HTMLElement) => [...c.querySelectorAll('[data-group]')].map(g => g.getAttribute('data-group'))
-const chip = (label: string) => document.querySelector<HTMLElement>(`[data-chip="${label}"]`)!
-/** The chip's own count, without the needs-you badge. */
-const count = (label: string) => `${label}${chip(label).querySelector('.num')?.textContent}`
+/** The keys of the rows, in one section or in all. */
+const rows = (c: HTMLElement, group?: string) => [...c.querySelectorAll(`${group ? `[data-group="${group}"] ` : ''}[data-row]`)].map(r => r.getAttribute('data-row'))
+const row = (c: HTMLElement, key: string) => c.querySelector<HTMLElement>(`[data-row="${key}"]`)!
+const text = (r: HTMLElement, f: string) => r.querySelector(`[data-${f}]`)?.textContent
 const never = () => new Promise<Response>(() => {})
 
-describe('Inbox', () => {
-  it('groups by day and counts chips that match the listed items', () => {
+describe('Requests', () => {
+  it('has three sections and lists every request once, with the factory\'s sentence and percentage', () => {
     const { container } = render(<Inbox d={d} now={NOW} fetcher={never} />)
-    expect(groups(container)).toEqual(['Today', 'This week', 'Older'])
-    expect(rows(container)).toEqual(['GH-20', 'GH-21', 'GH-25', 'GH-22', 'GH-23', 'GH-24'])
-    // Triaged GH-25 waits on your accept; GH-22 waiting on CI is Active.
-    expect(['Waiting on you', 'Active', 'Blocked', 'Failed', 'Complete'].map(count)).toEqual(
-      ['Waiting on you2', 'Active2', 'Blocked0', 'Failed1', 'Complete1'])
-    expect(container.querySelector('[data-row="GH-25"] [data-sentence]')?.textContent).toBe('A brief is waiting for your accept')
+    expect([...container.querySelectorAll('[data-group]')].map(g => [g.getAttribute('data-group'), g.querySelector('[data-count]')?.textContent]))
+      .toEqual([['Needs you', '2'], ['Working', '2'], ['Live', '1']])
+    expect(rows(container, 'Needs you')).toEqual(['GH-20', 'GH-25'])
+    expect(rows(container, 'Working')).toEqual(['GH-21', 'GH-22'])
+    expect(rows(container, 'Live')).toEqual(['GH-24'])
+    for (const i of [...d.items, ...d.merged!]) {
+      const r = row(container, i.key)
+      expect([text(r, 'title'), text(r, 'sentence'), text(r, 'percent')]).toEqual([i.title, i.plain!.text, `${i.progress!.percent}%`])
+    }
   })
 
-  it('a chip filters the list to its status; clicking it again clears the filter', () => {
-    const { container } = render(<Inbox d={d} now={NOW} fetcher={never} />)
-    fireEvent.click(chip('Waiting on you'))
-    expect(chip('Waiting on you').getAttribute('aria-pressed')).toBe('true')
-    expect(rows(container)).toEqual(['GH-20', 'GH-25'])
-    expect(groups(container)).toEqual(['Today'])
-    fireEvent.click(chip('Waiting on you'))
-    expect(rows(container)).toHaveLength(6)
+  it('shows no sentence and no percentage when the factory sends none, and why work went back when it says so', () => {
+    const { plain: _p, progress: _g, ...silent } = d.items[2]
+    const back = { ...d.items[1], progress: { percent: 33, step: 'build', back: 'Back to Build: the tests failed' } }
+    const { container } = render(<Inbox d={{ ...d, items: [silent, back] }} now={NOW} fetcher={never} />)
+    const r = row(container, 'GH-22')
+    expect([text(r, 'label'), text(r, 'sentence'), text(r, 'percent'), text(r, 'unavailable')]).toEqual(['in review', undefined, '', 'No sentence from the factory'])
+    expect(text(row(container, 'GH-21'), 'back')).toBe('Back to Build: the tests failed')
   })
 
-  it('search narrows the rows, their groups and the chip counts', () => {
+  it('says when a section is empty, and never calls an unknown one empty', () => {
+    const { container, rerender } = render(<Inbox d={{ ...d, items: [], merged: [] }} now={NOW} fetcher={never} />)
+    const empty = () => [...container.querySelectorAll('[data-empty]')].map(e => e.textContent)
+    expect(empty()).toEqual(['Nothing needs you.', 'Nothing is in progress.', 'Nothing is live yet.'])
+    rerender(<Inbox d={{ ...d, items: [], merged: null, unavailable: { 'needs-you': 'loading' } }} now={NOW} fetcher={never} />)
+    expect(empty()).toEqual(['Nothing is in progress.'])
+  })
+
+  it('search narrows the rows and the counts of every section', () => {
     const { container } = render(<Inbox d={d} now={NOW} fetcher={never} />)
-    const box = screen.getByRole('searchbox', { name: 'Search items' })
-    fireEvent.change(box, { target: { value: 'b' } })
-    expect(rows(container)).toEqual(['GH-21', 'GH-25', 'GH-23'])
-    expect(groups(container)).toEqual(['Today', 'This week'])
-    expect(count('Waiting on you')).toBe('Waiting on you1')
-    expect(count('Active')).toBe('Active1')
-    expect(count('Failed')).toBe('Failed1')
-    expect(count('Complete')).toBe('Complete0')
+    const box = screen.getByRole('searchbox', { name: 'Search requests' })
+    fireEvent.change(box, { target: { value: 'merge' } })
+    expect(rows(container)).toEqual(['GH-25', 'GH-24'])
+    expect([...container.querySelectorAll('[data-count]')].map(c => c.textContent)).toEqual(['1', '0', '1'])
     fireEvent.change(box, { target: { value: 'nothing like this' } })
     expect(rows(container)).toEqual([])
-    expect(container.querySelector('[data-no-match]')?.textContent).toBe('No items match')
+    expect(container.querySelector('[data-empty]')?.textContent).toBe('No requests match.')
   })
 
   it('Escape does not close the panel while typing in the search box', async () => {
     const { container } = render(<Inbox d={d} now={NOW} fetcher={never} />)
     await act(async () => { fireEvent.click(container.querySelector('[data-row="GH-22"]')!) })
-    const box = screen.getByRole('searchbox', { name: 'Search items' })
+    const box = screen.getByRole('searchbox', { name: 'Search requests' })
     box.focus()
     await act(async () => { fireEvent.keyDown(box, { key: 'Escape' }) })
     expect(container.querySelector('[data-panel="GH-22"]')).toBeTruthy()
@@ -158,53 +162,43 @@ const NEEDS_YOU: NeedsYouResponse = {
 } as unknown as NeedsYouResponse
 const NEEDS = [...NEEDS_YOU.rows.map(toNeed), ...toBudgetNeeds(NEEDS_YOU.budget)]
 const dn: ConsoleData = { ...d, needs: NEEDS }
-const needRows = (c: HTMLElement) => [...c.querySelectorAll('[data-need-row]')].map(r => [r.getAttribute('data-need'), r.querySelector('.tag')?.textContent])
+const needRows = (c: HTMLElement) => [...c.querySelectorAll('[data-need]')].map(r => [r.getAttribute('data-need'), r.getAttribute('data-row')])
 
-describe('needs-you rows on Home', () => {
-  it('every needs-you kind is a row under Waiting on you, run PRs grouped by review tier', () => {
+describe('needs-you rows', () => {
+  it('every needs-you kind is one row under Needs you, run PRs grouped by review tier, and its request is not listed again', () => {
     const { container } = render(<Home d={dn} now={NOW} fetcher={never} />)
     expect(needRows(container)).toEqual([
       ['brief', 'GH-25'], ['question', 'GH-20'], ['run-pr', 'GH-26'], ['run-pr', 'GH-22'], ['failed-run', 'GH-23'],
       ['session-pr', 'session/strip'], ['session-review', 'session/review'], ['session-branch', 'session/loose'], ['raised', 'GH-30'], ['budget', '—'],
     ])
-    expect(container.querySelector('[data-need="run-pr"] [data-sentence]')?.textContent).toBe('Pull request to review · tier full-review')
-    // The item rows are all still there.
-    expect(rows(container)).toEqual(['GH-20', 'GH-21', 'GH-25', 'GH-22', 'GH-23', 'GH-24'])
-    // Waiting on you holds the two waiting items and all ten needs-you rows.
-    expect(count('Waiting on you')).toBe('Waiting on you12')
-    fireEvent.click(chip('Waiting on you'))
-    expect(needRows(container)).toHaveLength(10)
-    expect(rows(container)).toEqual(['GH-20', 'GH-25'])
-    for (const other of ['Active', 'Blocked', 'Failed', 'Complete']) {
-      fireEvent.click(chip(other))
-      expect(needRows(container)).toEqual([])
-    }
+    expect(rows(container, 'Needs you')).toHaveLength(NEEDS.length)
+    expect(rows(container, 'Working')).toEqual(['GH-21'])
+    const all = rows(container)
+    expect(new Set(all).size).toBe(all.length)
+    expect(text(row(container, 'GH-25'), 'sentence')).toBe('Waiting for the owner to accept the plan')
   })
 
-  it('the needs-you count badge is on Waiting on you and equals the number of needs-you rows', () => {
-    const { container } = render(<Home d={dn} now={NOW} fetcher={never} />)
-    const badges = [...container.querySelectorAll('[data-needs-count]')]
-    expect(badges).toHaveLength(1)
-    expect(badges[0].closest('[data-chip]')?.getAttribute('data-chip')).toBe('Waiting on you')
-    expect(badges[0].textContent).toBe(String(NEEDS.length))
-    // Search narrows the rows, never the badge.
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search items' }), { target: { value: 'session' } })
-    expect(needRows(container)).toHaveLength(3)
-    expect(container.querySelector('[data-needs-count]')?.textContent).toBe(String(NEEDS.length))
+  it('a finished change says "Ready for you" or "Needs your decision", with the reason the factory gives', () => {
+    const reason = "Needs the owner's decision: the check found a risk"
+    const pr = NEEDS.find(n => n.key === 'GH-26')!
+    const { container, rerender } = render(<Home d={{ ...dn, needs: [{ ...pr, handOver: { state: 'decision', reason } }] }} now={NOW} fetcher={never} />)
+    expect([text(row(container, 'GH-26'), 'label'), text(row(container, 'GH-26'), 'title'), text(row(container, 'GH-26'), 'sentence')]).toEqual(['Needs your decision', 'Big change', reason])
+    rerender(<Home d={{ ...dn, needs: [{ ...pr, handOver: { state: 'ready', reason: 'Ready. Waiting for the owner to approve.' } }] }} now={NOW} fetcher={never} />)
+    expect(text(row(container, 'GH-26'), 'label')).toBe('Ready for you')
   })
 
   it('selecting any row opens the shared ItemDetailPanel with that row\'s exact command and a Copy button', async () => {
     const { container } = render(<Home d={dn} now={NOW} fetcher={never} />)
-    const all = [...container.querySelectorAll<HTMLElement>('[data-need-row], [data-row]')]
-    expect(all).toHaveLength(NEEDS.length + d.items.length)
-    for (const row of all) {
-      await act(async () => { fireEvent.click(row) })
+    const all = [...container.querySelectorAll<HTMLElement>('[data-row]')]
+    expect(all).toHaveLength(NEEDS.length + 2)
+    for (const r of all) {
+      await act(async () => { fireEvent.click(r) })
       const panels = container.querySelectorAll('[data-panel]')
       expect(panels).toHaveLength(1)
-      const needId = row.getAttribute('data-need-row')
-      const need = needId ? NEEDS[Number(needId.replace('need-', ''))] : null
-      const key = need?.key ?? row.getAttribute('data-row')!
+      const key = r.getAttribute('data-row')!
+      const need = NEEDS.find(n => n.kind === r.getAttribute('data-need') && n.key === key)
       expect(panels[0].getAttribute('data-panel')).toBe(key)
+      expect([...container.querySelectorAll('[data-row][aria-current="true"]')]).toEqual([r])
       const cmd = panels[0].querySelector('[data-row-command]')!
       const item = d.items.find(i => i.key === key)
       const expected = need ? need.cmd : itemCommand(key, item ? waitOf(item) : null)
@@ -213,6 +207,69 @@ describe('needs-you rows on Home', () => {
     }
     // The old Work drawer is gone.
     expect(container.querySelector('.drawer, [role="dialog"]')).toBeNull()
+  })
+
+  it('a row of a listed request has a link, and the link opens the same row with the same command', async () => {
+    const onLink = vi.fn()
+    const { container, unmount } = render(<Home d={dn} now={NOW} fetcher={never} onLink={onLink} />)
+    await act(async () => { fireEvent.click(row(container, 'GH-22')) })
+    expect(onLink).toHaveBeenLastCalledWith('GH-22')
+    await act(async () => { fireEvent.click(row(container, 'GH-30')) })
+    expect(onLink).toHaveBeenLastCalledWith(null)
+    unmount()
+    for (const [key, cmd] of [['GH-22', 'gh pr view 31'], ['GH-24', 'factory status GH-24']]) {
+      const { container: c } = render(<Home d={dn} now={NOW} fetcher={never} link={key} onLink={onLink} />)
+      expect(c.querySelector('[data-panel] [data-row-command] code')?.textContent).toBe(cmd)
+      expect(c.querySelector('[data-row][aria-current="true"]')?.getAttribute('data-row')).toBe(key)
+      cleanup()
+    }
+  })
+
+  it('a row that goes away leaves its linked request open in its new section', async () => {
+    const brief = NEEDS.find(n => n.kind === 'brief')!
+    // The link goes back in as it does in App, so the click itself opens the needs-you row.
+    const Linked = ({ needs }: { needs: typeof NEEDS }) => {
+      const [link, setLink] = useState<string | null>(null)
+      return <Home d={{ ...dn, needs }} now={NOW} fetcher={never} link={link} onLink={setLink} />
+    }
+    const { container, rerender } = render(<Linked needs={[brief]} />)
+    const panel = () => container.querySelector('[data-panel]')
+    await act(async () => { fireEvent.click(row(container, 'GH-25')) })
+    expect([panel()?.getAttribute('data-panel-need'), panel()?.querySelector('[data-row-command] code')?.textContent]).toEqual(['brief', brief.cmd])
+    await act(async () => { rerender(<Linked needs={[]} />) })
+    expect([panel()?.getAttribute('data-panel'), panel()?.hasAttribute('data-panel-need')]).toEqual(['GH-25', false])
+    expect(rows(container, 'Needs you')).toContain('GH-25')
+  })
+
+  it('a row about a listed request says what it asks, so two rows of one request differ', () => {
+    const of = (over: object) => toNeed({ app: 'asf-gui', key: 'GH-21', prNumber: 33, branch: 'session/GH-21', title: 'Strip port', states: [], ...over } as never)
+    const needs = [of({ kind: 'session-pr' }), of({ kind: 'session-review' }), of({ kind: 'raised', raisedBy: 'security:scanner', evidence: 'checked' }), of({ kind: 'brief' }), of({ kind: 'run-pr' })]
+    const { container } = render(<Home d={{ ...dn, needs }} now={NOW} fetcher={never} />)
+    const shown = [...container.querySelectorAll<HTMLElement>('[data-row="GH-21"]')]
+    expect(shown.map(r => [text(r, 'label'), text(r, 'ask')])).toEqual([
+      ['Brief to accept', undefined], ['Pull request to review', undefined], ['Session', 'Session pull request #33: Strip port'],
+      ['Session', 'Review session pull request #33: Strip port'], ['Agent-raised', 'Agent-raised by security:scanner · evidence checked'],
+    ])
+    // The request's own title, sentence and percentage stay the factory's on each of them.
+    for (const r of shown) expect([text(r, 'title'), text(r, 'sentence'), text(r, 'percent')]).toEqual(['Build the board', 'Building the change', '33%'])
+  })
+
+  it('opening one of two budget lines selects only that line', async () => {
+    const { container } = render(<Home d={{ ...dn, needs: toBudgetNeeds(['Daily runs 9/10 used', 'Daily spend $9/$10 used']) }} now={NOW} fetcher={never} />)
+    await act(async () => { fireEvent.click(container.querySelectorAll('[data-need="budget"]')[1]) })
+    expect([...container.querySelectorAll('[data-row][aria-current="true"]')].map(r => text(r as HTMLElement, 'title'))).toEqual(['Daily spend $9/$10 used'])
+    expect(container.querySelector('[data-need-detail]')?.textContent).toContain('Daily spend $9/$10 used')
+  })
+
+  it('rows that cannot be told apart never leave one behind after a refresh', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const of = (app: string) => toNeed({ kind: 'deploy-key', app } as never)
+    const at_ = (...apps: string[]) => <Home d={{ ...dn, items: [], needs: apps.map(of) }} now={NOW} fetcher={never} />
+    const { container, rerender } = render(at_('a', 'b'))
+    const apps = () => [...container.querySelectorAll('[data-need] [data-app]')].map(e => e.textContent)
+    for (const next of [['c', 'b'], ['c']]) { rerender(at_(...next)); expect(apps()).toEqual(next) }
+    expect(error).not.toHaveBeenCalled()
+    error.mockRestore()
   })
 
   it('an open needs-you row stays the same row when live data reorders needs, and closes when it goes away', async () => {
@@ -226,7 +283,7 @@ describe('needs-you rows on Home', () => {
     await act(async () => { rerender(<Home d={{ ...dn, needs: [...NEEDS].filter(n => n !== NEEDS[0]).reverse() }} now={NOW} fetcher={never} />) })
     expect(container.querySelector('[data-panel]')?.getAttribute('data-panel')).toBe(brief.key)
     expect(shownCmd()).toBe(brief.cmd)
-    expect([...container.querySelectorAll('[data-need-row][aria-current="true"]')].map(r => r.getAttribute('data-need'))).toEqual(['brief'])
+    expect([...container.querySelectorAll('[data-need][aria-current="true"]')].map(r => r.getAttribute('data-need'))).toEqual(['brief'])
     // The brief is resolved: the panel closes instead of showing another row's command.
     await act(async () => { rerender(<Home d={{ ...dn, needs: [other] }} now={NOW} fetcher={never} />) })
     expect(container.querySelector('[data-panel]')).toBeNull()
@@ -235,10 +292,12 @@ describe('needs-you rows on Home', () => {
     expect(container.querySelector('[data-panel]')).toBeNull()
   })
 
-  it('a needs-you read that failed shows on Home, with no badge', () => {
+  it('a needs-you read that failed shows in its section, with no count', () => {
     const { container } = render(<Home d={{ ...dn, unavailable: { 'needs-you': 'failed' } }} now={NOW} fetcher={never} />)
     expect(container.querySelector('[data-read-unavailable="needs-you"]')?.textContent).toBe('Needs you unavailable: /v1/needs-you did not answer.')
-    expect(container.querySelector('[data-needs-count]')).toBeNull()
+    expect(container.querySelector('[data-group="Needs you"] [data-count]')).toBeNull()
     expect(needRows(container)).toEqual([])
+    // The factory's own sentences still say who waits on a person.
+    expect(rows(container, 'Needs you')).toEqual(['GH-20', 'GH-25'])
   })
 })

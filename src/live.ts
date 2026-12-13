@@ -2,7 +2,7 @@
 // read-only responses onto the console's view data. Pure mapping lives here so it can be tested.
 import {
   HEALTH_COMPONENTS,
-  type CiCheckHealth, type ConfigResponse, type DigestResponse, type ExplainView, type ItemStatusResponse, type FailedRunRow, type HealthCheck, type LocalModeHealth, type HeartbeatRow,
+  type CiCheckHealth, type ConfigResponse, type DigestResponse, type ExplainView, type ItemStatusResponse, type FailedRunRow, type HandOver, type HealthCheck, type LocalModeHealth, type HeartbeatRow,
   type NeedsYouResponse, type NeedsYouRow, type RunPrRow, type SessionBranchRow, type StatusItem, type StatusResponse,
 } from './api.ts'
 import { currentWeekOf, exportSummary, toMetrics, type WeekResult } from './metrics.ts'
@@ -54,6 +54,18 @@ export function requestCommand(app: string | null | undefined): string {
   return a && a !== '—' ? `factory request --app ${a} ""` : 'factory request ""'
 }
 
+/** The factory's sentence and percentage, as sent; a malformed one is left out. */
+function plainFields(r: StatusItem): Pick<Item, 'plain' | 'progress'> {
+  const { plain, progress } = r
+  const back = str(progress?.back), percent = progress?.percent
+  return {
+    ...(str(plain?.text) && str(plain?.who) ? { plain } : {}),
+    ...(progress && str(progress.step) && Number.isInteger(percent) && percent! >= 0 && percent! <= 100
+      ? { progress: { percent: percent!, step: progress.step, ...(back ? { back } : {}) } } : {}),
+  }
+}
+const handOverOf = (h: HandOver | undefined): Pick<Need, 'handOver'> => (str(h?.state) && str(h?.reason) ? { handOver: h } : {})
+
 /** Maps one /v1/status item. Route, agent and steps are not in the live API: null means unavailable. */
 export function toItem(r: StatusItem, now: number): Item {
   const facts: [string, string][] = []
@@ -76,6 +88,7 @@ export function toItem(r: StatusItem, now: number): Item {
     pr: num(r.prNumber), prUrl: str(r.prUrl), tier: str(r.tier), wait: str(r.waitKind),
     reason: str(r.reason) ?? undefined, updated: ago(r.updatedAt, now), facts,
     app: str(r.app), updatedAt: ms(r.updatedAt) === null ? null : r.updatedAt,
+    ...plainFields(r),
   }
 }
 
@@ -96,6 +109,7 @@ export function toNeed(r: NeedsYouRow): Need {
       kind: r.kind, key, sev: 'accent', facts, app, tier: str(r.tier),
       text: `Review pull request${pr ? ` #${pr}` : ''}${str(r.title) ? `: ${r.title}` : ''}`,
       cmd: pr ? `gh pr view ${pr}` : `factory status ${key}`,
+      title: str(r.title), ...handOverOf(r.handOver),
     }
   }
   if (isFailedRun(r)) {
@@ -104,6 +118,7 @@ export function toNeed(r: NeedsYouRow): Need {
       kind: r.kind, key, sev: 'bad', facts, app,
       text: `Run failed${str(r.reason) ? `: ${r.reason}` : ''}${str(r.title) ? ` · ${r.title}` : ''}`,
       cmd: `factory status ${key}`,
+      title: str(r.title), ...handOverOf(r.handOver),
     }
   }
   if (isSessionBranch(r)) {
@@ -288,11 +303,13 @@ export function toConsoleData(
       factoryVersion: factoryVersionOf(status, config),
     }),
     items: arr(status.items).map(r => toItem(r, now)),
+    merged: Array.isArray(status.merged) ? status.merged.map(r => toItem(r, now)) : null,
     needs: [...arr(needs.rows).filter(r => r && typeof r === 'object').map(toNeed), ...toBudgetNeeds(needs.budget)],
     heart: arr(digest.heartbeat).map(toHeart),
     health: toHealth(status.health),
     // Not in the live API: shown as unavailable, never filled with sample data.
     runs: null, agents: null, events: null, files: null, modules: null,
+    needsPartial: needs.forgeUnavailable === true,
     needsNote: totals.length ? totals.join(' · ') : undefined,
     metrics: toMetrics(status, n, unavailable['needs-you'] ?? 'failed'),
     runList: Array.isArray(status.items) ? runList : null,

@@ -68,11 +68,11 @@ describe('the rail and the Home addresses', () => {
     }
   })
 
-  it.each(['#home', '#overview', '#inbox', '#work', '#needs', ''])('opening %s shows the Home view', hash => {
+  it.each(['#home', '#overview', '#inbox', '#work', '#needs', ''])('opening %s shows the Requests page', hash => {
     offline()
     location.hash = hash
     const { container } = render(<App />)
-    expect(container.querySelector('h1')?.textContent).toBe('Home')
+    expect(container.querySelector('h1')?.textContent).toBe('Requests')
     expect(container.querySelector('nav.nav a[aria-current="page"]')?.getAttribute('href')).toBe('#home')
     expect(resolveView(hash.slice(1))).toBe('home')
   })
@@ -84,17 +84,23 @@ describe('the rail and the Home addresses', () => {
     expect(container.querySelector('h1')?.textContent).toBe('Health')
     for (const hash of ['#work', '#needs']) {
       await act(async () => { location.hash = hash; window.dispatchEvent(new HashChangeEvent('hashchange')) })
-      expect(container.querySelector('h1')?.textContent).toBe('Home')
+      expect(container.querySelector('h1')?.textContent).toBe('Requests')
     }
   })
 
-  it('the needs-you count badge is on the Home rail entry and on Waiting on you, and equals the needs-you rows', () => {
-    offline()
-    const { container } = render(<App />)
-    const badges = [...container.querySelectorAll('[data-needs-count]')]
-    expect(badges.map(b => b.closest('a')?.getAttribute('href') ?? b.closest('[data-chip]')?.getAttribute('data-chip'))).toEqual(['#home', 'Waiting on you'])
-    for (const b of badges) expect(b.textContent).toBe(String(SAMPLE.needs.length))
-    expect(container.querySelectorAll('[data-need-row]')).toHaveLength(SAMPLE.needs.length)
+  it('the count on the Requests rail entry equals the rows under Needs you', () => {
+    // A request that waits on you counts too when needs-you has no row for it (here: it was refused a start).
+    const extra = { ...SAMPLE.items[0], key: 'GH-99', plain: { text: 'Waiting: the factory is paused', who: 'owner' } }
+    const badge = (d = SAMPLE) => {
+      const { container } = render(<Console view="home" d={d} link="offline" ageMs={null} />)
+      const badges = [...container.querySelectorAll('[data-needs-count]')]
+      expect(badges.map(b => [b.closest('a')?.getAttribute('href'), b.getAttribute('title')])).toEqual([['#home', 'Needs you']])
+      expect(container.querySelectorAll('[data-group="Needs you"] [data-row]')).toHaveLength(Number(badges[0].textContent))
+      cleanup()
+      return badges[0].textContent
+    }
+    expect(badge()).toBe(String(SAMPLE.needs.length))
+    expect(badge({ ...SAMPLE, items: [...SAMPLE.items, extra] })).toBe(String(SAMPLE.needs.length + 1))
   })
 })
 

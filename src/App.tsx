@@ -9,6 +9,7 @@ import { ThemeMenu } from './components/ThemeMenu.tsx'
 import type { ConsoleData, Unavailable as Why } from './data.ts'
 import { ageText, createDigestCache, fetchConsoleInfo, DIGEST_REFRESH_MS, emptyLiveState, REFRESH_MS, startLive, toLiveView, type ConsoleInfo, type LiveState, type LiveView } from './live.ts'
 import { Metrics } from './MetricsView.tsx'
+import { toRequests } from './inbox.ts'
 import { useRail } from './rail.ts'
 import { itemHash, parseHash, RAIL, railEntry, resolveView, SETTINGS, type View, type ViewAlias } from './nav.ts'
 export type { View } from './nav.ts'
@@ -288,7 +289,7 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, apiP
     tipEl: tip === id ? <span className="rail-tip" role="tooltip" aria-hidden="true">{text}</span> : null,
   } : { tipProps: {}, tipEl: null }
 
-  const needs = !d.unavailable?.['needs-you'] ? d.needs.length : null
+  const needs = !d.unavailable?.['needs-you'] ? toRequests(d).needs.length : null
   const toggleLabel = rail.collapsed ? 'Expand sidebar' : 'Collapse sidebar'
   const toggleTip = tipOf('toggle', toggleLabel)
 
@@ -308,10 +309,10 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, apiP
           {RAIL.map(([id, label]) => {
             const { tipProps, tipEl } = tipOf(id, label)
             return <a key={id} href={`#${id}`} aria-current={id === railEntry(view) ? 'page' : undefined}
-              aria-label={collapsed ? (id === 'home' && needs !== null ? `${label}, ${needs} needs-you rows` : label) : undefined}
+              aria-label={collapsed ? (id === 'home' && needs !== null ? `${label}, needs you: ${needs}` : label) : undefined}
               onClick={narrow ? () => setDrawerOpen(false) : undefined} {...tipProps}>
               <svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[id]}</svg><span className="lbl">{label}</span>
-              {id === 'home' && needs !== null && <span className="count" data-needs-count title="needs-you rows">{needs}</span>}
+              {id === 'home' && needs !== null && <span className="count" data-needs-count title="Needs you">{needs}</span>}
               {tipEl}
             </a>
           })}

@@ -55,16 +55,18 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   rail `#home`, `#dashboard`, `#agents`, `#runs`, `#machines`, `#context`, `#health`, `#config`; aliases
   `#inbox`, `#overview`, `#work` and `#needs` (Home), `#metrics` (Dashboard); unknown hashes open Home.
   Dashboard is the Metrics view (`src/MetricsView.tsx`, `src/metrics.ts`).
-- Home (`src/components/Inbox.tsx`) holds every item and every needs-you row (under Waiting on you, with the
-  needs-you count badge, also on the Home rail entry); any row opens the shared `ItemDetailPanel` with the row's
-  exact command to copy. `src/components/Home.fields.test.tsx` maps every field of the old Work and Needs you
-  views to its place in Home.
+- Requests (`src/components/Inbox.tsx`, rows in `RequestRow.tsx`) has three sections: Needs you (the needs-you rows, and
+  requests whose `plain.who` is a person), Working and Live (`status.merged`). `toRequests` in `src/inbox.ts` puts every
+  request in one of them; a request with two needs-you rows has a line for each. The sentence (`plain.text`, else the
+  hand-over's reason) and the percentage are the factory's, shown as sent: never write one here. Any row opens the shared
+  `ItemDetailPanel` with its exact command to copy.
+  `src/components/Home.fields.test.tsx` maps every field of the old Work and Needs you views to its place.
 - `src/components/Machines.tsx`, `Context.tsx`: the Machines and Context screens; their pure mapping is in
   `src/machines.ts`. `src/components/Panel.tsx`: the shared `Card`, `Status`, `StatusRow` and `NotReported` parts.
-- `src/components/`: the one component set. The Inbox home and its parts (`ItemRow`, `StatusChip` (filter chip
+- `src/components/`: the one component set. The Requests page and its parts (`RequestRow`, `ItemRow`, `StatusChip` (filter chip
   with a count), `ItemDetailPanel`, `StepTimeline`, `QuestionCard`, `DiagramView`, `CopyCommand`), each with its
   own test, plus `StatePill` (a state word as a pill) and `OriginTag` ("by you" or "by agent"). `src/components/ui/`
-  holds the shadcn/ui pieces (Tailwind v4, `src/tailwind.css`, no preflight). Pure inbox rules: `src/inbox.ts`;
+  holds the shadcn/ui pieces (Tailwind v4, `src/tailwind.css`, no preflight). Pure rules: `src/inbox.ts`;
   CLI commands shown to copy: `src/commands.ts`; the open item's reads: `src/useItemDetail.ts`.
 - `src/AgentsRunsViews.tsx`: Agents and Runs screens, built from `src/components/` (rows are `ItemRow`, filters are
   `StatusChip`, the detail is `ItemDetailPanel`); `src/runs.ts` maps /v1 data onto them.

@@ -1,49 +1,51 @@
 import { SearchIcon } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ConsoleData, Item, Need } from '../data.ts'
-import { CHIPS, chipCounts, chipOf, DAY_GROUPS, dayGroup, matches, NEED_CHIP, needIdentity, needMatches, needSentence, orderNeeds, stateSentence, type Chip } from '../inbox.ts'
+import { lineMatches, needIdentity, orderNeeds, toRequests, type RequestLine } from '../inbox.ts'
 import { requestCommand } from '../live.ts'
 import { useItemDetail, type Fetch } from '../useItemDetail.ts'
 import { useNow } from '../useNow.ts'
 import { usePanelClose } from '../usePanelClose.ts'
 import { Cmd } from './CopyCommand.tsx'
 import { ItemDetailPanel } from './ItemDetailPanel.tsx'
-import { ItemRow } from './ItemRow.tsx'
-import { StatusChip } from './StatusChip.tsx'
+import { RequestRow } from './RequestRow.tsx'
 import { Input } from './ui/input.tsx'
 
-/** The item a needs-you row is about, or a stand-in built only from the row when no listed item has its key. */
-function itemForNeed(n: Need, items: Item[]): Item {
-  return items.find(i => i.key === n.key) ?? {
-    key: n.key, title: n.text, state: '', run: null, route: null, agent: null, pr: null, tier: n.tier ?? null, wait: null,
+/** A stand-in for the detail panel, built only from a needs-you row whose request is not listed. */
+function itemForNeed(n: Need): Item {
+  return {
+    key: n.key, title: n.title ?? n.text, state: '', run: null, route: null, agent: null, pr: null, tier: n.tier ?? null, wait: null,
     updated: '—', steps: null, app: n.app ?? null, updatedAt: null,
   }
 }
 
-/** "9 items · running 2 · in review 2 · …": the item total and the per-state counts the old Work board showed. */
-function stateCounts(items: Item[]): string {
-  const by = new Map<string, number>()
-  for (const i of items) by.set(i.state, (by.get(i.state) ?? 0) + 1)
-  return [`${items.length} ${items.length === 1 ? 'item' : 'items'}`, ...[...by].map(([st, n]) => `${st.replaceAll('_', ' ')} ${n}`)].join(' · ')
-}
-
-/** Which row is open: an item by key, or a needs-you row by its identity (see `needIdentity`). */
+/** Which row is open: a request by key, or a needs-you row by its identity (see `needIdentity`). */
 type Open = { type: 'item'; key: string } | { type: 'need'; id: string }
 
+/** One section of the page: its rows, or a line that says why there are none. */
+function Section({ title, count, empty, children }: { title: string; count: number | null; empty: string; children?: ReactNode }) {
+  return (
+    <section className="card overflow-hidden" aria-label={title} data-group={title}>
+      <div className="card-h"><h2>{title}</h2>{count !== null && <span className="hint num" data-count>{count}</span>}</div>
+      {children}
+      {count === 0 && <div className="card-b sub" data-empty>{empty}</div>}
+    </section>
+  )
+}
+
 /**
- * The console home: status chips, search, the needs-you rows under Waiting on you, every item by day,
- * and the shared detail panel beside the list.
+ * The Requests page: what needs you, what the factory works on and what is live, each row with the factory's own
+ * sentence and percentage, and the shared detail panel beside the list.
  */
 export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = true }: {
   d: ConsoleData; now?: number; fetcher?: Fetch
-  /** The item a deep link (`#home/GH-12`) opens; `onLink` reports the open item row (null for none or a needs-you row). */
+  /** The request a deep link (`#home/GH-12`) opens; `onLink` reports the open request (null for none, or a row with no listed request). */
   link?: string | null; onLink?: (key: string | null) => void
   /** The data has loaded (not the sample shown while connecting), so an unlisted deep-link key can be dropped. */
   loaded?: boolean
 }) {
   const now = useNow(fixedNow)
   const [query, setQuery] = useState('')
-  const [chip, setChip] = useState<Chip | null>(null)
   const [opened, setOpened] = useState<Open | null>(link ? { type: 'item', key: link } : null)
   const [expanded, setExpanded] = useState(false)
   // A new deep link opens its item (or closes the panel); links this screen wrote itself are already open.
@@ -52,36 +54,34 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
     setLinked(link)
     setOpened(link ? { type: 'item', key: link } : null)
   }
-  const open = (o: Open | null) => {
-    const key = o?.type === 'item' ? o.key : null
-    setOpened(o)
+  const open = (l: RequestLine) => {
+    const key = l.item?.key ?? null
+    setOpened(l.need ? { type: 'need', id: needIdentity(l.need) } : { type: 'item', key: l.key })
     if (onLink) { setLinked(key); onLink(key) }
   }
   const close = useCallback(() => {
     setOpened(null)
     if (onLink) { setLinked(null); onLink(null) }
   }, [onLink])
-  const paused = d.paused === true
   const needsWhy = d.unavailable?.['needs-you']
 
-  const found = useMemo(() => d.items.filter(i => matches(i, query, paused)), [d.items, query, paused])
-  const foundNeeds = useMemo(() => (needsWhy ? [] : orderNeeds(d.needs).filter(({ need }) => needMatches(need, query))), [d.needs, needsWhy, query])
-  const counts = chipCounts(found, paused)
-  counts[NEED_CHIP] += foundNeeds.length
-  const shown = chip ? found.filter(i => chipOf(i, paused) === chip) : found
-  const shownNeeds = !chip || chip === NEED_CHIP ? foundNeeds : []
-  const showNeedsState = !!needsWhy && (!chip || chip === NEED_CHIP)
+  const all = useMemo(() => toRequests(d), [d])
+  const found = (lines: RequestLine[]) => lines.filter(l => lineMatches(l, query))
+  const needs = found(all.needs), working = found(all.working), live = all.live && found(all.live)
+  const listed = useMemo(() => [...d.items, ...d.merged ?? []], [d.items, d.merged])
 
-  const openNeed = opened?.type === 'need' && !needsWhy ? d.needs.find(n => needIdentity(n) === opened.id) ?? null : null
-  // The open needs-you row went away (resolved, or the read failed): close the panel, never show another row.
-  const needGone = opened?.type === 'need' && !openNeed
-  if (needGone) setOpened(null)
-  const openItem = opened?.type === 'item' ? d.items.find(i => i.key === opened.key) ?? null : openNeed ? itemForNeed(openNeed, d.items) : null
+  // A request opened by its key shows its needs-you row's command too, when it has one.
+  const openNeed = needsWhy || !opened ? null
+    : opened.type === 'need' ? d.needs.find(n => needIdentity(n) === opened.id) ?? null : orderNeeds(d.needs).find(n => n.key === opened.key) ?? null
+  const openItem = opened?.type === 'item' ? listed.find(i => i.key === opened.key) ?? null
+    : openNeed ? listed.find(i => i.key === openNeed.key) ?? itemForNeed(openNeed) : null
+  // The open needs-you row went away (resolved, or the read failed): stay on its request, or close; never show another row.
+  if (opened?.type === 'need' && !openNeed) setOpened(linked && listed.some(i => i.key === linked) ? { type: 'item', key: linked } : null)
   const { detail, explain } = useItemDetail(openItem?.key ?? null, fetcher)
   // Expanded stays set while items change and resets when the panel closes.
   if (!openItem && expanded) setExpanded(false)
   // A deep link to a key that is not in the loaded list leaves the URL, so its panel never opens by itself later.
-  const unknownLink = loaded && !!link && !d.items.some(i => i.key === link)
+  const unknownLink = loaded && !!link && !listed.some(i => i.key === link)
   if (unknownLink && opened?.type === 'item' && opened.key === link) setOpened(null)
   useEffect(() => { if (unknownLink) onLink?.(null) }, [unknownLink, onLink])
   const list = useRef<HTMLDivElement>(null)
@@ -89,71 +89,43 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   const onClose = usePanelClose(list, !!openItem, close)
   const onExpand = useCallback(() => setExpanded(x => !x), [])
 
+  const idOf = (l: RequestLine) => (l.need ? needIdentity(l.need) : l.key)
+  const rows = (lines: RequestLine[], tone: 'p-warn' | 'p-mute' | 'p-ok') => (
+    // Rows with the same identity are told apart by their position among each other.
+    <div>{lines.map((l, i) => (
+      <RequestRow key={`${idOf(l)} ${lines.slice(0, i).filter(x => idOf(x) === idOf(l)).length}`} line={l} tone={tone} now={now} onOpen={() => open(l)}
+        selected={!!openItem && (l.need ? !!openNeed && needIdentity(l.need) === needIdentity(openNeed) : l.key === openItem.key)} />
+    ))}</div>
+  )
+  const none = (text: string) => (query.trim() ? 'No requests match.' : text)
+
   return (
     <div className="inbox grid gap-4">
       <div className="head">
-        <div><h1>Home</h1><p className="lede">{`Everything open on ${d.app}, and every decision waiting on you. The console is read-only: actions are commands to copy.`}</p></div>
+        <div><h1>Requests</h1><p className="lede">What needs you, what the factory works on, and what is live. The console is read-only: actions are commands to copy.</p></div>
         <Cmd text={requestCommand(d.app)} max={420} />
       </div>
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by status">
-        {CHIPS.map(([id, label]) => (
-          <StatusChip key={id} label={label} count={counts[id]} selected={chip === id} onSelect={() => setChip(c => (c === id ? null : id))}
-            badge={id === NEED_CHIP && !needsWhy ? d.needs.length : undefined} />
-        ))}
-        <label className="relative ml-auto w-full max-w-72">
-          <span className="sr-only">Search items</span>
-          <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-faint" aria-hidden="true" />
-          <Input type="search" placeholder="Search items" value={query} onChange={e => setQuery(e.target.value)} className="pl-8" />
-        </label>
-      </div>
-      <p className="sub" data-state-counts>{stateCounts(d.items)}</p>
-      {d.needsNote && !needsWhy && <p className="sub" data-needs-note>{`Needs you: ${d.needsNote}`}</p>}
+      <label className="relative w-full max-w-72">
+        <span className="sr-only">Search requests</span>
+        <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-faint" aria-hidden="true" />
+        <Input type="search" placeholder="Search requests" value={query} onChange={e => setQuery(e.target.value)} className="pl-8" />
+      </label>
       <div className={openItem ? 'inbox-split grid items-start gap-4' : 'grid gap-4'} data-split={openItem ? 'open' : 'closed'}
         data-panel-size={openItem ? (expanded ? 'full' : 'normal') : undefined}>
-        <div ref={list} className="grid min-w-0 gap-4" data-list>
-          {showNeedsState && (
-            <section className="card overflow-hidden" aria-label="Needs you" data-group="Needs you">
-              <div className="card-h"><h2>Needs you</h2></div>
-              {needsWhy === 'loading'
-                ? <div className="card-b sub" data-loading="needs-you">Needs you loading from /v1/needs-you…</div>
-                : <div className="card-b sub" data-read-unavailable="needs-you">Needs you unavailable: /v1/needs-you did not answer.</div>}
-            </section>
-          )}
-          {shownNeeds.length > 0 && (
-            <section className="card overflow-hidden" aria-label="Needs you" data-group="Needs you">
-              <div className="card-h"><h2>Needs you</h2><span className="hint">{shownNeeds.length}</span></div>
-              <div>
-                {shownNeeds.map(({ need, i }) => {
-                  const item = d.items.find(x => x.key === need.key)
-                  const id = needIdentity(need)
-                  return (
-                    <ItemRow key={`need-${i}`} itemKey={need.key} title={need.text} sentence={needSentence(need)} app={need.app ?? item?.app}
-                      updatedAt={item?.updatedAt} now={now} fallbackTime={item?.updated} selected={opened?.type === 'need' && opened.id === id}
-                      onOpen={() => open({ type: 'need', id })} need={{ id: `need-${i}`, kind: need.kind, sev: need.sev }} />
-                  )
-                })}
-              </div>
-            </section>
-          )}
-          {shown.length === 0 && shownNeeds.length === 0 && !showNeedsState && <p className="card card-b text-muted-foreground" data-no-match>No items match</p>}
-          {DAY_GROUPS.map(g => {
-            const rows = shown.filter(i => dayGroup(i.updatedAt, now) === g)
-            if (!rows.length) return null
-            return (
-              <section key={g} className="card overflow-hidden" aria-label={g} data-group={g}>
-                <div className="card-h"><h2>{g}</h2><span className="hint">{rows.length}</span></div>
-                <div>
-                  {rows.map(i => (
-                    <ItemRow key={i.key} itemKey={i.key} title={i.title} sentence={stateSentence(i, paused)} app={i.app}
-                      updatedAt={i.updatedAt} now={now} fallbackTime={i.updated} selected={opened?.type === 'item' && opened.key === i.key}
-                      onOpen={() => open({ type: 'item', key: i.key })} />
-                  ))}
-                </div>
-              </section>
-            )
-          })}
+        <div ref={list} className="@container grid min-w-0 gap-4" data-list>
+          <Section title="Needs you" count={needsWhy ? null : needs.length} empty={none(d.needsPartial ? 'Nothing else is known to need you.' : 'Nothing needs you.')}>
+            {needsWhy === 'loading' && <div className="card-b sub" data-loading="needs-you">Needs you loading from /v1/needs-you…</div>}
+            {needsWhy === 'failed' && <div className="card-b sub" data-read-unavailable="needs-you">Needs you unavailable: /v1/needs-you did not answer.</div>}
+            {d.needsPartial && <div className="card-b sub" data-needs-partial>Some rows are missing: the factory could not read all of them.</div>}
+            {rows(needs, 'p-warn')}
+            {d.needsNote && !needsWhy && <p className="sub border-0 border-t border-solid border-border px-4 py-2 text-xs" data-needs-note>{`In total: ${d.needsNote}`}</p>}
+          </Section>
+          <Section title="Working" count={working.length} empty={none('Nothing is in progress.')}>{rows(working, 'p-mute')}</Section>
+          <Section title="Live" count={live ? live.length : null} empty={none('Nothing is live yet.')}>
+            {live ? rows(live, 'p-ok') : <div className="card-b sub" data-unavailable>Live unavailable: this factory does not list merged requests.</div>}
+          </Section>
         </div>
-        {openItem && <ItemDetailPanel item={openItem} need={openNeed} detail={detail} explain={explain} paused={paused} now={now} onClose={onClose}
+        {openItem && <ItemDetailPanel item={openItem} need={openNeed} detail={detail} explain={explain} paused={d.paused === true} now={now} onClose={onClose}
           expanded={expanded} onExpand={onExpand} />}
       </div>
     </div>
