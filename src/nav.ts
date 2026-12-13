@@ -33,7 +33,7 @@ export const railEntry = (view: View): View => SETTINGS.some(([id]) => id === vi
 /** Screens whose rows open the item detail panel, so `#<screen>/<KEY>` can link to one item. */
 export const ITEM_VIEWS: readonly View[] = ['home', 'runs', 'agents']
 /** A factory item key: upper-case project letters, a hyphen and a number, as in `GH-12`. */
-const ITEM_KEY = /^[A-Z][A-Z0-9]*-[1-9][0-9]*$/
+export const ITEM_KEY = /^[A-Z][A-Z0-9]*-[1-9][0-9]*$/
 
 /**
  * The screen and the item a hash (without "#") opens. `runs/GH-12` opens Runs with GH-12's panel.

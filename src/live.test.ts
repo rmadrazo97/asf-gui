@@ -170,6 +170,12 @@ describe('response mapping', () => {
     for (const percent of [0, 100]) expect(progress({ percent })).toEqual({ percent, step: 'check' })
   })
 
+  it('keeps the key of the request that took one back; a malformed one is left out', () => {
+    const by = (takenBackBy: unknown) => toItem({ ...status.items[0], takenBackBy } as StatusItem, NOW).takenBackBy
+    expect(by('GH-5')).toBe('GH-5')
+    for (const bad of [undefined, null, 5, '', 'GH-0', 'GH-007', 'GH-5/../x', 'javascript:x']) expect(by(bad)).toBeUndefined()
+  })
+
   it('says so when the factory does not list merged requests, or could not read every needs-you row', () => {
     expect(live()).toMatchObject({ merged: null, needsPartial: false })
     expect(home(live())).toContain('Live unavailable: this factory does not list merged requests.')

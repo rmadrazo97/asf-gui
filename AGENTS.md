@@ -58,7 +58,8 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
 - Requests (`src/components/Inbox.tsx`, rows in `RequestRow.tsx`) has three sections: Needs you (the needs-you rows, and
   requests whose `plain.who` is a person), Working and Live (`status.merged`). `toRequests` in `src/inbox.ts` puts every
   request in one of them; a request with two needs-you rows has a line for each. The sentence (`plain.text`, else the
-  hand-over's reason) and the percentage are the factory's, shown as sent: never write one here. Any row opens the shared
+  hand-over's reason) and the percentage are the factory's, shown as sent: never write one here. A merged request with `takenBackBy` says "Taken back", with no percentage and a link to the
+  request that did it. Any row opens the shared
   `ItemDetailPanel` with its exact command to copy.
   `src/components/Home.fields.test.tsx` maps every field of the old Work and Needs you views to its place.
 - `src/components/Machines.tsx`, `Context.tsx`: the Machines and Context screens; their pure mapping is in

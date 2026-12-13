@@ -298,3 +298,16 @@ describe('panel review follow-ups (GH-138)', () => {
     }
   })
 })
+
+describe('the line above the questions of a brief', () => {
+  const line = (over: object) => panel({ ...GH101, brief: { ...GH101.brief, ...over } }).container.querySelector('[aria-label="Questions in the brief"] p')?.textContent
+  it('says accepting records no answers, with or without suggestions, and points to the command only where it is shown', () => {
+    for (const questions of [['Which port? [5174]'], ['Which port? [5174]', 'Which name?']]) {
+      expect(line({ questions })).toBe('Accepting the brief as it is records no answers. To answer, use the command below.')
+      cleanup()
+    }
+    const { container } = panel({ ...GH101, run: { ...GH98.run, state: 'waiting', waitKind: 'accept' }, brief: { ...GH101.brief, status: 'accepted' } })
+    expect(container.querySelector('[data-adjust-command]')).toBeNull()
+    expect(container.querySelector('[aria-label="Questions in the brief"] p')?.textContent).toBe('Accepting the brief as it is records no answers.')
+  })
+})

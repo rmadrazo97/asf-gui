@@ -1,5 +1,5 @@
 {
- "$comment": "Generated from @asf/api (core/packages/api) at factory commit fad2d5be: the input and output JSON Schema of every read-only factory action the console may call, plus explain.json. The source of truth for /v1 shapes. Regenerate with docs/api/README.md.",
+ "$comment": "Generated from @asf/api (core/packages/api) at factory commit fad2d5be: the input and output JSON Schema of every read-only factory action the console may call, plus explain.json. The source of truth for /v1 shapes. `takenBackBy` on the status rows was added by hand from the factory version that brings it. Regenerate with docs/api/README.md.",
  "actions": {
   "/v1/needs-you": {
    "action": "needsYou",
@@ -1712,6 +1712,10 @@
             "step"
            ],
            "additionalProperties": false
+          },
+          "takenBackBy": {
+           "type": "string",
+           "pattern": "^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$"
           }
          },
          "required": [
@@ -2155,6 +2159,10 @@
             "step"
            ],
            "additionalProperties": false
+          },
+          "takenBackBy": {
+           "type": "string",
+           "pattern": "^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$"
           }
          },
          "required": [
@@ -2767,6 +2775,10 @@
             "type": "null"
            }
           ]
+         },
+         "takenBackBy": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$"
          }
         },
         "required": [

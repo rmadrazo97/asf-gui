@@ -102,6 +102,21 @@ describe('the rail and the Home addresses', () => {
     expect(badge()).toBe(String(SAMPLE.needs.length))
     expect(badge({ ...SAMPLE, items: [...SAMPLE.items, extra] })).toBe(String(SAMPLE.needs.length + 1))
   })
+
+  it('the Requests rail entry has no badge and a plain name when nothing needs you, also when collapsed', () => {
+    const entry = (needs: typeof SAMPLE.needs) => {
+      const { container } = render(<Console view="home" d={{ ...SAMPLE, items: [], needs }} link="offline" ageMs={null} />)
+      const a = container.querySelector('nav.nav a[href="#home"]')!
+      const open = a.getAttribute('aria-label') ?? a.textContent
+      fireEvent.click(container.querySelector('button.rail-toggle')!)
+      const seen = [open, a.getAttribute('aria-label'), !!a.querySelector('[data-needs-count]')]
+      cleanup()
+      localStorage.clear()
+      return seen
+    }
+    expect(entry([])).toEqual(['Requests', 'Requests', false])
+    expect(entry(SAMPLE.needs.slice(0, 1))).toEqual(['Requests, needs you: 1', 'Requests, needs you: 1', true])
+  })
 })
 
 describe('the Settings, Machines and Context screens only read', () => {

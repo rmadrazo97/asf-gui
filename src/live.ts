@@ -6,6 +6,7 @@ import {
   type NeedsYouResponse, type NeedsYouRow, type RunPrRow, type SessionBranchRow, type StatusItem, type StatusResponse,
 } from './api.ts'
 import { currentWeekOf, exportSummary, toMetrics, type WeekResult } from './metrics.ts'
+import { ITEM_KEY as LINK_KEY } from './nav.ts'
 import { factoryVersionOf, versionItems } from './versions.ts'
 import { toAgentCards, toRunViews } from './runs.ts'
 import { SAMPLE, type ConsoleData, type Heart, type HealthLine, type Item, type Need, type Tone, type Unavailable } from './data.ts'
@@ -54,14 +55,15 @@ export function requestCommand(app: string | null | undefined): string {
   return a && a !== '—' ? `factory request --app ${a} ""` : 'factory request ""'
 }
 
-/** The factory's sentence and percentage, as sent; a malformed one is left out. */
-function plainFields(r: StatusItem): Pick<Item, 'plain' | 'progress'> {
-  const { plain, progress } = r
+/** The factory's sentence, percentage and the request that took this one back, as sent; a malformed one is left out. */
+function plainFields(r: StatusItem): Pick<Item, 'plain' | 'progress' | 'takenBackBy'> {
+  const { plain, progress } = r, takenBackBy = str(r.takenBackBy)
   const back = str(progress?.back), percent = progress?.percent
   return {
     ...(str(plain?.text) && str(plain?.who) ? { plain } : {}),
     ...(progress && str(progress.step) && Number.isInteger(percent) && percent! >= 0 && percent! <= 100
       ? { progress: { percent: percent!, step: progress.step, ...(back ? { back } : {}) } } : {}),
+    ...(takenBackBy && LINK_KEY.test(takenBackBy) ? { takenBackBy } : {}),
   }
 }
 const handOverOf = (h: HandOver | undefined): Pick<Need, 'handOver'> => (str(h?.state) && str(h?.reason) ? { handOver: h } : {})

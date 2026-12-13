@@ -105,6 +105,8 @@ export interface StatusItem {
   /** Both absent from a factory older than them. */
   plain?: Plain
   progress?: Progress
+  /** The request whose merged undo took this merged one out again; `state` stays `merged`. Absent: live, or an older factory. */
+  takenBackBy?: string
 }
 
 /** status.liveStep: the one step running now (local mode runs one at a time), or null. */
