@@ -6,6 +6,14 @@ export function acceptCommand(key: string): string {
   return `factory accept ${key}`
 }
 
+/**
+ * `factory adjust KEY --answer 1="" 2=""`: accepts a draft brief with your own answers. The service takes
+ * every question of the brief in one command; the CLI refuses an answer left empty.
+ */
+export function adjustAnswerCommand(key: string, questions: number): string {
+  return [`factory adjust ${key} --answer`, ...Array.from({ length: questions }, (_, i) => `${i + 1}=""`)].join(' ')
+}
+
 /** One question's part of `factory answer`, taking the step's recommended answer. */
 export function recommendedPart(n: number): string {
   return `${n} --recommended`

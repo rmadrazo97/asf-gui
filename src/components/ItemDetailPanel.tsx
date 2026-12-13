@@ -1,6 +1,6 @@
 import { ChevronDownIcon, Maximize2Icon, Minimize2Icon, XIcon } from 'lucide-react'
 import { useEffect, useId, useRef, type ReactNode } from 'react'
-import { acceptCommand, answerAllCommand, itemCommand } from '../commands.ts'
+import { acceptCommand, adjustAnswerCommand, answerAllCommand, itemCommand } from '../commands.ts'
 import type { Item, Need, StepMark } from '../data.ts'
 import { briefQuestions, needLabel, waitText, needSentence, runQuestions, stateSentence, toTimeline, waitOf } from '../inbox.ts'
 import { ago, type ExplainState, type ItemDetail } from '../live.ts'
@@ -16,7 +16,7 @@ const s = (x: unknown): string | null => (typeof x === 'string' && x.trim() ? x 
 const n = (x: unknown): number | null => (typeof x === 'number' && Number.isFinite(x) ? x : null)
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="grid gap-2" aria-label={title}><h3 className="text-xs font-semibold uppercase tracking-wide text-faint">{title}</h3>{children}</section>
+  return <section className="grid grid-cols-1 gap-2" aria-label={title}><h3 className="text-xs font-semibold uppercase tracking-wide text-faint">{title}</h3>{children}</section>
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -86,7 +86,7 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
   const runState = s(run?.state) ?? item.run
 
   return (
-    <aside ref={ref} id={id} tabIndex={-1} className="inbox-panel outline-none grid content-start gap-4 rounded-[var(--r)] border border-border bg-card p-4" aria-label={`${item.key} details`} data-panel={item.key} data-panel-need={need?.kind} data-expanded={onExpand ? String(expanded) : undefined}>
+    <aside ref={ref} id={id} tabIndex={-1} className="inbox-panel outline-none grid grid-cols-1 content-start gap-4 rounded-[var(--r)] border border-border bg-card p-4" aria-label={`${item.key} details`} data-panel={item.key} data-panel-need={need?.kind} data-expanded={onExpand ? String(expanded) : undefined}>
       <header className="grid gap-1.5">
         <div className="flex items-center gap-2">
           <span className="tag">{item.key}</span>
@@ -159,6 +159,13 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
             <Section title="Questions in the brief">
               <p className="text-[13px] text-muted-foreground">Accepting the brief takes these suggested answers.</p>
               {inBrief.map((q, i) => <BriefQuestionCard key={i} n={i + 1} text={q.text} suggested={q.suggested} />)}
+              {/* The service takes answers with a first accept only. */}
+              {state === 'triaged' && brief?.status === 'draft' && (
+                <div data-adjust-command className="space-y-2">
+                  <p className="text-[13px] text-muted-foreground">To accept with your own answers, write each one between the quotes:</p>
+                  <Cmd text={adjustAnswerCommand(item.key, brief.questions?.length ?? inBrief.length)} />
+                </div>
+              )}
             </Section>
           ) : <Section title="Questions"><p className="text-[13px] text-muted-foreground">No open questions</p></Section>}
       {wait === 'accept' && (
