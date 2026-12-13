@@ -289,7 +289,8 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, apiP
     tipEl: tip === id ? <span className="rail-tip" role="tooltip" aria-hidden="true">{text}</span> : null,
   } : { tipProps: {}, tipEl: null }
 
-  const needs = !d.unavailable?.['needs-you'] ? toRequests(d).needs.length : null
+  /** How many rows need the person; 0, with no badge, also while that is not known. */
+  const needs = !d.unavailable?.['needs-you'] ? toRequests(d).needs.length : 0
   const toggleLabel = rail.collapsed ? 'Expand sidebar' : 'Collapse sidebar'
   const toggleTip = tipOf('toggle', toggleLabel)
 
@@ -309,10 +310,10 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, apiP
           {RAIL.map(([id, label]) => {
             const { tipProps, tipEl } = tipOf(id, label)
             return <a key={id} href={`#${id}`} aria-current={id === railEntry(view) ? 'page' : undefined}
-              aria-label={collapsed ? (id === 'home' && needs !== null ? `${label}, needs you: ${needs}` : label) : undefined}
+              aria-label={id === 'home' && needs > 0 ? `${label}, needs you: ${needs}` : collapsed ? label : undefined}
               onClick={narrow ? () => setDrawerOpen(false) : undefined} {...tipProps}>
               <svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[id]}</svg><span className="lbl">{label}</span>
-              {id === 'home' && needs !== null && <span className="count" data-needs-count title="Needs you">{needs}</span>}
+              {id === 'home' && needs > 0 && <span className="count" data-needs-count title="Needs you">{needs}</span>}
               {tipEl}
             </a>
           })}

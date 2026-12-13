@@ -109,7 +109,10 @@ export interface RequestLine {
   sentence: string | null
   /** Why the percentage went down. */
   back: string | null
+  /** Null when the factory sends none, and for a request that was taken back: how far it got says nothing then. */
   percent: number | null
+  /** The key of the request that took this one back. */
+  takenBackBy: string | null
   updatedAt: string | null
   updated: string | null
   /** The listed request, and the needs-you row with its exact command; a line has at least one of them. */
@@ -127,13 +130,14 @@ const ASIDE = new Set(['raised', 'session-pr', 'session-review', 'session-branch
 function toLine(item: Item | null, need: Need | null): RequestLine {
   const step = item?.progress?.step
   const given = need?.handOver
+  const takenBackBy = item?.takenBackBy ?? null
   return {
     key: item?.key ?? need?.key ?? '—', app: item?.app ?? need?.app ?? null, item, need,
     title: item ? (item.title && item.title !== '(no title)' ? item.title : item.key) : need?.title ?? need?.text ?? '—',
-    label: (given && HAND_OVER_LABEL[given.state]) ?? (need ? needLabel(need.kind) : step ? STEP_LABEL[step] ?? step : item?.state ? item.state.replaceAll('_', ' ') : '—'),
+    label: takenBackBy ? 'Taken back' : (given && HAND_OVER_LABEL[given.state]) ?? (need ? needLabel(need.kind) : step ? STEP_LABEL[step] ?? step : item?.state ? item.state.replaceAll('_', ' ') : '—'),
     ask: item && need && ASIDE.has(need.kind) ? need.text : null,
     sentence: item?.plain?.text ?? given?.reason ?? null,
-    back: item?.progress?.back ?? null, percent: item?.progress?.percent ?? null,
+    back: item?.progress?.back ?? null, percent: takenBackBy ? null : item?.progress?.percent ?? null, takenBackBy,
     updatedAt: item?.updatedAt ?? null, updated: item?.updated ?? null,
   }
 }

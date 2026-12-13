@@ -238,7 +238,7 @@ describe('Requests', () => {
       const html = renderToStaticMarkup(createElement(Console, { view, ...toLiveView(s, NOW), now: NOW }))
       check(html)
       expect(html).toContain('Map the API layer')
-      expect(html).toContain('aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5"></path></svg><span class="lbl">Requests')
+      expect(html).toContain('aria-current="page" aria-label="Requests, needs you: 1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5"></path></svg><span class="lbl">Requests')
     }
   })
 

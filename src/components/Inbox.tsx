@@ -22,13 +22,13 @@ function itemForNeed(n: Need): Item {
 /** Which row is open: a request by key, or a needs-you row by its identity (see `needIdentity`). */
 type Open = { type: 'item'; key: string } | { type: 'need'; id: string }
 
-/** One section of the page: its rows, or a line that says why there are none. */
-function Section({ title, count, empty, children }: { title: string; count: number | null; empty: string; children?: ReactNode }) {
+/** One section of the page: its rows, or a line that says why there are none (`empty`; null when there are rows the count leaves out). */
+function Section({ title, count, empty, children }: { title: string; count: number | null; empty: string | null; children?: ReactNode }) {
   return (
     <section className="card overflow-hidden" aria-label={title} data-group={title}>
       <div className="card-h"><h2>{title}</h2>{count !== null && <span className="hint num" data-count>{count}</span>}</div>
       {children}
-      {count === 0 && <div className="card-b sub" data-empty>{empty}</div>}
+      {count === 0 && empty && <div className="card-b sub" data-empty>{empty}</div>}
     </section>
   )
 }
@@ -121,7 +121,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
             {d.needsNote && !needsWhy && <p className="sub border-0 border-t border-solid border-border px-4 py-2 text-xs" data-needs-note>{`In total: ${d.needsNote}`}</p>}
           </Section>
           <Section title="Working" count={working.length} empty={none('Nothing is in progress.')}>{rows(working, 'p-mute')}</Section>
-          <Section title="Live" count={live ? live.length : null} empty={none('Nothing is live yet.')}>
+          <Section title="Live" count={live ? live.filter(l => !l.takenBackBy).length : null} empty={live?.length ? null : none('Nothing is live yet.')}>
             {live ? rows(live, 'p-ok') : <div className="card-b sub" data-unavailable>Live unavailable: this factory does not list merged requests.</div>}
           </Section>
         </div>

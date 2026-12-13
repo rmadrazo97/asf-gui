@@ -8,6 +8,7 @@ import { Cmd } from './CopyCommand.tsx'
 import { DiagramView } from './DiagramView.tsx'
 import { BriefQuestionCard, QuestionCard } from './QuestionCard.tsx'
 import { StepTimeline } from './StepTimeline.tsx'
+import { TakenBackText } from './TakenBackText.tsx'
 import { Button } from './ui/button.tsx'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './ui/collapsible.tsx'
 import { Separator } from './ui/separator.tsx'
@@ -75,6 +76,8 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
   const phases = data ? toTimeline(data.events, data.step, run, now) : null
   const asked = data && wait === 'answer' ? runQuestions(run) : []
   const inBrief = data && wait === 'accept' ? briefQuestions(brief) : []
+  // The service takes answers with a first accept only.
+  const adjustShown = state === 'triaged' && brief?.status === 'draft'
   const pending = detail.state === 'loading'
   // The exact command for this row: the needs-you row's own, else the item's next step.
   const answerAll = asked.length ? answerAllCommand(item.key, asked.map(q => q.n)) : null
@@ -90,7 +93,7 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
       <header className="grid gap-1.5">
         <div className="flex items-center gap-2">
           <span className="tag">{item.key}</span>
-          <span className="text-xs text-muted-foreground">{state ? stateSentence({ state, wait, pr }, paused) : need ? needSentence(need) : ''}</span>
+          <span className="text-xs text-muted-foreground">{item.takenBackBy && item.plain ? <TakenBackText text={item.plain.text} by={item.takenBackBy} /> : state ? stateSentence({ state, wait, pr }, paused) : need ? needSentence(need) : ''}</span>
           {onExpand && (
             <Button variant="ghost" size="icon" className="ml-auto" onClick={onExpand} aria-label={expanded ? 'Collapse panel' : 'Expand panel'}
               aria-expanded={expanded} aria-controls={id} title={expanded ? 'Collapse panel' : 'Expand panel'} data-panel-expand>
@@ -157,13 +160,12 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
             </Section>
           ) : inBrief.length ? (
             <Section title="Questions in the brief">
-              <p className="text-[13px] text-muted-foreground">Accepting the brief takes these suggested answers.</p>
+              <p className="text-[13px] text-muted-foreground">Accepting the brief as it is records no answers.{adjustShown && ' To answer, use the command below.'}</p>
               {inBrief.map((q, i) => <BriefQuestionCard key={i} n={i + 1} text={q.text} suggested={q.suggested} />)}
-              {/* The service takes answers with a first accept only. */}
-              {state === 'triaged' && brief?.status === 'draft' && (
+              {adjustShown && (
                 <div data-adjust-command className="space-y-2">
-                  <p className="text-[13px] text-muted-foreground">To accept with your own answers, write each one between the quotes:</p>
-                  <Cmd text={adjustAnswerCommand(item.key, brief.questions?.length ?? inBrief.length)} />
+                  <p className="text-[13px] text-muted-foreground">Write each answer between the quotes. The command also accepts the brief:</p>
+                  <Cmd text={adjustAnswerCommand(item.key, brief?.questions?.length ?? inBrief.length)} />
                 </div>
               )}
             </Section>

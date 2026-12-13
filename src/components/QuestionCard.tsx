@@ -23,7 +23,7 @@ export function QuestionCard({ itemKey, n, text, recommended }: { itemKey: strin
   )
 }
 
-/** A question in the brief with its suggested answer; accepting the brief answers it. */
+/** A question in the brief with its suggested answer. Accepting the brief records no answer. */
 export function BriefQuestionCard({ n, text, suggested }: { n: number; text: string; suggested: string | null }) {
   return (
     <section className="grid gap-2 rounded-md border border-border p-3" data-brief-question={n}>

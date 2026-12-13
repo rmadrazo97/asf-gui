@@ -301,3 +301,44 @@ describe('needs-you rows', () => {
     expect(rows(container, 'Needs you')).toEqual(['GH-20', 'GH-25'])
   })
 })
+
+describe('a request that was taken back', () => {
+  const gone: Item = { ...it_('GH-3', 'Add a banner', 'merged', null, at(3), 12, 'Taken back by GH-5', 'nobody', 'live', 100), takenBackBy: 'GH-5' }
+  const undo = it_('GH-5', 'Undo the banner', 'merged', null, at(1), 13, 'Merged', 'nobody', 'live', 100)
+  const page = () => render(<Home d={{ ...d, merged: [undo, gone] }} now={NOW} fetcher={never} />).container
+  const line = (c: HTMLElement, key: string) => row(c, key).closest<HTMLElement>('[data-group="Live"] .grid')!
+
+  it('has a quiet badge, no percentage and the factory\'s sentence, with a link to the request that did it', () => {
+    const c = page(), r = line(c, 'GH-3')
+    expect([text(r, 'label'), text(r, 'sentence'), text(r, 'percent')]).toEqual(['Taken back', 'Taken back by GH-5', ''])
+    expect(r.querySelector('.pill')?.className).toBe('pill p-mute')
+    const a = r.querySelector('a')!
+    expect([a.textContent, a.getAttribute('href'), a.closest('button')]).toEqual(['GH-5', '#home/GH-5', null])
+    expect(row(c, 'GH-3').getAttribute('aria-label')).toBe('Taken back: Add a banner, Taken back by GH-5, GH-3')
+    // One that is live stays as it is.
+    const live = row(c, 'GH-5')
+    expect([live.tagName, text(live, 'label'), text(live, 'sentence'), text(live, 'percent'), live.querySelector('.pill')?.className, live.querySelector('a')])
+      .toEqual(['BUTTON', 'Live', 'Merged', '100%', 'pill p-ok', null])
+  })
+
+  it('is listed under Live but not counted; the empty text shows only when there are no rows', () => {
+    const live = (merged: Item[]) => {
+      const g = render(<Home d={{ ...d, merged }} now={NOW} fetcher={never} />).container.querySelector<HTMLElement>('[data-group="Live"]')!
+      const seen = [text(g, 'count'), g.querySelectorAll('[data-row]').length, text(g, 'empty')]
+      cleanup()
+      return seen
+    }
+    expect(live([undo, gone])).toEqual(['1', 2, undefined])
+    expect(live([gone])).toEqual(['0', 1, undefined])
+    expect(live([])).toEqual(['0', 0, 'Nothing is live yet.'])
+  })
+
+  it('opens its panel, which says the same with the same link', async () => {
+    const c = page()
+    await act(async () => { fireEvent.click(row(c, 'GH-3')) })
+    const header = c.querySelector('[data-panel="GH-3"] header')!
+    expect(header.textContent).toContain('Taken back by GH-5')
+    expect(header.textContent).not.toContain('Merged')
+    expect(header.querySelector('a')?.getAttribute('href')).toBe('#home/GH-5')
+  })
+})

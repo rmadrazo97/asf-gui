@@ -106,7 +106,7 @@ describe('rail', () => {
       const out = page(v)
       expect(out).toContain('<h1>Requests</h1>')
       expect([...out.matchAll(/data-group="([^"]+)"/g)].map(m => m[1])).toEqual(['Needs you', 'Working', 'Live'])
-      expect(out).toContain('<a href="#home" aria-current="page">')
+      expect(out).toContain('<a href="#home" aria-current="page"')
     }
   })
 

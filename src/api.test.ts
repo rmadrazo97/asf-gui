@@ -31,6 +31,14 @@ describe('the fields for Requests and Results are what the factory serves', () =
     for (const f of ['plain', 'progress']) expect(row.required).not.toContain(f)
   })
 
+  it('a row names the request that took it back, by its key; optional', () => {
+    for (const row of [factory.properties.items.items, factory.properties.merged.items, item.properties.item]) {
+      expect(row.properties.takenBackBy).toEqual({ type: 'string', pattern: expect.any(String) })
+      expect(row.required).not.toContain('takenBackBy')
+    }
+    expectTypeOf<StatusItem['takenBackBy']>().toEqualTypeOf<string | undefined>()
+  })
+
   it('status lists at most 20 merged requests beside the open ones, and an older factory lists none', () => {
     expect(factory.properties.merged.maxItems).toBe(20)
     expect(factory.required).not.toContain('merged')

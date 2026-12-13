@@ -25,6 +25,8 @@ export interface Item {
   facts?: [string, string][];
   /** The factory's sentence and percentage, shown as they are; absent when it sends none. */
   plain?: Plain; progress?: Progress;
+  /** The key of the request that took this merged one back; absent when it is live. */
+  takenBackBy?: string;
 }
 /** One needs-you row: what it asks, the exact command for it, and its app and review tier when the factory sends them. */
 export interface Need { kind: string; key: string; text: string; cmd: string; sev: 'warn' | 'accent' | 'bad'; facts?: string[]; app?: string | null; tier?: string | null;
