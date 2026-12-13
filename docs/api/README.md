@@ -7,6 +7,7 @@
 Notes the schemas don't make obvious:
 - `status` with `{}` answers `kind: "factory"`. With `{"key": "GH-1"}` it answers `kind: "item"`, and its `events[]` keep `kind`, `wallMs` and `state` under `data`.
 - `brief.questions` are plain strings, with the suggested answer in a trailing `[…]`.
+- `brief.assumptions` (plain strings) is absent when there are none, never an empty list. A `needsYou` brief row's `assumptionCount` is absent then too, never 0.
 - A run's `questions` are `{n, text, recommended}`, and the owner answers all of them in one command: `factory answer KEY 1 --recommended 2 --recommended`.
 - `digest` takes `{week: "YYYY-Www"}` only. Its `heartbeat` rows are `{n, label, value, count, note?}`, and `window.weeks: 4` means the numbers cover four weeks.
 - `health.export` is `{on, backlog, oldestAgeSeconds}`.

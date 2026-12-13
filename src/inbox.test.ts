@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { SAMPLE, type Item, type Need } from './data.ts'
 import { GH100, GH101, GH102, GH103, GH98 } from './fixtures.ts'
-import { briefQuestions, lineMatches, parseBriefQuestion, runQuestions, stateSentence, toRequests, toTimeline, validDoc, waitOf } from './inbox.ts'
+import { briefAssumptions, briefQuestions, lineMatches, parseBriefQuestion, runQuestions, stateSentence, toRequests, toTimeline, validDoc, waitOf } from './inbox.ts'
 
 const row = (state: string, wait: string | null = null, pr: number | null = null) => ({ state, wait, pr })
 
@@ -191,6 +191,15 @@ describe('questions', () => {
     expect(briefQuestions(GH103.brief)).toEqual([])
     expect(parseBriefQuestion('Dark theme?')).toEqual({ text: 'Dark theme?', suggested: null })
     expect(parseBriefQuestion('Use [x] or [y]? [y]')).toEqual({ text: 'Use [x] or [y]?', suggested: 'y' })
+  })
+
+  it('takes the assumptions of a brief as sent, and none from a brief without them', () => {
+    expect(briefAssumptions({ ...GH101.brief, assumptions: ['Amounts are in euros [EUR].', ' '] })).toEqual(['Amounts are in euros [EUR].'])
+    expect(briefAssumptions(GH101.brief)).toEqual([])
+    expect(briefAssumptions(null)).toEqual([])
+    const sent = (assumptions: unknown) => briefAssumptions({ ...GH101.brief, assumptions } as never)
+    for (const malformed of ['Amounts are in euros.', null, {}, 2, []]) expect(sent(malformed)).toEqual([])
+    expect(sent([1, {}, null, '', 'One file per month.'])).toEqual(['One file per month.'])
   })
 
   it('takes run questions only while the run waits on answer', () => {

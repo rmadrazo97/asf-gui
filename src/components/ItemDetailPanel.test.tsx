@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { Agents, Runs } from '../AgentsRunsViews.tsx'
 import { GH100, GH101, GH103, GH98 } from '../fixtures.ts'
 import { LIVE_CONFIG, LIVE_NEEDS, LIVE_STATUS } from '../fixtures/v1-live.ts'
-import { toConsoleData, toItem } from '../live.ts'
+import { toConsoleData, toItem, toNeed } from '../live.ts'
 import { Home } from './Inbox.tsx'
 import { ItemDetailPanel } from './ItemDetailPanel.tsx'
 
@@ -309,5 +309,48 @@ describe('the line above the questions of a brief', () => {
     const { container } = panel({ ...GH101, run: { ...GH98.run, state: 'waiting', waitKind: 'accept' }, brief: { ...GH101.brief, status: 'accepted' } })
     expect(container.querySelector('[data-adjust-command]')).toBeNull()
     expect(container.querySelector('[aria-label="Questions in the brief"] p')?.textContent).toBe('Accepting the brief as it is records no answers.')
+  })
+})
+
+describe('what the brief assumed', () => {
+  const assumptions = ['Amounts are in euros.', 'One <b>file</b> per month.']
+  const assuming = (over: object = {}): ItemStatusResponse => ({ ...GH101, brief: { ...GH101.brief, assumptions }, ...over })
+  const section = () => screen.queryByRole('region', { name: 'What we assumed' })
+
+  it('lists each assumption as plain text, above the questions and every command that accepts', () => {
+    const { container } = panel(assuming())
+    expect([...section()!.querySelectorAll('li')].map(li => li.textContent)).toEqual(assumptions)
+    expect(section()!.querySelector('b')).toBeNull()
+    const titles = [...container.querySelectorAll('[data-panel] > section')].map(x => x.getAttribute('aria-label'))
+    expect(titles.slice(-3)).toEqual(['What we assumed', 'Questions in the brief', 'Accept'])
+    expect(codes(container)).toEqual(['factory adjust GH-101 --note ""', 'factory adjust GH-101 --answer 1=""', 'factory accept GH-101'])
+    expect(container.querySelector('[data-row-command] code')?.textContent).toBe('factory accept GH-101')
+  })
+
+  it('shows nothing when the brief has none', () => {
+    const { container } = panel(GH101)
+    expect(section()).toBeNull()
+    expect(container.querySelector('[data-note-command]')).toBeNull()
+  })
+
+  it('says so while the assumptions its row counts are loading or unavailable, beside the accept command', () => {
+    const unread = (state: 'loading' | 'unavailable', over: object) => render(<ItemDetailPanel item={toItem({ ...GH101.item, waitKind: 'accept' } as Parameters<typeof toItem>[0], NOW)}
+      need={toNeed({ ...LIVE_NEEDS.rows[0], key: 'GH-101', ...over } as Parameters<typeof toNeed>[0])} detail={{ state }} explain={{ state: 'none' }} paused={false} now={NOW} onClose={() => {}} />)
+    for (const [state, text] of [['loading', 'Loading…'], ['unavailable', 'Assumptions unavailable: reload to read them before accepting.']] as const) {
+      const { container } = unread(state, { assumptionCount: 2 })
+      expect(section()?.querySelector('p')?.textContent).toBe(text)
+      expect(codes(container)).toContain('factory accept GH-101')
+      cleanup()
+      unread(state, {})
+      expect(section()).toBeNull()
+      cleanup()
+    }
+  })
+
+  it('offers the note only while the brief is a draft that can go back', () => {
+    const { container } = panel({ ...GH98, brief: { ...GH98.brief, assumptions } })
+    expect(section()).not.toBeNull()
+    expect(container.querySelector('[data-note-command]')).toBeNull()
+    expect(codes(container)).toEqual(['factory status GH-98'])
   })
 })

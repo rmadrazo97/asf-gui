@@ -226,6 +226,16 @@ describe('response mapping', () => {
       ['failed-triage', 'GH-31', 'Triage failed: limit', 'factory status GH-31'],
     ])
     expect(toNeed(rows[0]).facts).toEqual(['asf-gui', 'route brief', '1 question', '8 criteria', 'expires 2026-12-18T15:00:00Z'])
+    const counting = (over: object) => toNeed({ ...rows[0], ...over } as unknown as NeedsYouResponse['rows'][number])
+    const assuming = (assumptionCount: unknown) => counting({ assumptionCount }).facts
+    expect(assuming(2)).toEqual(['asf-gui', 'route brief', '1 question', '2 assumptions', '8 criteria', 'expires 2026-12-18T15:00:00Z'])
+    expect(assuming(1)).toContain('1 assumption')
+    expect(counting({ assumptionCount: 2 }).assumptionCount).toBe(2)
+    for (const bad of [0, -1, 1.5, '2', null, NaN]) {
+      expect(assuming(bad)).toEqual(toNeed(rows[0]).facts)
+      expect(counting({ assumptionCount: bad }).assumptionCount).toBeUndefined()
+      expect(counting({ questionCount: bad }).facts).toEqual(['asf-gui', 'route brief', '8 criteria', 'expires 2026-12-18T15:00:00Z'])
+    }
     expect(toBudgetNeeds(['Daily runs 9/10 used', '', 3])).toEqual([{ kind: 'budget', key: '—', text: 'Daily runs 9/10 used', cmd: 'factory status', sev: 'warn' }])
     const d = toConsoleData({ status, needs: { ...needs, budget: ['Daily runs 9/10 used'] }, digest, config }, NOW)
     expect(d.needs.map(n => n.kind)).toEqual(['run-pr', 'failed-run', 'session-branch', 'brand-new-kind', 'budget'])

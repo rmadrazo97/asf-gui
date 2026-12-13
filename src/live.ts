@@ -137,10 +137,12 @@ export function toNeed(r: NeedsYouRow): Need {
   const o = r as Record<string, unknown>
   const list = (...xs: (string | null | false | undefined)[]) => xs.filter((x): x is string => !!x)
   const count = (n: unknown, one: string, many: string) => { const v = num(n); return v === null ? null : `${v} ${v === 1 ? one : many}` }
+  const positive = (n: unknown) => (typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : null)
   switch (r.kind) {
     case 'brief': return {
-      kind: r.kind, key, sev: 'warn', app,
-      facts: list(app, str(o.route) && `route ${o.route}`, count(o.questionCount, 'question', 'questions'),
+      kind: r.kind, key, sev: 'warn', app, assumptionCount: positive(o.assumptionCount) ?? undefined,
+      facts: list(app, str(o.route) && `route ${o.route}`, count(positive(o.questionCount), 'question', 'questions'),
+        count(positive(o.assumptionCount), 'assumption', 'assumptions'),
         count(o.acceptanceCount, 'criterion', 'criteria'), o.acceptable === false && 'not acceptable yet', str(o.expiresAt) && `expires ${o.expiresAt}`),
       text: `Accept the brief${str(o.title) ? ` for "${o.title}"` : ''}`,
       cmd: key !== '—' ? `factory accept ${key}` : 'factory status',
