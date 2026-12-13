@@ -1,8 +1,8 @@
 import { ChevronDownIcon, Maximize2Icon, Minimize2Icon, XIcon } from 'lucide-react'
 import { useEffect, useId, useRef, type ReactNode } from 'react'
-import { acceptCommand, adjustAnswerCommand, answerAllCommand, itemCommand } from '../commands.ts'
+import { acceptCommand, adjustAnswerCommand, adjustNoteCommand, answerAllCommand, itemCommand } from '../commands.ts'
 import type { Item, Need, StepMark } from '../data.ts'
-import { briefQuestions, needLabel, waitText, needSentence, runQuestions, stateSentence, toTimeline, waitOf } from '../inbox.ts'
+import { briefAssumptions, briefQuestions, needLabel, waitText, needSentence, runQuestions, stateSentence, toTimeline, waitOf } from '../inbox.ts'
 import { ago, type ExplainState, type ItemDetail } from '../live.ts'
 import { Cmd } from './CopyCommand.tsx'
 import { DiagramView } from './DiagramView.tsx'
@@ -76,7 +76,8 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
   const phases = data ? toTimeline(data.events, data.step, run, now) : null
   const asked = data && wait === 'answer' ? runQuestions(run) : []
   const inBrief = data && wait === 'accept' ? briefQuestions(brief) : []
-  // The service takes answers with a first accept only.
+  const assumed = briefAssumptions(brief)
+  // The service takes answers with a first accept only, and a note on a draft only.
   const adjustShown = state === 'triaged' && brief?.status === 'draft'
   const pending = detail.state === 'loading'
   // The exact command for this row: the needs-you row's own, else the item's next step.
@@ -150,6 +151,19 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
             </ol>
           ) : <StepTimeline phases={phases} />}
       </Section>
+      {assumed.length > 0 && (
+        <Section title="What we assumed">
+          <ul className="m-0 grid list-disc gap-1 pl-5 text-[13px]" data-assumptions>
+            {assumed.map((a, i) => <li key={i} className="min-w-0 break-words">{a}</li>)}
+          </ul>
+          {adjustShown && (
+            <div data-note-command className="grid grid-cols-1 gap-2">
+              <p className="text-[13px] text-muted-foreground">Something wrong? Write it between the quotes to get a new brief:</p>
+              <Cmd text={adjustNoteCommand(item.key)} />
+            </div>
+          )}
+        </Section>
+      )}
       {pending ? <Section title="Questions"><p className="text-[13px] text-muted-foreground">Loading…</p></Section>
         : !data ? <Section title="Questions"><p className="text-[13px] text-muted-foreground" data-questions-unavailable>Questions unavailable</p></Section>
           : asked.length ? (

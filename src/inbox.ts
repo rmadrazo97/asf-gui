@@ -289,6 +289,12 @@ export function briefQuestions(brief: ItemBrief | null | undefined): BriefQuesti
   return brief.questions.filter((q): q is string => typeof q === 'string' && !!q.trim()).map(parseBriefQuestion)
 }
 
+/** What the brief took for granted, as sent; non-strings and blanks are dropped. */
+export function briefAssumptions(brief: ItemBrief | null | undefined): string[] {
+  if (!brief || !Array.isArray(brief.assumptions)) return []
+  return brief.assumptions.filter((a): a is string => typeof a === 'string' && !!a.trim())
+}
+
 /* ---------- design diagram ---------- */
 
 /** A usable diagram document, or null: missing root, version not 1, or not an object. */

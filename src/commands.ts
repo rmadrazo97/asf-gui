@@ -14,6 +14,11 @@ export function adjustAnswerCommand(key: string, questions: number): string {
   return [`factory adjust ${key} --answer`, ...Array.from({ length: questions }, (_, i) => `${i + 1}=""`)].join(' ')
 }
 
+/** `factory adjust KEY --note ""`: sends a draft brief back with a note, to be drafted again. The CLI refuses an empty note. */
+export function adjustNoteCommand(key: string): string {
+  return `factory adjust ${key} --note ""`
+}
+
 /** One question's part of `factory answer`, taking the step's recommended answer. */
 export function recommendedPart(n: number): string {
   return `${n} --recommended`

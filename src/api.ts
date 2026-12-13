@@ -358,13 +358,14 @@ export interface ItemStep {
   endedAt?: string | null
 }
 
-/** BriefViewSchema: `questions` are plain strings, the suggested answer in a trailing `[…]`. */
+/** BriefViewSchema: `questions` are plain strings, the suggested answer in a trailing `[…]`. `assumptions` is absent when there are none. */
 export interface ItemBrief {
   route?: string | null
   title?: string | null
   intent?: string | null
   acceptance?: string[] | null
   questions?: string[] | null
+  assumptions?: string[] | null
   status?: 'draft' | 'accepted' | 'superseded' | (string & {}) | null
   [field: string]: unknown
 }

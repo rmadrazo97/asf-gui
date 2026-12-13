@@ -311,3 +311,32 @@ describe('the line above the questions of a brief', () => {
     expect(container.querySelector('[aria-label="Questions in the brief"] p')?.textContent).toBe('Accepting the brief as it is records no answers.')
   })
 })
+
+describe('what the brief assumed', () => {
+  const assumptions = ['Amounts are in euros.', 'One <b>file</b> per month.']
+  const assuming = (over: object = {}): ItemStatusResponse => ({ ...GH101, brief: { ...GH101.brief, assumptions }, ...over })
+  const section = () => screen.queryByRole('region', { name: 'What we assumed' })
+
+  it('lists each assumption as plain text, above the questions and every command that accepts', () => {
+    const { container } = panel(assuming())
+    expect([...section()!.querySelectorAll('li')].map(li => li.textContent)).toEqual(assumptions)
+    expect(section()!.querySelector('b')).toBeNull()
+    const titles = [...container.querySelectorAll('[data-panel] > section')].map(x => x.getAttribute('aria-label'))
+    expect(titles.slice(-3)).toEqual(['What we assumed', 'Questions in the brief', 'Accept'])
+    expect(codes(container)).toEqual(['factory adjust GH-101 --note ""', 'factory adjust GH-101 --answer 1=""', 'factory accept GH-101'])
+    expect(container.querySelector('[data-row-command] code')?.textContent).toBe('factory accept GH-101')
+  })
+
+  it('shows nothing when the brief has none', () => {
+    const { container } = panel(GH101)
+    expect(section()).toBeNull()
+    expect(container.querySelector('[data-note-command]')).toBeNull()
+  })
+
+  it('offers the note only while the brief is a draft that can go back', () => {
+    const { container } = panel({ ...GH98, brief: { ...GH98.brief, assumptions } })
+    expect(section()).not.toBeNull()
+    expect(container.querySelector('[data-note-command]')).toBeNull()
+    expect(codes(container)).toEqual(['factory status GH-98'])
+  })
+})

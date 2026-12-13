@@ -141,6 +141,7 @@ export function toNeed(r: NeedsYouRow): Need {
     case 'brief': return {
       kind: r.kind, key, sev: 'warn', app,
       facts: list(app, str(o.route) && `route ${o.route}`, count(o.questionCount, 'question', 'questions'),
+        !!num(o.assumptionCount) && count(o.assumptionCount, 'assumption', 'assumptions'),
         count(o.acceptanceCount, 'criterion', 'criteria'), o.acceptable === false && 'not acceptable yet', str(o.expiresAt) && `expires ${o.expiresAt}`),
       text: `Accept the brief${str(o.title) ? ` for "${o.title}"` : ''}`,
       cmd: key !== '—' ? `factory accept ${key}` : 'factory status',
