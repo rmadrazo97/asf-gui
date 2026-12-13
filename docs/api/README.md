@@ -1,6 +1,6 @@
 # Factory /v1 shapes (the source of truth)
 
-`v1-schemas.json` holds the JSON Schema of the input and output of every **read-only** factory action, plus `explain.json`. It is generated from `@asf/api` in the factory repo (`core/packages/api/src/actions.ts`, `explain.ts`), at the commit named in its `$comment`.
+`v1-schemas.json` holds JSON Schemas in two parts. `actions`: the input and output of every **read-only** factory action, plus `explain.json`. `decisions`: the owner's four decisions on the console door (`accept`, `adjust`, `answer`, `cancel`), with the proof the console's server has to send: `nonce`, `userToken` and `signedInAt`. The schemas list `nonce` and `signedInAt` as optional, but on the console door the factory refuses a decision without them. The console doesn't call these yet. It is generated from `@asf/api` in the factory repo (`core/packages/api/src/actions.ts`, `explain.ts`), at the commit named in its `$comment`.
 
 **Never guess a field.** Before reading a field of a `/v1` answer, find it here. If it is not here, the factory does not send it: show "unavailable", or ask for the factory to serve it.
 
@@ -18,7 +18,7 @@ From a factory checkout with a built `core/packages/api`:
 
 ```sh
 cp docs/api/gen-schemas.mjs <factory>/core/packages/api/.gen.tmp.mjs
-(cd <factory>/core/packages/api && node .gen.tmp.mjs "$PWD" > /tmp/v1.json; rm .gen.tmp.mjs)
+(cd <factory>/core/packages/api && node .gen.tmp.mjs "$PWD" "$(git rev-parse --short=8 HEAD)" > /tmp/v1.json) &&
+  cp /tmp/v1.json docs/api/v1-schemas.json
+rm <factory>/core/packages/api/.gen.tmp.mjs
 ```
-
-Then drop the door-only actions and wrap the result as in the current file.

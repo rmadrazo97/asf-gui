@@ -1,5 +1,5 @@
 {
- "$comment": "Generated from @asf/api (core/packages/api) at factory commit 4b10ad22: the input and output JSON Schema of every read-only factory action the console may call, plus explain.json. The source of truth for /v1 shapes. Regenerate with docs/api/README.md.",
+ "$comment": "Generated from @asf/api (core/packages/api) at factory commit f9d61956: `actions` holds the input and output JSON Schema of every read-only factory action the console may call, plus explain.json; `decisions` those of the owner's four decisions on the console door. The source of truth for /v1 shapes. Regenerate with docs/api/README.md.",
  "actions": {
   "/v1/needs-you": {
    "action": "needsYou",
@@ -3642,7 +3642,9 @@
             "review.agent",
             "followup.created",
             "run.no_change",
-            "run.blocked"
+            "run.blocked",
+            "notes.given",
+            "publish.notes_put_back"
            ]
           },
           "decision": {
@@ -3738,6 +3740,80 @@
        "lastLogId": {
         "type": "integer",
         "minimum": 0,
+        "maximum": 9007199254740991
+       },
+       "knew": {
+        "type": "object",
+        "properties": {
+         "commit": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+         },
+         "notes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+         },
+         "recent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+         },
+         "leftOut": {
+          "type": "object",
+          "propertyNames": {
+           "type": "string",
+           "enum": [
+            "hidden-text",
+            "link",
+            "too-large",
+            "not-text",
+            "no-room",
+            "expired",
+            "denied",
+            "other"
+           ]
+          },
+          "additionalProperties": {
+           "type": "integer",
+           "exclusiveMinimum": 0,
+           "maximum": 9007199254740991
+          }
+         }
+        },
+        "required": [
+         "commit",
+         "notes",
+         "recent"
+        ],
+        "additionalProperties": false
+       },
+       "remembers": {
+        "type": "object",
+        "properties": {
+         "count": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+         },
+         "state": {
+          "type": "string",
+          "enum": [
+           "when-merged",
+           "remembered",
+           "not-merged"
+          ]
+         }
+        },
+        "required": [
+         "count",
+         "state"
+        ],
+        "additionalProperties": false
+       },
+       "notesPutBack": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
         "maximum": 9007199254740991
        },
        "decisionNonce": {
@@ -3921,6 +3997,10 @@
          "items": {
           "type": "string"
          }
+        },
+        "path": {
+         "type": "string",
+         "minLength": 1
         }
        },
        "required": [
@@ -8408,6 +8488,424 @@
      "createdAt",
      "doc",
      "code"
+    ],
+    "additionalProperties": false
+   }
+  }
+ },
+ "decisions": {
+  "/v1/accept": {
+   "action": "accept",
+   "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+     "key": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$"
+     },
+     "confirmKey": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$"
+     },
+     "version": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+     },
+     "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+     },
+     "userToken": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+     },
+     "nonce": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$"
+     },
+     "signedInAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+     }
+    },
+    "required": [
+     "key",
+     "confirmKey",
+     "version",
+     "sha256",
+     "userToken"
+    ],
+    "additionalProperties": false
+   },
+   "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+     "key": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$"
+     },
+     "runId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+     },
+     "state": {
+      "type": "string",
+      "const": "queued"
+     }
+    },
+    "required": [
+     "key",
+     "runId",
+     "state"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "/v1/answer": {
+   "action": "answer",
+   "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+     "key": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$"
+     },
+     "answers": {
+      "minItems": 1,
+      "maxItems": 5,
+      "type": "array",
+      "items": {
+       "anyOf": [
+        {
+         "type": "object",
+         "properties": {
+          "n": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 5
+          },
+          "text": {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 1000
+          }
+         },
+         "required": [
+          "n",
+          "text"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "n": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 5
+          },
+          "recommended": {
+           "type": "boolean",
+           "const": true
+          }
+         },
+         "required": [
+          "n",
+          "recommended"
+         ],
+         "additionalProperties": false
+        }
+       ]
+      }
+     },
+     "nonce": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$"
+     },
+     "userToken": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+     },
+     "signedInAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+     }
+    },
+    "required": [
+     "key",
+     "answers"
+    ],
+    "additionalProperties": false
+   },
+   "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+     "key": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$"
+     },
+     "runId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+     },
+     "state": {
+      "type": "string",
+      "const": "queued"
+     }
+    },
+    "required": [
+     "key",
+     "runId",
+     "state"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "/v1/adjust": {
+   "action": "adjust",
+   "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "oneOf": [
+     {
+      "type": "object",
+      "properties": {
+       "key": {
+        "type": "string",
+        "pattern": "^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$"
+       },
+       "mode": {
+        "type": "string",
+        "const": "accept"
+       },
+       "confirmKey": {
+        "type": "string",
+        "pattern": "^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$"
+       },
+       "version": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991
+       },
+       "sha256": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+       },
+       "answers": {
+        "minItems": 1,
+        "maxItems": 5,
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "n": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 5
+          },
+          "text": {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 1000
+          }
+         },
+         "required": [
+          "n",
+          "text"
+         ],
+         "additionalProperties": false
+        }
+       },
+       "userToken": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 512
+       },
+       "nonce": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{43}$"
+       },
+       "signedInAt": {
+        "type": "string",
+        "format": "date-time",
+        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+       }
+      },
+      "required": [
+       "key",
+       "mode",
+       "confirmKey",
+       "version",
+       "sha256",
+       "answers",
+       "userToken"
+      ],
+      "additionalProperties": false
+     },
+     {
+      "type": "object",
+      "properties": {
+       "key": {
+        "type": "string",
+        "pattern": "^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$"
+       },
+       "mode": {
+        "type": "string",
+        "const": "triage"
+       },
+       "version": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991
+       },
+       "note": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 2000
+       },
+       "nonce": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{43}$"
+       },
+       "userToken": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 512
+       },
+       "signedInAt": {
+        "type": "string",
+        "format": "date-time",
+        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+       }
+      },
+      "required": [
+       "key",
+       "mode",
+       "version",
+       "note"
+      ],
+      "additionalProperties": false
+     }
+    ]
+   },
+   "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "anyOf": [
+     {
+      "type": "object",
+      "properties": {
+       "key": {
+        "type": "string",
+        "pattern": "^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$"
+       },
+       "runId": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+       },
+       "state": {
+        "type": "string",
+        "const": "queued"
+       }
+      },
+      "required": [
+       "key",
+       "runId",
+       "state"
+      ],
+      "additionalProperties": false
+     },
+     {
+      "type": "object",
+      "properties": {
+       "key": {
+        "type": "string",
+        "pattern": "^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$"
+       },
+       "state": {
+        "type": "string",
+        "const": "created"
+       }
+      },
+      "required": [
+       "key",
+       "state"
+      ],
+      "additionalProperties": false
+     }
+    ]
+   }
+  },
+  "/v1/cancel": {
+   "action": "cancel",
+   "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+     "key": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$"
+     },
+     "reason": {
+      "type": "string",
+      "enum": [
+       "wrong",
+       "not-worth-it",
+       "duplicate",
+       "later"
+      ]
+     },
+     "nonce": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$"
+     },
+     "userToken": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+     },
+     "signedInAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+     }
+    },
+    "required": [
+     "key"
+    ],
+    "additionalProperties": false
+   },
+   "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+     "key": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$"
+     },
+     "state": {
+      "type": "string",
+      "const": "cancelled"
+     },
+     "runId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+     }
+    },
+    "required": [
+     "key",
+     "state"
     ],
     "additionalProperties": false
    }
