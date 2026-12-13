@@ -5,8 +5,8 @@ kind: Factory
 metadata: { name: rmadrazo97 }
 spec:
   packs:
-    core: { git: "https://github.com/rmadrazo97/agentic-software-factory", ref: f9d61956082d89b523c89e09f683d4c4dc0b9510, path: packs/core }
-    visual: { git: "https://github.com/rmadrazo97/agentic-software-factory", ref: f9d61956082d89b523c89e09f683d4c4dc0b9510, path: packs/visual }
+    core: { git: "https://github.com/rmadrazo97/agentic-software-factory", ref: 828d7d7ade40da3c8774f2821fa07ef6ae9540ff, path: packs/core }
+    visual: { git: "https://github.com/rmadrazo97/agentic-software-factory", ref: 828d7d7ade40da3c8774f2821fa07ef6ae9540ff, path: packs/visual }
   policies: [local]
   runners:
     default:
