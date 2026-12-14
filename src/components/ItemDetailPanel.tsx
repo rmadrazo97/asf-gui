@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { acceptCommand, adjustAnswerCommand, adjustNoteCommand, answerAllCommand, itemCommand } from '../commands.ts'
 import type { Item, Need, StepMark } from '../data.ts'
 import { briefAssumptions, briefQuestions, needLabel, waitText, needSentence, runQuestions, stateSentence, toTimeline, waitOf } from '../inbox.ts'
-import { ago, type ExplainState, type ItemDetail } from '../live.ts'
+import { ageText, ago, type ExplainState, type ItemDetail } from '../live.ts'
 import { Cmd } from './CopyCommand.tsx'
 import { DiagramView } from './DiagramView.tsx'
 import { BriefQuestionCard, QuestionCard } from './QuestionCard.tsx'
@@ -80,6 +80,9 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
   // The service takes answers with a first accept only, and a note on a draft only.
   const adjustShown = state === 'triaged' && brief?.status === 'draft'
   const pending = detail.state === 'loading'
+  // The last good read stays on screen after a failed one, marked out of date with its age.
+  const stale = detail.state === 'ok' && detail.stale === true
+  const staleAt = detail.state === 'ok' ? detail.at : undefined
   // The exact command for this row: the needs-you row's own, else the item's next step.
   const answerAll = asked.length ? answerAllCommand(item.key, asked.map(q => q.n)) : null
   const command = need?.cmd ?? answerAll ?? itemCommand(item.key, wait)
@@ -104,6 +107,9 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
           <Button variant="ghost" size="icon" className={onExpand ? undefined : 'ml-auto'} onClick={onClose} aria-label="Close"><XIcon /></Button>
         </div>
         <h2 className="text-base font-semibold leading-snug">{title}</h2>
+        {stale && <p className="text-xs text-muted-foreground" data-detail-stale>
+          <span className="stale">{`Out of date${staleAt === undefined ? '' : ` · Last updated ${ageText(Math.max(0, now - staleAt))} ago`}`}</span>
+        </p>}
         <p className="line-clamp-2 text-[13px] text-muted-foreground" data-description>
           {pending ? 'Loading…' : intent ?? 'Description unavailable'}
         </p>

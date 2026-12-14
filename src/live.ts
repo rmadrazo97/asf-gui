@@ -468,8 +468,11 @@ export async function fetchItem(key: string, f: Fetch = fetch, signal?: AbortSig
   }
 }
 
-/** What the panel knows about one item from its own status read. */
-export type ItemDetail = { state: 'loading' } | { state: 'ok'; data: ItemStatusResponse } | { state: 'unavailable' }
+/**
+ * What the panel knows about one item from its own status read. `stale`: a later read failed, so `data`
+ * is the last good read, made at `at` (ms), shown marked out of date.
+ */
+export type ItemDetail = { state: 'loading' } | { state: 'ok'; data: ItemStatusResponse; at?: number; stale?: boolean } | { state: 'unavailable' }
 
 /** What the panel knows about an item's design diagram. */
 export type ExplainState = { state: 'loading' } | { state: 'ok'; view: ExplainView } | { state: 'none' } | { state: 'unavailable' }
@@ -598,19 +601,40 @@ export function isOffline(status: Slot<unknown>, now: number): boolean {
   return (status.fails ?? 0) >= OFFLINE_FAILS || (status.at !== null && now - status.at >= OFFLINE_MS)
 }
 
-/** The last real data, marked stale or offline when reads fail; never sample data. */
+/**
+ * Before any good status read: NO_DATA, except the owner, app, control repo and applied commit when
+ * /v1/config has answered, so the page never says that settings can't be read when they can.
+ */
+function notLoaded(config: Slot<ConfigResponse>): ConsoleData {
+  const c = config.data
+  if (!c) return { ...NO_DATA, unavailable: { ...NO_DATA.unavailable, config: config.state === 'failed' ? 'failed' : 'loading' } }
+  return {
+    ...NO_DATA,
+    owner: str(c.owner?.login) ?? '—',
+    app: str(arr(c.apps)[0]?.name) ?? '—',
+    applied: str(c.appliedCommit)?.slice(0, 12) ?? '—',
+    controlRepo: repoName(c.controlRepo),
+    unavailable: { 'needs-you': 'loading', digest: 'loading' },
+  }
+}
+
+/**
+ * The last real data, marked stale or offline when reads fail; never sample data. The badge follows the
+ * status read alone (the heartbeat): a failed status read makes it out of date with the age of the last
+ * good one, and the next good status read makes it live again. A failed needs-you, config or digest read
+ * keeps its last data and does not change the badge.
+ */
 export function toLiveView(s: LiveState, now: number): LiveView {
-  if (!s.status.data) return { d: NO_DATA, link: (s.status.fails ?? 0) > 0 ? 'offline' : 'connecting', ageMs: null, loaded: false }
+  if (!s.status.data) return { d: notLoaded(s.config), link: (s.status.fails ?? 0) > 0 ? 'offline' : 'connecting', ageMs: null, loaded: false }
   const why = (slot: Slot<unknown>) => (slot.state === 'loading' ? 'loading' : 'failed') as 'loading' | 'failed'
   const d = toConsoleData(
     { status: s.status.data, needs: s['needs-you'].data, digest: s.digest.data, config: s.config.data }, now,
     { 'needs-you': why(s['needs-you']), digest: why(s.digest), config: why(s.config) },
   )
   const offline = isOffline(s.status, now)
-  const outdated = ACTIONS.filter(a => s[a].data !== null && (s[a].state === 'failed' || (a === 'status' && offline)))
-  if (!offline && !outdated.length) return { d, link: 'live', ageMs: liveAge(s, now), loaded: true }
-  const ats = outdated.map(a => s[a].at).filter((t): t is number => t !== null)
-  return { d, link: offline ? 'offline' : 'stale', ageMs: ats.length ? Math.max(0, now - Math.min(...ats)) : null, loaded: true }
+  if (!offline && s.status.state !== 'failed') return { d, link: 'live', ageMs: liveAge(s, now), loaded: true }
+  const at = s.status.at
+  return { d, link: offline ? 'offline' : 'stale', ageMs: at === null ? null : Math.max(0, now - at), loaded: true }
 }
 
 /** Age of the oldest data on screen: the earliest last success among the actions that have data. */

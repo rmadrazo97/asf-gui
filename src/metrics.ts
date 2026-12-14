@@ -100,8 +100,19 @@ export const rangeReadsOn = (view: string, link: 'connecting' | 'live' | 'stale'
   (view === 'dashboard' || view === 'metrics') && (link === 'live' || link === 'stale')
 
 
-export type WeekResult = { state: 'loading' } | { state: 'failed' } | { state: 'ok'; data: DigestResponse }
+/** `unreachable`: not read because the console is offline (no digest is read then). */
+export type WeekResult = { state: 'loading' } | { state: 'failed' } | { state: 'unreachable' } | { state: 'ok'; data: DigestResponse }
 export interface RangeView { days: RangeDays; weeks: string[]; results: Record<string, WeekResult | undefined> }
+
+/** While offline no digest is read: a week not already read says the factory can't be reached, never "loading". */
+export function offlineRange(r: RangeView): RangeView {
+  const results: Record<string, WeekResult | undefined> = {}
+  for (const w of r.weeks) {
+    const x = r.results[w]
+    results[w] = x && x.state !== 'loading' ? x : { state: 'unreachable' }
+  }
+  return { ...r, results }
+}
 
 export interface Chart { id: SeriesId; label: string; unit: SeriesUnit; points: (number | null)[]; reported: boolean }
 export interface Charts { labels: string[]; charts: Chart[]; caption: string; failed: string[]; loading: number }
@@ -126,6 +137,7 @@ export function toCharts(r: RangeView): Charts {
   }
   const failed = r.weeks.filter(w => r.results[w]?.state === 'failed')
   const loading = r.weeks.filter(w => !r.results[w] || r.results[w]?.state === 'loading').length
+  const unreachable = r.weeks.filter(w => r.results[w]?.state === 'unreachable').length
   let start: string | null = null, end: string | null = null
   for (const d of data) {
     const [a, b] = windowEnds(d?.window)
@@ -135,7 +147,8 @@ export function toCharts(r: RangeView): Charts {
   const first = r.weeks[0] ?? '—', last = r.weeks[r.weeks.length - 1] ?? '—'
   // Dates only; the window end is exclusive, so the last day shown is the day before it.
   const span = start && end ? `${isoDate(Date.parse(start))} to ${isoDate(Math.max(Date.parse(start), Date.parse(end) - DAY))}` : first === last ? first : `${first} to ${last}`
-  const caption = [`Window ${span}`, ...failed.map(w => `${w} unavailable`), ...(loading ? [`${loading} week${loading > 1 ? 's' : ''} loading`] : [])].join(' · ')
+  const caption = [`Window ${span}`, ...failed.map(w => `${w} unavailable`), ...(loading ? [`${loading} week${loading > 1 ? 's' : ''} loading`] : []),
+    ...(unreachable ? [`${unreachable} week${unreachable > 1 ? 's' : ''} not read: the factory can't be reached`] : [])].join(' · ')
   return { labels: r.weeks.map(w => w.slice(5)), charts, caption, failed, loading }
 }
 
@@ -193,7 +206,8 @@ export function runsTodayTile(s: StatusResponse): Tile {
 }
 
 const weekNote = (w: WeekResult | undefined) =>
-  !w || w.state === 'loading' ? 'loading from /v1/digest' : w.state === 'failed' ? '/v1/digest did not answer' : 'not reported by /v1/digest'
+  !w || w.state === 'loading' ? 'loading from /v1/digest' : w.state === 'failed' ? '/v1/digest did not answer'
+  : w.state === 'unreachable' ? "the factory can't be reached" : 'not reported by /v1/digest'
 
 /** Merged this week (heartbeat n1) and change fail rate (n3), from the current ISO week's digest. */
 export function digestTiles(week: WeekResult | undefined): Tile[] {
@@ -241,6 +255,7 @@ export function resultsView(week: WeekResult | undefined): ResultsView {
   const why: Pick<Tile, 'value' | 'note'> =
     !week || week.state === 'loading' ? { value: 'Loading', note: 'Reading the factory' }
     : week.state === 'failed' ? { value: 'Not known', note: 'The factory did not answer' }
+    : week.state === 'unreachable' ? { value: 'Not known', note: "The factory can't be reached" }
     : merged === null ? { value: 'Not known', note: 'This factory does not report these numbers yet' }
     : merged === 0 ? { value: 'Not known', note: `No change was merged${period}` }
     : w.countsOnly === true ? { value: 'Not shown', note: 'Too few merged changes' }

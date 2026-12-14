@@ -4,7 +4,8 @@ import { fetchExplain, fetchItem, REFRESH_MS, type ExplainState, type ItemDetail
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>
 
 /**
- * Reads the open item: its status now and every 15 s, its explain.json once.
+ * Reads the open item: its status now and every 15 s, its explain.json once. A failed read after a good
+ * one keeps the last description, steps and questions, marked `stale`.
  * Every request is aborted when the panel closes or another row opens.
  */
 export function useItemDetail(key: string | null, f?: Fetch): { detail: ItemDetail; explain: ExplainState } {
@@ -20,7 +21,10 @@ export function useItemDetail(key: string | null, f?: Fetch): { detail: ItemDeta
       inFlight = true
       fetchItem(key, go, ctl.signal).then(data => {
         inFlight = false
-        if (!ctl.signal.aborted) setDetail({ key, v: data ? { state: 'ok', data } : { state: 'unavailable' } })
+        if (ctl.signal.aborted) return
+        // A failed read keeps the last good one for this item, marked out of date; never "unavailable" after a good read.
+        if (data) setDetail({ key, v: { state: 'ok', data, at: Date.now() } })
+        else setDetail(prev => prev.key === key && prev.v.state === 'ok' ? { key, v: { ...prev.v, stale: true } } : { key, v: { state: 'unavailable' } })
       })
     }
     load()

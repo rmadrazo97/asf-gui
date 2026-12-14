@@ -97,8 +97,13 @@ describe('independent loading', () => {
   it('status rejects before any good read: says the factory can\'t be reached and how to check it, never sample data', async () => {
     const s = await settle(['/v1/status'])
     const v = toLiveView(s, NOW)
-    expect(v).toMatchObject({ link: 'offline', loaded: false, d: NO_DATA })
+    // No status data, so nothing from it; /v1/config did answer, so its settings are known.
+    expect(v).toMatchObject({ link: 'offline', loaded: false, d: { ...NO_DATA, owner: 'example-owner', app: 'asf-gui', controlRepo: 'example/factory-control', applied: '4c1e9a07b2d3', unavailable: { 'needs-you': 'loading', digest: 'loading' } } })
+    expect(v.d.unavailable?.config).toBeUndefined()
     const out = render(s)
+    expect(out).not.toContain('data-settings-unavailable')
+    expect(out).not.toContain('/v1/config did not answer')
+    expect(out).toContain('example-owner')
     expect(out).toContain('data-offline="never-loaded"')
     expect(out).toContain("The factory can&#x27;t be reached")
     expect(out).toContain('<code>factory status</code>')
@@ -336,6 +341,71 @@ describe('failed reads keep the last real data', () => {
     expect(off).toContain('data-panel')
     expect(off).toContain('Map the API layer')
     stop()
+  })
+
+  it('the next good status read is live again at once, even while digest still fails; a failed digest read does not change the badge or its age', async () => {
+    const ctl = { status: false, digest: false }
+    const f = async (url: string) => {
+      if ((ctl.status && url === '/v1/status') || (ctl.digest && url === '/v1/digest')) throw new TypeError('fetch failed')
+      return new Response(JSON.stringify(BODIES[url]), { status: 200 })
+    }
+    let state = emptyLiveState()
+    const stop = startLive(s => { state = s }, f)
+    await vi.advanceTimersByTimeAsync(0)
+    ctl.status = true
+    ctl.digest = true
+    await vi.advanceTimersByTimeAsync(REFRESH_MS)
+    expect(toLiveView(state, Date.now())).toMatchObject({ link: 'stale', ageMs: REFRESH_MS })
+    // The digest read at 60 s fails: the age stays that of the last good status read.
+    await vi.advanceTimersByTimeAsync(DIGEST_REFRESH_MS - REFRESH_MS)
+    expect(state.digest.state).toBe('failed')
+    expect(toLiveView(state, Date.now()).link).toBe('offline')
+    ctl.status = false
+    await vi.advanceTimersByTimeAsync(REFRESH_MS)
+    // Status answered: live, with digest still failed and not read again for another 45 s.
+    expect(state.status).toMatchObject({ state: 'ok', fails: 0 })
+    expect(state.digest.state).toBe('failed')
+    expect(toLiveView(state, Date.now()).link).toBe('live')
+    stop()
+
+    // With status good, a failed digest read alone never makes the page out of date.
+    const ok = { state: 'ok' as const, fails: 0 }
+    const s: LiveState = {
+      status: { ...ok, data: status, at: NOW + 50_000 }, 'needs-you': { ...ok, data: needs, at: NOW + 50_000 },
+      config: { ...ok, data: config, at: NOW + 50_000 }, digest: { state: 'failed', fails: 1, data: digest, at: NOW },
+    }
+    expect(toLiveView(s, NOW + 55_000).link).toBe('live')
+    // A failed status read is out of date with the age of the last good status read, not of the older digest.
+    expect(toLiveView({ ...s, status: { ...s.status, state: 'failed', fails: 1 } }, NOW + 55_000)).toMatchObject({ link: 'stale', ageMs: 5_000 })
+  })
+
+  it('settings that can\'t be read say so on the Configuration page, never "applied —"', () => {
+    const ok = { state: 'ok' as const, fails: 0 }
+    const s: LiveState = {
+      status: { ...ok, data: status, at: NOW }, 'needs-you': { ...ok, data: needs, at: NOW },
+      config: { state: 'failed', fails: 1, data: null, at: null }, digest: { ...ok, data: digest, at: NOW },
+    }
+    const out = renderToStaticMarkup(createElement(Console, { view: 'config', ...toLiveView(s, NOW) }))
+    expect(out).toContain('Applied commit can&#x27;t be read: /v1/config did not answer')
+    expect(out).not.toContain('applied —')
+    const loading = renderToStaticMarkup(createElement(Console, { view: 'config', ...toLiveView({ ...s, config: { state: 'loading', fails: 0, data: null, at: null } }, NOW) }))
+    expect(loading).not.toContain('applied —')
+    const good = renderToStaticMarkup(createElement(Console, { view: 'config', ...toLiveView({ ...s, config: { ...ok, data: config, at: NOW } }, NOW) }))
+    expect(good).toContain('applied 4c1e9a07b2d3')
+  })
+
+  it('Results opened while offline say the factory can\'t be reached, never "Loading"', () => {
+    const ok = { state: 'ok' as const, fails: 0 }
+    const s: LiveState = {
+      status: { state: 'failed', fails: OFFLINE_FAILS, data: status, at: NOW }, 'needs-you': { ...ok, data: needs, at: NOW },
+      config: { ...ok, data: config, at: NOW }, digest: { ...ok, data: digest, at: NOW },
+    }
+    const v = toLiveView(s, NOW + 45_000)
+    expect(v.link).toBe('offline')
+    const out = renderToStaticMarkup(createElement(Console, { view: 'dashboard', ...v, range: { days: 7, weeks: ['2026-W49'], results: {} } }))
+    expect(out).toContain('The factory can&#x27;t be reached')
+    expect(out).not.toContain('Loading')
+    expect(out).not.toContain('loading')
   })
 
   it('the header shows the console address and API port, never the sample repository', async () => {

@@ -13,7 +13,7 @@ import { toRequests } from './inbox.ts'
 import { useRail } from './rail.ts'
 import { itemHash, parseHash, RAIL, railEntry, resolveView, SETTINGS, type View, type ViewAlias } from './nav.ts'
 export type { View } from './nav.ts'
-import { rangeReadsOn, rangeWeeks, type RangeDays, type RangeView } from './metrics.ts'
+import { offlineRange, rangeReadsOn, rangeWeeks, type RangeDays, type RangeView } from './metrics.ts'
 
 const ICONS: Record<View, ReactNode> = {
   home: <path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5" />,
@@ -92,6 +92,10 @@ export function Config({ d }: { d: ConsoleData }) {
   const files = d.files ?? {}
   const paths = Object.keys(files)
   const file = picked in files ? picked : paths[0]
+  // The applied commit comes from /v1/config: when that can't be read, say so, never "applied —".
+  const appliedText = d.unavailable?.config === 'failed' ? "Applied commit can't be read: /v1/config did not answer"
+    : d.unavailable?.config === 'loading' ? 'Reading the applied commit…'
+      : d.applied === '—' ? 'Applied commit not reported by /v1/config' : `applied ${d.applied}`
   const groups: [string, string[]][] = [
     [`Control repo · ${d.app}`, paths.filter(f => !f.startsWith('~'))],
     ['This machine', paths.filter(f => f.startsWith('~'))],
@@ -106,10 +110,10 @@ export function Config({ d }: { d: ConsoleData }) {
         {fs.map(f => <button key={f} type="button" aria-pressed={f === file} onClick={() => setFile(f)}>{f.replace('.factory/', '').replace('~/.config/asf/', '')}</button>)}
       </div>)}</div>
       <div style={{ minWidth: 0 }}>
-        <div className="file-h"><span className="mono">{file ?? '—'}</span><Status tone="ok" label={`applied ${d.applied}`} /></div>
+        <div className="file-h"><span className="mono">{file ?? '—'}</span><Status tone={d.unavailable?.config || d.applied === '—' ? 'mute' : 'ok'} label={appliedText} /></div>
         <FileText text={file ? files[file] : ''} />
       </div>
-    </Card> : <Card title="Configuration files" hint={`applied ${d.applied}`}><Unavailable what="Config file text" /></Card>}
+    </Card> : <Card title="Configuration files" hint={appliedText}><Unavailable what="Config file text" /></Card>}
     <Card title="Optional modules" hint="guide 07 · absent is off">
       {d.modules ? <div className="tbl-wrap"><table>
         <thead><tr><th>Module</th><th>What</th><th>State</th><th>Switch</th></tr></thead>
@@ -309,8 +313,9 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, load
     tipEl: tip === id ? <span className="rail-tip" role="tooltip" aria-hidden="true">{text}</span> : null,
   } : { tipProps: {}, tipEl: null }
 
-  // What the strip says in place of the owner, app and control repo when /v1/config has not answered.
-  const settingsWhy = loaded ? d.unavailable?.config : link === 'offline' ? 'failed' : 'loading'
+  // What the strip says in place of the owner, app and control repo when /v1/config has not answered;
+  // from the config read itself, also while status has never answered.
+  const settingsWhy = d.unavailable?.config
   const settings = settingsWhy === 'failed' ? "Settings can't be read: /v1/config did not answer"
     : settingsWhy === 'loading' ? 'Reading settings…' : null
 
@@ -415,7 +420,7 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, load
           {loaded && view === 'config' && <Config d={d} />}
           {loaded && view === 'health' && <Health d={d} />}
           {view === 'settings' && <Settings />}
-          {loaded && view === 'dashboard' && <Metrics d={d} sample={false} onRange={onRange} range={range ?? { days: 7, weeks: [], results: {} }} />}
+          {loaded && view === 'dashboard' && <Metrics d={d} sample={false} onRange={onRange} range={link === 'offline' ? offlineRange(range ?? { days: 7, weeks: [], results: {} }) : range ?? { days: 7, weeks: [], results: {} }} />}
         </main>
       </div>
     </div>
