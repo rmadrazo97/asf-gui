@@ -379,6 +379,61 @@ describe('failed reads keep the last real data', () => {
     expect(toLiveView({ ...s, status: { ...s.status, state: 'failed', fails: 1 } }, NOW + 55_000)).toMatchObject({ link: 'stale', ageMs: 5_000 })
   })
 
+  it.each(['needs-you', 'config'] as const)('status answers but %s keeps failing: out of date with the age of that part, live again on its next good read', async action => {
+    const ctl = { down: false }
+    const f = async (url: string) => {
+      if (ctl.down && url === `/v1/${action}`) throw new TypeError('fetch failed')
+      return new Response(JSON.stringify(BODIES[url]), { status: 200 })
+    }
+    let state = emptyLiveState()
+    const stop = startLive(s => { state = s }, f)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(toLiveView(state, Date.now()).link).toBe('live')
+    ctl.down = true
+    await vi.advanceTimersByTimeAsync(6 * REFRESH_MS)
+    // 90 s of failures: the factory still answers status, so it is out of date and never offline.
+    expect(state.status).toMatchObject({ state: 'ok', fails: 0 })
+    expect(toLiveView(state, Date.now())).toMatchObject({ link: 'stale', ageMs: 6 * REFRESH_MS })
+    const out = view(state)
+    expect(out).toContain('Out of date · Last updated 1 min ago')
+    expect(out).toContain('example-owner')
+    expect(out).toContain('Run failed: checks')
+    ctl.down = false
+    await vi.advanceTimersByTimeAsync(REFRESH_MS)
+    stop()
+    expect(toLiveView(state, Date.now()).link).toBe('live')
+  })
+
+  it('a needs-you read that has never answered makes the page out of date, with no age', () => {
+    const ok = { state: 'ok' as const, fails: 0 }
+    const s: LiveState = {
+      status: { ...ok, data: status, at: NOW }, 'needs-you': { state: 'failed', fails: 1, data: null, at: null },
+      config: { ...ok, data: config, at: NOW }, digest: { ...ok, data: digest, at: NOW },
+    }
+    expect(toLiveView(s, NOW)).toMatchObject({ link: 'stale', ageMs: null })
+    expect(view(s)).toContain('>Out of date</span>')
+    // Several failed parts: the age of the oldest one.
+    const two: LiveState = { ...s, status: { ...s.status, state: 'failed', fails: 1 }, config: { ...s.config, state: 'failed', fails: 2, at: NOW - 20_000 } }
+    expect(toLiveView(two, NOW + 5_000)).toMatchObject({ link: 'stale', ageMs: 25_000 })
+  })
+
+  it('slow reads that do answer never make the page out of date', async () => {
+    const f = async (url: string) => {
+      if (url !== '/v1/digest') await new Promise(r => setTimeout(r, READ_TIMEOUT_MS - 1_000))
+      return new Response(JSON.stringify(BODIES[url]), { status: 200 })
+    }
+    let state = emptyLiveState()
+    const stop = startLive(s => { state = s }, f)
+    const links = new Set<string>()
+    await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS)
+    for (let i = 0; i < 120; i++) {
+      await vi.advanceTimersByTimeAsync(1_000)
+      links.add(toLiveView(state, Date.now()).link)
+    }
+    stop()
+    expect([...links]).toEqual(['live'])
+  })
+
   it('settings that can\'t be read say so on the Configuration page, never "applied —"', () => {
     const ok = { state: 'ok' as const, fails: 0 }
     const s: LiveState = {

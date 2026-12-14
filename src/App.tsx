@@ -399,7 +399,7 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, load
           {link === 'live'
             ? <span className="live" data-link="live" title={`Age of the oldest data on screen. Status, needs-you and config are read every ${REFRESH_MS / 1000} s, digest every ${DIGEST_REFRESH_MS / 1000} s.`}>{ageMs === null ? 'Live' : `Live · ${ageText(ageMs)}`}</span>
             : link === 'stale'
-              ? <span className="stale" data-link="stale" title={`A read from the factory failed; this is the last data it sent. Offline after ${OFFLINE_FAILS} failed reads in a row or ${OFFLINE_MS / 1000} s without an answer.`}>{`Out of date${ageMs === null ? '' : ` · Last updated ${ageText(ageMs)} ago`}`}</span>
+              ? <span className="stale" data-link="stale" title={`A read from the factory failed; this is the last data it sent. Offline after ${OFFLINE_FAILS} failed status reads in a row or ${OFFLINE_MS / 1000} s without an answer.`}>{`Out of date${ageMs === null ? '' : ` · Last updated ${ageText(ageMs)} ago`}`}</span>
               : link === 'offline'
                 ? <span className="down" data-link="offline">{`Offline${loaded && ageMs !== null ? ` · Last updated ${ageText(ageMs)} ago` : ''}`}</span>
                 : <span className="sample" data-link="connecting">Connecting…</span>}
@@ -415,8 +415,8 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, load
           {loaded && view === 'home' && <Home d={d} now={now} link={item} onLink={onItem} loaded />}
           {loaded && view === 'agents' && <Agents d={d} now={now} link={item} onLink={onItem} loaded />}
           {loaded && view === 'runs' && <Runs d={d} now={now} link={item} onLink={onItem} loaded />}
-          {view === 'machines' && <Machines health={d.raw?.health} reads={screens.machines} live={loaded && link !== 'connecting'} />}
-          {view === 'context' && <Context config={d.raw?.config ?? null} items={d.items} reads={screens.context} live={loaded && link !== 'connecting'} />}
+          {view === 'machines' && <Machines health={d.raw?.health} reads={screens.machines} now={now} live={loaded && link !== 'connecting'} />}
+          {view === 'context' && <Context config={d.raw?.config ?? null} items={d.items} reads={screens.context} now={now} live={loaded && link !== 'connecting'} />}
           {loaded && view === 'config' && <Config d={d} />}
           {loaded && view === 'health' && <Health d={d} />}
           {view === 'settings' && <Settings />}

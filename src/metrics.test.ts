@@ -6,7 +6,7 @@ import { Console } from './App.tsx'
 import { Metrics } from './MetricsView.tsx'
 import { SAMPLE } from './data.ts'
 import {
-  ACTIONS, callDigestWeek, createDigestCache, DIGEST_PARALLEL, DIGEST_REFRESH_MS, emptyLiveState, fetchApiPort, startLive,
+  ACTIONS, callDigestWeek, createDigestCache, DIGEST_PARALLEL, DIGEST_REFRESH_MS, DIGEST_TIMEOUT_MS, emptyLiveState, fetchApiPort, startLive,
   toConsoleData, type LiveView,
 } from './live.ts'
 import {
@@ -638,6 +638,41 @@ describe('range loading', () => {
     ctl.abort()
     await p
     expect(c2.get('2026-W45')).toBeUndefined()
+  })
+
+  it('a week with no answer within DIGEST_TIMEOUT_MS of its start fails alone, gives its place to the next week and is read again', async () => {
+    vi.useFakeTimers({ now: NOW })
+    try {
+      const { f: rec, weeks } = recorder()
+      let hang = true
+      const aborted: string[] = []
+      const f = (url: string, init?: RequestInit): Promise<Response> => {
+        const answer = rec(url, init)
+        const { week } = JSON.parse(String(init?.body)) as { week: string }
+        if (!hang || week > '2026-W48') return answer
+        init?.signal?.addEventListener('abort', () => aborted.push(week))
+        return new Promise<Response>(() => {})
+      }
+      const cache = createDigestCache(f)
+      const ctl = new AbortController()
+      const p = cache.load(rangeWeeks(30, NOW), ctl.signal)
+      await vi.advanceTimersByTimeAsync(DIGEST_TIMEOUT_MS - 1)
+      expect(weeks()).toHaveLength(DIGEST_PARALLEL)
+      expect(cache.get('2026-W45')).toEqual({ state: 'loading' })
+      await vi.advanceTimersByTimeAsync(1)
+      await p
+      const hung = ['2026-W45', '2026-W46', '2026-W47', '2026-W48']
+      expect(aborted).toEqual(hung)
+      expect(ctl.signal.aborted).toBe(false)
+      for (const w of hung) expect(cache.get(w)).toEqual({ state: 'failed' })
+      // The week that waited for a place is read then, and its limit starts then.
+      expect(cache.get('2026-W49')).toMatchObject({ state: 'ok' })
+      hang = false
+      await cache.load(rangeWeeks(30, NOW), ctl.signal)
+      for (const w of hung) expect(cache.get(w)).toMatchObject({ state: 'ok' })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('sends only the four read-only actions as POST and GET /_console.json', async () => {

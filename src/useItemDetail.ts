@@ -1,25 +1,7 @@
 import { useEffect, useState } from 'react'
-import { fetchExplain, fetchItem, READ_TIMEOUT_MS, REFRESH_MS, type ExplainState, type ItemDetail } from './live.ts'
+import { fetchExplain, fetchItem, REFRESH_MS, timed, type ExplainState, type ItemDetail } from './live.ts'
 
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>
-
-/**
- * Runs `read` with a signal that aborts when `parent` does or after READ_TIMEOUT_MS; a read that has not
- * settled by then resolves to `failed` instead.
- */
-function timed<T>(read: (signal: AbortSignal) => Promise<T>, parent: AbortSignal, failed: T): Promise<T> {
-  const ctl = new AbortController()
-  const onAbort = () => ctl.abort()
-  parent.addEventListener('abort', onAbort)
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<T>(resolve => {
-    timer = setTimeout(() => { ctl.abort(); resolve(failed) }, READ_TIMEOUT_MS)
-  })
-  return Promise.race([read(ctl.signal), timeout]).finally(() => {
-    clearTimeout(timer)
-    parent.removeEventListener('abort', onAbort)
-  })
-}
 
 /**
  * Reads the open item: its status now and every 15 s, its explain.json once. A failed read after a good

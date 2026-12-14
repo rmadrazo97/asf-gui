@@ -76,7 +76,8 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
 - `src/data.ts`: view types and **sample data** (tests and the sample modes only; the console never shows it in place of live data).
 - `src/api.ts`: `/v1` response types mirrored from `@asf/api`; `src/live.ts`: read status, needs-you and config every 15 s and digest every 60 s, each on its own
   and map them onto the views. A read with no answer in 12 s (digest 32 s) fails. A failed read keeps the last real data,
-  marked out of date with its age; offline only after 3 failed status reads in a row or 60 s with no good read. Before any good read
+  marked out of date with its age: a failed status, needs-you or config read marks the page (the digest does not), a failed
+  Machines or Context read (`src/useScreenReads.ts`, 12 s too) marks its card; offline only after 3 failed status reads in a row or 60 s with no good read. Before any good read
   the page says the factory can't be reached.
 - `server/`: the local proxy (node:http, no dependency). Forwards only POST `/v1/status`,
   `/v1/needs-you`, `/v1/config`, `/v1/digest`, `/v1/slots`, `/v1/vm/toolchains`, `/v1/learn/suggestions`
