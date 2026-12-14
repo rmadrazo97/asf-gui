@@ -269,6 +269,9 @@ describe('off states', () => {
     ['the remote hostname', { host: 'console.example.com', origin: 'https://console.example.com', 'cf-access-jwt-assertion': 'x' }],
     ['a loopback Host carrying cf-ray', { 'cf-ray': '8a1b2c3d', 'cf-access-jwt-assertion': 'x' }],
     ['a loopback Host carrying cf-connecting-ip', { 'cf-connecting-ip': '203.0.113.9', 'cf-access-jwt-assertion': 'x' }],
+    // Any cf-* header, not only a known few, makes the request remote.
+    ['a loopback Host carrying only cf-ipcountry', { 'cf-ipcountry': 'NL' }],
+    ['a loopback Host carrying only cf-visitor', { 'cf-visitor': '{"scheme":"https"}' }],
   ])('a request through %s is remote: off, and sign-in and decide answer 403', async (_name, headers) => {
     vi.useFakeTimers({ toFake: ['Date'] })
     fresh()
@@ -316,11 +319,13 @@ describe('decisions', () => {
       expect(calls.map(c => [c.url.replace(UPSTREAM, ''), c.auth])).toEqual([
         ['/v1/status', `Bearer ${READ_KEY}`],
         ['/v1/needs-you', `Bearer ${READ_KEY}`],
+        // The sign-in checks again, with a fresh config read with the read key.
+        ['/v1/config', `Bearer ${READ_KEY}`],
         ['/v1/status', `Bearer ${CONSOLE_KEY}`],
         ['/v1/accept', `Bearer ${CONSOLE_KEY}`],
       ])
-      expect(JSON.parse(calls[2].body)).toEqual({ key: KEY })
-      expect(JSON.parse(calls[3].body)).toEqual({
+      expect(JSON.parse(calls[3].body)).toEqual({ key: KEY })
+      expect(JSON.parse(calls[4].body)).toEqual({
         key: KEY, confirmKey: KEY, version: SEEN.version, sha256: SEEN.sha256, userToken: GH_TOKEN, nonce: NONCE, signedInAt: '2026-12-14T09:00:05.000Z',
       })
     } finally { await stop(p) }
@@ -335,9 +340,9 @@ describe('decisions', () => {
       const sent = async (action: string, input: unknown) => {
         calls = []
         expect((await decide(p, cookie, { action, input, seen: SEEN })).status).toBe(200)
-        const { userToken, nonce, signedInAt, ...rest } = JSON.parse(calls[1].body)
+        const { userToken, nonce, signedInAt, ...rest } = JSON.parse(calls[2].body)
         expect([userToken, nonce, typeof signedInAt]).toEqual([GH_TOKEN, NONCE, 'string'])
-        expect(calls[1].url).toBe(`${UPSTREAM}/v1/${action}`)
+        expect(calls[2].url).toBe(`${UPSTREAM}/v1/${action}`)
         return rest
       }
       const answers = [{ n: 1, recommended: true }, { n: 2, text: 'Port 7461' }]
@@ -385,7 +390,7 @@ describe('decisions', () => {
       const r = await decide(p, cookie, { action: 'accept', input: { key: KEY, confirmKey: KEY, ...SEEN }, seen: SEEN })
       expect(r.status).toBe(409)
       expect(JSON.parse(r.body)).toEqual({ error: 'plan changed', brief })
-      expect(calls.map(c => c.url)).toEqual([`${UPSTREAM}/v1/status`])
+      expect(calls.map(c => c.url)).toEqual([`${UPSTREAM}/v1/config`, `${UPSTREAM}/v1/status`])
     } finally { await stop(p) }
   })
 
@@ -399,19 +404,40 @@ describe('decisions', () => {
       const r = await decide(p, cookie, { action: 'cancel', input: { key: KEY }, seen: SEEN })
       expect(r.status).toBe(403)
       expect(JSON.parse(r.body).error).toContain(KEY)
-      expect(calls).toHaveLength(1)
+      expect(calls.map(c => c.url)).toEqual([`${UPSTREAM}/v1/config`, `${UPSTREAM}/v1/status`])
     } finally { await stop(p) }
   })
 
   it("passes the factory's refusal through with its status", async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
-    fresh({ decision: { status: 403, body: { error: 'not-owner', message: 'Only the owner may accept GH-101.' } } })
+    // The factory's refusal shape: {error: {code, message, rule}}.
+    const refusal = { error: { code: 'refused', message: 'Only the owner may accept GH-101.', rule: 'owner-only' } }
+    fresh({ decision: { status: 403, body: refusal } })
     const p = await start()
     try {
       const cookie = await signIn(p)
       const r = await decide(p, cookie, { action: 'accept', input: { key: KEY, confirmKey: KEY, ...SEEN }, seen: SEEN })
       expect(r.status).toBe(403)
-      expect(JSON.parse(r.body)).toEqual({ error: 'not-owner', message: 'Only the owner may accept GH-101.' })
+      expect(JSON.parse(r.body)).toEqual(refusal)
+    } finally { await stop(p) }
+  })
+
+  it.each([
+    ['consoleSignIn removed', { ...CONFIG_ON, consoleSignIn: undefined }, 'the factory has no console sign-in set up'],
+    ['the console door closed', { ...CONFIG_ON, decisionDoors: { doors: ['cli'], origin: 'policy' } }, 'the factory takes no decisions from the console'],
+  ])('checks the sign-in again before every decision: %s after sign-in gives 403 and nothing is sent', async (_name, config, reason) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    fresh()
+    const p = await start()
+    try {
+      const cookie = await signIn(p)
+      // Within the 15 s the session check reuses the config, a decision still reads it again.
+      world.config = config
+      calls = []
+      const r = await decide(p, cookie, { action: 'cancel', input: { key: KEY }, seen: SEEN })
+      expect(r.status).toBe(403)
+      expect(JSON.parse(r.body)).toEqual({ error: reason })
+      expect(calls.map(c => c.url)).toEqual([`${UPSTREAM}/v1/config`])
     } finally { await stop(p) }
   })
 })

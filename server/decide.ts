@@ -183,9 +183,10 @@ export function createDecide(opts: DecideOptions): Decide {
     redirect: 'error',
   })
 
-  const readConfig = (): Promise<unknown> => {
+  /** `fresh` skips the cache: a decision reads the factory's config again just before it is sent. */
+  const readConfig = (fresh = false): Promise<unknown> => {
     const now = Date.now()
-    if (config && now - config.at < CONFIG_CACHE_MS) return config.value
+    if (!fresh && config && now - config.at < CONFIG_CACHE_MS) return config.value
     const token = opts.token
     const value = token
       ? factory('/v1/config', token, {}).then(r => (r.ok ? readJson(r) : null), () => null)
@@ -194,7 +195,7 @@ export function createDecide(opts: DecideOptions): Decide {
     return value
   }
 
-  const gate = async (local: boolean): Promise<Gate> => {
+  const gate = async (local: boolean, fresh = false): Promise<Gate> => {
     if (!local) return { ok: false, code: 'remote', reason: REMOTE_REFUSED }
     if (!opts.consoleToken) {
       return {
@@ -202,7 +203,7 @@ export function createDecide(opts: DecideOptions): Decide {
         reason: `no console API key at ${opts.consoleTokenFile ?? 'the console token file'}; set --console-token-file or ASF_API_CONSOLE_TOKEN_FILE`,
       }
     }
-    const cfg = await readConfig()
+    const cfg = await readConfig(fresh)
     if (!isObj(cfg)) return { ok: false, code: 'unavailable', reason: 'the factory config could not be read' }
     const signIn = cfg.consoleSignIn
     if (!isObj(signIn) || typeof signIn.clientId !== 'string' || !CLIENT_ID.test(signIn.clientId) || (signIn.kind !== 'github-app' && signIn.kind !== 'oauth-app')) {
@@ -321,6 +322,10 @@ export function createDecide(opts: DecideOptions): Decide {
     if (seen !== null && !(isObj(seen) && isVersion(seen.version) && isSha(seen.sha256))) return json(res, 400, { error: 'malformed seen plan' })
     const consoleToken = opts.consoleToken
     if (!consoleToken) return json(res, 403, { error: `no console API key at ${opts.consoleTokenFile ?? 'the console token file'}` })
+    // Sign-in being possible once is not enough: the factory may have dropped consoleSignIn or closed
+    // the console door since. Check again, from a fresh /v1/config, before every decision.
+    const g = await gate(local, true)
+    if (!g.ok) return json(res, 403, { error: g.reason })
     const key = input.key as string
 
     // The nonce and the live plan, read with the console key just before the decision.

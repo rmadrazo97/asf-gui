@@ -1,5 +1,6 @@
 import { SearchIcon } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { DecideContext } from '../decide.ts'
 import type { ConsoleData, Item, Need } from '../data.ts'
 import { lineMatches, needIdentity, orderNeeds, toRequests, type RequestLine } from '../inbox.ts'
 import { requestCommand } from '../live.ts'
@@ -45,6 +46,8 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   loaded?: boolean
 }) {
   const now = useNow(fixedNow)
+  // Signed in on this computer, the console is no longer read-only.
+  const signedIn = useContext(DecideContext)?.session?.decide === 'signed-in'
   const [query, setQuery] = useState('')
   const [opened, setOpened] = useState<Open | null>(link ? { type: 'item', key: link } : null)
   const [expanded, setExpanded] = useState(false)
@@ -102,7 +105,9 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   return (
     <div className="inbox grid gap-4">
       <div className="head">
-        <div><h1>Requests</h1><p className="lede">What needs you, what the factory works on, and what is live. The console is read-only: actions are commands to copy.</p></div>
+        <div><h1>Requests</h1><p className="lede">What needs you, what the factory works on, and what is live. {signedIn
+          ? 'Signed in here: an item\'s panel can answer, accept, adjust and cancel; other actions are commands to copy.'
+          : 'The console is read-only: actions are commands to copy.'}</p></div>
         <Cmd text={requestCommand(d.app)} max={420} />
       </div>
       <label className="relative w-full max-w-72">

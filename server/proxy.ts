@@ -92,12 +92,15 @@ const hostName = (host: string): string =>
   (host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.split(':')[0]).toLowerCase()
 
 /**
- * Headers Cloudflare adds to a request that came through its edge. A request carrying any of them is
- * treated as remote whatever its Host says, so a tunnel that rewrites Host to localhost gets no free pass.
+ * Headers Cloudflare adds to a request that came through its edge, all named `cf-...` (cf-ray,
+ * cf-connecting-ip, cf-access-jwt-assertion, cf-ipcountry, cf-visitor, ...). A request carrying any
+ * header with that prefix is treated as remote whatever its Host says, so a tunnel that rewrites Host
+ * to localhost gets no free pass.
  */
-export const CLOUDFLARE_HEADERS: readonly string[] = ['cf-connecting-ip', 'cf-ray', JWT_HEADER]
+export const CLOUDFLARE_PREFIX = 'cf-'
 
-const viaCloudflare = (req: IncomingMessage): boolean => CLOUDFLARE_HEADERS.some(h => req.headers[h] !== undefined)
+export const viaCloudflare = (req: IncomingMessage): boolean =>
+  Object.keys(req.headers).some(h => h.toLowerCase().startsWith(CLOUDFLARE_PREFIX)) || req.headers[JWT_HEADER] !== undefined
 
 /**
  * Guard against DNS rebinding. Loopback host names pass at once, as before, unless the request

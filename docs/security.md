@@ -50,14 +50,17 @@ Every POST passes the guard above first. Answers are JSON with `cache-control: n
   until GitHub's token expires, whichever is first. A restart forgets every session.
 - `POST /_console/signout`: forgets the session at once and clears the cookie.
 - `POST /_console/decide` `{action, input, seen}`: needs a live session (else 401 `sign in again`).
+  Before every decision it checks again, from a fresh `/v1/config` (no 15 s reuse), that `consoleSignIn`
+  is set and the console door is open; otherwise 403 with the reason and nothing is read or forwarded.
   The server reads `/v1/status {key}` with the console key for `decisionNonce` and the live `brief`;
   no nonce is 403; a `seen` version or sha256 that differs from the live brief is 409
   `{error: "plan changed", brief}` and nothing is forwarded. Otherwise it posts `/v1/<action>` with the
   console key, with only the schema's fields of `input` plus `userToken`, `nonce` and `signedInAt`, and
-  returns the factory's status and body. Unknown actions and malformed inputs get 400 first.
+  returns the factory's status and body (a refusal is `{error: {code, message, rule}}`; the panel shows
+  `error.message` unchanged). Unknown actions and malformed inputs get 400 first.
 
 **Local only.** A request is local only when `hostOk` let it in with no email (a loopback Host and no
-Cloudflare header) and its Host is not the remote hostname. Every other request, the owner's on the
+Cloudflare header: any header whose name starts with `cf-`) and its Host is not the remote hostname. Every other request, the owner's on the
 remote address included, gets 403 `decisions are only possible on this computer` from each of these
 routes, and `off` from the session route. Nothing is started or forwarded for it.
 

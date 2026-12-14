@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { ItemBrief } from '../api.ts'
 import {
   adjustParts, answerParts, answerProblem, CANCEL_REASONS, noteProblem, seenOf, sendDecision,
@@ -59,21 +59,36 @@ export interface DecisionPanelProps {
   /** The plan has not started: a triaged item with a draft brief. */
   adjustShown: boolean
   fetcher: Fetch
+  /** Called when the console server says the sign-in is gone (401), to read the session again. */
+  onSignedOut?: () => void | Promise<void>
 }
+
+/** The network sources a plan names (BriefSchema `network.sources`: url and pin), as sent. */
+function networkSources(brief: ItemBrief | null): { url: string; pin: string }[] {
+  const n = brief?.network
+  if (!n || typeof n !== 'object' || !Array.isArray((n as { sources?: unknown }).sources)) return []
+  return ((n as { sources: unknown[] }).sources).filter((x): x is { url: string; pin: string } =>
+    !!x && typeof x === 'object' && typeof (x as { url?: unknown }).url === 'string' && typeof (x as { pin?: unknown }).pin === 'string')
+}
+
+const planKey = (p: { version: number; sha256: string } | null) => (p ? `${p.version}:${p.sha256}` : '')
 
 /**
  * The owner's four decisions on one item, for a person signed in on this computer: answer the run's
  * questions, accept the plan, adjust it (answers with an accept, or a note when it has not started)
  * and cancel. Each sends the version and sha256 of the plan shown. When the factory's plan changed
- * meanwhile, the new plan replaces the old one here and nothing is sent. Typed text is always kept.
+ * (a refused decision, or the regular refresh), the new plan replaces the old one here, a notice says
+ * so, and the typed key, answers and note are cleared, so nothing is accepted unread. Otherwise a
+ * failed decision keeps what was typed.
  */
-export function DecisionPanel({ itemKey, title, state, wait, brief, asked, adjustShown, fetcher }: DecisionPanelProps) {
-  // A plan sent back with a 409 replaces the one read before, until the next read catches up.
+export function DecisionPanel({ itemKey, title, state, wait, brief, asked, adjustShown, fetcher, onSignedOut }: DecisionPanelProps) {
+  // A plan sent back with a 409 replaces the one read before, until the next read brings a plan.
   const [fresh, setFresh] = useState<ItemBrief | null>(null)
   const shown = fresh ?? brief
   const seen = seenOf(shown)
   const inBrief = briefQuestions(shown)
   const assumed = briefAssumptions(shown)
+  const sources = networkSources(shown)
 
   const [answers, setAnswers] = useState<string[]>(() => asked.map(q => q.recommended))
   const [answerErrs, setAnswerErrs] = useState<(string | null)[]>([])
@@ -88,10 +103,62 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked, adjus
   const [errors, setErrors] = useState<Record<string, string | null>>({})
   const [done, setDone] = useState<Record<string, string | null>>({})
   const [busy, setBusy] = useState<string | null>(null)
-  const [changed, setChanged] = useState(false)
+  const [changed, setChanged] = useState<'refused' | 'refresh' | null>(null)
+  const cancelOpenRef = useRef<HTMLButtonElement>(null)
+  const cancelBoxRef = useRef<HTMLDivElement>(null)
+  // Where focus goes when the cancel question opens or closes; null leaves it where it is.
+  const cancelFocus = useRef<'question' | 'button' | null>(null)
+  useEffect(() => {
+    const to = cancelFocus.current
+    cancelFocus.current = null
+    if (to === 'question') cancelBoxRef.current?.focus()
+    if (to === 'button') cancelOpenRef.current?.focus()
+  }, [cancelOpen])
+  const openCancel = () => { cancelFocus.current = 'question'; setCancelOpen(true) }
+  const closeCancel = () => { cancelFocus.current = 'button'; setCancelOpen(false) }
+  const cancelKeys = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape') return
+    // Escape closes only the question, not the item around it.
+    e.preventDefault()
+    e.stopPropagation()
+    closeCancel()
+  }
+
+  // Everything typed for one plan, cleared when another plan is shown so it is read before it is decided.
+  const resetFor = (plan: ItemBrief | null) => {
+    setAcceptKey('')
+    setAdjustKey('')
+    setAdjusted(briefQuestions(plan).map(q => q.suggested ?? ''))
+    setAdjustErrs([])
+    setAnswers(asked.map(q => q.recommended))
+    setAnswerErrs([])
+    setNote('')
+    setNoteErr(null)
+  }
+
+  // A plan from the regular refresh that differs from the last one replaces one kept from a 409.
+  const briefKey = planKey(seenOf(brief))
+  const [lastBrief, setLastBrief] = useState(briefKey)
+  if (lastBrief !== briefKey) {
+    setLastBrief(briefKey)
+    setFresh(null)
+  }
+  // The plan on screen changed under the person (not the one a refusal just brought, which `send`
+  // handled): clear what they typed and say so.
+  const shownKey = planKey(seen)
+  const [lastShown, setLastShown] = useState(shownKey)
+  const [refusedKey, setRefusedKey] = useState<string | null>(null)
+  if (lastShown !== shownKey) {
+    setLastShown(shownKey)
+    if (lastShown && shownKey !== refusedKey) {
+      resetFor(shown)
+      setChanged('refresh')
+    }
+  }
 
   const send = async (id: string, action: DecideAction, input: Record<string, unknown>) => {
     setBusy(id)
+    setChanged(null)
     setErrors(e => ({ ...e, [id]: null }))
     setDone(d => ({ ...d, [id]: null }))
     const r: Outcome<Record<string, unknown>> = await sendDecision(fetcher, action, input, seen)
@@ -101,10 +168,14 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked, adjus
       return
     }
     if (r.status === 409 && r.brief) {
+      resetFor(r.brief)
+      setChanged('refused')
+      setRefusedKey(planKey(seenOf(r.brief)))
       setFresh(r.brief)
-      setChanged(true)
     }
     setErrors(e => ({ ...e, [id]: r.message }))
+    // The sign-in ended on the server: read the session again, so the panel offers sign-in.
+    if (r.status === 401) void onSignedOut?.()
   }
 
   const sendAnswers = () => {
@@ -145,8 +216,10 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked, adjus
   return (
     <div className="grid gap-3" data-decision-panel>
       {changed && (
-        <p role="alert" className="m-0 text-[13px] text-warn" data-plan-changed>
-          The plan changed since you read it. Read the new plan below and check your answers again; nothing was sent.
+        <p role="alert" className="m-0 text-[13px] text-warn" data-plan-changed={changed}>
+          {changed === 'refused'
+            ? 'The plan changed since you read it, so nothing was sent. Read the new plan below; the typed key, answers and note were cleared.'
+            : 'The plan changed while you were reading it. Read the new plan below; the typed key, answers and note were cleared.'}
         </p>
       )}
 
@@ -178,6 +251,12 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked, adjus
             {assumed.length > 0 && (
               <div><p className="m-0 text-muted-foreground">What we assumed</p>
                 <ul className="m-0 grid list-disc gap-1 pl-5" data-plan-assumptions>{assumed.map((a, i) => <li key={i}>{a}</li>)}</ul></div>
+            )}
+            {sources.length > 0 && (
+              <div><p className="m-0 text-muted-foreground">Network sources it reads</p>
+                <ul className="m-0 grid list-disc gap-1 pl-5" data-plan-network>{sources.map((x, i) => (
+                  <li key={i}><span className="mono break-all">{x.url}</span> <span className="text-muted-foreground">at</span> <span className="mono break-all">{x.pin}</span></li>
+                ))}</ul></div>
             )}
           </div>
           {!acceptable && <p className="m-0 text-[13px] text-muted-foreground" data-not-acceptable>The factory cannot accept this plan yet.</p>}
@@ -221,9 +300,10 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked, adjus
       {!ended && (
         <Part title="Cancel" name="cancel">
           {!cancelOpen ? (
-            <div><Button variant="outline" size="sm" onClick={() => setCancelOpen(true)} data-cancel-open>Cancel {itemKey}…</Button></div>
+            <div><Button ref={cancelOpenRef} variant="outline" size="sm" onClick={openCancel} data-cancel-open>Cancel {itemKey}…</Button></div>
           ) : (
-            <div className="grid gap-2 text-[13px]" data-cancel-confirm>
+            <div ref={cancelBoxRef} tabIndex={-1} role="group" aria-label={`Cancel ${itemKey}?`} onKeyDown={cancelKeys}
+              className="grid gap-2 text-[13px] outline-none" data-cancel-confirm>
               <p className="m-0">Cancel <span className="tag">{itemKey}</span> {title}?</p>
               <label className="grid gap-1">
                 <span>Reason (optional)</span>
@@ -234,7 +314,7 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked, adjus
               </label>
               <div className="flex flex-wrap gap-2">
                 <Button variant="destructive" size="sm" onClick={cancel} disabled={busy !== null} data-send="cancel">Yes, cancel {itemKey}</Button>
-                <Button variant="ghost" size="sm" onClick={() => setCancelOpen(false)}>Keep it</Button>
+                <Button variant="ghost" size="sm" onClick={closeCancel} data-cancel-keep>Keep it</Button>
               </div>
             </div>
           )}

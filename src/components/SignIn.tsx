@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
-import { pollSignIn, signOut, startSignIn, type ConsoleSession, type DeviceCode } from '../decide.ts'
+import { useSignInFlow, type ConsoleSession, type SignInFlow } from '../decide.ts'
 import type { Fetch } from '../useItemDetail.ts'
 import { Button } from './ui/button.tsx'
 
@@ -12,43 +11,11 @@ const hhmm = (iso: string) => {
  * GitHub device sign-in, as the CLI does it: "Sign in to decide here" shows a short code and the
  * GitHub link, then waits until GitHub says yes. Shown only where sign-in is possible (signed-out),
  * or as "Signed in until HH:MM" with Sign out. The GitHub token stays on the console server.
+ * With `flow` (the console-wide one), a sign-in in progress outlives this panel and shows again when it opens.
  */
-export function SignIn({ session, fetcher, onChange }: { session: ConsoleSession; fetcher: Fetch; onChange: () => void | Promise<void> }) {
-  const [code, setCode] = useState<DeviceCode | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])
-
-  const poll = (interval: number) => {
-    timer.current = setTimeout(async () => {
-      const r = await pollSignIn(fetcher)
-      if (!r.ok) { setError(r.message); setCode(null); return }
-      if (r.body.state === 'pending') { poll(interval); return }
-      setCode(null)
-      if (r.body.state === 'signed-in') { await onChange(); return }
-      setError(r.body.state === 'denied' ? 'Sign-in was denied on GitHub.' : 'The code expired. Start again.')
-    }, Math.max(1, interval) * 1000)
-  }
-
-  const start = async () => {
-    setError(null)
-    setBusy(true)
-    const r = await startSignIn(fetcher)
-    setBusy(false)
-    if (!r.ok) { setError(r.message); return }
-    // Only GitHub's own address is ever shown as the link.
-    if (!r.body.verificationUri.startsWith('https://github.com/')) { setError('GitHub sent an unexpected address.'); return }
-    setCode(r.body)
-    poll(r.body.interval)
-  }
-
-  const out = async () => {
-    setError(null)
-    const r = await signOut(fetcher)
-    if (!r.ok) { setError(r.message); return }
-    await onChange()
-  }
+export function SignIn({ session, fetcher, onChange, flow }: { session: ConsoleSession; fetcher: Fetch; onChange: () => void | Promise<void>; flow?: SignInFlow }) {
+  const own = useSignInFlow(fetcher, onChange)
+  const { code, error, busy, start, signOut: out } = flow ?? own
 
   if (session.decide === 'signed-in') {
     return (

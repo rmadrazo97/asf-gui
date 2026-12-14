@@ -61,7 +61,10 @@ const PARKED: ItemStatusResponse = {
 const PLANTED = [['read', 'key', 'planted'].join('-'), ['console', 'key', 'planted'].join('-'), ['github', 'token', 'planted'].join('-'), ['device', 'code', 'planted'].join('-')]
 
 interface Sent { url: string; body: { action: string; input: Record<string, unknown>; seen: unknown } }
-function harness(data: ItemStatusResponse, answer: (s: Sent) => Response = () => new Response('{"key":"X","state":"queued"}', { status: 200 })) {
+const panel = (data: ItemStatusResponse, onClose: () => void = () => {}) => (
+  <ItemDetailPanel item={toItem(data.item as Parameters<typeof toItem>[0], NOW)} detail={{ state: 'ok', data }} explain={{ state: 'none' }} paused={false} now={NOW} onClose={onClose} />
+)
+function harness(data: ItemStatusResponse, answer: (s: Sent) => Response = () => new Response('{"key":"X","state":"queued"}', { status: 200 }), onReload: () => void = () => {}, onClose: () => void = () => {}) {
   const sent: Sent[] = []
   const raw: string[] = []
   const fetcher = async (url: string, init?: RequestInit) => {
@@ -71,13 +74,10 @@ function harness(data: ItemStatusResponse, answer: (s: Sent) => Response = () =>
     return answer(s)
   }
   const session: ConsoleSession = { decide: 'signed-in', expiresAt: '2026-12-11T23:00:00Z' }
-  const api: DecideApi = { session, fetcher, load: () => {}, reload: async () => {} }
-  const view = render(
-    <DecideContext value={api}>
-      <ItemDetailPanel item={toItem(data.item as Parameters<typeof toItem>[0], NOW)} detail={{ state: 'ok', data }} explain={{ state: 'none' }} paused={false} now={NOW} onClose={() => {}} />
-    </DecideContext>,
-  )
-  return { ...view, sent, raw }
+  const api: DecideApi = { session, fetcher, load: () => {}, reload: async () => { onReload() } }
+  const view = render(<DecideContext value={api}>{panel(data, onClose)}</DecideContext>)
+  const rerender = (el: ReturnType<typeof panel>) => view.rerender(<DecideContext value={api}>{el}</DecideContext>)
+  return { ...view, rerender, sent, raw }
 }
 const q = <T extends Element = HTMLElement>(c: HTMLElement, sel: string) => c.querySelector<T & HTMLElement>(sel)!
 const type = (el: Element, value: string) => fireEvent.change(el, { target: { value } })
@@ -152,24 +152,80 @@ describe('accept', () => {
     expect(q(container, '[data-not-acceptable]').textContent).toBe('The factory cannot accept this plan yet.')
   })
 
-  it('plan changed: shows the new plan, keeps the typed key and says nothing was sent', async () => {
-    const newer = { ...DRAFT.brief, version: 2, sha256: 'c'.repeat(64), intent: 'A narrower plan: only the Home view.' }
-    const { container, sent } = harness(DRAFT, () => new Response(JSON.stringify({ error: 'plan changed', brief: newer }), { status: 409 }))
+  it('plan changed: shows the new plan, clears the typed key, answers and note, says nothing was sent, and Accept waits for the key again', async () => {
+    const newer = { ...DRAFT.brief, version: 2, sha256: 'c'.repeat(64), intent: 'A narrower plan: only the Home view.', questions: ['Keep the old rail? [Yes]'] }
+    let n = 0
+    const { container, sent } = harness(DRAFT, () => (n++ === 0
+      ? new Response(JSON.stringify({ error: 'plan changed', brief: newer }), { status: 409 })
+      : new Response('{"key":"GH-101","state":"queued"}', { status: 200 })))
     type(q(container, '[data-confirm="accept"]'), 'GH-101')
+    type(q(container, '[data-confirm="adjust"]'), 'GH-101')
+    type(q(container, '[data-adjust-answers] textarea'), 'My own answer')
+    type(q(container, '[data-note]'), 'Split it in two.')
     await click(q(container, '[data-send="accept"]'))
-    expect(q(container, '[data-plan-changed]')).toBeTruthy()
+    expect(q(container, '[data-plan-changed]').getAttribute('data-plan-changed')).toBe('refused')
+    expect(q(container, '[data-plan-changed]').textContent).toContain('nothing was sent')
     expect(q(container, '[data-plan-intent]').textContent).toBe('A narrower plan: only the Home view.')
     expect(q(container, '[data-plan]').getAttribute('data-plan')).toBe('2')
-    expect(q<HTMLInputElement>(container, '[data-confirm="accept"]').value).toBe('GH-101')
+    // Nothing typed for the old plan survives: one more click cannot accept a plan nobody read.
+    expect(q<HTMLInputElement>(container, '[data-confirm="accept"]').value).toBe('')
+    expect(q<HTMLButtonElement>(container, '[data-send="accept"]').disabled).toBe(true)
+    expect(q<HTMLInputElement>(container, '[data-confirm="adjust"]').value).toBe('')
+    expect(q<HTMLTextAreaElement>(container, '[data-adjust-answers] textarea').value).toBe('Yes')
+    expect(q<HTMLTextAreaElement>(container, '[data-note]').value).toBe('')
     expect(q(container, '[data-error="accept"]').textContent).toBe('plan changed')
-    // The next accept is made on the new plan.
+    // Accepting the new plan takes the key again; the old notice goes once a decision is sent.
+    type(q(container, '[data-confirm="accept"]'), 'GH-101')
     await click(q(container, '[data-send="accept"]'))
     expect(sent[1].body.seen).toEqual({ version: 2, sha256: 'c'.repeat(64) })
     expect(sent[1].body.input).toMatchObject({ version: 2, sha256: 'c'.repeat(64) })
+    expect(container.querySelector('[data-plan-changed]')).toBeNull()
+  })
+
+  it('plan changed in the regular refresh: the new plan shows with a notice and the typed key, answers and note are cleared', () => {
+    const { container, rerender } = harness(DRAFT)
+    type(q(container, '[data-confirm="accept"]'), 'GH-101')
+    type(q(container, '[data-adjust-answers] textarea'), 'My own answer')
+    type(q(container, '[data-note]'), 'Split it in two.')
+    expect(container.querySelector('[data-plan-changed]')).toBeNull()
+    const newer: ItemStatusResponse = { ...DRAFT, brief: { ...DRAFT.brief, version: 2, sha256: 'd'.repeat(64), intent: 'Refreshed plan.' } }
+    rerender(panel(newer))
+    expect(q(container, '[data-plan-intent]').textContent).toBe('Refreshed plan.')
+    expect(q(container, '[data-plan-changed]').getAttribute('data-plan-changed')).toBe('refresh')
+    expect(q<HTMLInputElement>(container, '[data-confirm="accept"]').value).toBe('')
+    expect(q<HTMLButtonElement>(container, '[data-send="accept"]').disabled).toBe(true)
+    expect(q<HTMLTextAreaElement>(container, '[data-adjust-answers] textarea').value).toBe('Wait for GH-92 to merge, then build on main')
+    expect(q<HTMLTextAreaElement>(container, '[data-note]').value).toBe('')
+    // The same plan read again changes nothing.
+    type(q(container, '[data-confirm="accept"]'), 'GH-101')
+    rerender(panel({ ...newer, brief: { ...newer.brief } }))
+    expect(q<HTMLInputElement>(container, '[data-confirm="accept"]').value).toBe('GH-101')
+  })
+
+  it('names the network sources the plan reads', () => {
+    const sources = [{ url: 'https://github.com/example/lib/blob/0123456789abcdef0123456789abcdef01234567/src/x.ts', pin: '0123456789abcdef0123456789abcdef01234567' }]
+    const { container } = harness({ ...DRAFT, brief: { ...DRAFT.brief, network: { sources } } })
+    const items = [...container.querySelectorAll('[data-plan] [data-plan-network] li')]
+    expect(items).toHaveLength(1)
+    expect(items[0].textContent).toContain(sources[0].url)
+    expect(items[0].textContent).toContain(sources[0].pin)
+    cleanup()
+    expect(harness(DRAFT).container.querySelector('[data-plan-network]')).toBeNull()
+  })
+
+  it('a 401 (the sign-in ended) shows the message and reads the session again', async () => {
+    const reloads: number[] = []
+    const { container } = harness(DRAFT, () => new Response('{"error":"sign in again"}', { status: 401 }), () => { reloads.push(1) })
+    type(q(container, '[data-confirm="accept"]'), 'GH-101')
+    await click(q(container, '[data-send="accept"]'))
+    expect(q(container, '[data-error="accept"]').textContent).toBe('sign in again')
+    expect(reloads).toHaveLength(1)
   })
 
   it("a refusal shows the factory's message unchanged next to the button and keeps the typed key", async () => {
-    const { container } = harness(DRAFT, () => new Response(JSON.stringify({ error: 'owner-mismatch', message: 'This GitHub account is not the owner of GH-101.' }), { status: 403 }))
+    // The factory's refusal shape: {error: {code, message, rule}}.
+    const refusal = { error: { code: 'refused', message: 'This GitHub account is not the owner of GH-101.', rule: 'owner-only' } }
+    const { container } = harness(DRAFT, () => new Response(JSON.stringify(refusal), { status: 403 }))
     type(q(container, '[data-confirm="accept"]'), 'GH-101')
     await click(q(container, '[data-send="accept"]'))
     const err = q(container, '[data-error="accept"]')
@@ -237,5 +293,27 @@ describe('cancel', () => {
     await click(q(container, '[data-send="cancel"]'))
     expect(sent[0].body.input).toEqual({ key: 'GH-101', reason: 'duplicate' })
     expect(valid(decisions['/v1/cancel'].input, sent[0].body.input)).toBe(true)
+  })
+
+  it('moves focus into the question and back to the button; Escape closes only the question', async () => {
+    const closes: number[] = []
+    const { container } = harness(DRAFT, undefined, undefined, () => { closes.push(1) })
+    const open = q<HTMLButtonElement>(container, '[data-cancel-open]')
+    open.focus()
+    await click(open)
+    expect(container.querySelector('[data-cancel-confirm]')!.contains(document.activeElement)).toBe(true)
+    // "Keep it" closes the question and gives focus back to the button that opened it.
+    await click(q(container, '[data-cancel-keep]'))
+    expect(container.querySelector('[data-cancel-confirm]')).toBeNull()
+    expect(document.activeElement).toBe(q(container, '[data-cancel-open]'))
+    // Escape inside the question closes it, not the item.
+    await click(q(container, '[data-cancel-open]'))
+    await act(async () => { fireEvent.keyDown(document.activeElement!, { key: 'Escape' }) })
+    expect(container.querySelector('[data-cancel-confirm]')).toBeNull()
+    expect(document.activeElement).toBe(q(container, '[data-cancel-open]'))
+    expect(closes).toEqual([])
+    // With the question closed, Escape closes the item as before.
+    await act(async () => { fireEvent.keyDown(document.activeElement!, { key: 'Escape' }) })
+    expect(closes).toEqual([1])
   })
 })

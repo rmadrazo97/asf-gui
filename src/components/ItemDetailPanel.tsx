@@ -55,7 +55,8 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
   // Escape closes the panel only while focus is in it or on the page body, never while typing elsewhere.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
+      // A control inside the panel that used Escape itself (the cancel question) keeps the panel open.
+      if (e.key !== 'Escape' || e.defaultPrevented) return
       const el = document.activeElement
       if (el instanceof HTMLElement && (el.isContentEditable || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT')) return
       if (!el || el === document.body || el === document.documentElement || ref.current?.contains(el)) onClose()
@@ -215,10 +216,10 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
       )}
       {decide && canSignIn && (
         <Section title="Decide here">
-          <SignIn session={session!} fetcher={decide.fetcher} onChange={decide.reload} />
+          <SignIn session={session!} fetcher={decide.fetcher} onChange={decide.reload} flow={decide.flow} />
           {signedIn && data && (
             <DecisionPanel key={item.key} itemKey={item.key} title={title} state={state} wait={wait} brief={brief} asked={asked}
-              adjustShown={adjustShown} fetcher={decide.fetcher} />
+              adjustShown={adjustShown} fetcher={decide.fetcher} onSignedOut={decide.reload} />
           )}
         </Section>
       )}

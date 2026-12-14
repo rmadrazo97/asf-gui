@@ -1,7 +1,7 @@
 // The browser side of deciding in the console on this computer. Every call goes to the console's own
 // server (/_console/...), which holds the GitHub token, the keys and the nonce: the browser sends only
 // what the person typed and the version and sha256 of the plan it showed. See server/decide.ts.
-import { createContext, useCallback, useMemo, useRef, useState } from 'react'
+import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ItemBrief } from './api.ts'
 import type { Fetch } from './useItemDetail.ts'
 
@@ -48,16 +48,21 @@ export async function fetchSession(f: Fetch): Promise<ConsoleSession> {
 }
 
 /**
- * The message to show for a failed call, unchanged: the body's `message`, else its `error` string,
- * else the raw body text, else the HTTP status.
+ * The message to show for a failed call, unchanged: the factory's refusal `{error: {code, message, rule}}`
+ * gives `error.message`; the console server's own `{error: "..."}` gives that string; else a top-level
+ * `message`, else the raw body text, else the HTTP status.
  */
 export function failureMessage(text: string, status: number): string {
   try {
     const b: unknown = JSON.parse(text)
     if (b && typeof b === 'object') {
       const o = b as Record<string, unknown>
+      const e = o.error
+      if (e && typeof e === 'object' && typeof (e as Record<string, unknown>).message === 'string' && (e as Record<string, unknown>).message) {
+        return (e as Record<string, unknown>).message as string
+      }
+      if (typeof e === 'string' && e) return e
       if (typeof o.message === 'string' && o.message) return o.message
-      if (typeof o.error === 'string' && o.error) return o.error
     }
   } catch { /* not JSON: the raw text */ }
   return text || `HTTP ${status}`
@@ -131,6 +136,61 @@ export function noteProblem(text: string): string | null {
   return null
 }
 
+/** A GitHub device sign-in in progress, kept for the whole console so closing a panel does not lose it. */
+export interface SignInFlow {
+  code: DeviceCode | null
+  error: string | null
+  busy: boolean
+  start: () => Promise<void>
+  signOut: () => Promise<void>
+}
+
+/** Starts the device sign-in, shows its code and polls until GitHub answers; `onChange` reads the session again. */
+export function useSignInFlow(fetcher: Fetch, onChange: () => void | Promise<void>): SignInFlow {
+  const [code, setCode] = useState<DeviceCode | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])
+
+  const poll = useCallback(function next(interval: number) {
+    timer.current = setTimeout(async () => {
+      timer.current = null
+      const r = await pollSignIn(fetcher)
+      if (!r.ok) { setError(r.message); setCode(null); return }
+      if (r.body.state === 'pending') { next(interval); return }
+      setCode(null)
+      if (r.body.state === 'signed-in') { await onChange(); return }
+      setError(r.body.state === 'denied' ? 'Sign-in was denied on GitHub.' : 'The code expired. Start again.')
+    }, Math.max(1, interval) * 1000)
+  }, [fetcher, onChange])
+
+  const start = useCallback(async () => {
+    setError(null)
+    setBusy(true)
+    const r = await startSignIn(fetcher)
+    setBusy(false)
+    if (!r.ok) { setError(r.message); return }
+    // Only GitHub's own address is ever shown as the link.
+    if (!r.body.verificationUri.startsWith('https://github.com/')) { setError('GitHub sent an unexpected address.'); return }
+    if (timer.current) clearTimeout(timer.current)
+    setCode(r.body)
+    poll(r.body.interval)
+  }, [fetcher, poll])
+
+  const out = useCallback(async () => {
+    setError(null)
+    const r = await signOut(fetcher)
+    if (!r.ok) { setError(r.message); return }
+    await onChange()
+  }, [fetcher, onChange])
+
+  return useMemo(() => ({ code, error, busy, start, signOut: out }), [code, error, busy, start, out])
+}
+
+/** The longest delay setTimeout takes. */
+const MAX_TIMER_MS = 2 ** 31 - 1
+
 /** What the item panel needs to decide; absent (no provider), the panel is read-only as before. */
 export interface DecideApi {
   session: ConsoleSession | null
@@ -138,11 +198,16 @@ export interface DecideApi {
   /** Reads the session once; later calls do nothing until `reload`. */
   load: () => void
   reload: () => Promise<void>
+  /** The console-wide sign-in in progress; without it the sign-in keeps its own state. */
+  flow?: SignInFlow
 }
 
 export const DecideContext = createContext<DecideApi | null>(null)
 
-/** The session state for the whole console, read only when a panel first asks for it. */
+/**
+ * The session state for the whole console, read only when a panel first asks for it, and read again
+ * when a signed-in session reaches its end time, so the panel offers sign-in again.
+ */
 export function useDecideApi(fetcher: Fetch): DecideApi {
   const [session, setSession] = useState<ConsoleSession | null>(null)
   const started = useRef(false)
@@ -152,5 +217,13 @@ export function useDecideApi(fetcher: Fetch): DecideApi {
     started.current = true
     void reload()
   }, [reload])
-  return useMemo(() => ({ session, fetcher, load, reload }), [session, fetcher, load, reload])
+  const flow = useSignInFlow(fetcher, reload)
+  const endsAt = session?.decide === 'signed-in' && session.expiresAt ? Date.parse(session.expiresAt) : NaN
+  useEffect(() => {
+    if (Number.isNaN(endsAt)) return
+    // A little after the end, so the server has dropped the session when it is read again.
+    const t = setTimeout(() => { void reload() }, Math.min(MAX_TIMER_MS, Math.max(0, endsAt - Date.now()) + 1000))
+    return () => clearTimeout(t)
+  }, [endsAt, reload])
+  return useMemo(() => ({ session, fetcher, load, reload, flow }), [session, fetcher, load, reload, flow])
 }

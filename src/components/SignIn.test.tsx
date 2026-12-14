@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { useEffect } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { ConsoleSession } from '../decide.ts'
+import { failureMessage, SESSION_OFF, useDecideApi, type ConsoleSession } from '../decide.ts'
+import type { Fetch } from '../useItemDetail.ts'
 import { SignIn } from './SignIn.tsx'
 
 afterEach(() => { cleanup(); vi.useRealTimers() })
@@ -60,5 +62,73 @@ describe('SignIn', () => {
     await act(async () => { fireEvent.click(container.querySelector('[data-sign-in-button]')!) })
     expect(container.querySelector('[data-error="signin"]')?.textContent).toBe('the factory has no console sign-in set up')
     expect(container.querySelector('[data-sign-in-button]')).toBeTruthy()
+  })
+
+  it('closing the panel during sign-in keeps it going; reopening shows the same code', async () => {
+    vi.useFakeTimers()
+    const urls: string[] = []
+    const fetcher: Fetch = async (url: string) => {
+      urls.push(url)
+      if (url === '/_console/session') return json({ decide: 'signed-out' })
+      if (url === '/_console/signin/start') return json({ userCode: 'WDJB-MJHT', verificationUri: 'https://github.com/login/device', expiresAt: '2026-12-14T09:15:00Z', interval: 5 })
+      return json({ state: 'pending' })
+    }
+    // The console keeps the session and the flow; the panel (here, SignIn alone) comes and goes.
+    function Console({ open }: { open: boolean }) {
+      const api = useDecideApi(fetcher)
+      useEffect(() => { api.load() }, [api])
+      return open ? <SignIn session={api.session ?? SESSION_OFF} fetcher={api.fetcher} onChange={api.reload} flow={api.flow} /> : null
+    }
+    const { container, rerender } = render(<Console open />)
+    await act(async () => {})
+    await act(async () => { fireEvent.click(container.querySelector('[data-sign-in-button]')!) })
+    expect(container.querySelector('[data-user-code]')?.textContent).toBe('WDJB-MJHT')
+    rerender(<Console open={false} />)
+    expect(container.innerHTML).toBe('')
+    // Polling goes on while the panel is closed.
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+    expect(urls.filter(u => u === '/_console/signin/poll')).toHaveLength(1)
+    rerender(<Console open />)
+    expect(container.querySelector('[data-user-code]')?.textContent).toBe('WDJB-MJHT')
+    expect(container.querySelector('[data-sign-in-button]')).toBeNull()
+    expect(urls.filter(u => u === '/_console/signin/start')).toHaveLength(1)
+  })
+
+  it('when the 8 hours end with the page open, the session is read again and sign-in is offered', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(Date.parse('2026-12-14T09:00:00Z'))
+    const expiresAt = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString()
+    let reads = 0
+    const fetcher: Fetch = async () => {
+      reads++
+      return json(Date.now() < Date.parse(expiresAt) ? { decide: 'signed-in', expiresAt } : { decide: 'signed-out' })
+    }
+    function Console() {
+      const api = useDecideApi(fetcher)
+      useEffect(() => { api.load() }, [api])
+      return <SignIn session={api.session ?? SESSION_OFF} fetcher={api.fetcher} onChange={api.reload} flow={api.flow} />
+    }
+    const { container } = render(<Console />)
+    await act(async () => {})
+    expect(container.querySelector('[data-signed-in]')).toBeTruthy()
+    await act(async () => { await vi.advanceTimersByTimeAsync(8 * 60 * 60 * 1000 - 60_000) })
+    expect(reads).toBe(1)
+    expect(container.querySelector('[data-signed-in]')).toBeTruthy()
+    await act(async () => { await vi.advanceTimersByTimeAsync(61_000) })
+    expect(reads).toBe(2)
+    expect(container.querySelector('[data-signed-in]')).toBeNull()
+    expect(container.querySelector('[data-sign-in-button]')?.textContent).toBe('Sign in to decide here')
+  })
+})
+
+describe('failureMessage', () => {
+  it("the factory's refusal {error: {code, message, rule}} shows error.message unchanged", () => {
+    const body = JSON.stringify({ error: { code: 'refused', message: 'Only the owner may accept GH-101.', rule: 'owner-only' } })
+    expect(failureMessage(body, 403)).toBe('Only the owner may accept GH-101.')
+  })
+  it("the console server's {error: string}, other text and an empty body", () => {
+    expect(failureMessage('{"error":"factory unreachable"}', 502)).toBe('factory unreachable')
+    expect(failureMessage('Bad Gateway', 502)).toBe('Bad Gateway')
+    expect(failureMessage('', 500)).toBe('HTTP 500')
   })
 })
