@@ -19,7 +19,7 @@ export function useScreenReads(view: View, link: Link, items: Item[]): { machine
   const [toolchains, setToolchains] = useState<Read<VmToolchainsResponse>>(LOADING)
   const [suggestions, setSuggestions] = useState<Read<LearnSuggestionsResponse>>(LOADING)
   const [explains, setExplains] = useState<Record<string, ExplainState>>({})
-  const on = link === 'live' ? view : null
+  const on = link === 'live' || link === 'stale' ? view : null
   useEffect(() => {
     if (on !== 'machines' && on !== 'context') return
     const ctl = new AbortController()

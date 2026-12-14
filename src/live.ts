@@ -9,7 +9,7 @@ import { currentWeekOf, exportSummary, toMetrics, type WeekResult } from './metr
 import { ITEM_KEY as LINK_KEY } from './nav.ts'
 import { factoryVersionOf, versionItems } from './versions.ts'
 import { toAgentCards, toRunViews } from './runs.ts'
-import { SAMPLE, type ConsoleData, type Heart, type HealthLine, type Item, type Need, type Tone, type Unavailable } from './data.ts'
+import { type ConsoleData, type Heart, type HealthLine, type Item, type Need, type Tone, type Unavailable } from './data.ts'
 
 /** Status, needs-you and config are read every 15 s; digest, which can take 5-10 s, every 60 s. */
 export const REFRESH_MS = 15_000
@@ -506,8 +506,23 @@ export const INTERVAL_MS: Readonly<Record<ReadAction, number>> = {
   status: REFRESH_MS, 'needs-you': REFRESH_MS, config: REFRESH_MS, digest: DIGEST_REFRESH_MS,
 }
 
-/** One action's last result: data and time of the last success, or null after a failure. */
-export interface Slot<T> { state: 'loading' | 'ok' | 'failed'; data: T | null; at: number | null }
+/** A read with no answer within this time counts as failed: just above the console server's own limit. */
+export const READ_TIMEOUT_MS = 12_000
+/** The same for /v1/digest, which the server allows longer. */
+export const DIGEST_TIMEOUT_MS = 32_000
+export const TIMEOUT_MS: Readonly<Record<ReadAction, number>> = {
+  status: READ_TIMEOUT_MS, 'needs-you': READ_TIMEOUT_MS, config: READ_TIMEOUT_MS, digest: DIGEST_TIMEOUT_MS,
+}
+/** The console says offline only after this many failed status reads in a row ... */
+export const OFFLINE_FAILS = 3
+/** ... or this long without a good status read. */
+export const OFFLINE_MS = 60_000
+
+/**
+ * One action's last result. `data` and `at` are those of the last good read and stay through failed
+ * reads; `fails` counts the failed reads since then (a hung read counts once it times out).
+ */
+export interface Slot<T> { state: 'loading' | 'ok' | 'failed'; data: T | null; at: number | null; fails: number }
 export interface LiveState {
   status: Slot<StatusResponse>
   'needs-you': Slot<NeedsYouResponse>
@@ -515,12 +530,13 @@ export interface LiveState {
   digest: Slot<DigestResponse>
 }
 
-const loading = <T>(): Slot<T> => ({ state: 'loading', data: null, at: null })
+const loading = <T>(): Slot<T> => ({ state: 'loading', data: null, at: null, fails: 0 })
 export const emptyLiveState = (): LiveState => ({ status: loading(), 'needs-you': loading(), config: loading(), digest: loading() })
 
 /**
  * Reads each action on its own timer and reports every change. An action is never requested
- * again while its previous request is in flight. Returns a stop function.
+ * again while its previous request is in flight; a request with no answer within TIMEOUT_MS is
+ * aborted and counts as failed. A failed read keeps the last good data. Returns a stop function.
  */
 export function startLive(onChange: (s: LiveState) => void, f: Fetch = fetch, clock: () => number = Date.now): () => void {
   let state = emptyLiveState()
@@ -536,9 +552,18 @@ export function startLive(onChange: (s: LiveState) => void, f: Fetch = fetch, cl
     inFlight.add(a)
     const ctl = new AbortController()
     ctls.add(ctl)
-    call<unknown>(f, a, ctl.signal).then(
-      data => { inFlight.delete(a); ctls.delete(ctl); if (!stopped) set(a, { state: 'ok', data, at: clock() }) },
-      () => { inFlight.delete(a); ctls.delete(ctl); if (!stopped) set(a, { state: 'failed', data: null, at: null }) },
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => { ctl.abort(); reject(new Error(`/v1/${a}: no answer within ${TIMEOUT_MS[a]} ms`)) }, TIMEOUT_MS[a])
+    })
+    const done = () => { clearTimeout(timer); inFlight.delete(a); ctls.delete(ctl) }
+    Promise.race([call<unknown>(f, a, ctl.signal), timeout]).then(
+      data => { done(); if (!stopped) set(a, { state: 'ok', data, at: clock(), fails: 0 }) },
+      () => {
+        done()
+        const prev = state[a] as Slot<unknown>
+        if (!stopped) set(a, { state: 'failed', data: prev.data, at: prev.at, fails: (prev.fails ?? 0) + 1 })
+      },
     )
   }
   const timers = ACTIONS.map(a => { load(a); return setInterval(() => load(a), INTERVAL_MS[a]) })
@@ -549,18 +574,43 @@ export function startLive(onChange: (s: LiveState) => void, f: Fetch = fetch, cl
   }
 }
 
-export type Link = 'connecting' | 'live' | 'offline'
-export interface LiveView { d: ConsoleData; link: Link; ageMs: number | null }
+/**
+ * `connecting`: nothing read yet. `live`: every last read answered. `stale`: a read failed, the last
+ * good data stays on screen. `offline`: OFFLINE_FAILS status reads failed in a row, or none answered
+ * for OFFLINE_MS (or, before any good read, status failed).
+ */
+export type Link = 'connecting' | 'live' | 'stale' | 'offline'
+/**
+ * `loaded`: a status read has answered at least once, so `d` is real data; false means `d` is NO_DATA.
+ * `ageMs`: age of the oldest data on screen when live, else of the data that is out of date.
+ */
+export interface LiveView { d: ConsoleData; link: Link; ageMs: number | null; loaded: boolean }
 
-/** Sample data only while status has not answered yet, or when status itself fails. */
+/** What the console holds before any status read has answered: nothing, and never sample data. */
+export const NO_DATA: ConsoleData = {
+  owner: '—', app: '—', paused: false, pack: '—', harness: '—', dailyRuns: '—', applied: '—', controlRepo: '—',
+  items: [], merged: null, needs: [], runs: null, agents: null, events: null, heart: [], health: [], files: null, modules: null,
+  runList: null, agentCards: null, unavailable: { 'needs-you': 'loading', digest: 'loading', config: 'loading' },
+}
+
+/** The factory is offline: OFFLINE_FAILS status reads failed in a row, or none answered for OFFLINE_MS. */
+export function isOffline(status: Slot<unknown>, now: number): boolean {
+  return (status.fails ?? 0) >= OFFLINE_FAILS || (status.at !== null && now - status.at >= OFFLINE_MS)
+}
+
+/** The last real data, marked stale or offline when reads fail; never sample data. */
 export function toLiveView(s: LiveState, now: number): LiveView {
-  if (!s.status.data) return { d: SAMPLE, link: s.status.state === 'failed' ? 'offline' : 'connecting', ageMs: null }
+  if (!s.status.data) return { d: NO_DATA, link: (s.status.fails ?? 0) > 0 ? 'offline' : 'connecting', ageMs: null, loaded: false }
   const why = (slot: Slot<unknown>) => (slot.state === 'loading' ? 'loading' : 'failed') as 'loading' | 'failed'
   const d = toConsoleData(
     { status: s.status.data, needs: s['needs-you'].data, digest: s.digest.data, config: s.config.data }, now,
     { 'needs-you': why(s['needs-you']), digest: why(s.digest), config: why(s.config) },
   )
-  return { d, link: 'live', ageMs: liveAge(s, now) }
+  const offline = isOffline(s.status, now)
+  const outdated = ACTIONS.filter(a => s[a].data !== null && (s[a].state === 'failed' || (a === 'status' && offline)))
+  if (!offline && !outdated.length) return { d, link: 'live', ageMs: liveAge(s, now), loaded: true }
+  const ats = outdated.map(a => s[a].at).filter((t): t is number => t !== null)
+  return { d, link: offline ? 'offline' : 'stale', ageMs: ats.length ? Math.max(0, now - Math.min(...ats)) : null, loaded: true }
 }
 
 /** Age of the oldest data on screen: the earliest last success among the actions that have data. */

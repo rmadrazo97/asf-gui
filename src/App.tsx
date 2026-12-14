@@ -7,13 +7,13 @@ import { Machines, type MachinesReads } from './components/Machines.tsx'
 import { Card, Status, StatusRow } from './components/Panel.tsx'
 import { ThemeMenu } from './components/ThemeMenu.tsx'
 import type { ConsoleData, Unavailable as Why } from './data.ts'
-import { ageText, createDigestCache, fetchConsoleInfo, DIGEST_REFRESH_MS, emptyLiveState, REFRESH_MS, startLive, toLiveView, type ConsoleInfo, type LiveState, type LiveView } from './live.ts'
+import { ageText, createDigestCache, fetchConsoleInfo, DIGEST_REFRESH_MS, emptyLiveState, OFFLINE_FAILS, OFFLINE_MS, REFRESH_MS, startLive, toLiveView, type ConsoleInfo, type Link, type LiveState, type LiveView } from './live.ts'
 import { Metrics } from './MetricsView.tsx'
 import { toRequests } from './inbox.ts'
 import { useRail } from './rail.ts'
 import { itemHash, parseHash, RAIL, railEntry, resolveView, SETTINGS, type View, type ViewAlias } from './nav.ts'
 export type { View } from './nav.ts'
-import { rangeReadsOn, rangeWeeks, SAMPLE_NOW, sampleRange, type RangeDays, type RangeView } from './metrics.ts'
+import { rangeReadsOn, rangeWeeks, type RangeDays, type RangeView } from './metrics.ts'
 
 const ICONS: Record<View, ReactNode> = {
   home: <path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5" />,
@@ -57,6 +57,21 @@ function Head({ title, lede, aside }: { title: string; lede: ReactNode; aside?: 
   return <div className="head"><div><h1>{title}</h1><p className="lede">{lede}</p></div>{aside}</div>
 }
 
+
+/** The views that show factory data; before any good read they show NotLoaded under their own title. */
+const DATA_TITLES: Partial<Record<View, string>> = {
+  home: 'Requests', dashboard: 'Results', agents: 'Agents', runs: 'Runs', config: 'Configuration', health: 'Health',
+}
+
+/** Shown in place of a data view while no read has ever answered: never sample data. */
+function NotLoaded({ title, link }: { title: string; link: Link }) {
+  return <>
+    <Head title={title} lede="Live data from the factory." />
+    <Card><div className="card-b sub" data-not-loaded={link}>
+      {link === 'offline' ? "Nothing to show: the factory can't be reached." : 'Connecting to the factory…'}
+    </div></Card>
+  </>
+}
 
 /* ---------- views ---------- */
 function FileText({ text }: { text: string }) {
@@ -176,8 +191,8 @@ function useConsoleInfo(): ConsoleInfo {
 }
 
 /**
- * Weekly digests for the Metrics range, read only while the view is shown and the factory is live
- * (aborted when either stops; offline and sample mode read nothing).
+ * Weekly digests for the Metrics range, read only while the view is shown and the factory is live or
+ * only out of date (aborted when either stops; offline reads nothing and keeps the weeks already read).
  * Changing the range reads only the weeks not yet cached; the current week is re-read every 60 s.
  */
 function useRangeDigests(active: boolean): [RangeView, (days: RangeDays) => void] {
@@ -218,11 +233,16 @@ export default function App() {
   return <Console view={view} item={item} onItem={link} {...live} apiPort={apiPort} remoteEmail={email} range={range} onRange={setRange} screens={screens} />
 }
 
+/** The address and port the page is served on ("127.0.0.1:5174"); empty outside a browser. */
+const consoleHost = (): string => (typeof location !== 'undefined' ? location.host : '')
+
 const NO_SCREEN_READS = { machines: { slots: LOADING, toolchains: LOADING }, context: { suggestions: LOADING, explains: {} } }
 
 /** The whole console for one view and one live reading; pure so tests can render it. */
-export function Console({ view: asked, item = null, onItem, d, link, ageMs, apiPort = null, remoteEmail = null, now, range, onRange, screens = NO_SCREEN_READS }: {
+export function Console({ view: asked, item = null, onItem, d, link, ageMs, loaded = true, apiPort = null, host = consoleHost(), remoteEmail = null, now, range, onRange, screens = NO_SCREEN_READS }: {
   view: View | ViewAlias; apiPort?: number | null
+  /** The address and port this console is served on; the page's own by default. */
+  host?: string
   /** The item a deep link (`#runs/GH-12`) opens; `onItem` reports the open row so the hash can follow it. */
   item?: string | null; onItem?: (item: string | null) => void
   /** Verified email of a remote (Cloudflare Access) visitor; null on loopback, where none is shown. */
@@ -231,9 +251,9 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, apiP
   now?: number
   /** Reads of the Machines and Context screens. */
   screens?: { machines: MachinesReads; context: ContextReads }
-  /** Weekly digests for the Metrics view; sample weeks are shown when the factory is not live. */
+  /** Weekly digests for the Metrics view. */
   range?: RangeView; onRange?: (days: RangeDays) => void
-} & LiveView) {
+} & Omit<LiveView, 'loaded'> & { loaded?: boolean }) {
   const view = resolveView(asked)
 
   const rail = useRail()
@@ -289,6 +309,13 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, apiP
     tipEl: tip === id ? <span className="rail-tip" role="tooltip" aria-hidden="true">{text}</span> : null,
   } : { tipProps: {}, tipEl: null }
 
+  // What the strip says in place of the owner, app and control repo when /v1/config has not answered.
+  const settingsWhy = loaded ? d.unavailable?.config : link === 'offline' ? 'failed' : 'loading'
+  const settings = settingsWhy === 'failed' ? "Settings can't be read: /v1/config did not answer"
+    : settingsWhy === 'loading' ? 'Reading settings…' : null
+
+  const notLoaded = loaded ? undefined : DATA_TITLES[view]
+
   /** How many rows need the person; 0, with no badge, also while that is not known. */
   const needs = !d.unavailable?.['needs-you'] ? toRequests(d).needs.length : 0
   const toggleLabel = rail.collapsed ? 'Expand sidebar' : 'Collapse sidebar'
@@ -301,7 +328,7 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, apiP
         data-drawer={narrow ? (drawerOpen ? 'open' : 'closed') : undefined} inert={narrow && !drawerOpen}>
         <div className="brand">
           <div className="mark" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 13V6l4 3V6l4 3V3h4v10z" fill="var(--panel)" /></svg></div>
-          <div className="brand-text"><b>Factory Console</b><small>{`127.0.0.1:${apiPort ?? '—'}`}</small></div>
+          <div className="brand-text"><b>Factory Console</b><small data-console-host>{host || '—'}</small></div>
           {narrow && <button ref={closeRef} className="rail-btn rail-close" type="button" aria-label="Close navigation" onClick={() => setDrawerOpen(false)}>
             <Glyph name="close" />
           </button>}
@@ -355,29 +382,40 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, apiP
             aria-expanded={drawerOpen} aria-controls="rail" onClick={() => setDrawerOpen(true)}>
             <Glyph name="menu" />
           </button>}
-          <div className="crumbs"><span className="proj">{d.owner}</span><span className="sep">/</span><span>{d.app}</span></div>
+          <div className="crumbs">{settings
+            ? <span className="proj" data-settings-unavailable={settingsWhy}>{settings}</span>
+            : <><span className="proj">{d.owner}</span><span className="sep">/</span><span>{d.app}</span></>}</div>
           <span className="ro" title="Read-only: this console changes nothing. Accept, answer, kill and merge stay in your terminal.">read-only</span>
           <span className="mode" title="Seat route, your own repos only. Off locally: no microVM (every run shares one Lima VM, poc-vm), open egress (no run proxy), the claude login sits in the same VM as agent commands.">LOCAL MODE</span>
-          <span className="factory" title="The factory this console is connected to: its control repo (from /v1/config) and API port. Run one console per factory.">
-            factory <span className="mono">{d.controlRepo}</span> · API <span className="mono">:{apiPort ?? '—'}</span>
+          <span className="factory" title="The factory this console is connected to: its control repo (from /v1/config), the address this console is served on and the factory API port. Run one console per factory.">
+            {!settings && <>factory <span className="mono">{d.controlRepo}</span> · </>}console <span className="mono" data-console-host>{host || '—'}</span> · API <span className="mono">:{apiPort ?? '—'}</span>
           </span>
           <span className="spacer" />
           {link === 'live'
-            ? <span className="live" title={`Age of the oldest data on screen. Status, needs-you and config are read every ${REFRESH_MS / 1000} s, digest every ${DIGEST_REFRESH_MS / 1000} s.`}>{ageMs === null ? 'Live' : `Live · ${ageText(ageMs)}`}</span>
-            : <span className="sample">Sample data</span>}
+            ? <span className="live" data-link="live" title={`Age of the oldest data on screen. Status, needs-you and config are read every ${REFRESH_MS / 1000} s, digest every ${DIGEST_REFRESH_MS / 1000} s.`}>{ageMs === null ? 'Live' : `Live · ${ageText(ageMs)}`}</span>
+            : link === 'stale'
+              ? <span className="stale" data-link="stale" title={`A read from the factory failed; this is the last data it sent. Offline after ${OFFLINE_FAILS} failed reads in a row or ${OFFLINE_MS / 1000} s without an answer.`}>{`Out of date${ageMs === null ? '' : ` · Last updated ${ageText(ageMs)} ago`}`}</span>
+              : link === 'offline'
+                ? <span className="down" data-link="offline">{`Offline${loaded && ageMs !== null ? ` · Last updated ${ageText(ageMs)} ago` : ''}`}</span>
+                : <span className="sample" data-link="connecting">Connecting…</span>}
         </header>
-        {link === 'offline' && <div className="offline" role="status">Factory offline - sample data</div>}
+        {link === 'offline' && <div className="offline" role="status" data-offline={loaded ? 'last-data' : 'never-loaded'}>
+          {loaded
+            ? `Factory offline: showing the last data it sent${ageMs === null ? '' : `, updated ${ageText(ageMs)} ago`}. `
+            : "The factory can't be reached: no read has answered yet. "}
+          Check that it is running with <code>factory status</code>, and that this console points at it (<code>--api-url</code> or <code>ASF_API_URL</code>, port {apiPort ?? 'unknown'}).
+        </div>}
         <main className="page">
-          {view === 'home' && <Home d={d} now={now} link={item} onLink={onItem} loaded={link !== 'connecting'} />}
-          {view === 'agents' && <Agents d={d} now={now} link={item} onLink={onItem} loaded={link !== 'connecting'} />}
-          {view === 'runs' && <Runs d={d} now={now} link={item} onLink={onItem} loaded={link !== 'connecting'} />}
-          {view === 'machines' && <Machines health={d.raw?.health} reads={screens.machines} live={link === 'live'} />}
-          {view === 'context' && <Context config={d.raw?.config ?? null} items={d.items} reads={screens.context} live={link === 'live'} />}
-          {view === 'config' && <Config d={d} />}
-          {view === 'health' && <Health d={d} />}
+          {notLoaded && <NotLoaded title={notLoaded} link={link} />}
+          {loaded && view === 'home' && <Home d={d} now={now} link={item} onLink={onItem} loaded />}
+          {loaded && view === 'agents' && <Agents d={d} now={now} link={item} onLink={onItem} loaded />}
+          {loaded && view === 'runs' && <Runs d={d} now={now} link={item} onLink={onItem} loaded />}
+          {view === 'machines' && <Machines health={d.raw?.health} reads={screens.machines} live={loaded && link !== 'connecting'} />}
+          {view === 'context' && <Context config={d.raw?.config ?? null} items={d.items} reads={screens.context} live={loaded && link !== 'connecting'} />}
+          {loaded && view === 'config' && <Config d={d} />}
+          {loaded && view === 'health' && <Health d={d} />}
           {view === 'settings' && <Settings />}
-          {view === 'dashboard' && <Metrics d={d} sample={link !== 'live'} onRange={onRange}
-            range={link === 'live' ? (range ?? { days: 7, weeks: [], results: {} }) : sampleRange(range ?? { days: 7, weeks: rangeWeeks(7, SAMPLE_NOW) })} />}
+          {loaded && view === 'dashboard' && <Metrics d={d} sample={false} onRange={onRange} range={range ?? { days: 7, weeks: [], results: {} }} />}
         </main>
       </div>
     </div>

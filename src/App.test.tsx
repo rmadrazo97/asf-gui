@@ -8,6 +8,8 @@ import type { Item } from './data.ts'
 import { useScreenReads } from './useScreenReads.ts'
 import { GH101 } from './fixtures.ts'
 import { resolveView } from './nav.ts'
+import { toLiveView, type LiveState } from './live.ts'
+import type { StatusResponse } from './api.ts'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); location.hash = '' })
 
@@ -41,6 +43,32 @@ describe('the console is read-only', () => {
       'POST /v1/status {"key":"GH-101"}', 'POST /v1/status {}',
     ])
     expect(seen.filter(s => !s.includes(' /v1'))).toEqual(['GET /_console.json'])
+  })
+})
+
+describe('an open item through failed reads', () => {
+  it('stays open, and its link is kept, while the console is out of date and then offline', () => {
+    const t = Date.now()
+    const ok = { state: 'ok' as const, data: {}, at: t, fails: 0 }
+    const status = { kind: 'status', paused: false, items: [item] } as unknown as StatusResponse
+    const live: LiveState = { status: { ...ok, data: status }, 'needs-you': ok as never, config: ok as never, digest: ok as never }
+    const failed = (fails: number): LiveState => ({ ...live, status: { ...live.status, state: 'failed', fails } })
+    vi.stubGlobal('fetch', async () => { throw new Error('offline') })
+    const onItem = vi.fn()
+    const at = (s: LiveState) => <Console view="home" item="GH-101" onItem={onItem} {...toLiveView(s, t + 1_000)} now={t} />
+    const { container, rerender } = render(at(live))
+    expect(container.querySelector('[data-panel]')).toBeTruthy()
+    rerender(at(failed(1)))
+    expect(container.querySelector('[data-link="stale"]')).toBeTruthy()
+    expect(container.querySelector('[data-panel]')).toBeTruthy()
+    rerender(at(failed(3)))
+    expect(container.querySelector('[data-link="offline"]')).toBeTruthy()
+    expect(container.querySelector('[data-panel]')).toBeTruthy()
+    expect(container.querySelector('[data-row="GH-101"]')).toBeTruthy()
+    expect(onItem).not.toHaveBeenCalledWith(null)
+    rerender(at(live))
+    expect(container.querySelector('[data-link="live"]')).toBeTruthy()
+    expect(container.querySelector('[data-panel]')).toBeTruthy()
   })
 })
 

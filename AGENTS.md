@@ -42,7 +42,7 @@ Each console talks to one factory. Settings, flag over env var over default:
   with a one-line message. `--port 0` takes any free port.
 - Second factory: `ASF_API_URL=http://127.0.0.1:7471 ASF_API_TOKEN_FILE=~/.config/asf-b/api-token pnpm serve`
   (or `node server/main.ts --api-url ... --token-file ...`).
-- The status strip shows the factory's control repo (`controlRepo` from `/v1/config`) and API port,
+- The status strip shows the factory's control repo (`controlRepo` from `/v1/config`), the console's own address and the API port,
   so two consoles can't be confused. The proxy serves the port at GET `/_console.json`.
 
 ## Factory API shapes: never guess
@@ -73,9 +73,11 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   `StatusChip`, the detail is `ItemDetailPanel`); `src/runs.ts` maps /v1 data onto them.
 - `src/fixtures/v1-live.ts`: live `/v1` captures (status, config, needs-you), typed with `satisfies`; tests
   build on them, never on invented shapes. `src/fixtures.ts`: item-status and explain fixtures for the Inbox.
-- `src/data.ts`: view types and **sample data**, shown whenever the factory can't be reached.
+- `src/data.ts`: view types and **sample data** (tests and the sample modes only; the console never shows it in place of live data).
 - `src/api.ts`: `/v1` response types mirrored from `@asf/api`; `src/live.ts`: read status, needs-you and config every 15 s and digest every 60 s, each on its own
-  and map them onto the views.
+  and map them onto the views. A read with no answer in 12 s (digest 32 s) fails. A failed read keeps the last real data,
+  marked out of date with its age; offline only after 3 failed status reads in a row or 60 s with no good read. Before any good read
+  the page says the factory can't be reached.
 - `server/`: the local proxy (node:http, no dependency). Forwards only POST `/v1/status`,
   `/v1/needs-you`, `/v1/config`, `/v1/digest`, `/v1/slots`, `/v1/vm/toolchains`, `/v1/learn/suggestions`
   and GET `/v1/items/<KEY>/explain.json` to the factory API
