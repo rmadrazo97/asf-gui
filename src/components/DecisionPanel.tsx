@@ -78,8 +78,7 @@ const planKey = (p: { version: number; sha256: string } | null) => (p ? `${p.ver
  * questions, accept the plan, adjust it (answers with an accept, or a note when it has not started)
  * and cancel. Each sends the version and sha256 of the plan shown. When the factory's plan changed
  * (a refused decision, or the regular refresh), the new plan replaces the old one here, a notice says
- * so, and the typed key, answers and note are cleared, so nothing is accepted unread. Otherwise a
- * failed decision keeps what was typed.
+ * so and asks for a re-check, and what was typed is kept. Any failed decision keeps what was typed.
  */
 export function DecisionPanel({ itemKey, title, state, wait, brief, asked, adjustShown, fetcher, onSignedOut }: DecisionPanelProps) {
   // A plan sent back with a 409 replaces the one read before, until the next read brings a plan.
@@ -124,15 +123,13 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked, adjus
     closeCancel()
   }
 
-  // Everything typed for one plan, cleared when another plan is shown so it is read before it is decided.
+  // Another plan is shown: what the person typed stays, as the spec asks. Answer boxes the new plan
+  // adds get its suggestions; errors that belonged to the old plan go.
   const resetFor = (plan: ItemBrief | null) => {
-    setAcceptKey('')
-    setAdjustKey('')
-    setAdjusted(briefQuestions(plan).map(q => q.suggested ?? ''))
+    const suggested = briefQuestions(plan).map(q => q.suggested ?? '')
+    setAdjusted(a => suggested.map((s, i) => a[i] ?? s))
     setAdjustErrs([])
-    setAnswers(asked.map(q => q.recommended))
     setAnswerErrs([])
-    setNote('')
     setNoteErr(null)
   }
 
@@ -144,7 +141,7 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked, adjus
     setFresh(null)
   }
   // The plan on screen changed under the person (not the one a refusal just brought, which `send`
-  // handled): clear what they typed and say so.
+  // handled): say so, keeping what they typed.
   const shownKey = planKey(seen)
   const [lastShown, setLastShown] = useState(shownKey)
   const [refusedKey, setRefusedKey] = useState<string | null>(null)
@@ -218,8 +215,8 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked, adjus
       {changed && (
         <p role="alert" className="m-0 text-[13px] text-warn" data-plan-changed={changed}>
           {changed === 'refused'
-            ? 'The plan changed since you read it, so nothing was sent. Read the new plan below; the typed key, answers and note were cleared.'
-            : 'The plan changed while you were reading it. Read the new plan below; the typed key, answers and note were cleared.'}
+            ? 'The plan changed since you read it, so nothing was sent. Read the new plan below before you decide again; what you typed was kept.'
+            : 'The plan changed while you were reading it. Read the new plan below before you decide again; what you typed was kept.'}
         </p>
       )}
 

@@ -152,7 +152,7 @@ describe('accept', () => {
     expect(q(container, '[data-not-acceptable]').textContent).toBe('The factory cannot accept this plan yet.')
   })
 
-  it('plan changed: shows the new plan, clears the typed key, answers and note, says nothing was sent, and Accept waits for the key again', async () => {
+  it('plan changed: shows the new plan, says nothing was sent, keeps the typed key, answers and note, and the next accept carries the new plan', async () => {
     const newer = { ...DRAFT.brief, version: 2, sha256: 'c'.repeat(64), intent: 'A narrower plan: only the Home view.', questions: ['Keep the old rail? [Yes]'] }
     let n = 0
     const { container, sent } = harness(DRAFT, () => (n++ === 0
@@ -167,22 +167,21 @@ describe('accept', () => {
     expect(q(container, '[data-plan-changed]').textContent).toContain('nothing was sent')
     expect(q(container, '[data-plan-intent]').textContent).toBe('A narrower plan: only the Home view.')
     expect(q(container, '[data-plan]').getAttribute('data-plan')).toBe('2')
-    // Nothing typed for the old plan survives: one more click cannot accept a plan nobody read.
-    expect(q<HTMLInputElement>(container, '[data-confirm="accept"]').value).toBe('')
-    expect(q<HTMLButtonElement>(container, '[data-send="accept"]').disabled).toBe(true)
-    expect(q<HTMLInputElement>(container, '[data-confirm="adjust"]').value).toBe('')
-    expect(q<HTMLTextAreaElement>(container, '[data-adjust-answers] textarea').value).toBe('Yes')
-    expect(q<HTMLTextAreaElement>(container, '[data-note]').value).toBe('')
+    // What was typed is kept (spec: a 409 keeps the typed text).
+    expect(q<HTMLInputElement>(container, '[data-confirm="accept"]').value).toBe('GH-101')
+    expect(q<HTMLInputElement>(container, '[data-confirm="adjust"]').value).toBe('GH-101')
+    expect(q<HTMLTextAreaElement>(container, '[data-adjust-answers] textarea').value).toBe('My own answer')
+    expect(q<HTMLTextAreaElement>(container, '[data-note]').value).toBe('Split it in two.')
     expect(q(container, '[data-error="accept"]').textContent).toBe('plan changed')
-    // Accepting the new plan takes the key again; the old notice goes once a decision is sent.
-    type(q(container, '[data-confirm="accept"]'), 'GH-101')
+    expect(q(container, '[data-error="accept"]').closest('[data-decide]')?.getAttribute('data-decide')).toBe('accept')
+    // Accepting now sends the new plan's version and sha256; the old notice goes once a decision is sent.
     await click(q(container, '[data-send="accept"]'))
     expect(sent[1].body.seen).toEqual({ version: 2, sha256: 'c'.repeat(64) })
     expect(sent[1].body.input).toMatchObject({ version: 2, sha256: 'c'.repeat(64) })
     expect(container.querySelector('[data-plan-changed]')).toBeNull()
   })
 
-  it('plan changed in the regular refresh: the new plan shows with a notice and the typed key, answers and note are cleared', () => {
+  it('plan changed in the regular refresh: the new plan shows with a notice and the typed key, answers and note are kept', () => {
     const { container, rerender } = harness(DRAFT)
     type(q(container, '[data-confirm="accept"]'), 'GH-101')
     type(q(container, '[data-adjust-answers] textarea'), 'My own answer')
@@ -192,14 +191,18 @@ describe('accept', () => {
     rerender(panel(newer))
     expect(q(container, '[data-plan-intent]').textContent).toBe('Refreshed plan.')
     expect(q(container, '[data-plan-changed]').getAttribute('data-plan-changed')).toBe('refresh')
-    expect(q<HTMLInputElement>(container, '[data-confirm="accept"]').value).toBe('')
-    expect(q<HTMLButtonElement>(container, '[data-send="accept"]').disabled).toBe(true)
-    expect(q<HTMLTextAreaElement>(container, '[data-adjust-answers] textarea').value).toBe('Wait for GH-92 to merge, then build on main')
-    expect(q<HTMLTextAreaElement>(container, '[data-note]').value).toBe('')
-    // The same plan read again changes nothing.
-    type(q(container, '[data-confirm="accept"]'), 'GH-101')
-    rerender(panel({ ...newer, brief: { ...newer.brief } }))
     expect(q<HTMLInputElement>(container, '[data-confirm="accept"]').value).toBe('GH-101')
+    expect(q<HTMLTextAreaElement>(container, '[data-adjust-answers] textarea').value).toBe('My own answer')
+    expect(q<HTMLTextAreaElement>(container, '[data-note]').value).toBe('Split it in two.')
+  })
+
+  it('a plan change keeps typed answers to the run questions', async () => {
+    const newer = { ...PARKED.brief, version: 9, sha256: 'e'.repeat(64) }
+    const { container } = harness(PARKED, () => new Response(JSON.stringify({ error: 'plan changed', brief: newer }), { status: 409 }))
+    type(container.querySelectorAll<HTMLTextAreaElement>('[data-decide="answer"] textarea')[0], '8080')
+    await click(q(container, '[data-send="answer"]'))
+    expect(q(container, '[data-error="answer"]').textContent).toBe('plan changed')
+    expect(container.querySelectorAll<HTMLTextAreaElement>('[data-decide="answer"] textarea')[0].value).toBe('8080')
   })
 
   it('names the network sources the plan reads', () => {
