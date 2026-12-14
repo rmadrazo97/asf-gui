@@ -59,6 +59,8 @@ export interface DecisionPanelProps {
   /** The plan has not started: a triaged item with a draft brief. */
   adjustShown: boolean
   fetcher: Fetch
+  /** The sign-in ended: what was typed stays on screen, but nothing can be changed or sent until the next one. */
+  locked?: boolean
   /** Called when the console server says the sign-in is gone (401), to read the session again. */
   onSignedOut?: () => void | Promise<void>
 }
@@ -71,6 +73,23 @@ function networkSources(brief: ItemBrief | null): { url: string; pin: string }[]
     !!x && typeof x === 'object' && typeof (x as { url?: unknown }).url === 'string' && typeof (x as { pin?: unknown }).pin === 'string')
 }
 
+/**
+ * What the person typed over the suggested answers, kept by question text (and, for a text asked
+ * twice, its turn), so an answer never moves to another question. Any other box shows the suggestion.
+ */
+function useTyped(questions: { text: string; suggested: string }[]) {
+  const [typed, setTyped] = useState<Record<string, string>>({})
+  const ids = questions.map((q, i) => `${questions.slice(0, i).filter(x => x.text === q.text).length}:${q.text}`)
+  const values = questions.map((q, i) => typed[ids[i]] ?? q.suggested)
+  const set = (i: number, v: string) => setTyped(t => {
+    const next = { ...t }
+    if (v === questions[i].suggested) delete next[ids[i]]
+    else next[ids[i]] = v
+    return next
+  })
+  return [values, set] as const
+}
+
 const planKey = (p: { version: number; sha256: string } | null) => (p ? `${p.version}:${p.sha256}` : '')
 
 /**
@@ -78,9 +97,10 @@ const planKey = (p: { version: number; sha256: string } | null) => (p ? `${p.ver
  * questions, accept the plan, adjust it (answers with an accept, or a note when it has not started)
  * and cancel. Each sends the version and sha256 of the plan shown. When the factory's plan changed
  * (a refused decision, or the regular refresh), the new plan replaces the old one here, a notice says
- * so and asks for a re-check, and what was typed is kept. Any failed decision keeps what was typed.
+ * so, and every confirmation is asked again; the note stays, and so do the answers to questions whose
+ * text is the same. Any other failed decision keeps what was typed.
  */
-export function DecisionPanel({ itemKey, title, state, wait, brief, asked, adjustShown, fetcher, onSignedOut }: DecisionPanelProps) {
+export function DecisionPanel({ itemKey, title, state, wait, brief, asked, adjustShown, fetcher, locked = false, onSignedOut }: DecisionPanelProps) {
   // A plan sent back with a 409 replaces the one read before, until the next read brings a plan.
   const [fresh, setFresh] = useState<ItemBrief | null>(null)
   const shown = fresh ?? brief
@@ -89,10 +109,10 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked, adjus
   const assumed = briefAssumptions(shown)
   const sources = networkSources(shown)
 
-  const [answers, setAnswers] = useState<string[]>(() => asked.map(q => q.recommended))
+  const [answers, setAnswer] = useTyped(asked.map(q => ({ text: q.text, suggested: q.recommended })))
   const [answerErrs, setAnswerErrs] = useState<(string | null)[]>([])
   const [acceptKey, setAcceptKey] = useState('')
-  const [adjusted, setAdjusted] = useState<string[]>(() => briefQuestions(brief).map(q => q.suggested ?? ''))
+  const [adjusted, setAdjusted] = useTyped(inBrief.map(q => ({ text: q.text, suggested: q.suggested ?? '' })))
   const [adjustErrs, setAdjustErrs] = useState<(string | null)[]>([])
   const [adjustKey, setAdjustKey] = useState('')
   const [note, setNote] = useState('')
@@ -123,14 +143,11 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked, adjus
     closeCancel()
   }
 
-  // Another plan is shown: what the person typed stays, as the spec asks. Answer boxes the new plan
-  // adds get its suggestions; errors that belonged to the old plan go.
-  const resetFor = (plan: ItemBrief | null) => {
-    const suggested = briefQuestions(plan).map(q => q.suggested ?? '')
-    setAdjusted(a => suggested.map((s, i) => a[i] ?? s))
-    setAdjustErrs([])
-    setAnswerErrs([])
-    setNoteErr(null)
+  // A confirmation holds for one plan and one sign-in: the typed keys and the open cancel question go.
+  const dropConfirmations = () => {
+    setAcceptKey('')
+    setAdjustKey('')
+    setCancelOpen(false)
   }
 
   // A plan from the regular refresh that differs from the last one replaces one kept from a 409.
@@ -140,17 +157,27 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked, adjus
     setLastBrief(briefKey)
     setFresh(null)
   }
-  // The plan on screen changed under the person (not the one a refusal just brought, which `send`
-  // handled): say so, keeping what they typed.
+  // The plan on screen changed under the person, by a refusal or the refresh: ask for every confirmation
+  // again and say so. A read without a plan is not a change; the next plan is compared with the last one.
   const shownKey = planKey(seen)
   const [lastShown, setLastShown] = useState(shownKey)
   const [refusedKey, setRefusedKey] = useState<string | null>(null)
-  if (lastShown !== shownKey) {
+  if (shownKey && lastShown !== shownKey) {
     setLastShown(shownKey)
-    if (lastShown && shownKey !== refusedKey) {
-      resetFor(shown)
-      setChanged('refresh')
+    if (lastShown) {
+      dropConfirmations()
+      setAdjustErrs([])
+      setAnswerErrs([])
+      setNoteErr(null)
+      // `send` already said that a refusal brought this plan.
+      if (shownKey !== refusedKey) setChanged('refresh')
     }
+  }
+  const [wasLocked, setWasLocked] = useState(locked)
+  if (wasLocked !== locked) {
+    setWasLocked(locked)
+    dropConfirmations()
+    if (!locked) setErrors({})
   }
 
   const send = async (id: string, action: DecideAction, input: Record<string, unknown>) => {
@@ -165,7 +192,6 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked, adjus
       return
     }
     if (r.status === 409 && r.brief) {
-      resetFor(r.brief)
       setChanged('refused')
       setRefusedKey(planKey(seenOf(r.brief)))
       setFresh(r.brief)
@@ -192,11 +218,10 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked, adjus
   const adjustReady = adjustKey === itemKey && !!seen && busy === null && inBrief.length > 0
   const adjustAccept = () => {
     if (!seen) return
-    const typed = inBrief.map((_, i) => adjusted[i] ?? '')
-    const errs = typed.map(answerProblem)
+    const errs = adjusted.map(answerProblem)
     setAdjustErrs(errs)
     if (errs.some(Boolean)) return
-    void send('adjust', 'adjust', { key: itemKey, mode: 'accept', confirmKey: adjustKey, version: seen.version, sha256: seen.sha256, answers: adjustParts(typed) })
+    void send('adjust', 'adjust', { key: itemKey, mode: 'accept', confirmKey: adjustKey, version: seen.version, sha256: seen.sha256, answers: adjustParts(adjusted) })
   }
   const sendBack = () => {
     if (!seen) return
@@ -211,20 +236,21 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked, adjus
   const showPlan = wait === 'accept' && !!shown
 
   return (
-    <div className="grid gap-3" data-decision-panel>
+    <fieldset disabled={locked} className="m-0 grid min-w-0 gap-3 border-0 p-0 disabled:opacity-70" data-decision-panel data-locked={locked ? '' : undefined}>
       {changed && (
         <p role="alert" className="m-0 text-[13px] text-warn" data-plan-changed={changed}>
           {changed === 'refused'
-            ? 'The plan changed since you read it, so nothing was sent. Read the new plan below before you decide again; what you typed was kept.'
-            : 'The plan changed while you were reading it. Read the new plan below before you decide again; what you typed was kept.'}
+            ? 'The plan changed since you read it, so nothing was sent.'
+            : 'The plan changed while you were reading it.'}{' '}
+          Read the new plan, then confirm again. Your note and your answers to unchanged questions were kept.
         </p>
       )}
 
       {wait === 'answer' && asked.length > 0 && (
         <Part title="Answer the questions" name="answer">
           {asked.map((q, i) => (
-            <AnswerBox key={q.n} id={String(q.n)} label={<><span className="num text-muted-foreground">Q{q.n}.</span> {q.text}</>} value={answers[i] ?? ''}
-              error={answerErrs[i] ?? null} onChange={v => setAnswers(a => a.map((x, j) => (j === i ? v : x)))} />
+            <AnswerBox key={q.n} id={String(q.n)} label={<><span className="num text-muted-foreground">Q{q.n}.</span> {q.text}</>} value={answers[i]}
+              error={answerErrs[i] ?? null} onChange={v => setAnswer(i, v)} />
           ))}
           <div><Button size="sm" onClick={sendAnswers} disabled={busy !== null} data-send="answer">Send answers</Button></div>
           <Failure id="answer" text={errors.answer ?? null} />
@@ -270,8 +296,8 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked, adjus
             <div className="grid gap-2" data-adjust-answers>
               <p className="m-0 text-[13px] text-muted-foreground">Change the answers, then accept the plan with them.</p>
               {inBrief.map((q, i) => (
-                <AnswerBox key={i} id={`a${i + 1}`} label={<><span className="num text-muted-foreground">{i + 1}.</span> {q.text}</>} value={adjusted[i] ?? ''}
-                  error={adjustErrs[i] ?? null} onChange={v => setAdjusted(a => { const next = [...a]; next[i] = v; return next })} />
+                <AnswerBox key={i} id={`a${i + 1}`} label={<><span className="num text-muted-foreground">{i + 1}.</span> {q.text}</>} value={adjusted[i]}
+                  error={adjustErrs[i] ?? null} onChange={v => setAdjusted(i, v)} />
               ))}
               <KeyCheck id="adjust" itemKey={itemKey} value={adjustKey} onChange={setAdjustKey} />
               <div><Button size="sm" onClick={adjustAccept} disabled={!adjustReady} data-send="adjust">Accept with these answers</Button></div>
@@ -319,6 +345,6 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked, adjus
           <Done id="cancel" text={done.cancel ?? null} />
         </Part>
       )}
-    </div>
+    </fieldset>
   )
 }

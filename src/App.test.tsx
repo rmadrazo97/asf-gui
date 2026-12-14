@@ -42,7 +42,7 @@ describe('the console is read-only', () => {
       'POST /v1/config {}', 'POST /v1/digest {}', 'POST /v1/needs-you {}',
       'POST /v1/status {"key":"GH-101"}', 'POST /v1/status {}',
     ])
-    // The opened panel asks the console server once whether deciding here is possible; this one says nothing, so it stays read-only.
+    // The console asks its server once, at start, whether deciding here is possible; this one says nothing, so it stays read-only.
     expect(seen.filter(s => !s.includes(' /v1'))).toEqual(['GET /_console.json', 'GET /_console/session'])
     expect(container.querySelector('[data-sign-in], [data-decision-panel]')).toBeNull()
     expect(container.querySelector('.strip .ro')?.textContent).toBe('read-only')
@@ -66,6 +66,17 @@ describe('the console is read-only', () => {
     await vi.waitFor(() => expect(container.querySelector('[data-decision-panel]')).toBeTruthy())
     expect(container.textContent).not.toMatch(/read-only/i)
     expect(container.querySelector('[data-strip-signed-in]')?.textContent).toBe('signed in')
+  })
+
+  it('a reload while signed in says so before any item is opened', async () => {
+    vi.stubGlobal('fetch', async (url: string) => url === '/_console/session'
+      ? new Response(JSON.stringify({ decide: 'signed-in', expiresAt: new Date(Date.now() + 3_600_000).toISOString() }), { status: 200 })
+      : new Response('{}', { status: 200 }))
+    location.hash = '#home'
+    const { container } = render(<App />)
+    await vi.waitFor(() => expect(container.querySelector('[data-strip-signed-in]')?.textContent).toBe('signed in'))
+    expect(container.querySelector('[data-panel]')).toBeNull()
+    expect(container.querySelector('.strip')?.textContent).not.toContain('read-only')
   })
 })
 
@@ -199,7 +210,7 @@ describe('the Settings, Machines and Context screens only read', () => {
 
     const v1 = [...new Set(seen.filter(s => s.includes(' /v1')))].sort()
     expect(v1).toEqual([...own, 'POST /v1/config {}', 'POST /v1/digest {}', 'POST /v1/needs-you {}', 'POST /v1/status {}'].sort())
-    expect(seen.filter(s => !s.includes(' /v1'))).toEqual(['GET /_console.json'])
+    expect(seen.filter(s => !s.includes(' /v1'))).toEqual(['GET /_console.json', 'GET /_console/session'])
   })
 })
 

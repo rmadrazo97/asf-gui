@@ -121,6 +121,27 @@ describe('SignIn', () => {
   })
 })
 
+describe('the session while the factory cannot be read', () => {
+  const reads = async (answers: unknown[]) => {
+    vi.useFakeTimers()
+    let n = 0
+    const fetcher: Fetch = async () => json(answers[Math.min(n++, answers.length - 1)])
+    function Console() { return <i>{useDecideApi(fetcher).session?.decide}</i> }
+    const { container } = render(<Console />)
+    await act(async () => {})
+    expect(container.textContent).toBe('off')
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+    return { text: container.textContent, n }
+  }
+  it('is read again until it answers', async () => {
+    expect(await reads([{ decide: 'off', code: 'unavailable' }, { decide: 'signed-in' }])).toEqual({ text: 'signed-in', n: 2 })
+  })
+  it('is not read again when deciding here is switched off', async () => {
+    expect(await reads([{ decide: 'off', code: 'remote' }])).toEqual({ text: 'off', n: 1 })
+  })
+})
+
 describe('failureMessage', () => {
   it("the factory's refusal {error: {code, message, rule}} shows error.message unchanged", () => {
     const body = JSON.stringify({ error: { code: 'refused', message: 'Only the owner may accept GH-101.', rule: 'owner-only' } })

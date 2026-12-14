@@ -91,8 +91,8 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   only `application/json`, else 415; strict JSON, else 400) and the session cookie helper. See `docs/security.md`.
   `server/decide.ts`: the local-only `/_console/` routes (session, GitHub device sign-in, sign-out, decide),
   the in-memory sessions, and the nonce and plan check before each decision. The `/v1/status` forward drops `decisionNonce`.
-- `src/decide.ts`: the browser's calls to `/_console/`, the answer builders and `DecideContext` (read lazily by
-  `App`; without it the panel is read-only). `src/components/SignIn.tsx` ("Sign in to decide here") and
+- `src/decide.ts`: the browser's calls to `/_console/`, the answer builders and `DecideContext` (the session, read when
+  `App` starts; without it the panel is read-only). `src/components/SignIn.tsx` ("Sign in to decide here") and
   `src/components/DecisionPanel.tsx` (answer, accept, adjust, cancel) show inside `ItemDetailPanel` only when the
   session says `signed-out` or `signed-in`.
 - `src/styles.css`: design tokens (light and dark) and all styles. Reuse the tokens.

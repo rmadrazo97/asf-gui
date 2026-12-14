@@ -77,9 +77,13 @@ All POSTs pass the existing guard first. Responses are JSON with `cache-control:
   - **Accept** (waiting on accept): shows the full plan with title, intent, acceptance, questions and assumptions. A text field asks for the item key, and "Accept" is disabled until the typed text equals the key exactly. It sends `{key, confirmKey, version, sha256}`. When `brief.acceptable` is false, the button stays disabled and the panel says the factory cannot accept it yet.
   - **Adjust**: the brief questions as text boxes prefilled with the suggested answer, plus the same key check, sent as `adjust` `mode:"accept"`. "Send back with a note" (note 1..2000 characters, `mode:"triage"`) appears only when the plan has not started: `state === "triaged"` and `brief.status === "draft"`, the rule the panel already uses (`adjustShown`).
   - **Cancel**: "Cancel KEY…" opens an inline confirmation that names the key and title, with an optional reason (the four schema values) and "Yes, cancel KEY".
-- On 409 plan changed, the panel shows the new plan from the response in place of the old one, keeps the typed text, and says that the plan changed and needs a re-check. Nothing is sent.
-- On any other failure, the message is shown next to the control that failed and every typed value is kept. The message is the factory's `message`, else its `error` string, else the raw body text, shown unchanged.
-- When the session is `off` or `signed-out`, or the request is remote, `ItemDetailPanel` renders exactly as today, with no new controls except the sign-in button where sign-in is possible.
+- On 409 plan changed, the panel shows the new plan from the response in place of the old one and says that the plan changed and needs reading again. Nothing is sent. The regular refresh bringing another version or sha256 does the same.
+  - Every confirmation is asked again: the typed keys (accept, adjust) are cleared and an open cancel question closes.
+  - The note is kept. A typed answer is kept only when the new plan asks a question with the same text; every other box gets the new suggestion.
+  - An unchanged plan clears nothing. A failed read kept "out of date", or a read without a plan, is not a changed plan.
+- On any other failure (except an ended sign-in, below), the message is shown next to the control that failed and every typed value is kept. The message is the factory's `message`, else its `error` string, else the raw body text, shown unchanged.
+- The session is read when the console starts, so a reload while signed in says "signed in" at once. While the console server or the factory's config can't be read, it is read again every 15 s.
+- When the session is `off` or `signed-out`, or the request is remote, `ItemDetailPanel` renders exactly as today, with no new controls except the sign-in button where sign-in is possible. The exception is a sign-in that ended with the item open (8 hours, a 401 or Sign out): the panel says the sign-in ended, offers to sign in again, and keeps the decision controls on screen, disabled, with the typed answers and note. The confirmations are cleared.
 - Dialogs are inline sections built from the existing `Button`, `input` and `Collapsible` parts. No new package.
 
 ### Docs
@@ -118,8 +122,8 @@ Update `AGENTS.md` ("What this app is", Conventions, Layout, settings table), `d
 - Questions show a text box prefilled with each suggested answer, and one action sends all answers in the shape set by docs/api/v1-schemas.json.
 - Accept shows the full plan with its questions and assumptions, and stays disabled until the typed text equals the item's key. Cancel asks for confirmation and names the item.
 - Adjust can resubmit changed answers with an accept. Send-back-with-note is offered only for plans that have not started.
-- A decision carries the version and sha256 of the plan shown. If the factory reports that the plan changed, the console refuses the decision and shows the new plan.
-- A refused or failed decision shows the factory's message unchanged next to the failed control, and keeps what was typed. No new package is added to the manifests.
+- A decision carries the version and sha256 of the plan shown. If the factory reports that the plan changed, the console refuses the decision, shows the new plan and asks for every confirmation again.
+- A refused or failed decision shows the factory's message unchanged next to the failed control, and keeps what was typed, except the confirmations when the plan changed or the sign-in ended. No new package is added to the manifests.
 
 ## Tests
 
@@ -147,9 +151,10 @@ Vitest, with the stubbed `fetch` that `ProxyOptions.fetch` already takes for bot
 8. Adjust: changed answers produce an `adjust` `mode:"accept"` body. The note form is present for `triaged` + `draft` and absent otherwise.
 9. Plan changed:
    - The server test, with the stub status returning a newer version or sha, gets 409 with the new brief and no call to `/v1/accept`.
-   - The component test shows the new plan and keeps the typed key.
+   - The component tests show the new plan, by a 409 and by the refresh, with the typed keys cleared, the note kept and answers matched by question text. An unchanged or out-of-date read clears nothing.
    - A test also checks that `version` and `sha256` reach the factory body on accept.
 10. Failures:
+    - With the sign-in ended (8 hours, a 401, Sign out), the panel says so, offers sign-in and keeps the answers and note, not the keys.
     - A stub factory 403 with a refusal message gives that exact text next to the failed button, with typed values kept. A 502 gives the proxy's error text.
     - `git diff` on `package.json` and `pnpm-lock.yaml` shows no change. `pnpm test`, `pnpm build` and `pnpm lint` pass.
 

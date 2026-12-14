@@ -1,5 +1,5 @@
 import { ChevronDownIcon, Maximize2Icon, Minimize2Icon, XIcon } from 'lucide-react'
-import { useContext, useEffect, useId, useRef, type ReactNode } from 'react'
+import { useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { acceptCommand, adjustAnswerCommand, adjustNoteCommand, answerAllCommand, itemCommand } from '../commands.ts'
 import type { Item, Need, StepMark } from '../data.ts'
 import { briefAssumptions, briefQuestions, needLabel, waitText, needSentence, runQuestions, stateSentence, toTimeline, waitOf } from '../inbox.ts'
@@ -73,6 +73,10 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
   const session = decide?.session ?? null
   const canSignIn = session?.decide === 'signed-out' || session?.decide === 'signed-in'
   const signedIn = session?.decide === 'signed-in'
+  // Once signed in, the decision panel stays after the sign-in ends, locked, so what was typed is not lost.
+  const [wasSignedIn, setWasSignedIn] = useState(signedIn)
+  if (signedIn && !wasSignedIn) setWasSignedIn(true)
+  const ended = wasSignedIn && !signedIn
 
   const data = detail.state === 'ok' ? detail.data : null
   const run = data?.run ?? null
@@ -220,12 +224,20 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
           <div data-row-command><Cmd text={command} /></div>
         </Section>
       )}
-      {decide && canSignIn && (
+      {decide && session && (canSignIn || ended) && (
         <Section title="Decide here">
-          <SignIn session={session!} fetcher={decide.fetcher} onChange={decide.reload} flow={decide.flow} />
-          {signedIn && data && (
+          {ended && (
+            <p role="alert" className="m-0 text-[13px] text-warn" data-sign-in-ended>
+              {session.decide === 'signed-out'
+                ? 'Your sign-in ended. Sign in again to decide.'
+                : `Deciding here is off for now: ${session.reason ?? 'the console server did not answer'}.`}{' '}
+              Your answers and note are kept; confirm again after you sign in.
+            </p>
+          )}
+          <SignIn session={session} fetcher={decide.fetcher} onChange={decide.reload} flow={decide.flow} />
+          {(signedIn || ended) && data && (
             <DecisionPanel key={item.key} itemKey={item.key} title={title} state={state} wait={wait} brief={brief} asked={asked}
-              adjustShown={adjustShown} fetcher={decide.fetcher} onSignedOut={decide.reload} />
+              adjustShown={adjustShown} fetcher={decide.fetcher} locked={ended} onSignedOut={decide.reload} />
           )}
         </Section>
       )}

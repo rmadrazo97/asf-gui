@@ -3,6 +3,7 @@
 // what the person typed and the version and sha256 of the plan it showed. See server/decide.ts.
 import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ItemBrief } from './api.ts'
+import { REFRESH_MS } from './live.ts'
 import type { Fetch } from './useItemDetail.ts'
 
 /** What the console server says about deciding here. `code` tells why it is off. */
@@ -205,8 +206,9 @@ export interface DecideApi {
 export const DecideContext = createContext<DecideApi | null>(null)
 
 /**
- * The session state for the whole console, read only when a panel first asks for it, and read again
- * when a signed-in session reaches its end time, so the panel offers sign-in again.
+ * The session state for the whole console, read when it starts, and read again when a signed-in session
+ * reaches its end time, so the panel offers sign-in again. While the console server or the factory's
+ * config can't be read, it is read again every 15 s.
  */
 export function useDecideApi(fetcher: Fetch): DecideApi {
   const [session, setSession] = useState<ConsoleSession | null>(null)
@@ -217,6 +219,13 @@ export function useDecideApi(fetcher: Fetch): DecideApi {
     started.current = true
     void reload()
   }, [reload])
+  useEffect(() => { load() }, [load])
+  const unread = session?.decide === 'off' && (!session.code || session.code === 'unavailable')
+  useEffect(() => {
+    if (!unread) return
+    const t = setInterval(() => { void reload() }, REFRESH_MS)
+    return () => clearInterval(t)
+  }, [unread, reload])
   const flow = useSignInFlow(fetcher, reload)
   const endsAt = session?.decide === 'signed-in' && session.expiresAt ? Date.parse(session.expiresAt) : NaN
   useEffect(() => {
