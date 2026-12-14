@@ -117,13 +117,19 @@ describe('open item reads', () => {
     expect(calls).toEqual([])
     await act(async () => { fireEvent.click(container.querySelector('[data-row="GH-20"]')!) })
     expect(calls.map(c => c.url).sort()).toEqual(['/v1/items/GH-20/explain.json', '/v1/status'])
-    // A read still in flight is not started again.
-    await act(async () => { await vi.advanceTimersByTimeAsync(15_000) })
+    // A read still in flight is not started again; one with no answer within 12 s is aborted as failed.
+    await act(async () => { await vi.advanceTimersByTimeAsync(11_999) })
     expect(calls).toHaveLength(2)
+    expect(calls.some(c => c.signal?.aborted)).toBe(false)
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(calls.every(c => c.signal?.aborted)).toBe(true)
+    // The next tick reads the item again; explain.json is never read twice.
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000) })
+    expect(calls.map(c => c.url).sort()).toEqual(['/v1/items/GH-20/explain.json', '/v1/status', '/v1/status'])
     await act(async () => { fireEvent.keyDown(window, { key: 'Escape' }) })
     expect(calls.every(c => c.signal?.aborted)).toBe(true)
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
-    expect(calls).toHaveLength(2)
+    expect(calls).toHaveLength(3)
   })
 
   it('polls again after each answer', async () => {
