@@ -9,7 +9,7 @@ import { currentWeekOf, exportSummary, toMetrics, type WeekResult } from './metr
 import { ITEM_KEY as LINK_KEY } from './nav.ts'
 import { factoryVersionOf, versionItems } from './versions.ts'
 import { toAgentCards, toRunViews } from './runs.ts'
-import { SAMPLE, type ConsoleData, type Heart, type HealthLine, type Item, type Need, type Tone, type Unavailable } from './data.ts'
+import { type ConsoleData, type Heart, type HealthLine, type Item, type Need, type Tone, type Unavailable } from './data.ts'
 
 /** Status, needs-you and config are read every 15 s; digest, which can take 5-10 s, every 60 s. */
 export const REFRESH_MS = 15_000
@@ -338,6 +338,24 @@ export function callDigestWeek(f: Fetch, week: string, signal?: AbortSignal): Pr
   return call<DigestResponse>(f, 'digest', signal, JSON.stringify({ week }))
 }
 
+/**
+ * Runs `read` with a signal that aborts when `parent` does or after `limitMs`; a read that has not
+ * settled by then resolves to `failed` instead.
+ */
+export function timed<T>(read: (signal: AbortSignal) => Promise<T>, parent: AbortSignal | undefined, failed: T, limitMs = READ_TIMEOUT_MS): Promise<T> {
+  const ctl = new AbortController()
+  const onAbort = () => ctl.abort()
+  parent?.addEventListener('abort', onAbort)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<T>(resolve => {
+    timer = setTimeout(() => { ctl.abort(); resolve(failed) }, limitMs)
+  })
+  return Promise.race([read(ctl.signal), timeout]).finally(() => {
+    clearTimeout(timer)
+    parent?.removeEventListener('abort', onAbort)
+  })
+}
+
 /** At most this many weekly digest reads are in flight at once. */
 export const DIGEST_PARALLEL = 4
 
@@ -350,7 +368,8 @@ interface CachedWeek { result: WeekResult; at: number; ended: boolean; rereads: 
 /**
  * In-memory cache of weekly digests for the page's lifetime. Ended weeks are read once; the current
  * week again at most every DIGEST_REFRESH_MS. A week read while it was current is read once more after it
- * has ended. A failed or aborted week is read again on the next load.
+ * has ended. A read with no answer within DIGEST_TIMEOUT_MS of its start is aborted and counts as failed.
+ * A failed or aborted week is read again on the next load.
  */
 export function createDigestCache(f: Fetch = fetch, clock: () => number = Date.now) {
   const cache = new Map<string, CachedWeek>()
@@ -401,7 +420,8 @@ export function createDigestCache(f: Fetch = fetch, clock: () => number = Date.n
         const slot = got === true || got === false ? got : await got
         try {
           if (!slot || signal?.aborted) return
-          const data = await callDigestWeek(f, w, signal)
+          const data = await timed<DigestResponse | null>(s => callDigestWeek(f, w, s), signal, null, DIGEST_TIMEOUT_MS)
+          if (!data) throw new Error(`/v1/digest: no answer within ${DIGEST_TIMEOUT_MS} ms`)
           const ended = w !== currentWeekOf(now)
           const prev = cache.get(w)
           const rereads = prev?.result.state === 'ok' && ended ? prev.rereads + 1 : 0
@@ -468,8 +488,11 @@ export async function fetchItem(key: string, f: Fetch = fetch, signal?: AbortSig
   }
 }
 
-/** What the panel knows about one item from its own status read. */
-export type ItemDetail = { state: 'loading' } | { state: 'ok'; data: ItemStatusResponse } | { state: 'unavailable' }
+/**
+ * What the panel knows about one item from its own status read. `stale`: a later read failed, so `data`
+ * is the last good read, made at `at` (ms), shown marked out of date.
+ */
+export type ItemDetail = { state: 'loading' } | { state: 'ok'; data: ItemStatusResponse; at?: number; stale?: boolean } | { state: 'unavailable' }
 
 /** What the panel knows about an item's design diagram. */
 export type ExplainState = { state: 'loading' } | { state: 'ok'; view: ExplainView } | { state: 'none' } | { state: 'unavailable' }
@@ -506,8 +529,23 @@ export const INTERVAL_MS: Readonly<Record<ReadAction, number>> = {
   status: REFRESH_MS, 'needs-you': REFRESH_MS, config: REFRESH_MS, digest: DIGEST_REFRESH_MS,
 }
 
-/** One action's last result: data and time of the last success, or null after a failure. */
-export interface Slot<T> { state: 'loading' | 'ok' | 'failed'; data: T | null; at: number | null }
+/** A read with no answer within this time counts as failed: just above the console server's own limit. */
+export const READ_TIMEOUT_MS = 12_000
+/** The same for /v1/digest, which the server allows longer. */
+export const DIGEST_TIMEOUT_MS = 32_000
+export const TIMEOUT_MS: Readonly<Record<ReadAction, number>> = {
+  status: READ_TIMEOUT_MS, 'needs-you': READ_TIMEOUT_MS, config: READ_TIMEOUT_MS, digest: DIGEST_TIMEOUT_MS,
+}
+/** The console says offline only after this many failed status reads in a row ... */
+export const OFFLINE_FAILS = 3
+/** ... or this long without a good status read. */
+export const OFFLINE_MS = 60_000
+
+/**
+ * One action's last result. `data` and `at` are those of the last good read and stay through failed
+ * reads; `fails` counts the failed reads since then (a hung read counts once it times out).
+ */
+export interface Slot<T> { state: 'loading' | 'ok' | 'failed'; data: T | null; at: number | null; fails: number }
 export interface LiveState {
   status: Slot<StatusResponse>
   'needs-you': Slot<NeedsYouResponse>
@@ -515,12 +553,13 @@ export interface LiveState {
   digest: Slot<DigestResponse>
 }
 
-const loading = <T>(): Slot<T> => ({ state: 'loading', data: null, at: null })
+const loading = <T>(): Slot<T> => ({ state: 'loading', data: null, at: null, fails: 0 })
 export const emptyLiveState = (): LiveState => ({ status: loading(), 'needs-you': loading(), config: loading(), digest: loading() })
 
 /**
  * Reads each action on its own timer and reports every change. An action is never requested
- * again while its previous request is in flight. Returns a stop function.
+ * again while its previous request is in flight; a request with no answer within TIMEOUT_MS is
+ * aborted and counts as failed. A failed read keeps the last good data. Returns a stop function.
  */
 export function startLive(onChange: (s: LiveState) => void, f: Fetch = fetch, clock: () => number = Date.now): () => void {
   let state = emptyLiveState()
@@ -536,9 +575,18 @@ export function startLive(onChange: (s: LiveState) => void, f: Fetch = fetch, cl
     inFlight.add(a)
     const ctl = new AbortController()
     ctls.add(ctl)
-    call<unknown>(f, a, ctl.signal).then(
-      data => { inFlight.delete(a); ctls.delete(ctl); if (!stopped) set(a, { state: 'ok', data, at: clock() }) },
-      () => { inFlight.delete(a); ctls.delete(ctl); if (!stopped) set(a, { state: 'failed', data: null, at: null }) },
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => { ctl.abort(); reject(new Error(`/v1/${a}: no answer within ${TIMEOUT_MS[a]} ms`)) }, TIMEOUT_MS[a])
+    })
+    const done = () => { clearTimeout(timer); inFlight.delete(a); ctls.delete(ctl) }
+    Promise.race([call<unknown>(f, a, ctl.signal), timeout]).then(
+      data => { done(); if (!stopped) set(a, { state: 'ok', data, at: clock(), fails: 0 }) },
+      () => {
+        done()
+        const prev = state[a] as Slot<unknown>
+        if (!stopped) set(a, { state: 'failed', data: prev.data, at: prev.at, fails: (prev.fails ?? 0) + 1 })
+      },
     )
   }
   const timers = ACTIONS.map(a => { load(a); return setInterval(() => load(a), INTERVAL_MS[a]) })
@@ -549,25 +597,75 @@ export function startLive(onChange: (s: LiveState) => void, f: Fetch = fetch, cl
   }
 }
 
-export type Link = 'connecting' | 'live' | 'offline'
-export interface LiveView { d: ConsoleData; link: Link; ageMs: number | null }
+/**
+ * `connecting`: nothing read yet. `live`: the last status, needs-you and config reads answered. `stale`: one
+ * of them failed, the last good data stays on screen. `offline`: OFFLINE_FAILS status reads failed in a row, or none answered
+ * for OFFLINE_MS (or, before any good read, status failed).
+ */
+export type Link = 'connecting' | 'live' | 'stale' | 'offline'
+/**
+ * `loaded`: a status read has answered at least once, so `d` is real data; false means `d` is NO_DATA.
+ * `ageMs`: age of the oldest data on screen when live, else of the data that is out of date.
+ */
+export interface LiveView { d: ConsoleData; link: Link; ageMs: number | null; loaded: boolean }
 
-/** Sample data only while status has not answered yet, or when status itself fails. */
+/** What the console holds before any status read has answered: nothing, and never sample data. */
+export const NO_DATA: ConsoleData = {
+  owner: '—', app: '—', paused: false, pack: '—', harness: '—', dailyRuns: '—', applied: '—', controlRepo: '—',
+  items: [], merged: null, needs: [], runs: null, agents: null, events: null, heart: [], health: [], files: null, modules: null,
+  runList: null, agentCards: null, unavailable: { 'needs-you': 'loading', digest: 'loading', config: 'loading' },
+}
+
+/** The factory is offline: OFFLINE_FAILS status reads failed in a row, or none answered for OFFLINE_MS. */
+export function isOffline(status: Slot<unknown>, now: number): boolean {
+  return (status.fails ?? 0) >= OFFLINE_FAILS || (status.at !== null && now - status.at >= OFFLINE_MS)
+}
+
+/**
+ * Before any good status read: NO_DATA, except the owner, app, control repo and applied commit when
+ * /v1/config has answered, so the page never says that settings can't be read when they can.
+ */
+function notLoaded(config: Slot<ConfigResponse>): ConsoleData {
+  const c = config.data
+  if (!c) return { ...NO_DATA, unavailable: { ...NO_DATA.unavailable, config: config.state === 'failed' ? 'failed' : 'loading' } }
+  return {
+    ...NO_DATA,
+    owner: str(c.owner?.login) ?? '—',
+    app: str(arr(c.apps)[0]?.name) ?? '—',
+    applied: str(c.appliedCommit)?.slice(0, 12) ?? '—',
+    controlRepo: repoName(c.controlRepo),
+    unavailable: { 'needs-you': 'loading', digest: 'loading' },
+  }
+}
+
+/**
+ * The last real data, marked stale or offline when reads fail; never sample data. Offline follows the status
+ * read alone (the heartbeat). A failed status, needs-you or config read makes the page out of date, with the
+ * age of the oldest part that failed (none when that part has never answered), until that part's next good
+ * read. A read still in flight changes nothing. A failed digest read keeps its last data and does not change
+ * the badge.
+ */
 export function toLiveView(s: LiveState, now: number): LiveView {
-  if (!s.status.data) return { d: SAMPLE, link: s.status.state === 'failed' ? 'offline' : 'connecting', ageMs: null }
+  if (!s.status.data) return { d: notLoaded(s.config), link: (s.status.fails ?? 0) > 0 ? 'offline' : 'connecting', ageMs: null, loaded: false }
   const why = (slot: Slot<unknown>) => (slot.state === 'loading' ? 'loading' : 'failed') as 'loading' | 'failed'
   const d = toConsoleData(
     { status: s.status.data, needs: s['needs-you'].data, digest: s.digest.data, config: s.config.data }, now,
     { 'needs-you': why(s['needs-you']), digest: why(s.digest), config: why(s.config) },
   )
-  return { d, link: 'live', ageMs: liveAge(s, now) }
+  if (isOffline(s.status, now)) return { d, link: 'offline', ageMs: ageOf([s.status], now), loaded: true }
+  const failed = [s.status, s['needs-you'], s.config].filter(slot => slot.state === 'failed')
+  if (failed.length) return { d, link: 'stale', ageMs: ageOf(failed, now), loaded: true }
+  return { d, link: 'live', ageMs: liveAge(s, now), loaded: true }
+}
+
+/** Age of the earliest last success among the slots that have data; null when none has. */
+function ageOf(slots: Slot<unknown>[], now: number): number | null {
+  const ats = slots.map(slot => slot.at).filter((t): t is number => t !== null)
+  return ats.length ? Math.max(0, now - Math.min(...ats)) : null
 }
 
 /** Age of the oldest data on screen: the earliest last success among the actions that have data. */
-export function liveAge(s: LiveState, now: number): number | null {
-  const ats = ACTIONS.map(a => s[a].at).filter((t): t is number => t !== null)
-  return ats.length ? Math.max(0, now - Math.min(...ats)) : null
-}
+export const liveAge = (s: LiveState, now: number): number | null => ageOf(ACTIONS.map(a => s[a]), now)
 
 /** "5 s", "50 s", "2 min". */
 export function ageText(ageMs: number): string {

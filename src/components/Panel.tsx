@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { Tone } from '../data.ts'
-import { statusTone } from '../live.ts'
+import { ageText, statusTone } from '../live.ts'
+import type { Read } from '../machines.ts'
 
 /** Shared card and status parts for the Health, Configuration, Machines and Context screens. */
 
@@ -25,6 +26,21 @@ export function Status({ tone, label }: { tone: Tone; label: string }) {
 /** Shown for a field the factory did not send; never replaced by a made-up value. */
 export function NotReported() {
   return <span className="sub" data-not-reported>not reported</span>
+}
+
+/** Shown in place of a screen's own read that has no data: loading, not answered, or not read while offline. */
+export function ReadState({ what, action, read }: { what: string; action: string; read: Read<unknown> }) {
+  return read.state === 'loading'
+    ? <div className="card-b sub" data-loading={action}>{what} loading from /v1/{action}…</div>
+    : <div className="card-b sub" data-read-unavailable={action}>{what} unavailable: {read.state === 'unreachable' ? "the factory can't be reached" : `/v1/${action} did not answer`}.</div>
+}
+
+/** The out-of-date mark, with its age, on a screen's own read whose last good data is kept; nothing on a current one. */
+export function OutOfDate({ action, read, now, className }: { action: string; read: Read<unknown>; now: number; className?: string }) {
+  if (read.state !== 'ok' || !read.stale) return null
+  return <div className={className} data-read-stale={action}>
+    <span className="stale">{`Out of date${read.at === undefined ? '' : ` · Last updated ${ageText(Math.max(0, now - read.at))} ago`}`}</span>
+  </div>
 }
 
 /** A status pill for a factory status word (ok, fail, unknown, broken, …); "not reported" when it is missing. */

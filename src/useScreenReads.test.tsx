@@ -1,0 +1,124 @@
+// @vitest-environment jsdom
+import { act, cleanup, render } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { LearnSuggestionsResponse, SlotsResponse, VmToolchainsResponse } from './api.ts'
+import { Console } from './App.tsx'
+import { SAMPLE, type Item } from './data.ts'
+import { READ_TIMEOUT_MS, REFRESH_MS, type Link } from './live.ts'
+import { useScreenReads } from './useScreenReads.ts'
+
+const NOW = Date.parse('2026-12-04T14:00:00Z')
+
+// Answers in the shapes of docs/api/v1-schemas.json.
+const slots: SlotsResponse = { slots: [{ slot: 1, vm: 'ok', toolchains: ['node 24.11.0'], login: 'ok', liveStep: null }] }
+const toolchains: VmToolchainsResponse = {
+  appliedCommit: null, apps: [{ name: 'asf-gui', toolchains: { node: 24 } }],
+  check: { status: 'ok', wanted: { node: 24 }, found: { node: 'v24.11.0' } },
+}
+const suggestions: LearnSuggestionsResponse = { suggestions: [{
+  app: 'asf-gui', route: 'direct', accepted: 3, days: 30,
+  rule: { app: 'asf-gui', routes: ['direct'], requesters: ['owner'], expires: '2027-01-01' }, snippet: 'x',
+}] }
+const BODIES: Record<string, unknown> = { '/v1/slots': slots, '/v1/vm/toolchains': toolchains, '/v1/learn/suggestions': suggestions }
+const items: Item[] = [{
+  key: 'GH-101', title: 'Item', state: 'triaged', run: null, route: null, agent: null, pr: null, tier: null, wait: null,
+  updated: '', steps: null, app: 'asf-gui', updatedAt: '2026-12-01T00:00:00Z',
+}]
+const d = { ...SAMPLE, items }
+
+type Screen = 'machines' | 'context'
+function App({ view, link, loaded = true }: { view: Screen; link: Link; loaded?: boolean }) {
+  return <Console view={view} d={d} link={link} ageMs={null} loaded={loaded} screens={useScreenReads(view, link, items)} />
+}
+
+/** A /v1 stub that answers, fails or never answers, as `mode` says; records the calls and the aborted ones. */
+function stub() {
+  const ctl = { mode: 'ok' as 'ok' | 'fail' | 'hang', calls: [] as string[], aborted: [] as string[] }
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+    ctl.calls.push(url)
+    if (ctl.mode === 'fail') return Promise.reject(new TypeError('fetch failed'))
+    if (ctl.mode === 'hang') {
+      init?.signal?.addEventListener('abort', () => ctl.aborted.push(url))
+      return new Promise(() => {})
+    }
+    if (url.endsWith('/explain.json')) return Promise.resolve(new Response('{}', { status: 404 }))
+    return Promise.resolve(new Response(JSON.stringify(BODIES[url]), { status: 200 }))
+  })
+  return ctl
+}
+const tick = (t: number) => act(async () => { await vi.advanceTimersByTimeAsync(t) })
+
+/** What each screen shows of its own reads: the action, and a piece of its data. */
+const SCREENS: [Screen, [string, string][]][] = [
+  ['machines', [['slots', '[data-slot="1"]'], ['vm/toolchains', '[data-toolchain="asf-gui/node"]']]],
+  ['context', [['learn/suggestions', '[data-suggestion="asf-gui"]']]],
+]
+
+describe('useScreenReads: failed reads of the Machines and Context screens', () => {
+  beforeEach(() => { vi.useFakeTimers({ now: NOW }) })
+  afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
+
+  it.each(SCREENS)('%s first opened while offline says the factory can\'t be reached, never "loading", reads nothing, and loads once it is back', async (view, parts) => {
+    const ctl = stub()
+    for (const loaded of [false, true]) {
+      const { container, rerender } = render(<App view={view} link="offline" loaded={loaded} />)
+      await tick(REFRESH_MS)
+      const page = container.querySelector('main')!
+      for (const [action] of parts) expect(page.querySelector(`[data-read-unavailable="${action}"]`)?.textContent).toContain("the factory can't be reached")
+      expect(page.querySelector('[data-loading]')).toBeNull()
+      expect(page.textContent).not.toMatch(/loading|checking/i)
+      expect(ctl.calls).toEqual([])
+      rerender(<App view={view} link="live" />)
+      await tick(0)
+      for (const [, data] of parts) expect(page.querySelector(data)).toBeTruthy()
+      expect(page.querySelector('[data-read-unavailable]')).toBeNull()
+      cleanup()
+      ctl.calls.length = 0
+    }
+  })
+
+  it.each(SCREENS)('%s keeps what it shows through a failed read, marked out of date with its age, until the next good read', async (view, parts) => {
+    const ctl = stub()
+    const { container, rerender } = render(<App view={view} link="live" />)
+    await tick(0)
+    const page = container.querySelector('main')!
+    expect(page.querySelector('[data-read-stale]')).toBeNull()
+    const marks = () => [...page.querySelectorAll('[data-read-stale]')].map(m => [m.getAttribute('data-read-stale'), m.textContent])
+    const outOfDate = (age: string) => parts.map(([action]) => [action, `Out of date · Last updated ${age} ago`])
+
+    ctl.mode = 'fail'
+    await tick(REFRESH_MS)
+    for (const [, data] of parts) expect(page.querySelector(data)).toBeTruthy()
+    expect(page.querySelector('[data-read-unavailable]')).toBeNull()
+    expect(marks()).toEqual(outOfDate('15 s'))
+    await tick(REFRESH_MS + 5_000)
+    expect(marks()).toEqual(outOfDate('35 s'))
+
+    // Offline keeps them too.
+    rerender(<App view={view} link="offline" />)
+    for (const [, data] of parts) expect(page.querySelector(data)).toBeTruthy()
+    expect(marks()).toEqual(outOfDate('35 s'))
+
+    ctl.mode = 'ok'
+    rerender(<App view={view} link="live" />)
+    await tick(0)
+    expect(marks()).toEqual([])
+  })
+
+  it.each(SCREENS)('%s: a read with no answer within READ_TIMEOUT_MS is aborted and counts as failed', async (view, parts) => {
+    const ctl = stub()
+    ctl.mode = 'hang'
+    const { container } = render(<App view={view} link="live" />)
+    const page = container.querySelector('main')!
+    await tick(READ_TIMEOUT_MS - 1)
+    for (const [action] of parts) expect(page.querySelector(`[data-loading="${action}"]`)).toBeTruthy()
+    expect(ctl.aborted).toEqual([])
+    await tick(1)
+    for (const [action] of parts) expect(page.querySelector(`[data-read-unavailable="${action}"]`)?.textContent).toContain('did not answer')
+    expect(page.querySelector('[data-loading]')).toBeNull()
+    expect([...ctl.aborted].sort()).toEqual([...ctl.calls].sort())
+    ctl.mode = 'ok'
+    await tick(REFRESH_MS)
+    for (const [, data] of parts) expect(page.querySelector(data)).toBeTruthy()
+  })
+})
