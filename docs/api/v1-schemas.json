@@ -1,5 +1,5 @@
 {
- "$comment": "Generated from @asf/api (core/packages/api) at factory commit f9d61956: `actions` holds the input and output JSON Schema of every read-only factory action the console may call, plus explain.json; `decisions` those of the owner's four decisions on the console door. The source of truth for /v1 shapes. Regenerate with docs/api/README.md.",
+ "$comment": "Generated from @asf/api (core/packages/api) at factory commit 1c6bd952: `actions` holds the input and output JSON Schema of every read-only factory action the console may call, plus explain.json; `decisions` those of the owner's four decisions on the console door. The source of truth for /v1 shapes. Regenerate with docs/api/README.md.",
  "actions": {
   "/v1/needs-you": {
    "action": "needsYou",
@@ -4145,6 +4145,27 @@
       "required": [
        "doors",
        "origin"
+      ],
+      "additionalProperties": false
+     },
+     "consoleSignIn": {
+      "type": "object",
+      "properties": {
+       "clientId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9._-]{1,64}$"
+       },
+       "kind": {
+        "type": "string",
+        "enum": [
+         "github-app",
+         "oauth-app"
+        ]
+       }
+      },
+      "required": [
+       "clientId",
+       "kind"
       ],
       "additionalProperties": false
      },
