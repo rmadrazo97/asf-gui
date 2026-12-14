@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
-  DEFAULT_API_URL, defaultTokenFile, isLoopbackHost, listenOnFreePort, parseApiUrl, PORT_FIRST, PORT_LAST,
+  DEFAULT_API_URL, defaultConsoleTokenFile, defaultTokenFile, isLoopbackHost, listenOnFreePort, parseApiUrl, PORT_FIRST, PORT_LAST,
   resolveSettings, SettingsError,
 } from './settings.ts'
 
@@ -50,6 +50,17 @@ describe('API URL and token file', () => {
 
   it('an empty env var falls back to the default', () => {
     expect(resolveSettings([], { ASF_API_URL: '', ASF_API_TOKEN_FILE: '' })).toMatchObject({ apiUrl: DEFAULT_API_URL, tokenFile: defaultTokenFile() })
+  })
+
+  it('the console key file: --console-token-file > ASF_API_CONSOLE_TOKEN_FILE > ~/.config/asf/api-token-console', () => {
+    expect(resolveSettings([], {}).consoleTokenFile).toBe(defaultConsoleTokenFile())
+    expect(defaultConsoleTokenFile()).toMatch(/[/\\]\.config[/\\]asf[/\\]api-token-console$/)
+    const env = { ASF_API_CONSOLE_TOKEN_FILE: '/tmp/b/api-token-console' }
+    expect(resolveSettings([], env).consoleTokenFile).toBe('/tmp/b/api-token-console')
+    expect(resolveSettings(['--console-token-file', '/tmp/c/console'], env).consoleTokenFile).toBe('/tmp/c/console')
+    expect(resolveSettings([], { ASF_API_CONSOLE_TOKEN_FILE: '' }).consoleTokenFile).toBe(defaultConsoleTokenFile())
+    // The read key setting is untouched by the console key's.
+    expect(resolveSettings(['--console-token-file', '/tmp/c/console'], {}).tokenFile).toBe(defaultTokenFile())
   })
 
   it('parses --port, including 0', () => {

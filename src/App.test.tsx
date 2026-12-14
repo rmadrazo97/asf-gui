@@ -15,7 +15,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); location.hash = '' })
 const item = { ...GH101.item, updatedAt: new Date().toISOString() }
 
 describe('the console is read-only', () => {
-  it('home and an opened panel only read: four POST reads, POST /v1/status with a key, GET explain.json', async () => {
+  it('home and an opened panel only read: four POST reads, POST /v1/status with a key, GET explain.json, GET /_console/session', async () => {
     const seen: string[] = []
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET'
@@ -40,7 +40,9 @@ describe('the console is read-only', () => {
       'POST /v1/config {}', 'POST /v1/digest {}', 'POST /v1/needs-you {}',
       'POST /v1/status {"key":"GH-101"}', 'POST /v1/status {}',
     ])
-    expect(seen.filter(s => !s.includes(' /v1'))).toEqual(['GET /_console.json'])
+    // The opened panel asks the console server once whether deciding here is possible; this one says nothing, so it stays read-only.
+    expect(seen.filter(s => !s.includes(' /v1'))).toEqual(['GET /_console.json', 'GET /_console/session'])
+    expect(container.querySelector('[data-sign-in], [data-decision-panel]')).toBeNull()
   })
 })
 

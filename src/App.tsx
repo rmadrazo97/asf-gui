@@ -208,6 +208,7 @@ function useRangeDigests(active: boolean): [RangeView, (days: RangeDays) => void
 }
 
 import { LOADING, useScreenReads } from './useScreenReads.ts'
+import { DecideContext, useDecideApi } from './decide.ts'
 
 export default function App() {
   const { view, item, link } = useHashRoute()
@@ -215,8 +216,12 @@ export default function App() {
   const { apiPort, email } = useConsoleInfo()
   const [range, setRange] = useRangeDigests(rangeReadsOn(view, live.link))
   const screens = useScreenReads(view, live.link, live.d.items)
-  return <Console view={view} item={item} onItem={link} {...live} apiPort={apiPort} remoteEmail={email} range={range} onRange={setRange} screens={screens} />
+  const decide = useDecideApi(globalFetch)
+  return <DecideContext value={decide}><Console view={view} item={item} onItem={link} {...live} apiPort={apiPort} remoteEmail={email} range={range} onRange={setRange} screens={screens} /></DecideContext>
 }
+
+/** The page's fetch, stable across renders (tests stub the global one). */
+const globalFetch = (input: string, init?: RequestInit) => fetch(input, init)
 
 const NO_SCREEN_READS = { machines: { slots: LOADING, toolchains: LOADING }, context: { suggestions: LOADING, explains: {} } }
 

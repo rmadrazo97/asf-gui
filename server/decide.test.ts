@@ -1,0 +1,459 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { request, type IncomingHttpHeaders, type Server } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { GH101 } from '../src/fixtures.ts'
+import { LIVE_CONFIG } from '../src/fixtures/v1-live.ts'
+import { decisionInput, GITHUB_DEVICE_CODE_URL, GITHUB_TOKEN_URL, DEVICE_GRANT, SESSION_MS } from './decide.ts'
+import { createProxyServer } from './proxy.ts'
+import type { RemoteAccess } from './remote.ts'
+
+// Planted values, put together at run time so no file holds a whole secret-looking value.
+const READ_KEY = ['read', 'key', 'planted', '7a1e'].join('-')
+const CONSOLE_KEY = ['console', 'key', 'planted', '93bd'].join('-')
+const GH_TOKEN = ['github', 'token', 'planted', '4c0f'].join('-')
+const DEVICE_CODE = ['device', 'code', 'planted', '5e2a'].join('-')
+const NONCE = 'N'.repeat(21) + '_' + 'n'.repeat(21)
+const PLANTED = [READ_KEY, CONSOLE_KEY, GH_TOKEN, DEVICE_CODE, NONCE]
+const UPSTREAM = 'http://127.0.0.1:7461'
+const KEY = 'GH-101'
+const SEEN = { version: GH101.brief.version, sha256: GH101.brief.sha256 }
+
+// The factory's config with the console sign-in set up and the console door open (docs/api/v1-schemas.json).
+const CONFIG_ON = { ...LIVE_CONFIG, consoleSignIn: { clientId: 'Iv1.consoletest', kind: 'github-app' }, decisionDoors: { doors: ['cli', 'console'], origin: 'policy' } }
+
+interface Call { url: string; auth: string | undefined; body: string }
+interface World {
+  config: unknown
+  status: unknown
+  /** GitHub's answers to the token polls, in order. */
+  polls: unknown[]
+  decision: { status: number; body: unknown }
+}
+let calls: Call[] = []
+let world: World
+
+const reply = (body: unknown, status = 200) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+const stub: typeof fetch = async (input, init) => {
+  const url = String(input)
+  const headers = (init?.headers ?? {}) as Record<string, string>
+  calls.push({ url, auth: headers.authorization, body: String(init?.body ?? '') })
+  if (url === GITHUB_DEVICE_CODE_URL) {
+    return reply({ device_code: DEVICE_CODE, user_code: 'WDJB-MJHT', verification_uri: 'https://github.com/login/device', expires_in: 900, interval: 5 })
+  }
+  if (url === GITHUB_TOKEN_URL) return reply(world.polls.shift() ?? { error: 'authorization_pending' })
+  if (url === `${UPSTREAM}/v1/config`) return reply(world.config)
+  if (url === `${UPSTREAM}/v1/status`) return reply(world.status)
+  if (url === `${UPSTREAM}/v1/needs-you`) return reply({ items: [], echo: [READ_KEY, CONSOLE_KEY, GH_TOKEN, DEVICE_CODE] })
+  return reply(world.decision.body, world.decision.status)
+}
+
+let tmp = ''
+let n = 0
+beforeAll(async () => {
+  tmp = await mkdtemp(join(tmpdir(), 'asf-gui-decide-'))
+  await mkdir(join(tmp, 'dist'), { recursive: true })
+  await writeFile(join(tmp, 'dist', 'index.html'), '<!doctype html>')
+})
+afterAll(async () => { await rm(tmp, { recursive: true, force: true }) })
+afterEach(() => { vi.useRealTimers() })
+
+function fresh(over: Partial<World> = {}): void {
+  calls = []
+  world = {
+    config: CONFIG_ON,
+    status: { ...GH101, decisionNonce: NONCE },
+    polls: [{ error: 'authorization_pending' }, { access_token: GH_TOKEN, token_type: 'bearer', scope: '' }],
+    decision: { status: 200, body: { key: KEY, runId: '00000000-0000-4000-8000-000000000000', state: 'queued' } },
+    ...over,
+  }
+}
+
+interface Reply { status: number; headers: IncomingHttpHeaders; body: string }
+const LOCAL = { host: '127.0.0.1:5174' }
+function call(sock: string, method: string, path: string, opts: { body?: unknown; headers?: Record<string, string> } = {}): Promise<Reply> {
+  return new Promise((ok, fail) => {
+    const headers = { ...LOCAL, ...(method === 'POST' ? { origin: 'http://127.0.0.1:5174', 'content-type': 'application/json' } : {}), ...opts.headers }
+    const req = request({ socketPath: sock, method, path, headers }, res => {
+      const chunks: Buffer[] = []
+      res.on('data', c => chunks.push(c))
+      res.on('end', () => ok({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }))
+    })
+    req.on('error', fail)
+    req.end(opts.body === undefined ? undefined : JSON.stringify(opts.body))
+  })
+}
+
+const REMOTE: RemoteAccess = {
+  config: { hostname: 'console.example.com' },
+  isRemoteHost: (h: string) => h === 'console.example.com',
+  verify: async () => 'owner@example.com',
+} as unknown as RemoteAccess
+
+interface Proxy { sock: string; logs: string[]; replies: Reply[]; server: Server }
+async function start(opts: { consoleToken?: string | null; remote?: RemoteAccess | null } = {}): Promise<Proxy> {
+  const logs: string[] = []
+  const server = createProxyServer({
+    distDir: join(tmp, 'dist'), token: READ_KEY, consoleToken: opts.consoleToken === undefined ? CONSOLE_KEY : opts.consoleToken,
+    consoleTokenFile: '/home/owner/.config/asf/api-token-console', upstream: UPSTREAM, fetch: stub, log: l => logs.push(l), remote: opts.remote ?? null,
+  })
+  const sock = join(tmp, `d${n++}.sock`)
+  await new Promise<void>(ok => server.listen(sock, () => ok()))
+  const replies: Reply[] = []
+  const p: Proxy = { sock, logs, replies, server }
+  return p
+}
+const stop = (p: Proxy) => new Promise<void>(ok => p.server.close(() => ok()))
+async function go(p: Proxy, method: string, path: string, opts: { body?: unknown; headers?: Record<string, string> } = {}): Promise<Reply> {
+  const r = await call(p.sock, method, path, opts)
+  p.replies.push(r)
+  return r
+}
+const cookieOf = (r: Reply) => (r.headers['set-cookie']?.[0] ?? '').split(';')[0]
+
+/** Drives the device flow to signed-in and returns the session cookie. */
+async function signIn(p: Proxy): Promise<string> {
+  const s = await go(p, 'POST', '/_console/signin/start', { body: {} })
+  expect(s.status).toBe(200)
+  const pendingCookie = cookieOf(s)
+  const first = await go(p, 'POST', '/_console/signin/poll', { body: {}, headers: { cookie: pendingCookie } })
+  expect(JSON.parse(first.body)).toEqual({ state: 'pending' })
+  vi.setSystemTime(Date.now() + 5_000)
+  const done = await go(p, 'POST', '/_console/signin/poll', { body: {}, headers: { cookie: pendingCookie } })
+  expect(JSON.parse(done.body).state).toBe('signed-in')
+  return cookieOf(done)
+}
+
+describe('sign-in', () => {
+  it('shows a device code and GitHub link, reaches signed-in, and the session lasts 8 hours', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.parse('2026-12-14T09:00:00Z'))
+    fresh()
+    const p = await start()
+    try {
+      expect(JSON.parse((await go(p, 'GET', '/_console/session')).body)).toEqual({ decide: 'signed-out' })
+      const s = await go(p, 'POST', '/_console/signin/start', { body: {} })
+      expect(JSON.parse(s.body)).toEqual({ userCode: 'WDJB-MJHT', verificationUri: 'https://github.com/login/device', expiresAt: '2026-12-14T09:15:00.000Z', interval: 5 })
+      expect(s.headers['set-cookie']?.[0]).toMatch(/^asf_console=[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Strict; Max-Age=900$/)
+      const device = calls.find(c => c.url === GITHUB_DEVICE_CODE_URL)!
+      expect(new URLSearchParams(device.body).get('client_id')).toBe('Iv1.consoletest')
+      expect(new URLSearchParams(device.body).has('scope')).toBe(false)
+
+      const pendingCookie = cookieOf(s)
+      expect(JSON.parse((await go(p, 'POST', '/_console/signin/poll', { body: {}, headers: { cookie: pendingCookie } })).body)).toEqual({ state: 'pending' })
+      // Polling again before the interval has passed does not ask GitHub.
+      const asked = calls.filter(c => c.url === GITHUB_TOKEN_URL).length
+      expect(JSON.parse((await go(p, 'POST', '/_console/signin/poll', { body: {}, headers: { cookie: pendingCookie } })).body)).toEqual({ state: 'pending' })
+      expect(calls.filter(c => c.url === GITHUB_TOKEN_URL)).toHaveLength(asked)
+      vi.setSystemTime(Date.now() + 5_000)
+      const done = await go(p, 'POST', '/_console/signin/poll', { body: {}, headers: { cookie: pendingCookie } })
+      expect(JSON.parse(done.body)).toEqual({ state: 'signed-in', expiresAt: '2026-12-14T17:00:05.000Z' })
+      expect(done.headers['set-cookie']?.[0]).toMatch(/; Max-Age=28800$/)
+      const cookie = cookieOf(done)
+      expect(cookie).not.toBe(pendingCookie)
+      const poll = calls.filter(c => c.url === GITHUB_TOKEN_URL).at(-1)!
+      expect(new URLSearchParams(poll.body).get('grant_type')).toBe(DEVICE_GRANT)
+      expect(JSON.parse((await go(p, 'GET', '/_console/session', { headers: { cookie } })).body))
+        .toEqual({ decide: 'signed-in', expiresAt: '2026-12-14T17:00:05.000Z' })
+
+      // 8 h and 1 s later the session is gone and a decision is refused.
+      vi.setSystemTime(Date.now() + SESSION_MS + 1_000)
+      expect(JSON.parse((await go(p, 'GET', '/_console/session', { headers: { cookie } })).body)).toEqual({ decide: 'signed-out' })
+      const d = await go(p, 'POST', '/_console/decide', { body: { action: 'accept', input: { key: KEY, confirmKey: KEY, ...SEEN }, seen: SEEN }, headers: { cookie } })
+      expect(d.status).toBe(401)
+      expect(JSON.parse(d.body)).toEqual({ error: 'sign in again' })
+    } finally { await stop(p) }
+  })
+
+  it('a shorter GitHub token life shortens the session; slow_down widens the poll interval; denied ends the flow', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.parse('2026-12-14T09:00:00Z'))
+    fresh({ polls: [{ error: 'slow_down', interval: 10 }, { access_token: GH_TOKEN, expires_in: 3600 }] })
+    const p = await start()
+    try {
+      const pendingCookie = cookieOf(await go(p, 'POST', '/_console/signin/start', { body: {} }))
+      const poll = () => go(p, 'POST', '/_console/signin/poll', { body: {}, headers: { cookie: pendingCookie } })
+      expect(JSON.parse((await poll()).body)).toEqual({ state: 'pending' })
+      vi.setSystemTime(Date.now() + 5_000)
+      expect(JSON.parse((await poll()).body)).toEqual({ state: 'pending' })
+      expect(calls.filter(c => c.url === GITHUB_TOKEN_URL)).toHaveLength(1)
+      vi.setSystemTime(Date.now() + 5_000)
+      expect(JSON.parse((await poll()).body)).toEqual({ state: 'signed-in', expiresAt: '2026-12-14T10:00:10.000Z' })
+    } finally { await stop(p) }
+
+    fresh({ polls: [{ error: 'access_denied' }] })
+    const q = await start()
+    try {
+      const pendingCookie = cookieOf(await go(q, 'POST', '/_console/signin/start', { body: {} }))
+      expect(JSON.parse((await go(q, 'POST', '/_console/signin/poll', { body: {}, headers: { cookie: pendingCookie } })).body)).toEqual({ state: 'denied' })
+    } finally { await stop(q) }
+  })
+
+  it('sign-out clears the session at once', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    fresh()
+    const p = await start()
+    try {
+      const cookie = await signIn(p)
+      const out = await go(p, 'POST', '/_console/signout', { body: {}, headers: { cookie } })
+      expect(out.headers['set-cookie']?.[0]).toBe('asf_console=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0')
+      expect(JSON.parse((await go(p, 'GET', '/_console/session', { headers: { cookie } })).body)).toEqual({ decide: 'signed-out' })
+    } finally { await stop(p) }
+  })
+
+  it('a restarted console server does not know the old session', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    fresh()
+    const a = await start()
+    let cookie = ''
+    try {
+      cookie = await signIn(a)
+      expect(JSON.parse((await go(a, 'GET', '/_console/session', { headers: { cookie } })).body).decide).toBe('signed-in')
+    } finally { await stop(a) }
+    const b = await start()
+    try {
+      expect(JSON.parse((await go(b, 'GET', '/_console/session', { headers: { cookie } })).body)).toEqual({ decide: 'signed-out' })
+      expect((await go(b, 'POST', '/_console/decide', { body: { action: 'cancel', input: { key: KEY }, seen: SEEN }, headers: { cookie } })).status).toBe(401)
+    } finally { await stop(b) }
+  })
+})
+
+describe('off states', () => {
+  it.each([
+    ['no consoleSignIn in /v1/config', { config: LIVE_CONFIG }, 'no-sign-in'],
+    ['decisionDoors without console', { config: { ...CONFIG_ON, decisionDoors: { doors: ['cli'], origin: 'default' } } }, 'door-closed'],
+    ['no decisionDoors', { config: { ...LIVE_CONFIG, consoleSignIn: CONFIG_ON.consoleSignIn } }, 'door-closed'],
+  ])('%s: the session is off and sign-in is refused', async (_name, over, code) => {
+    fresh(over)
+    const p = await start()
+    try {
+      const s = JSON.parse((await go(p, 'GET', '/_console/session')).body)
+      expect(s).toMatchObject({ decide: 'off', code })
+      expect(typeof s.reason).toBe('string')
+      expect((await go(p, 'POST', '/_console/signin/start', { body: {} })).status).toBe(403)
+      expect(calls.some(c => c.url.startsWith('https://github.com/'))).toBe(false)
+    } finally { await stop(p) }
+  })
+
+  it('reads /v1/config with the read key and reuses it for 15 s', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    fresh()
+    const p = await start()
+    try {
+      await go(p, 'GET', '/_console/session')
+      await go(p, 'GET', '/_console/session')
+      expect(calls.filter(c => c.url.endsWith('/v1/config'))).toHaveLength(1)
+      vi.setSystemTime(Date.now() + 15_000)
+      await go(p, 'GET', '/_console/session')
+      const cfg = calls.filter(c => c.url.endsWith('/v1/config'))
+      expect(cfg).toHaveLength(2)
+      expect(cfg.every(c => c.auth === `Bearer ${READ_KEY}`)).toBe(true)
+    } finally { await stop(p) }
+  })
+
+  it('a missing console key keeps the console off and names the path, never a value', async () => {
+    fresh()
+    const p = await start({ consoleToken: null })
+    try {
+      const s = JSON.parse((await go(p, 'GET', '/_console/session')).body)
+      expect(s.decide).toBe('off')
+      expect(s.code).toBe('no-console-key')
+      expect(s.reason).toContain('/home/owner/.config/asf/api-token-console')
+      expect(s.reason).toContain('--console-token-file')
+      expect((await go(p, 'POST', '/_console/signin/start', { body: {} })).status).toBe(403)
+    } finally { await stop(p) }
+  })
+
+  it.each([
+    ['the remote hostname', { host: 'console.example.com', origin: 'https://console.example.com', 'cf-access-jwt-assertion': 'x' }],
+    ['a loopback Host carrying cf-ray', { 'cf-ray': '8a1b2c3d', 'cf-access-jwt-assertion': 'x' }],
+    ['a loopback Host carrying cf-connecting-ip', { 'cf-connecting-ip': '203.0.113.9', 'cf-access-jwt-assertion': 'x' }],
+  ])('a request through %s is remote: off, and sign-in and decide answer 403', async (_name, headers) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    fresh()
+    const p = await start({ remote: REMOTE })
+    try {
+      // A live local session exists; its cookie still gets nothing done remotely.
+      const cookie = await signIn(p)
+      calls = []
+      const s = JSON.parse((await go(p, 'GET', '/_console/session', { headers: { ...headers, cookie } })).body)
+      expect(s).toEqual({ decide: 'off', code: 'remote', reason: 'decisions are only possible on this computer' })
+      for (const path of ['/_console/signin/start', '/_console/signin/poll', '/_console/signout']) {
+        const r = await go(p, 'POST', path, { body: {}, headers: { ...headers, cookie } })
+        expect(r.status).toBe(403)
+        expect(JSON.parse(r.body)).toEqual({ error: 'decisions are only possible on this computer' })
+      }
+      const d = await go(p, 'POST', '/_console/decide', { body: { action: 'cancel', input: { key: KEY }, seen: SEEN }, headers: { ...headers, cookie } })
+      expect(d.status).toBe(403)
+      expect(JSON.parse(d.body)).toEqual({ error: 'decisions are only possible on this computer' })
+      expect(calls).toEqual([])
+      // The local session was not signed out by the remote request.
+      expect(JSON.parse((await go(p, 'GET', '/_console/session', { headers: { cookie } })).body).decide).toBe('signed-in')
+    } finally { await stop(p) }
+  })
+})
+
+describe('decisions', () => {
+  const decide = (p: Proxy, cookie: string, body: unknown) => go(p, 'POST', '/_console/decide', { body, headers: { cookie } })
+
+  it('accept: reads status with the console key, sends version, sha256, nonce, token and signedInAt with the console key', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.parse('2026-12-14T09:00:00Z'))
+    fresh()
+    const p = await start()
+    try {
+      const cookie = await signIn(p)
+      calls = []
+      // The panel's own reads go through the existing proxy with the read key, and lose the nonce.
+      const read = await go(p, 'POST', '/v1/status', { body: { key: KEY } })
+      expect(JSON.parse(read.body).decisionNonce).toBeUndefined()
+      expect(JSON.parse(read.body).brief.sha256).toBe(GH101.brief.sha256)
+      await go(p, 'POST', '/v1/needs-you', { body: {} })
+      const r = await decide(p, cookie, { action: 'accept', input: { key: KEY, confirmKey: KEY, ...SEEN }, seen: SEEN })
+      expect(r.status).toBe(200)
+      expect(JSON.parse(r.body)).toEqual(world.decision.body)
+      expect(calls.map(c => [c.url.replace(UPSTREAM, ''), c.auth])).toEqual([
+        ['/v1/status', `Bearer ${READ_KEY}`],
+        ['/v1/needs-you', `Bearer ${READ_KEY}`],
+        ['/v1/status', `Bearer ${CONSOLE_KEY}`],
+        ['/v1/accept', `Bearer ${CONSOLE_KEY}`],
+      ])
+      expect(JSON.parse(calls[2].body)).toEqual({ key: KEY })
+      expect(JSON.parse(calls[3].body)).toEqual({
+        key: KEY, confirmKey: KEY, version: SEEN.version, sha256: SEEN.sha256, userToken: GH_TOKEN, nonce: NONCE, signedInAt: '2026-12-14T09:00:05.000Z',
+      })
+    } finally { await stop(p) }
+  })
+
+  it('answer, adjust and cancel send only their schema fields', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    fresh()
+    const p = await start()
+    try {
+      const cookie = await signIn(p)
+      const sent = async (action: string, input: unknown) => {
+        calls = []
+        expect((await decide(p, cookie, { action, input, seen: SEEN })).status).toBe(200)
+        const { userToken, nonce, signedInAt, ...rest } = JSON.parse(calls[1].body)
+        expect([userToken, nonce, typeof signedInAt]).toEqual([GH_TOKEN, NONCE, 'string'])
+        expect(calls[1].url).toBe(`${UPSTREAM}/v1/${action}`)
+        return rest
+      }
+      const answers = [{ n: 1, recommended: true }, { n: 2, text: 'Port 7461' }]
+      expect(await sent('answer', { key: KEY, answers })).toEqual({ key: KEY, answers })
+      const adjust = { key: KEY, mode: 'accept', confirmKey: KEY, ...SEEN, answers: [{ n: 1, text: 'Build on main' }] }
+      expect(await sent('adjust', adjust)).toEqual(adjust)
+      expect(await sent('adjust', { key: KEY, mode: 'triage', version: 1, note: 'Split it in two' })).toEqual({ key: KEY, mode: 'triage', version: 1, note: 'Split it in two' })
+      expect(await sent('cancel', { key: KEY, reason: 'later' })).toEqual({ key: KEY, reason: 'later' })
+      expect(await sent('cancel', { key: KEY })).toEqual({ key: KEY })
+    } finally { await stop(p) }
+  })
+
+  it.each([
+    ['an unknown action', { action: 'merge', input: { key: KEY }, seen: null }],
+    ['a token in the input', { action: 'cancel', input: { key: KEY, userToken: 'x' }, seen: null }],
+    ['a nonce in the input', { action: 'cancel', input: { key: KEY, nonce: NONCE }, seen: null }],
+    ['a bad key', { action: 'cancel', input: { key: 'gh-1' }, seen: null }],
+    ['an empty answer', { action: 'answer', input: { key: KEY, answers: [{ n: 1, text: '' }] }, seen: null }],
+    ['recommended on adjust', { action: 'adjust', input: { key: KEY, mode: 'accept', confirmKey: KEY, ...SEEN, answers: [{ n: 1, recommended: true }] }, seen: SEEN }],
+    ['a long note', { action: 'adjust', input: { key: KEY, mode: 'triage', version: 1, note: 'x'.repeat(2001) }, seen: SEEN }],
+    ['an unknown cancel reason', { action: 'cancel', input: { key: KEY, reason: 'bored' }, seen: null }],
+    ['a malformed seen', { action: 'cancel', input: { key: KEY }, seen: { version: 1 } }],
+  ])('%s gets 400 before any factory call', async (_name, body) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    fresh()
+    const p = await start()
+    try {
+      const cookie = await signIn(p)
+      calls = []
+      expect((await decide(p, cookie, body)).status).toBe(400)
+      expect(calls).toEqual([])
+    } finally { await stop(p) }
+  })
+
+  it.each([
+    ['a newer version', { ...GH101.brief, version: 2 }],
+    ['another sha256', { ...GH101.brief, sha256: 'b'.repeat(64) }],
+  ])('the plan changed (%s): 409 with the new brief and nothing forwarded', async (_name, brief) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    fresh({ status: { ...GH101, brief, decisionNonce: NONCE } })
+    const p = await start()
+    try {
+      const cookie = await signIn(p)
+      calls = []
+      const r = await decide(p, cookie, { action: 'accept', input: { key: KEY, confirmKey: KEY, ...SEEN }, seen: SEEN })
+      expect(r.status).toBe(409)
+      expect(JSON.parse(r.body)).toEqual({ error: 'plan changed', brief })
+      expect(calls.map(c => c.url)).toEqual([`${UPSTREAM}/v1/status`])
+    } finally { await stop(p) }
+  })
+
+  it('no decisionNonce: 403 with the reason, nothing forwarded', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    fresh({ status: GH101 })
+    const p = await start()
+    try {
+      const cookie = await signIn(p)
+      calls = []
+      const r = await decide(p, cookie, { action: 'cancel', input: { key: KEY }, seen: SEEN })
+      expect(r.status).toBe(403)
+      expect(JSON.parse(r.body).error).toContain(KEY)
+      expect(calls).toHaveLength(1)
+    } finally { await stop(p) }
+  })
+
+  it("passes the factory's refusal through with its status", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    fresh({ decision: { status: 403, body: { error: 'not-owner', message: 'Only the owner may accept GH-101.' } } })
+    const p = await start()
+    try {
+      const cookie = await signIn(p)
+      const r = await decide(p, cookie, { action: 'accept', input: { key: KEY, confirmKey: KEY, ...SEEN }, seen: SEEN })
+      expect(r.status).toBe(403)
+      expect(JSON.parse(r.body)).toEqual({ error: 'not-owner', message: 'Only the owner may accept GH-101.' })
+    } finally { await stop(p) }
+  })
+})
+
+describe('secrets never leave the server', () => {
+  it('no response body, Set-Cookie or log line holds a planted key, token, device code or nonce', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    fresh()
+    const p = await start()
+    try {
+      const cookie = await signIn(p)
+      await go(p, 'GET', '/_console/session', { headers: { cookie } })
+      // A successful decision, then a refused one whose factory body echoes every planted value.
+      expect((await go(p, 'POST', '/_console/decide', { body: { action: 'cancel', input: { key: KEY }, seen: SEEN }, headers: { cookie } })).status).toBe(200)
+      world.decision = { status: 403, body: { error: 'refused', message: `echo ${PLANTED.join(' ')}` } }
+      const refused = await go(p, 'POST', '/_console/decide', { body: { action: 'accept', input: { key: KEY, confirmKey: KEY, ...SEEN }, seen: SEEN }, headers: { cookie } })
+      expect(refused.status).toBe(403)
+      expect(refused.body).toContain('[redacted]')
+      // A plan-changed answer whose brief echoes them too.
+      world.status = { ...GH101, brief: { ...GH101.brief, version: 2, intent: PLANTED.join(' ') }, decisionNonce: NONCE }
+      expect((await go(p, 'POST', '/_console/decide', { body: { action: 'accept', input: { key: KEY, confirmKey: KEY, ...SEEN }, seen: SEEN }, headers: { cookie } })).status).toBe(409)
+      // A status read whose body carries decisionNonce, and a read that echoes everything.
+      const status = await go(p, 'POST', '/v1/status', { body: { key: KEY } })
+      expect(JSON.parse(status.body)).not.toHaveProperty('decisionNonce')
+      await go(p, 'POST', '/v1/needs-you', { body: {} })
+      await go(p, 'POST', '/_console/signout', { body: {}, headers: { cookie } })
+
+      const out = [
+        ...p.replies.flatMap(r => [r.body, ...(r.headers['set-cookie'] ?? []), JSON.stringify(r.headers)]),
+        ...p.logs,
+      ].join('\n')
+      for (const v of PLANTED) expect(out).not.toContain(v)
+      for (const l of p.logs) expect(l).toMatch(/^(GET|POST) \/[\w/.-]* \d{3}$/)
+    } finally { await stop(p) }
+  })
+})
+
+describe('decisionInput', () => {
+  it('keeps exactly the schema fields of each action', () => {
+    expect(decisionInput('accept', { key: KEY, confirmKey: KEY, ...SEEN })).toEqual({ key: KEY, confirmKey: KEY, ...SEEN })
+    expect(decisionInput('accept', { key: KEY, confirmKey: KEY, version: 0, sha256: SEEN.sha256 })).toBeNull()
+    expect(decisionInput('answer', { key: KEY, answers: Array.from({ length: 6 }, (_, i) => ({ n: (i % 5) + 1, recommended: true })) })).toBeNull()
+    expect(decisionInput('adjust', { key: KEY, mode: 'other', version: 1 })).toBeNull()
+  })
+})

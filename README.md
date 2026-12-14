@@ -1,6 +1,6 @@
 # Factory Console
 
-A read-only, local web console for an agentic software factory. See `docs/pitch.md` and
+A local web console for an agentic software factory: read-only, except that on this computer the owner can sign in with GitHub and answer, accept, adjust or cancel plans. See `docs/pitch.md` and
 `AGENTS.md`.
 
 ## Run
@@ -10,7 +10,7 @@ pnpm install --frozen-lockfile
 pnpm start            # builds, then serves on the first free port from 127.0.0.1:5174 to 5199
 ```
 
-The console prints the URL it chose, for example `asf-gui: serving http://127.0.0.1:5174 (read-only)`.
+The console prints the URL it chose, for example `asf-gui: serving http://127.0.0.1:5174 (read-only)`, or `(decisions on this computer)` when the console key file is there.
 
 ## One console per factory
 
@@ -20,7 +20,8 @@ its own port. Flags win over environment variables, which win over the defaults:
 | Setting | Flag | Env var | Default |
 | --- | --- | --- | --- |
 | Factory API URL | `--api-url` | `ASF_API_URL` | `http://127.0.0.1:7461` |
-| API token file | `--token-file` | `ASF_API_TOKEN_FILE` | `~/.config/asf/api-token` |
+| API token file (read key) | `--token-file` | `ASF_API_TOKEN_FILE` | `~/.config/asf/api-token` |
+| Console key file (decisions) | `--console-token-file` | `ASF_API_CONSOLE_TOKEN_FILE` | `~/.config/asf/api-token-console` |
 | Console port | `--port` | | first free port from 5174 to 5199 |
 
 ```sh

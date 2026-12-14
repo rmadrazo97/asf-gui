@@ -13,6 +13,8 @@ export const PORT_FIRST = 5174
 export const PORT_LAST = 5199
 
 export const defaultTokenFile = (): string => join(homedir(), '.config', 'asf', 'api-token')
+/** The console key: used only for decisions made in the console on this computer. */
+export const defaultConsoleTokenFile = (): string => join(homedir(), '.config', 'asf', 'api-token-console')
 
 /** A startup problem the owner can fix; main prints the message and exits without a stack trace. */
 export class SettingsError extends Error {}
@@ -23,6 +25,8 @@ export interface Settings {
   /** Port of the factory API, for display. */
   apiPort: number
   tokenFile: string
+  /** The console key file, for decisions and their nonce-carrying item status. */
+  consoleTokenFile: string
   /** Explicit --port, or null to pick the first free port in PORT_FIRST..PORT_LAST. */
   port: number | null
   distDir: string | null
@@ -61,15 +65,18 @@ export function parsePort(raw: string): number {
   return port
 }
 
-/** Reads flags and environment: --api-url > ASF_API_URL > default; --token-file > ASF_API_TOKEN_FILE > default. */
+/**
+ * Reads flags and environment: --api-url > ASF_API_URL > default; --token-file > ASF_API_TOKEN_FILE > default;
+ * --console-token-file > ASF_API_CONSOLE_TOKEN_FILE > default.
+ */
 export function resolveSettings(argv: string[], env: NodeJS.ProcessEnv = process.env): Settings {
-  let values: { port?: string; dist?: string; 'api-url'?: string; 'token-file'?: string }
+  let values: { port?: string; dist?: string; 'api-url'?: string; 'token-file'?: string; 'console-token-file'?: string }
   try {
     ({ values } = parseArgs({
       args: argv,
       options: {
         port: { type: 'string' }, dist: { type: 'string' },
-        'api-url': { type: 'string' }, 'token-file': { type: 'string' },
+        'api-url': { type: 'string' }, 'token-file': { type: 'string' }, 'console-token-file': { type: 'string' },
       },
     }))
   } catch (e) {
@@ -79,6 +86,7 @@ export function resolveSettings(argv: string[], env: NodeJS.ProcessEnv = process
   return {
     apiUrl, apiPort,
     tokenFile: values['token-file'] || env.ASF_API_TOKEN_FILE || defaultTokenFile(),
+    consoleTokenFile: values['console-token-file'] || env.ASF_API_CONSOLE_TOKEN_FILE || defaultConsoleTokenFile(),
     port: values.port === undefined ? null : parsePort(values.port),
     distDir: values.dist ?? null,
   }

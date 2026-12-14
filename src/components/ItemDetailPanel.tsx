@@ -1,12 +1,15 @@
 import { ChevronDownIcon, Maximize2Icon, Minimize2Icon, XIcon } from 'lucide-react'
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useContext, useEffect, useId, useRef, type ReactNode } from 'react'
 import { acceptCommand, adjustAnswerCommand, adjustNoteCommand, answerAllCommand, itemCommand } from '../commands.ts'
 import type { Item, Need, StepMark } from '../data.ts'
 import { briefAssumptions, briefQuestions, needLabel, waitText, needSentence, runQuestions, stateSentence, toTimeline, waitOf } from '../inbox.ts'
 import { ago, type ExplainState, type ItemDetail } from '../live.ts'
+import { DecideContext } from '../decide.ts'
 import { Cmd } from './CopyCommand.tsx'
+import { DecisionPanel } from './DecisionPanel.tsx'
 import { DiagramView } from './DiagramView.tsx'
 import { BriefQuestionCard, QuestionCard } from './QuestionCard.tsx'
+import { SignIn } from './SignIn.tsx'
 import { StepTimeline } from './StepTimeline.tsx'
 import { TakenBackText } from './TakenBackText.tsx'
 import { Button } from './ui/button.tsx'
@@ -62,6 +65,13 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
   }, [onClose])
   // A newly opened item takes focus into the panel, so Escape works right after a row click.
   useEffect(() => { ref.current?.focus({ preventScroll: true }) }, [item.key])
+  // Deciding here: only inside the console's provider, and only when its server says so. Without it,
+  // or when the session is off, the panel is the read-only one.
+  const decide = useContext(DecideContext)
+  useEffect(() => { decide?.load() }, [decide])
+  const session = decide?.session ?? null
+  const canSignIn = session?.decide === 'signed-out' || session?.decide === 'signed-in'
+  const signedIn = session?.decide === 'signed-in'
 
   const data = detail.state === 'ok' ? detail.data : null
   const run = data?.run ?? null
@@ -203,7 +213,21 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
           <div data-row-command><Cmd text={command} /></div>
         </Section>
       )}
-      <p className="note">The console is read-only: copy a command and run it in your own terminal.</p>
+      {decide && canSignIn && (
+        <Section title="Decide here">
+          <SignIn session={session!} fetcher={decide.fetcher} onChange={decide.reload} />
+          {signedIn && data && (
+            <DecisionPanel key={item.key} itemKey={item.key} title={title} state={state} wait={wait} brief={brief} asked={asked}
+              adjustShown={adjustShown} fetcher={decide.fetcher} />
+          )}
+        </Section>
+      )}
+      {session?.decide === 'off' && session.code === 'no-console-key' && session.reason && (
+        <p className="note" data-decide-off>Deciding here is off: {session.reason}.</p>
+      )}
+      <p className="note">{signedIn
+        ? 'Decisions above go to the factory with your GitHub sign-in. Everything else is a command to copy and run in your own terminal.'
+        : 'The console is read-only: copy a command and run it in your own terminal.'}</p>
     </aside>
   )
 }
