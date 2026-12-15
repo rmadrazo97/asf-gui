@@ -10,8 +10,26 @@ const int = (x: unknown): number | null => (typeof x === 'number' && Number.isIn
 const obj = (x: unknown): Record<string, unknown> | null => (x && typeof x === 'object' && !Array.isArray(x) ? (x as Record<string, unknown>) : null)
 const strings = (x: unknown): string[] | null => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string') : null)
 
-/** The result of one read of a screen's own action. */
-export type Read<T> = { state: 'loading' } | { state: 'ok'; data: T } | { state: 'failed' }
+/**
+ * The result of one read of a screen's own action. `stale`: a later read failed or the console is offline, so
+ * `data` is the last good read, made at `at` (ms), shown marked out of date. `unreachable`: not read because
+ * the console is offline.
+ */
+export type Read<T> = { state: 'loading' } | { state: 'ok'; data: T; at?: number; stale?: boolean } | { state: 'failed' } | { state: 'unreachable' }
+
+/** `next`, read at `now`; a failed read keeps the last good one, marked out of date. */
+export function keepLast<T>(prev: Read<T>, next: { state: 'ok'; data: T } | { state: 'failed' }, now: number): Read<T> {
+  if (next.state === 'ok') return { ...next, at: now }
+  return prev.state === 'ok' ? { ...prev, stale: true } : next
+}
+
+/** While offline nothing is read: the last good read is out of date, and one never made says the factory can't be reached. */
+export function offlineRead<T>(read: Read<T>): Read<T> {
+  return read.state === 'ok' ? { ...read, stale: true } : read.state === 'loading' ? { state: 'unreachable' } : read
+}
+
+/** What a screen shows of a read: nothing read while the factory is not live, except that it can't be reached. */
+export const shownRead = <T>(read: Read<T>, live: boolean): Read<T> => (live || read.state === 'unreachable' ? read : { state: 'failed' })
 
 /* ---------- slots ---------- */
 

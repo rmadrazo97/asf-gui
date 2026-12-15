@@ -3,14 +3,15 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { DigestResponse, DigestResults, HeartbeatRow, NeedsYouResponse, StatusItem, StatusResponse } from './api.ts'
 import { Console } from './App.tsx'
+import { Metrics } from './MetricsView.tsx'
 import { SAMPLE } from './data.ts'
 import {
-  ACTIONS, callDigestWeek, createDigestCache, DIGEST_PARALLEL, DIGEST_REFRESH_MS, emptyLiveState, fetchApiPort, startLive,
+  ACTIONS, callDigestWeek, createDigestCache, DIGEST_PARALLEL, DIGEST_REFRESH_MS, DIGEST_TIMEOUT_MS, emptyLiveState, fetchApiPort, startLive,
   toConsoleData, type LiveView,
 } from './live.ts'
 import {
   axisShown, DIGEST_SERIES, digestTiles, exportSummary, rangeReadsOn, isoWeek, liveStepCount, liveStepTile, openItemsTile, RANGE_DAYS, rangeWeeks, resultsView, runsTodayTile,
-  safeLink, safeOrigin, sampleRange, sessionsTile, toCharts, toObservability, weeksEnding, type RangeDays, type RangeView, type WeekResult,
+  safeLink, safeOrigin, SAMPLE_NOW, sampleRange, sessionsTile, toCharts, toObservability, weeksEnding, type RangeDays, type RangeView, type WeekResult,
 } from './metrics.ts'
 
 const NOW = Date.parse('2026-12-04T14:00:00Z') // Friday of 2026-W49
@@ -93,9 +94,13 @@ const cost = (value: number | null): HeartbeatRow => ({ n: 6, label: 'model cost
 
 const ok = (data: DigestResponse): WeekResult => ({ state: 'ok', data })
 const liveView = (s: StatusResponse = status(), n: NeedsYouResponse | null = needs): LiveView =>
-  ({ d: toConsoleData({ status: s, needs: n, digest: null, config: null }, NOW), link: 'live', ageMs: 0 })
+  ({ d: toConsoleData({ status: s, needs: n, digest: null, config: null }, NOW), link: 'live', ageMs: 0, loaded: true })
 
 const render = (v: LiveView, range?: RangeView) => renderToStaticMarkup(createElement(Console, { view: 'metrics', ...v, range }))
+/** The Metrics view in its sample mode (the console itself never shows it in place of live data). */
+const renderSample = (range?: RangeView) => renderToStaticMarkup(createElement(Metrics, {
+  d: SAMPLE, sample: true, range: sampleRange(range ?? { days: 7, weeks: rangeWeeks(7, SAMPLE_NOW) }),
+}))
 
 function rangeOf(days: RangeDays, make: (w: string, i: number) => WeekResult | undefined): RangeView {
   const weeks = rangeWeeks(days, NOW)
@@ -270,7 +275,7 @@ describe('Results page', () => {
   })
 
   it('sample mode shows sample numbers, labelled', () => {
-    const out = render({ d: SAMPLE, link: 'offline', ageMs: null })
+    const out = renderSample()
     expect(out).toContain('Over 6 merged changes. Sample data.')
     for (const [label, value] of [[TIMES, '2.1'], [LIVE, '8.2 h'], [WAITING, '61%']]) {
       expect(out).toContain(`data-result="${label}"><span class="l">${label}</span><span class="v">${value}</span>`)
@@ -415,8 +420,7 @@ describe('Observability card', () => {
   })
 
   it('sample mode: export off, no host, no links', () => {
-    const v: LiveView = { d: SAMPLE, link: 'offline', ageMs: null }
-    const out = render(v)
+    const out = renderSample()
     expect(out).toContain('export off · Langfuse not configured')
     expect(out).toContain('Sample data')
     expect(out).not.toContain('OTLP host')
@@ -441,8 +445,8 @@ describe('secrets', () => {
     const pages = [
       render(liveView(), r),
       render(liveView(withTraces()), r),
-      render({ d: SAMPLE, link: 'offline', ageMs: null }, r),
-      render({ d: SAMPLE, link: 'connecting', ageMs: null }),
+      renderSample(r),
+      render({ d: SAMPLE, link: 'connecting', ageMs: null, loaded: false }),
     ]
     for (const page of pages) for (const c of CANARIES) expect(page).not.toContain(c)
     expect(JSON.stringify(liveView().d.metrics)).not.toMatch(/CANARY/)
@@ -636,6 +640,41 @@ describe('range loading', () => {
     expect(c2.get('2026-W45')).toBeUndefined()
   })
 
+  it('a week with no answer within DIGEST_TIMEOUT_MS of its start fails alone, gives its place to the next week and is read again', async () => {
+    vi.useFakeTimers({ now: NOW })
+    try {
+      const { f: rec, weeks } = recorder()
+      let hang = true
+      const aborted: string[] = []
+      const f = (url: string, init?: RequestInit): Promise<Response> => {
+        const answer = rec(url, init)
+        const { week } = JSON.parse(String(init?.body)) as { week: string }
+        if (!hang || week > '2026-W48') return answer
+        init?.signal?.addEventListener('abort', () => aborted.push(week))
+        return new Promise<Response>(() => {})
+      }
+      const cache = createDigestCache(f)
+      const ctl = new AbortController()
+      const p = cache.load(rangeWeeks(30, NOW), ctl.signal)
+      await vi.advanceTimersByTimeAsync(DIGEST_TIMEOUT_MS - 1)
+      expect(weeks()).toHaveLength(DIGEST_PARALLEL)
+      expect(cache.get('2026-W45')).toEqual({ state: 'loading' })
+      await vi.advanceTimersByTimeAsync(1)
+      await p
+      const hung = ['2026-W45', '2026-W46', '2026-W47', '2026-W48']
+      expect(aborted).toEqual(hung)
+      expect(ctl.signal.aborted).toBe(false)
+      for (const w of hung) expect(cache.get(w)).toEqual({ state: 'failed' })
+      // The week that waited for a place is read then, and its limit starts then.
+      expect(cache.get('2026-W49')).toMatchObject({ state: 'ok' })
+      hang = false
+      await cache.load(rangeWeeks(30, NOW), ctl.signal)
+      for (const w of hung) expect(cache.get(w)).toMatchObject({ state: 'ok' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('sends only the four read-only actions as POST and GET /_console.json', async () => {
     const { f, calls } = recorder()
     const stop = startLive(() => {}, f, () => NOW)
@@ -674,7 +713,7 @@ describe('theme', () => {
 
   it('every fill and stroke in the Metrics markup is a token or none', () => {
     const r = rangeOf(30, (w, i) => ok(weekDigest(w, i === 0 ? { heartbeat: [...HEARTBEAT, cost(2)] } : {})))
-    for (const out of [render(liveView(), r), render({ d: SAMPLE, link: 'offline', ageMs: null })]) {
+    for (const out of [render(liveView(), r), renderSample()]) {
       const attrs = out.match(/\b(fill|stroke)="[^"]*"/g) ?? []
       expect(attrs.length).toBeGreaterThan(4)
       for (const a of attrs) expect(a).toMatch(/^(fill|stroke)="(var\(--[a-z-]+\)|none)"$/)
@@ -693,6 +732,7 @@ describe('Dashboard tab (the former Metrics view)', () => {
 
   it('reads the digest range on #dashboard and on its #metrics alias', () => {
     expect(rangeReadsOn('dashboard', 'live')).toBe(true)
+    expect(rangeReadsOn('dashboard', 'stale')).toBe(true)
     expect(rangeReadsOn('dashboard', 'offline')).toBe(false)
   })
 })
