@@ -1,34 +1,40 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import type { LearnSuggestionsResponse, SlotsResponse, VmToolchainsResponse } from './api.ts'
 import type { ContextReads } from './components/Context.tsx'
 import type { MachinesReads } from './components/Machines.tsx'
 import type { Item } from './data.ts'
-import { fetchExplain, readScreen, REFRESH_MS, type ExplainState, type Link } from './live.ts'
-import { explainCandidates, type Read } from './machines.ts'
+import { fetchExplain, readScreen, REFRESH_MS, timed, type ExplainState, type Link, type ScreenAction } from './live.ts'
+import { explainCandidates, keepLast, offlineRead, type Read } from './machines.ts'
 import type { View } from './nav.ts'
 
 export const LOADING = { state: 'loading' } as const
 
 /**
- * Reads of the Machines and Context screens, only while that screen is shown and the factory is live:
+ * Reads of the Machines and Context screens, only while that screen is shown and the factory is live or only out of date:
  * POST /v1/slots and /v1/vm/toolchains (Machines), POST /v1/learn/suggestions (Context) every REFRESH_MS,
  * and GET explain.json once per checked item (Context). Nothing else; all of them are read-only.
+ * A read with no answer within READ_TIMEOUT_MS is aborted and counts as failed. A failed read keeps the last good
+ * one, marked out of date. While offline nothing is read, and what was never read says the factory can't be reached.
  */
 export function useScreenReads(view: View, link: Link, items: Item[]): { machines: MachinesReads; context: ContextReads } {
   const [slots, setSlots] = useState<Read<SlotsResponse>>(LOADING)
   const [toolchains, setToolchains] = useState<Read<VmToolchainsResponse>>(LOADING)
   const [suggestions, setSuggestions] = useState<Read<LearnSuggestionsResponse>>(LOADING)
   const [explains, setExplains] = useState<Record<string, ExplainState>>({})
-  const on = link === 'live' ? view : null
+  const on = link === 'live' || link === 'stale' ? view : null
   useEffect(() => {
     if (on !== 'machines' && on !== 'context') return
     const ctl = new AbortController()
+    const read = <T,>(action: ScreenAction, set: Dispatch<SetStateAction<Read<T>>>) => {
+      void timed<Awaited<ReturnType<typeof readScreen<T>>>>(signal => readScreen<T>(action, fetch, signal), ctl.signal, { state: 'failed' })
+        .then(r => { if (!ctl.signal.aborted) { const now = Date.now(); set(prev => keepLast(prev, r, now)) } })
+    }
     const run = () => {
       if (on === 'machines') {
-        void readScreen<SlotsResponse>('slots', fetch, ctl.signal).then(r => { if (!ctl.signal.aborted) setSlots(r) })
-        void readScreen<VmToolchainsResponse>('vm/toolchains', fetch, ctl.signal).then(r => { if (!ctl.signal.aborted) setToolchains(r) })
+        read('slots', setSlots)
+        read('vm/toolchains', setToolchains)
       } else {
-        void readScreen<LearnSuggestionsResponse>('learn/suggestions', fetch, ctl.signal).then(r => { if (!ctl.signal.aborted) setSuggestions(r) })
+        read('learn/suggestions', setSuggestions)
       }
     }
     run()
@@ -48,7 +54,7 @@ export function useScreenReads(view: View, link: Link, items: Item[]): { machine
       if (asked.has(key)) continue
       asked.add(key)
       pending.add(key)
-      void fetchExplain(key, fetch, ctl.signal).then(r => {
+      void timed<ExplainState>(signal => fetchExplain(key, fetch, signal), ctl.signal, { state: 'unavailable' }).then(r => {
         if (ctl.signal.aborted) return
         pending.delete(key)
         if (r.state === 'unavailable') asked.delete(key)
@@ -60,5 +66,9 @@ export function useScreenReads(view: View, link: Link, items: Item[]): { machine
       for (const key of pending) asked.delete(key)
     }
   }, [keys])
+  if (link === 'offline') return {
+    machines: { slots: offlineRead(slots), toolchains: offlineRead(toolchains) },
+    context: { suggestions: offlineRead(suggestions), explains, offline: true },
+  }
   return { machines: { slots, toolchains }, context: { suggestions, explains } }
 }

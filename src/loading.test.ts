@@ -5,7 +5,8 @@ import type { ConfigResponse, DigestResponse, NeedsYouResponse, StatusResponse }
 import { Console, type View } from './App.tsx'
 import { SAMPLE } from './data.ts'
 import {
-  ACTIONS, ageText, DIGEST_REFRESH_MS, emptyLiveState, INTERVAL_MS, liveAge, REFRESH_MS, startLive, toLiveView, type LiveState,
+  ACTIONS, ageText, DIGEST_REFRESH_MS, DIGEST_TIMEOUT_MS, emptyLiveState, INTERVAL_MS, isOffline, liveAge, NO_DATA, OFFLINE_FAILS, OFFLINE_MS,
+  READ_TIMEOUT_MS, REFRESH_MS, startLive, TIMEOUT_MS, toLiveView, type LiveState,
 } from './live.ts'
 
 const NOW = Date.parse('2026-12-04T14:00:00Z')
@@ -93,15 +94,24 @@ describe('independent loading', () => {
     expect(home).not.toContain('unavailable: /v1/')
   })
 
-  it('status rejects: shows "Factory offline" with sample data', async () => {
+  it('status rejects before any good read: says the factory can\'t be reached and how to check it, never sample data', async () => {
     const s = await settle(['/v1/status'])
     const v = toLiveView(s, NOW)
-    expect(v.link).toBe('offline')
-    expect(v.d).toBe(SAMPLE)
+    // No status data, so nothing from it; /v1/config did answer, so its settings are known.
+    expect(v).toMatchObject({ link: 'offline', loaded: false, d: { ...NO_DATA, owner: 'example-owner', app: 'asf-gui', controlRepo: 'example/factory-control', applied: '4c1e9a07b2d3', unavailable: { 'needs-you': 'loading', digest: 'loading' } } })
+    expect(v.d.unavailable?.config).toBeUndefined()
     const out = render(s)
-    expect(out).toContain('Factory offline - sample data')
-    expect(out).toContain('Sample data')
-    expect(out).toContain(SAMPLE.owner)
+    expect(out).not.toContain('data-settings-unavailable')
+    expect(out).not.toContain('/v1/config did not answer')
+    expect(out).toContain('example-owner')
+    expect(out).toContain('data-offline="never-loaded"')
+    expect(out).toContain("The factory can&#x27;t be reached")
+    expect(out).toContain('<code>factory status</code>')
+    expect(out).toContain('data-not-loaded="offline"')
+    expect(out).not.toContain('Sample data')
+    expect(out).not.toContain(SAMPLE.owner)
+    expect(out).not.toContain(SAMPLE.controlRepo)
+    for (const i of SAMPLE.items) expect(out).not.toContain(i.title)
   })
 
   it('needs-you rejects: only the needs-you panels are unavailable', async () => {
@@ -124,6 +134,9 @@ describe('independent loading', () => {
     const cfg = render(s, 'config')
     expect(cfg).toContain('unavailable: /v1/config did not answer')
     expect(cfg).not.toContain('example-owner')
+    // The strip says the settings can't be read, not a dash.
+    expect(cfg).toContain('data-settings-unavailable="failed">Settings can&#x27;t be read: /v1/config did not answer<')
+    expect(cfg).not.toContain('<span class="proj">—</span>')
     const home = render(s)
     expect(home.match(/data-read-unavailable="[^"]+"/g)).toBeNull()
     expect(home).toContain('Map the API layer')
@@ -170,7 +183,7 @@ describe('refresh timers', () => {
     expect(counts()).toEqual([9, 9, 9, 3])
   })
 
-  it('never starts a second digest request while one is in flight', async () => {
+  it('a slow digest does not hold back the other panels, and is not asked for twice', async () => {
     let release: (r: Response) => void = () => {}
     let digestCalls = 0
     const f = async (url: string) => {
@@ -182,9 +195,8 @@ describe('refresh timers', () => {
     const stop = startLive(s => { state = s }, f)
     await vi.advanceTimersByTimeAsync(0)
     expect(digestCalls).toBe(1)
-    await vi.advanceTimersByTimeAsync(180_000)
+    await vi.advanceTimersByTimeAsync(DIGEST_TIMEOUT_MS - 1_000)
     expect(digestCalls).toBe(1)
-    // The slow digest does not hold back the other panels.
     expect(state.status.state).toBe('ok')
     expect(state.digest.state).toBe('loading')
     expect(toLiveView(state, Date.now()).d.unavailable).toEqual({ digest: 'loading' })
@@ -196,6 +208,273 @@ describe('refresh timers', () => {
     await vi.advanceTimersByTimeAsync(60_000)
     expect(digestCalls).toBe(2)
     stop()
+  })
+
+  it('a read with no answer within its timeout counts as failed, like an error', async () => {
+    expect([READ_TIMEOUT_MS, DIGEST_TIMEOUT_MS]).toEqual([12_000, 32_000])
+    expect(TIMEOUT_MS).toEqual({ status: 12_000, 'needs-you': 12_000, config: 12_000, digest: 32_000 })
+    let hang = false
+    const aborted: string[] = []
+    const f = (url: string, init?: RequestInit) => {
+      if (hang && url === '/v1/status') {
+        init?.signal?.addEventListener('abort', () => aborted.push(url))
+        return new Promise<Response>(() => {})
+      }
+      return Promise.resolve(new Response(JSON.stringify(BODIES[url]), { status: 200 }))
+    }
+    let state = emptyLiveState()
+    const stop = startLive(s => { state = s }, f)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(state.status).toMatchObject({ state: 'ok', fails: 0 })
+    hang = true
+    await vi.advanceTimersByTimeAsync(REFRESH_MS + READ_TIMEOUT_MS - 1)
+    expect(state.status.state).toBe('ok')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(state.status).toMatchObject({ state: 'failed', fails: 1 })
+    expect(state.status.data).toEqual(status)
+    expect(aborted).toEqual(['/v1/status'])
+    expect(toLiveView(state, Date.now()).link).toBe('stale')
+    // The hung read is no longer in flight: the next tick reads again, and three hung reads in a row are offline.
+    await vi.advanceTimersByTimeAsync(2 * REFRESH_MS)
+    expect(state.status.fails).toBe(3)
+    expect(toLiveView(state, Date.now()).link).toBe('offline')
+    hang = false
+    await vi.advanceTimersByTimeAsync(REFRESH_MS)
+    expect(toLiveView(state, Date.now()).link).toBe('live')
+    stop()
+  })
+})
+
+describe('failed reads keep the last real data', () => {
+  beforeEach(() => { vi.useFakeTimers({ now: NOW }) })
+  afterEach(() => { vi.useRealTimers() })
+
+  /** A /v1 stub whose status read fails while `down` is set. */
+  function flaky() {
+    const ctl = { down: false }
+    const f = async (url: string) => {
+      if (ctl.down && url === '/v1/status') throw new TypeError('fetch failed')
+      return new Response(JSON.stringify(BODIES[url]), { status: 200 })
+    }
+    return { ctl, f }
+  }
+  const view = (s: LiveState, v: View = 'home', item: string | null = null) =>
+    renderToStaticMarkup(createElement(Console, { view: v, item, ...toLiveView(s, Date.now()), now: Date.now() }))
+
+  it('one failed read: the last items stay, marked out of date with their age, and the page is not offline', async () => {
+    const { ctl, f } = flaky()
+    let state = emptyLiveState()
+    const stop = startLive(s => { state = s }, f)
+    await vi.advanceTimersByTimeAsync(0)
+    ctl.down = true
+    await vi.advanceTimersByTimeAsync(REFRESH_MS)
+    stop()
+    expect(state.status).toMatchObject({ state: 'failed', fails: 1, data: status, at: NOW })
+    const v = toLiveView(state, NOW + 40_000)
+    expect(v).toMatchObject({ link: 'stale', loaded: true, ageMs: 40_000 })
+    expect(v.d.items.map(i => i.title)).toEqual(['Map the API layer'])
+    const out = renderToStaticMarkup(createElement(Console, { view: 'home', ...v, now: NOW }))
+    expect(out).toContain('Map the API layer')
+    expect(out).toContain('Out of date · Last updated 40 s ago')
+    expect(out).not.toContain('data-link="offline"')
+    expect(out).not.toContain('data-offline')
+    expect(out).not.toMatch(/>[^<]*offline/i)
+    expect(out).not.toContain('Sample data')
+  })
+
+  it('three failed reads in a row: offline, still with the last items, and back to live on the next good read', async () => {
+    const { ctl, f } = flaky()
+    let state = emptyLiveState()
+    const stop = startLive(s => { state = s }, f)
+    await vi.advanceTimersByTimeAsync(0)
+    ctl.down = true
+    await vi.advanceTimersByTimeAsync(2 * REFRESH_MS)
+    expect(state.status.fails).toBe(2)
+    expect(toLiveView(state, NOW + 30_000).link).toBe('stale')
+    await vi.advanceTimersByTimeAsync(REFRESH_MS)
+    expect(state.status.fails).toBe(OFFLINE_FAILS)
+    // 45 s since the last good read: under OFFLINE_MS, offline only by the count.
+    const v = toLiveView(state, Date.now())
+    expect(v).toMatchObject({ link: 'offline', loaded: true, ageMs: 45_000 })
+    const out = view(state)
+    expect(out).toContain('Map the API layer')
+    expect(out).toContain('data-offline="last-data"')
+    expect(out).toContain('Offline · Last updated 45 s ago')
+    expect(out).not.toContain('Sample data')
+
+    ctl.down = false
+    await vi.advanceTimersByTimeAsync(REFRESH_MS)
+    stop()
+    expect(state.status).toMatchObject({ state: 'ok', fails: 0 })
+    expect(toLiveView(state, Date.now()).link).toBe('live')
+    expect(view(state)).not.toContain('data-offline')
+  })
+
+  it('60 s with no good read is offline, even with fewer than three failures', () => {
+    const ok = { state: 'ok' as const, fails: 0 }
+    const s: LiveState = {
+      status: { ...ok, state: 'failed', fails: 1, data: status, at: NOW },
+      'needs-you': { ...ok, data: needs, at: NOW }, config: { ...ok, data: config, at: NOW }, digest: { ...ok, data: digest, at: NOW },
+    }
+    expect(isOffline(s.status, NOW + OFFLINE_MS - 1)).toBe(false)
+    expect(toLiveView(s, NOW + OFFLINE_MS - 1).link).toBe('stale')
+    expect(toLiveView(s, NOW + OFFLINE_MS)).toMatchObject({ link: 'offline', loaded: true, ageMs: OFFLINE_MS })
+    // A status read that has not answered for 60 s is offline too, failed or not.
+    expect(toLiveView({ ...s, status: { ...s.status, state: 'ok', fails: 0 } }, NOW + OFFLINE_MS).link).toBe('offline')
+    expect(OFFLINE_MS).toBe(60_000)
+  })
+
+  it('an open item stays open, with its link, through out-of-date and offline', async () => {
+    const { ctl, f } = flaky()
+    let state = emptyLiveState()
+    const stop = startLive(s => { state = s }, f)
+    await vi.advanceTimersByTimeAsync(0)
+    const live = view(state, 'home', 'GH-17')
+    expect(live).toContain('data-panel')
+    ctl.down = true
+    await vi.advanceTimersByTimeAsync(REFRESH_MS)
+    expect(toLiveView(state, Date.now()).link).toBe('stale')
+    expect(view(state, 'home', 'GH-17')).toContain('data-panel')
+    await vi.advanceTimersByTimeAsync(2 * REFRESH_MS)
+    expect(toLiveView(state, Date.now()).link).toBe('offline')
+    const off = view(state, 'home', 'GH-17')
+    expect(off).toContain('data-panel')
+    expect(off).toContain('Map the API layer')
+    stop()
+  })
+
+  it('the next good status read is live again at once, even while digest still fails; a failed digest read does not change the badge or its age', async () => {
+    const ctl = { status: false, digest: false }
+    const f = async (url: string) => {
+      if ((ctl.status && url === '/v1/status') || (ctl.digest && url === '/v1/digest')) throw new TypeError('fetch failed')
+      return new Response(JSON.stringify(BODIES[url]), { status: 200 })
+    }
+    let state = emptyLiveState()
+    const stop = startLive(s => { state = s }, f)
+    await vi.advanceTimersByTimeAsync(0)
+    ctl.status = true
+    ctl.digest = true
+    await vi.advanceTimersByTimeAsync(REFRESH_MS)
+    expect(toLiveView(state, Date.now())).toMatchObject({ link: 'stale', ageMs: REFRESH_MS })
+    // The digest read at 60 s fails: the age stays that of the last good status read.
+    await vi.advanceTimersByTimeAsync(DIGEST_REFRESH_MS - REFRESH_MS)
+    expect(state.digest.state).toBe('failed')
+    expect(toLiveView(state, Date.now()).link).toBe('offline')
+    ctl.status = false
+    await vi.advanceTimersByTimeAsync(REFRESH_MS)
+    // Status answered: live, with digest still failed and not read again for another 45 s.
+    expect(state.status).toMatchObject({ state: 'ok', fails: 0 })
+    expect(state.digest.state).toBe('failed')
+    expect(toLiveView(state, Date.now()).link).toBe('live')
+    stop()
+
+    // With status good, a failed digest read alone never makes the page out of date.
+    const ok = { state: 'ok' as const, fails: 0 }
+    const s: LiveState = {
+      status: { ...ok, data: status, at: NOW + 50_000 }, 'needs-you': { ...ok, data: needs, at: NOW + 50_000 },
+      config: { ...ok, data: config, at: NOW + 50_000 }, digest: { state: 'failed', fails: 1, data: digest, at: NOW },
+    }
+    expect(toLiveView(s, NOW + 55_000).link).toBe('live')
+    // A failed status read is out of date with the age of the last good status read, not of the older digest.
+    expect(toLiveView({ ...s, status: { ...s.status, state: 'failed', fails: 1 } }, NOW + 55_000)).toMatchObject({ link: 'stale', ageMs: 5_000 })
+  })
+
+  it.each(['needs-you', 'config'] as const)('status answers but %s keeps failing: out of date with the age of that part, live again on its next good read', async action => {
+    const ctl = { down: false }
+    const f = async (url: string) => {
+      if (ctl.down && url === `/v1/${action}`) throw new TypeError('fetch failed')
+      return new Response(JSON.stringify(BODIES[url]), { status: 200 })
+    }
+    let state = emptyLiveState()
+    const stop = startLive(s => { state = s }, f)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(toLiveView(state, Date.now()).link).toBe('live')
+    ctl.down = true
+    await vi.advanceTimersByTimeAsync(6 * REFRESH_MS)
+    // 90 s of failures: the factory still answers status, so it is out of date and never offline.
+    expect(state.status).toMatchObject({ state: 'ok', fails: 0 })
+    expect(toLiveView(state, Date.now())).toMatchObject({ link: 'stale', ageMs: 6 * REFRESH_MS })
+    const out = view(state)
+    expect(out).toContain('Out of date · Last updated 1 min ago')
+    expect(out).toContain('example-owner')
+    expect(out).toContain('Run failed: checks')
+    ctl.down = false
+    await vi.advanceTimersByTimeAsync(REFRESH_MS)
+    stop()
+    expect(toLiveView(state, Date.now()).link).toBe('live')
+  })
+
+  it('a needs-you read that has never answered makes the page out of date, with no age', () => {
+    const ok = { state: 'ok' as const, fails: 0 }
+    const s: LiveState = {
+      status: { ...ok, data: status, at: NOW }, 'needs-you': { state: 'failed', fails: 1, data: null, at: null },
+      config: { ...ok, data: config, at: NOW }, digest: { ...ok, data: digest, at: NOW },
+    }
+    expect(toLiveView(s, NOW)).toMatchObject({ link: 'stale', ageMs: null })
+    expect(view(s)).toContain('>Out of date</span>')
+    // Several failed parts: the age of the oldest one.
+    const two: LiveState = { ...s, status: { ...s.status, state: 'failed', fails: 1 }, config: { ...s.config, state: 'failed', fails: 2, at: NOW - 20_000 } }
+    expect(toLiveView(two, NOW + 5_000)).toMatchObject({ link: 'stale', ageMs: 25_000 })
+  })
+
+  it('slow reads that do answer never make the page out of date', async () => {
+    const f = async (url: string) => {
+      if (url !== '/v1/digest') await new Promise(r => setTimeout(r, READ_TIMEOUT_MS - 1_000))
+      return new Response(JSON.stringify(BODIES[url]), { status: 200 })
+    }
+    let state = emptyLiveState()
+    const stop = startLive(s => { state = s }, f)
+    const links = new Set<string>()
+    await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS)
+    for (let i = 0; i < 120; i++) {
+      await vi.advanceTimersByTimeAsync(1_000)
+      links.add(toLiveView(state, Date.now()).link)
+    }
+    stop()
+    expect([...links]).toEqual(['live'])
+  })
+
+  it('settings that can\'t be read say so on the Configuration page, never "applied —"', () => {
+    const ok = { state: 'ok' as const, fails: 0 }
+    const s: LiveState = {
+      status: { ...ok, data: status, at: NOW }, 'needs-you': { ...ok, data: needs, at: NOW },
+      config: { state: 'failed', fails: 1, data: null, at: null }, digest: { ...ok, data: digest, at: NOW },
+    }
+    const out = renderToStaticMarkup(createElement(Console, { view: 'config', ...toLiveView(s, NOW) }))
+    expect(out).toContain('Applied commit can&#x27;t be read: /v1/config did not answer')
+    expect(out).not.toContain('applied —')
+    const loading = renderToStaticMarkup(createElement(Console, { view: 'config', ...toLiveView({ ...s, config: { state: 'loading', fails: 0, data: null, at: null } }, NOW) }))
+    expect(loading).not.toContain('applied —')
+    const good = renderToStaticMarkup(createElement(Console, { view: 'config', ...toLiveView({ ...s, config: { ...ok, data: config, at: NOW } }, NOW) }))
+    expect(good).toContain('applied 4c1e9a07b2d3')
+  })
+
+  it('Results opened while offline say the factory can\'t be reached, never "Loading"', () => {
+    const ok = { state: 'ok' as const, fails: 0 }
+    const s: LiveState = {
+      status: { state: 'failed', fails: OFFLINE_FAILS, data: status, at: NOW }, 'needs-you': { ...ok, data: needs, at: NOW },
+      config: { ...ok, data: config, at: NOW }, digest: { ...ok, data: digest, at: NOW },
+    }
+    const v = toLiveView(s, NOW + 45_000)
+    expect(v.link).toBe('offline')
+    const out = renderToStaticMarkup(createElement(Console, { view: 'dashboard', ...v, range: { days: 7, weeks: ['2026-W49'], results: {} } }))
+    expect(out).toContain('The factory can&#x27;t be reached')
+    expect(out).not.toContain('Loading')
+    expect(out).not.toContain('loading')
+  })
+
+  it('the header shows the console address and API port, never the sample repository', async () => {
+    const out = renderToStaticMarkup(createElement(Console, { view: 'home', ...toLiveView(emptyLiveState(), NOW), apiPort: 7471, host: '127.0.0.1:5176' }))
+    expect(out).toContain('<span class="mono" data-console-host="true">127.0.0.1:5176</span> · API <span class="mono">:7471</span>')
+    expect(out).not.toContain(SAMPLE.controlRepo)
+    expect(out).toContain('data-link="connecting"')
+    const { f } = flaky()
+    let state = emptyLiveState()
+    const stop = startLive(s => { state = s }, f)
+    await vi.advanceTimersByTimeAsync(0)
+    stop()
+    const live = renderToStaticMarkup(createElement(Console, { view: 'home', ...toLiveView(state, NOW), apiPort: 7471, host: '127.0.0.1:5176' }))
+    expect(live).toContain('factory <span class="mono">example/factory-control</span> · console <span class="mono" data-console-host="true">127.0.0.1:5176</span> · API <span class="mono">:7471</span>')
   })
 })
 
@@ -242,13 +521,12 @@ describe('Requests', () => {
     }
   })
 
-  it('shows sample items labelled "Sample data" when status cannot be read', async () => {
+  it('never shows sample items when status cannot be read', async () => {
     const s = await settle(['/v1/status'])
     const html = renderToStaticMarkup(createElement(Console, { view: 'home', ...toLiveView(s, NOW) }))
-    check(html)
-    expect(html).toContain('Sample data')
-    expect(html).toContain(SAMPLE.items[0].title)
-    expect(html).toContain(SAMPLE.merged![0].title)
-    expect(html).not.toContain('data-empty')
+    expect(html).toContain('<h1>Requests</h1>')
+    expect(html).not.toContain('Sample data')
+    expect(html).not.toContain(SAMPLE.items[0].title)
+    expect(html).not.toContain(SAMPLE.merged![0].title)
   })
 })

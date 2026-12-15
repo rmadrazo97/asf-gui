@@ -1,14 +1,9 @@
 import type { SlotsResponse, VmToolchainsResponse } from '../api.ts'
-import { ciChecksOf, localModeOf, toolchainCheck, toSlotCards, toToolchainRows, type Read } from '../machines.ts'
-import { Card, NotReported, Status, StatusRow, StatusWord } from './Panel.tsx'
+import { ciChecksOf, localModeOf, shownRead, toolchainCheck, toSlotCards, toToolchainRows, type Read } from '../machines.ts'
+import { useNow } from '../useNow.ts'
+import { Card, NotReported, OutOfDate, ReadState, Status, StatusRow, StatusWord } from './Panel.tsx'
 
 export interface MachinesReads { slots: Read<SlotsResponse>; toolchains: Read<VmToolchainsResponse> }
-
-function ReadState({ what, action, read }: { what: string; action: string; read: Read<unknown> }) {
-  return read.state === 'loading'
-    ? <div className="card-b sub" data-loading={action}>{what} loading from /v1/{action}…</div>
-    : <div className="card-b sub" data-read-unavailable={action}>{what} unavailable: /v1/{action} did not answer.</div>
-}
 
 function Slots({ read }: { read: Read<SlotsResponse> }) {
   if (read.state !== 'ok') return <Card title="Sandbox slots"><ReadState what="Slots" action="slots" read={read} /></Card>
@@ -33,12 +28,13 @@ function Slots({ read }: { read: Read<SlotsResponse> }) {
   ))}</div>
 }
 
-function Toolchains({ read }: { read: Read<VmToolchainsResponse> }) {
+function Toolchains({ read, now }: { read: Read<VmToolchainsResponse>; now: number }) {
   if (read.state !== 'ok') return <Card title="Toolchains: declared and in the VM"><ReadState what="Toolchains" action="vm/toolchains" read={read} /></Card>
   const rows = toToolchainRows(read.data)
   const check = toolchainCheck(read.data)
   const hint = <>check {check.ran ? <StatusWord status={check.status} /> : <span>not run</span>}{check.rule && <> · <span className="mono">{check.rule}</span></>}</>
   return <Card title="Toolchains: declared and in the VM" hint={hint}>
+    <OutOfDate action="vm/toolchains" read={read} now={now} className="card-b" />
     {rows === null ? <div className="card-b"><NotReported /></div>
       : !rows.length ? <div className="card-b sub">No app declares a toolchain.</div>
         : <div className="tbl-wrap"><table>
@@ -57,14 +53,17 @@ function Toolchains({ read }: { read: Read<VmToolchainsResponse> }) {
 }
 
 /** #machines: sandbox slots, toolchains declared against the VM, factory mode and CI runner checks. Read-only. */
-export function Machines({ health, reads, live }: { health: unknown; reads: MachinesReads; live: boolean }) {
+export function Machines({ health, reads, live, now: fixed }: { health: unknown; reads: MachinesReads; live: boolean; now?: number }) {
+  const now = useNow(fixed, 1_000)
+  const slots = shownRead(reads.slots, live)
   const mode = live ? localModeOf(health) : undefined
   const ci = live ? ciChecksOf(health) : null
   return <>
     <div className="head"><div><h1>Machines</h1><p className="lede">The sandbox setup: each slot's VM, the toolchains apps declare against what the VM holds, the factory's mode and each app's CI runner check.</p></div></div>
     {!live && <p className="note" data-not-live>The factory is not live: Machines shows live data only, never sample data.</p>}
-    <Slots read={live ? reads.slots : { state: 'failed' }} />
-    <Toolchains read={live ? reads.toolchains : { state: 'failed' }} />
+    <OutOfDate action="slots" read={slots} now={now} />
+    <Slots read={slots} />
+    <Toolchains read={shownRead(reads.toolchains, live)} now={now} />
     <Card title="Factory mode" hint="status.health.localMode" data-card="mode">
       <div className="health">
         <StatusRow name="mode" data-field="mode">{mode?.mode ? <Status tone="warn" label={mode.mode} /> : <NotReported />}</StatusRow>
