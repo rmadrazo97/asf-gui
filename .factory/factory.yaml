@@ -26,3 +26,4 @@ spec:
       toolchains: { rust: 1.100.1 }
 
     factory: { repo: https://github.com/rmadrazo97/agentic-software-factory, skills: [visual:explain] }
+    jym-mudanzas: { repo: https://github.com/rmadrazo97/jym_mudanzas-landing }
