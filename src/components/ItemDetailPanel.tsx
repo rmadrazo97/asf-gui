@@ -1,12 +1,15 @@
 import { ChevronDownIcon, Maximize2Icon, Minimize2Icon, XIcon } from 'lucide-react'
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { acceptCommand, adjustAnswerCommand, adjustNoteCommand, answerAllCommand, itemCommand } from '../commands.ts'
 import type { Item, Need, StepMark } from '../data.ts'
 import { briefAssumptions, briefQuestions, needLabel, waitText, needSentence, runQuestions, stateSentence, toTimeline, waitOf } from '../inbox.ts'
 import { ageText, ago, type ExplainState, type ItemDetail } from '../live.ts'
+import { DecideContext } from '../decide.ts'
 import { Cmd } from './CopyCommand.tsx'
+import { DecisionPanel } from './DecisionPanel.tsx'
 import { DiagramView } from './DiagramView.tsx'
 import { BriefQuestionCard, QuestionCard } from './QuestionCard.tsx'
+import { SignIn } from './SignIn.tsx'
 import { StepTimeline } from './StepTimeline.tsx'
 import { TakenBackText } from './TakenBackText.tsx'
 import { Button } from './ui/button.tsx'
@@ -52,7 +55,8 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
   // Escape closes the panel only while focus is in it or on the page body, never while typing elsewhere.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
+      // A control inside the panel that used Escape itself (the cancel question) keeps the panel open.
+      if (e.key !== 'Escape' || e.defaultPrevented) return
       const el = document.activeElement
       if (el instanceof HTMLElement && (el.isContentEditable || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT')) return
       if (!el || el === document.body || el === document.documentElement || ref.current?.contains(el)) onClose()
@@ -62,6 +66,17 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
   }, [onClose])
   // A newly opened item takes focus into the panel, so Escape works right after a row click.
   useEffect(() => { ref.current?.focus({ preventScroll: true }) }, [item.key])
+  // Deciding here: only inside the console's provider, and only when its server says so. Without it,
+  // or when the session is off, the panel is the read-only one.
+  const decide = useContext(DecideContext)
+  useEffect(() => { decide?.load() }, [decide])
+  const session = decide?.session ?? null
+  const canSignIn = session?.decide === 'signed-out' || session?.decide === 'signed-in'
+  const signedIn = session?.decide === 'signed-in'
+  // Once signed in, the decision panel stays after the sign-in ends, locked, so what was typed is not lost.
+  const [wasSignedIn, setWasSignedIn] = useState(signedIn)
+  if (signedIn && !wasSignedIn) setWasSignedIn(true)
+  const ended = wasSignedIn && !signedIn
 
   const data = detail.state === 'ok' ? detail.data : null
   const run = data?.run ?? null
@@ -209,7 +224,29 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
           <div data-row-command><Cmd text={command} /></div>
         </Section>
       )}
-      <p className="note">The console is read-only: copy a command and run it in your own terminal.</p>
+      {decide && session && (canSignIn || ended) && (
+        <Section title="Decide here">
+          {ended && (
+            <p role="alert" className="m-0 text-[13px] text-warn" data-sign-in-ended>
+              {session.decide === 'signed-out'
+                ? 'Your sign-in ended. Sign in again to decide.'
+                : `Deciding here is off for now: ${session.reason ?? 'the console server did not answer'}.`}{' '}
+              Your answers and note are kept; confirm again after you sign in.
+            </p>
+          )}
+          <SignIn session={session} fetcher={decide.fetcher} onChange={decide.reload} flow={decide.flow} />
+          {(signedIn || ended) && data && (
+            <DecisionPanel key={item.key} itemKey={item.key} title={title} state={state} wait={wait} brief={brief} asked={asked}
+              adjustShown={adjustShown} fetcher={decide.fetcher} locked={ended} onSignedOut={decide.reload} />
+          )}
+        </Section>
+      )}
+      {session?.decide === 'off' && session.code === 'no-console-key' && session.reason && (
+        <p className="note" data-decide-off>Deciding here is off: {session.reason}.</p>
+      )}
+      <p className="note">{signedIn
+        ? 'Decisions above go to the factory with your GitHub sign-in. Everything else is a command to copy and run in your own terminal.'
+        : 'The console is read-only: copy a command and run it in your own terminal.'}</p>
     </aside>
   )
 }

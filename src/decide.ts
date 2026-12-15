@@ -1,0 +1,238 @@
+// The browser side of deciding in the console on this computer. Every call goes to the console's own
+// server (/_console/...), which holds the GitHub token, the keys and the nonce: the browser sends only
+// what the person typed and the version and sha256 of the plan it showed. See server/decide.ts.
+import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { ItemBrief } from './api.ts'
+import { REFRESH_MS } from './live.ts'
+import type { Fetch } from './useItemDetail.ts'
+
+/** What the console server says about deciding here. `code` tells why it is off. */
+export interface ConsoleSession {
+  decide: 'off' | 'signed-out' | 'signed-in'
+  code?: string
+  reason?: string
+  expiresAt?: string
+}
+
+export const SESSION_OFF: ConsoleSession = { decide: 'off' }
+
+/** The plan a decision was made on: its version and sha256 as shown. */
+export interface SeenPlan { version: number; sha256: string }
+
+export type DecideAction = 'answer' | 'accept' | 'adjust' | 'cancel'
+export const CANCEL_REASONS = ['wrong', 'not-worth-it', 'duplicate', 'later'] as const
+export type CancelReason = (typeof CANCEL_REASONS)[number]
+
+export type AnswerPart = { n: number; text: string } | { n: number; recommended: true }
+
+const post = (f: Fetch, url: string, body: unknown) =>
+  f(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' })
+
+/** Reads the session; anything unreadable counts as off, so the panel stays as it is. */
+export async function fetchSession(f: Fetch): Promise<ConsoleSession> {
+  try {
+    const r = await f('/_console/session', { credentials: 'same-origin' })
+    if (!r.ok) return SESSION_OFF
+    const b: unknown = await r.json()
+    if (!b || typeof b !== 'object') return SESSION_OFF
+    const o = b as Record<string, unknown>
+    if (o.decide !== 'off' && o.decide !== 'signed-out' && o.decide !== 'signed-in') return SESSION_OFF
+    return {
+      decide: o.decide,
+      ...(typeof o.code === 'string' ? { code: o.code } : {}),
+      ...(typeof o.reason === 'string' ? { reason: o.reason } : {}),
+      ...(typeof o.expiresAt === 'string' ? { expiresAt: o.expiresAt } : {}),
+    }
+  } catch {
+    return SESSION_OFF
+  }
+}
+
+/**
+ * The message to show for a failed call, unchanged: the factory's refusal `{error: {code, message, rule}}`
+ * gives `error.message`; the console server's own `{error: "..."}` gives that string; else a top-level
+ * `message`, else the raw body text, else the HTTP status.
+ */
+export function failureMessage(text: string, status: number): string {
+  try {
+    const b: unknown = JSON.parse(text)
+    if (b && typeof b === 'object') {
+      const o = b as Record<string, unknown>
+      const e = o.error
+      if (e && typeof e === 'object' && typeof (e as Record<string, unknown>).message === 'string' && (e as Record<string, unknown>).message) {
+        return (e as Record<string, unknown>).message as string
+      }
+      if (typeof e === 'string' && e) return e
+      if (typeof o.message === 'string' && o.message) return o.message
+    }
+  } catch { /* not JSON: the raw text */ }
+  return text || `HTTP ${status}`
+}
+
+export type Outcome<T> = { ok: true; body: T } | { ok: false; status: number; message: string; brief?: ItemBrief | null }
+
+async function outcome<T>(r: Promise<Response>): Promise<Outcome<T>> {
+  let res: Response
+  try {
+    res = await r
+  } catch {
+    return { ok: false, status: 0, message: 'the console server did not answer' }
+  }
+  const text = await res.text().catch(() => '')
+  if (res.ok) {
+    try { return { ok: true, body: JSON.parse(text) as T } } catch { return { ok: true, body: {} as T } }
+  }
+  const out: Outcome<T> = { ok: false, status: res.status, message: failureMessage(text, res.status) }
+  if (res.status === 409) {
+    try {
+      const b = JSON.parse(text) as { brief?: unknown }
+      if (b.brief && typeof b.brief === 'object') out.brief = b.brief as ItemBrief
+    } catch { /* no new plan to show */ }
+  }
+  return out
+}
+
+export interface DeviceCode { userCode: string; verificationUri: string; expiresAt: string; interval: number }
+export const startSignIn = (f: Fetch) => outcome<DeviceCode>(post(f, '/_console/signin/start', {}))
+export const pollSignIn = (f: Fetch) => outcome<{ state: 'pending' | 'signed-in' | 'expired' | 'denied'; expiresAt?: string }>(post(f, '/_console/signin/poll', {}))
+export const signOut = (f: Fetch) => outcome<unknown>(post(f, '/_console/signout', {}))
+
+/** Sends one decision with the plan it was made on. The server adds the sign-in proof. */
+export const sendDecision = (f: Fetch, action: DecideAction, input: Record<string, unknown>, seen: SeenPlan | null) =>
+  outcome<Record<string, unknown>>(post(f, '/_console/decide', { action, input, seen }))
+
+/** The version and sha256 of a plan, when it has both. */
+export function seenOf(brief: ItemBrief | null | undefined): SeenPlan | null {
+  const v = brief?.version, h = brief?.sha256
+  return typeof v === 'number' && Number.isInteger(v) && v > 0 && typeof h === 'string' && /^[0-9a-f]{64}$/.test(h) ? { version: v, sha256: h } : null
+}
+
+/**
+ * `/v1/answer` answers: a box left at its recommended text is `{n, recommended: true}`, the CLI's
+ * `--recommended`; anything else is `{n, text}`.
+ */
+export function answerParts(questions: readonly { n: number; recommended: string }[], typed: readonly string[]): AnswerPart[] {
+  return questions.map((q, i) => {
+    const t = typed[i] ?? ''
+    return q.recommended.trim() && t === q.recommended ? { n: q.n, recommended: true as const } : { n: q.n, text: t }
+  })
+}
+
+/** `/v1/adjust` answers: always `{n, text}`, numbered from 1 in the brief's order. */
+export function adjustParts(typed: readonly string[]): { n: number; text: string }[] {
+  return typed.map((t, i) => ({ n: i + 1, text: t }))
+}
+
+/** Why a typed answer cannot be sent, or null: the schema takes 1 to 1000 characters. */
+export function answerProblem(text: string): string | null {
+  if (!text.trim()) return 'Write an answer.'
+  if (text.length > 1000) return `Too long: ${text.length} of 1000 characters.`
+  return null
+}
+
+/** Why a note cannot be sent, or null: the schema takes 1 to 2000 characters. */
+export function noteProblem(text: string): string | null {
+  if (!text.trim()) return 'Write a note.'
+  if (text.length > 2000) return `Too long: ${text.length} of 2000 characters.`
+  return null
+}
+
+/** A GitHub device sign-in in progress, kept for the whole console so closing a panel does not lose it. */
+export interface SignInFlow {
+  code: DeviceCode | null
+  error: string | null
+  busy: boolean
+  start: () => Promise<void>
+  signOut: () => Promise<void>
+}
+
+/** Starts the device sign-in, shows its code and polls until GitHub answers; `onChange` reads the session again. */
+export function useSignInFlow(fetcher: Fetch, onChange: () => void | Promise<void>): SignInFlow {
+  const [code, setCode] = useState<DeviceCode | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])
+
+  const poll = useCallback(function next(interval: number) {
+    timer.current = setTimeout(async () => {
+      timer.current = null
+      const r = await pollSignIn(fetcher)
+      if (!r.ok) { setError(r.message); setCode(null); return }
+      if (r.body.state === 'pending') { next(interval); return }
+      setCode(null)
+      if (r.body.state === 'signed-in') { await onChange(); return }
+      setError(r.body.state === 'denied' ? 'Sign-in was denied on GitHub.' : 'The code expired. Start again.')
+    }, Math.max(1, interval) * 1000)
+  }, [fetcher, onChange])
+
+  const start = useCallback(async () => {
+    setError(null)
+    setBusy(true)
+    const r = await startSignIn(fetcher)
+    setBusy(false)
+    if (!r.ok) { setError(r.message); return }
+    // Only GitHub's own address is ever shown as the link.
+    if (!r.body.verificationUri.startsWith('https://github.com/')) { setError('GitHub sent an unexpected address.'); return }
+    if (timer.current) clearTimeout(timer.current)
+    setCode(r.body)
+    poll(r.body.interval)
+  }, [fetcher, poll])
+
+  const out = useCallback(async () => {
+    setError(null)
+    const r = await signOut(fetcher)
+    if (!r.ok) { setError(r.message); return }
+    await onChange()
+  }, [fetcher, onChange])
+
+  return useMemo(() => ({ code, error, busy, start, signOut: out }), [code, error, busy, start, out])
+}
+
+/** The longest delay setTimeout takes. */
+const MAX_TIMER_MS = 2 ** 31 - 1
+
+/** What the item panel needs to decide; absent (no provider), the panel is read-only as before. */
+export interface DecideApi {
+  session: ConsoleSession | null
+  fetcher: Fetch
+  /** Reads the session once; later calls do nothing until `reload`. */
+  load: () => void
+  reload: () => Promise<void>
+  /** The console-wide sign-in in progress; without it the sign-in keeps its own state. */
+  flow?: SignInFlow
+}
+
+export const DecideContext = createContext<DecideApi | null>(null)
+
+/**
+ * The session state for the whole console, read when it starts, and read again when a signed-in session
+ * reaches its end time, so the panel offers sign-in again. While the console server or the factory's
+ * config can't be read, it is read again every 15 s.
+ */
+export function useDecideApi(fetcher: Fetch): DecideApi {
+  const [session, setSession] = useState<ConsoleSession | null>(null)
+  const started = useRef(false)
+  const reload = useCallback(async () => { setSession(await fetchSession(fetcher)) }, [fetcher])
+  const load = useCallback(() => {
+    if (started.current) return
+    started.current = true
+    void reload()
+  }, [reload])
+  useEffect(() => { load() }, [load])
+  const unread = session?.decide === 'off' && (!session.code || session.code === 'unavailable')
+  useEffect(() => {
+    if (!unread) return
+    const t = setInterval(() => { void reload() }, REFRESH_MS)
+    return () => clearInterval(t)
+  }, [unread, reload])
+  const flow = useSignInFlow(fetcher, reload)
+  const endsAt = session?.decide === 'signed-in' && session.expiresAt ? Date.parse(session.expiresAt) : NaN
+  useEffect(() => {
+    if (Number.isNaN(endsAt)) return
+    // A little after the end, so the server has dropped the session when it is read again.
+    const t = setTimeout(() => { void reload() }, Math.min(MAX_TIMER_MS, Math.max(0, endsAt - Date.now()) + 1000))
+    return () => clearTimeout(t)
+  }, [endsAt, reload])
+  return useMemo(() => ({ session, fetcher, load, reload, flow }), [session, fetcher, load, reload, flow])
+}

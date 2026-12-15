@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { Context, type ContextReads } from './components/Context.tsx'
 import { Agents, Runs } from './AgentsRunsViews.tsx'
 import { Cmd } from './components/CopyCommand.tsx'
@@ -227,6 +227,7 @@ function useRangeDigests(active: boolean): [RangeView, (days: RangeDays) => void
 }
 
 import { LOADING, useScreenReads } from './useScreenReads.ts'
+import { DecideContext, useDecideApi } from './decide.ts'
 
 export default function App() {
   const { view, item, link } = useHashRoute()
@@ -234,8 +235,12 @@ export default function App() {
   const { apiPort, email } = useConsoleInfo()
   const [range, setRange] = useRangeDigests(rangeReadsOn(view, live.link))
   const screens = useScreenReads(view, live.link, live.d.items)
-  return <Console view={view} item={item} onItem={link} {...live} apiPort={apiPort} remoteEmail={email} range={range} onRange={setRange} screens={screens} />
+  const decide = useDecideApi(globalFetch)
+  return <DecideContext value={decide}><Console view={view} item={item} onItem={link} {...live} apiPort={apiPort} remoteEmail={email} range={range} onRange={setRange} screens={screens} /></DecideContext>
 }
+
+/** The page's fetch, stable across renders (tests stub the global one). */
+const globalFetch = (input: string, init?: RequestInit) => fetch(input, init)
 
 /** The address and port the page is served on ("127.0.0.1:5174"); empty outside a browser. */
 const consoleHost = (): string => (typeof location !== 'undefined' ? location.host : '')
@@ -262,6 +267,8 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, load
 
   const rail = useRail()
   const { narrow, drawerOpen, setDrawerOpen } = rail
+  // Signed in on this computer, the console is no longer read-only.
+  const signedIn = useContext(DecideContext)?.session?.decide === 'signed-in'
   const collapsed = rail.collapsed && !narrow
   const asideRef = useRef<HTMLElement>(null)
   const menuRef = useRef<HTMLButtonElement>(null)
@@ -390,7 +397,9 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, load
           <div className="crumbs">{settings
             ? <span className="proj" data-settings-unavailable={settingsWhy}>{settings}</span>
             : <><span className="proj">{d.owner}</span><span className="sep">/</span><span>{d.app}</span></>}</div>
-          <span className="ro" title="Read-only: this console changes nothing. Accept, answer, kill and merge stay in your terminal.">read-only</span>
+          {signedIn
+            ? <span className="ro" title="Signed in on this computer: the item panel can answer, accept, adjust and cancel. Kill, merge and everything else stay in your terminal." data-strip-signed-in>signed in</span>
+            : <span className="ro" title="Read-only: this console changes nothing. Accept, answer, kill and merge stay in your terminal.">read-only</span>}
           <span className="mode" title="Seat route, your own repos only. Off locally: no microVM (every run shares one Lima VM, poc-vm), open egress (no run proxy), the claude login sits in the same VM as agent commands.">LOCAL MODE</span>
           <span className="factory" title="The factory this console is connected to: its control repo (from /v1/config), the address this console is served on and the factory API port. Run one console per factory.">
             {!settings && <>factory <span className="mono">{d.controlRepo}</span> · </>}console <span className="mono" data-console-host>{host || '—'}</span> · API <span className="mono">:{apiPort ?? '—'}</span>

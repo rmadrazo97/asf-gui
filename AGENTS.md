@@ -5,13 +5,16 @@ Instructions for coding agents working in this repository (the factory's runs an
 
 ## What this app is
 
-Factory Console: a **read-only** web console for one owner's local agentic software factory
-(the service at `http://127.0.0.1:7461`). It shows the factory's setup, state and work in
-progress: items, runs, agents, pull requests, configuration and health. See `docs/pitch.md`.
+Factory Console: a web console for one owner's local agentic software factory (the service at
+`http://127.0.0.1:7461`). It shows the factory's setup, state and work in progress: items, runs,
+agents, pull requests, configuration and health. See `docs/pitch.md`.
 
-**It is not:** a way to change anything (no accept, answer, merge, kill, request, pause or
-config edit: show the CLI command to copy instead); hosted on the internet; multi-user; a
-console for cloud installs.
+It is read-only with one exception: **on this computer only**, a person signed in with GitHub (device
+sign-in, 8 hours, in server memory) can make the owner's four decisions in the item panel: answer,
+accept, adjust and cancel. The remote (Cloudflare) address stays read-only for everyone.
+
+**It is not:** a way to change anything else (no merge, kill, request, pause or config edit: show
+the CLI command to copy instead); hosted on the internet; multi-user; a console for cloud installs.
 
 ## Build and test
 
@@ -34,7 +37,8 @@ Each console talks to one factory. Settings, flag over env var over default:
 | Setting | Flag | Env var | Default |
 | --- | --- | --- | --- |
 | Factory API URL (loopback only) | `--api-url` | `ASF_API_URL` | `http://127.0.0.1:7461` |
-| Token file | `--token-file` | `ASF_API_TOKEN_FILE` | `~/.config/asf/api-token` |
+| Token file (read key) | `--token-file` | `ASF_API_TOKEN_FILE` | `~/.config/asf/api-token` |
+| Console key file (decisions) | `--console-token-file` | `ASF_API_CONSOLE_TOKEN_FILE` | `~/.config/asf/api-token-console` |
 | Console port | `--port` | | first free of 5174-5199 |
 
 - An API URL that is not on loopback (127.0.0.0/8, `::1`, `localhost`) stops the console at start.
@@ -85,17 +89,27 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   (default `127.0.0.1:7461`), adding the bearer token. `server/settings.ts`: flags, env vars, loopback check, port choice.
   `server/guard.ts`: checks on every POST (Host and Origin or Referer must be the console's own, else 403;
   only `application/json`, else 415; strict JSON, else 400) and the session cookie helper. See `docs/security.md`.
+  `server/decide.ts`: the local-only `/_console/` routes (session, GitHub device sign-in, sign-out, decide),
+  the in-memory sessions, and the nonce and plan check before each decision. The `/v1/status` forward drops `decisionNonce`.
+- `src/decide.ts`: the browser's calls to `/_console/`, the answer builders and `DecideContext` (the session, read when
+  `App` starts; without it the panel is read-only). `src/components/SignIn.tsx` ("Sign in to decide here") and
+  `src/components/DecisionPanel.tsx` (answer, accept, adjust, cancel) show inside `ItemDetailPanel` only when the
+  session says `signed-out` or `signed-in`.
 - `src/styles.css`: design tokens (light and dark) and all styles. Reuse the tokens.
 - `vite.config.ts`: dev server on `127.0.0.1:5174` only.
 
 ## Conventions
 
-- Read-only, always. Never call a `/v1` route that changes state.
+- Read-only, except the four decisions (`answer`, `accept`, `adjust`, `cancel`), which only the console
+  server sends, only for a local signed-in request, with the console key. Never call any other `/v1`
+  route that changes state, and never forward one from the browser.
 - **Secrets never reach the browser.** The factory API takes a bearer token from
-  `~/.config/asf/api-token`; only a server-side process on the owner's machine may read it.
+  `~/.config/asf/api-token` (reads) and `~/.config/asf/api-token-console` (decisions); only a
+  server-side process on the owner's machine may read them. The decision nonce stays on the server too.
   Never log, print, bundle or commit a token value.
-- The console server calls the factory only with its own console API token file, never the CLI API
-  token or the Slack tokens. A GitHub token from a web sign-in never leaves the server (no HTML, JS,
+- The console server calls the factory only with its own key files (read key, console key), never the CLI API
+  token or the Slack tokens. Decisions are local only: a request with a Cloudflare header or the remote Host
+  never decides, whoever sends it. A GitHub token from a web sign-in never leaves the server (no HTML, JS,
   local storage, URL or log). Session cookies: HttpOnly, SameSite=Strict, Path=/, no Domain, Secure on
   the remote host. See `docs/security.md`.
 - Loopback only: never bind `0.0.0.0` or another interface.

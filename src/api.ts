@@ -367,6 +367,11 @@ export interface ItemBrief {
   questions?: string[] | null
   assumptions?: string[] | null
   status?: 'draft' | 'accepted' | 'superseded' | (string & {}) | null
+  /** The plan's version and sha256: a decision names the exact plan it was made on. */
+  version?: number
+  sha256?: string
+  /** False while the factory cannot accept this plan yet. */
+  acceptable?: boolean
   [field: string]: unknown
 }
 

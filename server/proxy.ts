@@ -1,13 +1,15 @@
-// A small local, read-only door to the factory API. It serves the built console and forwards
-// only read-only routes to the factory: seven actions with POST (status also answers one item for a
-// {"key"} body) and one item's explain.json with GET, adding the bearer token itself. The token is
-// read once at startup and never reaches the browser, a response or a log line. Every POST first
-// passes the guard in guard.ts (Host, Origin or Referer, JSON only); see docs/security.md.
+// A small local door to the factory API. It serves the built console and forwards only read-only
+// routes to the factory: seven actions with POST (status also answers one item for a {"key"} body)
+// and one item's explain.json with GET, adding the read key itself. On this computer only, the
+// /_console/ routes in decide.ts add a GitHub sign-in and the owner's decisions, sent with the
+// console key. Keys are read once at startup and never reach the browser, a response or a log line.
+// Every POST first passes the guard in guard.ts (Host, Origin or Referer, JSON only); see docs/security.md.
 import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { homedir } from 'node:os'
 import { extname, join, normalize, resolve, sep } from 'node:path'
-import { checkPostHeaders, jsonBodyOk } from './guard.ts'
+import { createDecide, redactSecrets, SESSION_COOKIE, stripNonce, type Decide } from './decide.ts'
+import { checkPostHeaders, isRemoteRequest, jsonBodyOk, sessionCookieFor } from './guard.ts'
 import { JWT_HEADER, type RemoteAccess } from './remote.ts'
 
 export const HOST = '127.0.0.1'
@@ -58,8 +60,12 @@ export async function readToken(path: string): Promise<string | null> {
 export interface ProxyOptions {
   /** Built app to serve (dist/). */
   distDir: string
-  /** Bearer token for the factory API, or null when none could be read. */
+  /** Read key: bearer token for every forwarded read, or null when none could be read. */
   token: string | null
+  /** Console key: used only for the server's own decision calls and their nonce-carrying status read. */
+  consoleToken?: string | null
+  /** Where the console key was looked for; named (never its value) when it is missing. */
+  consoleTokenFile?: string | null
   /** Factory API base URL; defaults to http://127.0.0.1:7461. */
   upstream?: string
   /** Factory API port, shown in the status strip via GET /_console.json; defaults to 7461. */
@@ -86,12 +92,15 @@ const hostName = (host: string): string =>
   (host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.split(':')[0]).toLowerCase()
 
 /**
- * Headers Cloudflare adds to a request that came through its edge. A request carrying any of them is
- * treated as remote whatever its Host says, so a tunnel that rewrites Host to localhost gets no free pass.
+ * Headers Cloudflare adds to a request that came through its edge, all named `cf-...` (cf-ray,
+ * cf-connecting-ip, cf-access-jwt-assertion, cf-ipcountry, cf-visitor, ...). A request carrying any
+ * header with that prefix is treated as remote whatever its Host says, so a tunnel that rewrites Host
+ * to localhost gets no free pass.
  */
-export const CLOUDFLARE_HEADERS: readonly string[] = ['cf-connecting-ip', 'cf-ray', JWT_HEADER]
+export const CLOUDFLARE_PREFIX = 'cf-'
 
-const viaCloudflare = (req: IncomingMessage): boolean => CLOUDFLARE_HEADERS.some(h => req.headers[h] !== undefined)
+export const viaCloudflare = (req: IncomingMessage): boolean =>
+  Object.keys(req.headers).some(h => h.toLowerCase().startsWith(CLOUDFLARE_PREFIX)) || req.headers[JWT_HEADER] !== undefined
 
 /**
  * Guard against DNS rebinding. Loopback host names pass at once, as before, unless the request
@@ -129,13 +138,13 @@ async function readBody(req: IncomingMessage): Promise<Buffer | null> {
   return Buffer.concat(chunks)
 }
 
-/** Removes every occurrence of the token from a text, as a last guard against an upstream echo. */
-export function redact(text: string, token: string | null): string {
-  return token ? text.split(token).join('[redacted]') : text
+/** Removes every occurrence of the token (or of each token in a list) from a text, as a last guard against an upstream echo. */
+export function redact(text: string, token: string | null | readonly (string | null)[]): string {
+  return redactSecrets(text, Array.isArray(token) ? token : [token as string | null])
 }
 
 /** Forwards one allowed action. A POST's body was already read and checked by the POST guard. */
-async function forward(res: ServerResponse, path: string, opts: ProxyOptions, method: 'POST' | 'GET' = 'POST', body: Buffer | null = null): Promise<number> {
+async function forward(res: ServerResponse, path: string, opts: ProxyOptions, secrets: readonly string[], method: 'POST' | 'GET' = 'POST', body: Buffer | null = null): Promise<number> {
   const { token } = opts
   if (!token) {
     send(res, 503, JSON.stringify({ error: 'no factory API token on this machine' }))
@@ -163,7 +172,9 @@ async function forward(res: ServerResponse, path: string, opts: ProxyOptions, me
     send(res, 502, JSON.stringify({ error: 'factory unreachable' }))
     return 502
   }
-  const text = redact(await upstream.text(), token)
+  // The decision nonce stays on the server: the console's own decide route reads it with the console key.
+  const raw = await upstream.text()
+  const text = redact(path === '/v1/status' ? stripNonce(raw) : raw, [token, ...secrets])
   // Only the status and a fixed content type come back; no upstream header is passed on.
   send(res, upstream.status, text)
   return upstream.status
@@ -205,6 +216,12 @@ export function createProxyServer(opts: ProxyOptions): Server {
     const a = server.address()
     return a !== null && typeof a === 'object' ? a.port : null
   }
+  // Sign-in sessions and pending device flows live in this server's memory only: a restart forgets them.
+  const decide: Decide = createDecide({
+    token: opts.token, consoleToken: opts.consoleToken ?? null, consoleTokenFile: opts.consoleTokenFile ?? null,
+    upstream: opts.upstream ?? FACTORY_API, fetch: opts.fetch ?? fetch,
+    cookie: (req, value, maxAgeS) => sessionCookieFor(req, opts.remote, SESSION_COOKIE, value, maxAgeS),
+  })
   const server = createServer((req, res) => {
     const method = req.method ?? 'GET'
     let pathname = '/'
@@ -236,10 +253,16 @@ export function createProxyServer(opts: ProxyOptions): Server {
         }
       }
       if (pathname === '/v1' || pathname.startsWith('/v1/')) {
-        if (method === 'POST' && ALLOWED_ACTIONS.has(pathname)) return forward(res, pathname, opts, 'POST', body)
-        if (method === 'GET' && EXPLAIN_PATH.test(pathname)) return forward(res, pathname, opts, 'GET')
+        if (method === 'POST' && ALLOWED_ACTIONS.has(pathname)) return forward(res, pathname, opts, decide.secrets(), 'POST', body)
+        if (method === 'GET' && EXPLAIN_PATH.test(pathname)) return forward(res, pathname, opts, decide.secrets(), 'GET')
         notFound(res)
         return 404
+      }
+      if (pathname.startsWith('/_console/')) {
+        // Local only: a loopback Host with no Cloudflare header (hostOk gave no email) and not the remote hostname.
+        const local = access.email === null && !isRemoteRequest(req, opts.remote)
+        const answered = decide.handle(req, res, pathname, method, local, body)
+        if (answered) return answered
       }
       if (pathname === CONSOLE_INFO_PATH && (method === 'GET' || method === 'HEAD')) {
         const apiPort = opts.apiPort ?? Number(new URL(opts.upstream ?? FACTORY_API).port)

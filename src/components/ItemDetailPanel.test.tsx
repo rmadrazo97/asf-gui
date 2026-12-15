@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ItemStatusResponse } from '../api.ts'
+import { DecideContext, type ConsoleSession, type DecideApi } from '../decide.ts'
 import { useState } from 'react'
 import { Agents, Runs } from '../AgentsRunsViews.tsx'
 import { GH100, GH101, GH103, GH98 } from '../fixtures.ts'
@@ -352,5 +353,57 @@ describe('what the brief assumed', () => {
     expect(section()).not.toBeNull()
     expect(container.querySelector('[data-note-command]')).toBeNull()
     expect(codes(container)).toEqual(['factory status GH-98'])
+  })
+})
+
+describe('deciding here, by session', () => {
+  const never = () => new Promise<Response>(() => {})
+  const html = (c: HTMLElement) => c.innerHTML.replace(/ (id|aria-controls)="[^"]*"/g, '')
+  const within = (session: ConsoleSession | null, data: ItemStatusResponse = GH101) => {
+    const loads: number[] = []
+    const api: DecideApi | null = session && { session, fetcher: never, load: () => { loads.push(1) }, reload: async () => {} }
+    const el = <ItemDetailPanel item={toItem(data.item as Parameters<typeof toItem>[0], NOW)} detail={{ state: 'ok', data }} explain={{ state: 'none' }} paused={false} now={NOW} onClose={() => {}} />
+    const view = render(api ? <DecideContext value={api}>{el}</DecideContext> : el)
+    return { ...view, loads }
+  }
+
+  it.each([
+    ['no console sign-in in /v1/config', { decide: 'off', code: 'no-sign-in', reason: 'the factory has no console sign-in set up' }],
+    ['the remote address', { decide: 'off', code: 'remote', reason: 'decisions are only possible on this computer' }],
+    ['the console door closed', { decide: 'off', code: 'door-closed', reason: 'the factory takes no decisions from the console' }],
+    ['a session not read yet', null],
+  ] as [string, ConsoleSession | null][])('off (%s): the panel is exactly today\'s read-only panel, with no sign-in button', (_name, session) => {
+    for (const data of [GH101, PARKED, GH100]) {
+      const today = html(within(null, data).container)
+      cleanup()
+      const { container, loads } = within(session ?? { decide: 'off' }, data)
+      expect(html(container)).toBe(today)
+      expect(container.querySelector('[data-sign-in-button]')).toBeNull()
+      expect(loads.length).toBeGreaterThan(0)
+      cleanup()
+    }
+  })
+
+  it('a missing console key keeps the panel read-only and names the setting and path, never a value', () => {
+    const reason = 'no console API key at /home/owner/.config/asf/api-token-console; set --console-token-file or ASF_API_CONSOLE_TOKEN_FILE'
+    const { container } = within({ decide: 'off', code: 'no-console-key', reason })
+    expect(container.querySelector('[data-decide-off]')?.textContent).toBe(`Deciding here is off: ${reason}.`)
+    expect(container.querySelector('[data-sign-in-button]')).toBeNull()
+    expect(container.querySelector('[data-decision-panel]')).toBeNull()
+  })
+
+  it('signed out: the sign-in button appears and no decision control does', () => {
+    const { container } = within({ decide: 'signed-out' })
+    expect(container.querySelector('[data-sign-in-button]')?.textContent).toBe('Sign in to decide here')
+    expect(container.querySelector('[data-decision-panel]')).toBeNull()
+    // The commands to copy stay.
+    expect(codes(container)).toEqual(['factory adjust GH-101 --answer 1=""', 'factory accept GH-101'])
+  })
+
+  it('signed in: the decision controls appear beside the commands to copy', () => {
+    const { container } = within({ decide: 'signed-in', expiresAt: '2026-12-11T23:00:00Z' })
+    expect(container.querySelector('[data-decision-panel]')).toBeTruthy()
+    expect(container.querySelector('[data-signed-in]')).toBeTruthy()
+    expect(codes(container)).toContain('factory accept GH-101')
   })
 })

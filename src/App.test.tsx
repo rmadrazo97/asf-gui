@@ -17,7 +17,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); location.hash = '' })
 const item = { ...GH101.item, updatedAt: new Date().toISOString() }
 
 describe('the console is read-only', () => {
-  it('home and an opened panel only read: four POST reads, POST /v1/status with a key, GET explain.json', async () => {
+  it('home and an opened panel only read: four POST reads, POST /v1/status with a key, GET explain.json, GET /_console/session', async () => {
     const seen: string[] = []
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET'
@@ -42,7 +42,67 @@ describe('the console is read-only', () => {
       'POST /v1/config {}', 'POST /v1/digest {}', 'POST /v1/needs-you {}',
       'POST /v1/status {"key":"GH-101"}', 'POST /v1/status {}',
     ])
-    expect(seen.filter(s => !s.includes(' /v1'))).toEqual(['GET /_console.json'])
+    // The console asks its server once, at start, whether deciding here is possible; this one says nothing, so it stays read-only.
+    expect(seen.filter(s => !s.includes(' /v1'))).toEqual(['GET /_console.json', 'GET /_console/session'])
+    expect(container.querySelector('[data-sign-in], [data-decision-panel]')).toBeNull()
+    expect(container.querySelector('.strip .ro')?.textContent).toBe('read-only')
+    expect(container.querySelector('.lede')?.textContent).toContain('The console is read-only')
+  })
+
+  it('signed in on this computer, no part of the page says the console is read-only', async () => {
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const body = typeof init?.body === 'string' ? init.body : ''
+      if (url === '/_console/session') return new Response(JSON.stringify({ decide: 'signed-in', expiresAt: new Date(Date.now() + 3_600_000).toISOString() }), { status: 200 })
+      if (url === '/v1/status' && body.includes('"key"')) return new Response(JSON.stringify({ ...GH101, item }), { status: 200 })
+      if (url === '/v1/status') return new Response(JSON.stringify({ kind: 'status', paused: false, items: [item] }), { status: 200 })
+      if (url.endsWith('/explain.json')) return new Response('{"error":"not found"}', { status: 404 })
+      if (url === '/_console.json') return new Response('{"apiPort":7461}', { status: 200 })
+      return new Response('{}', { status: 200 })
+    })
+    location.hash = '#home'
+    const { container } = render(<App />)
+    await vi.waitFor(() => expect(container.querySelector('[data-row="GH-101"]')).toBeTruthy())
+    await act(async () => { fireEvent.click(container.querySelector('[data-row="GH-101"]')!) })
+    await vi.waitFor(() => expect(container.querySelector('[data-decision-panel]')).toBeTruthy())
+    expect(container.textContent).not.toMatch(/read-only/i)
+    expect(container.querySelector('[data-strip-signed-in]')?.textContent).toBe('signed in')
+  })
+
+  it('a reload while signed in says so before any item is opened', async () => {
+    vi.stubGlobal('fetch', async (url: string) => url === '/_console/session'
+      ? new Response(JSON.stringify({ decide: 'signed-in', expiresAt: new Date(Date.now() + 3_600_000).toISOString() }), { status: 200 })
+      : new Response('{}', { status: 200 }))
+    location.hash = '#home'
+    const { container } = render(<App />)
+    await vi.waitFor(() => expect(container.querySelector('[data-strip-signed-in]')?.textContent).toBe('signed in'))
+    expect(container.querySelector('[data-panel]')).toBeNull()
+    expect(container.querySelector('.strip')?.textContent).not.toContain('read-only')
+  })
+})
+
+describe('an open item through failed reads', () => {
+  it('stays open, and its link is kept, while the console is out of date and then offline', () => {
+    const t = Date.now()
+    const ok = { state: 'ok' as const, data: {}, at: t, fails: 0 }
+    const status = { kind: 'status', paused: false, items: [item] } as unknown as StatusResponse
+    const live: LiveState = { status: { ...ok, data: status }, 'needs-you': ok as never, config: ok as never, digest: ok as never }
+    const failed = (fails: number): LiveState => ({ ...live, status: { ...live.status, state: 'failed', fails } })
+    vi.stubGlobal('fetch', async () => { throw new Error('offline') })
+    const onItem = vi.fn()
+    const at = (s: LiveState) => <Console view="home" item="GH-101" onItem={onItem} {...toLiveView(s, t + 1_000)} now={t} />
+    const { container, rerender } = render(at(live))
+    expect(container.querySelector('[data-panel]')).toBeTruthy()
+    rerender(at(failed(1)))
+    expect(container.querySelector('[data-link="stale"]')).toBeTruthy()
+    expect(container.querySelector('[data-panel]')).toBeTruthy()
+    rerender(at(failed(3)))
+    expect(container.querySelector('[data-link="offline"]')).toBeTruthy()
+    expect(container.querySelector('[data-panel]')).toBeTruthy()
+    expect(container.querySelector('[data-row="GH-101"]')).toBeTruthy()
+    expect(onItem).not.toHaveBeenCalledWith(null)
+    rerender(at(live))
+    expect(container.querySelector('[data-link="live"]')).toBeTruthy()
+    expect(container.querySelector('[data-panel]')).toBeTruthy()
   })
 })
 
@@ -176,7 +236,7 @@ describe('the Settings, Machines and Context screens only read', () => {
 
     const v1 = [...new Set(seen.filter(s => s.includes(' /v1')))].sort()
     expect(v1).toEqual([...own, 'POST /v1/config {}', 'POST /v1/digest {}', 'POST /v1/needs-you {}', 'POST /v1/status {}'].sort())
-    expect(seen.filter(s => !s.includes(' /v1'))).toEqual(['GET /_console.json'])
+    expect(seen.filter(s => !s.includes(' /v1'))).toEqual(['GET /_console.json', 'GET /_console/session'])
   })
 })
 

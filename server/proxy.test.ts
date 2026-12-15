@@ -281,7 +281,8 @@ describe('token stays private', () => {
     expect(HOST).toBe('127.0.0.1')
     const main = fileURLToPath(new URL('./main.ts', import.meta.url))
     const child = spawn(process.execPath, [main, '--port', '0', '--dist', dist], {
-      env: { ...process.env, ASF_API_TOKEN_FILE: tokenFile },
+      // No console key: never the one this computer may hold at the default path.
+      env: { ...process.env, ASF_API_TOKEN_FILE: tokenFile, ASF_API_CONSOLE_TOKEN_FILE: `${tokenFile}-console-missing` },
     })
     let out = ''
     child.stdout.on('data', c => { out += c })
