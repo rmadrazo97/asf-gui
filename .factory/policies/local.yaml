@@ -4,7 +4,7 @@ kind: Policy
 metadata: { name: local }
 spec:
   autopilot: true
-  apps: { asf-gui: { triggers: [request] }, getrusty: { triggers: [request], reviews: optional }, factory: { triggers: [request] } }
+  apps: { asf-gui: { triggers: [request] }, getrusty: { triggers: [request], reviews: optional }, factory: { triggers: [request] }, jym-mudanzas: { triggers: [request] } }
   # Nothing merges by itself, in any app. Without this autoMerge entry, autopilot adds one that merges.
   mergeTiers:
     approveMerge: { maxLines: 200, require: [factory/verify] }
