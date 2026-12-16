@@ -365,7 +365,15 @@ describe('the narrow-screen drawer', () => {
     const rail = container.querySelector('#rail')!
     const trigger = container.querySelector<HTMLButtonElement>('[data-scope-trigger]')!
     await act(async () => { fireEvent.click(trigger) })
-    expect(document.querySelector('[data-scope-menu]')).toBeTruthy()
+    const menu = document.querySelector<HTMLElement>('[data-scope-menu]')!
+    expect(menu).toBeTruthy()
+    // Tab inside the portalled menu is the menu's own: the drawer's trap does not pull focus back into the sidebar.
+    const search = menu.querySelector<HTMLElement>('[data-scope-search]')!
+    act(() => { search.focus() })
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    act(() => { search.dispatchEvent(tab) })
+    expect(tab.defaultPrevented).toBe(false)
+    expect(document.activeElement).toBe(search)
     await act(async () => { fireEvent.keyDown(document.activeElement!, { key: 'Escape' }) })
     expect(document.querySelector('[data-scope-menu]')).toBeNull()
     expect(rail.getAttribute('data-drawer')).toBe('open')

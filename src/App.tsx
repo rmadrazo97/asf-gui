@@ -326,6 +326,8 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
   /** Keeps Tab inside the open drawer, over its tabbable elements only (tabindex=-1 is skipped). */
   const trapFocus = (e: ReactKeyboardEvent) => {
     if (!drawerOpen || e.key !== 'Tab' || !asideRef.current) return
+    // Keys from the scope menu bubble here through its portal; the menu handles its own Tab.
+    if (!asideRef.current.contains(e.target as Node)) return
     const all = [...asideRef.current.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), [tabindex]')]
       .filter(el => el.tabIndex >= 0 && el.getAttribute('tabindex') !== '-1')
     if (!all.length) return

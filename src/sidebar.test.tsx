@@ -252,6 +252,12 @@ describe('the New request dialog', () => {
     expect(code(dialog)).toBe('Request this in my factory, app web-shop:\nShow "free" when $0 `now`')
     fireEvent.mouseDown(within(dialog).getByRole('tab', { name: 'CLI' }))
     expect(code(dialog)).toBe('factory request --app web-shop "Show \\"free\\" when \\$0 \\`now\\`"')
+    // Copy copies exactly the text shown.
+    const writes: string[] = []
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t: string) => { writes.push(t) } } })
+    await act(async () => { fireEvent.click(dialog.querySelector('[role="tabpanel"]:not([hidden]) .cp')!) })
+    expect(writes).toEqual([code(dialog)])
+    Reflect.deleteProperty(navigator, 'clipboard')
     fireEvent.mouseDown(within(dialog).getByRole('tab', { name: 'MCP' }))
     expect(code(dialog)).toBe('request {"app":"web-shop","text":"Show \\"free\\" when $0 `now`"}')
     expect([...dialog.querySelectorAll('[data-request-steps] li')].map(l => l.textContent)).toEqual(['Triage', '→You accept', '→It runs', '→You merge'])
