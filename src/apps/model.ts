@@ -40,6 +40,8 @@ export interface AppCard {
   state: AppState
   /** Null: not known (the read it comes from did not answer, or the factory does not list it). */
   counts: { forYou: number | null; running: number; done7d: number | null; failed: number | null }
+  /** done7d is a floor: the factory lists only its last 20 merges, and all of them fall in the week. */
+  doneFloor: boolean
   live: LiveLine
   /** When one of its requests last changed (ISO); null when none is listed. */
   changedAt: string | null
@@ -54,6 +56,8 @@ const KIND_WORD: Record<string, string> = {
   ask: 'Answering', scan: 'Scanning', 'context-review': 'Reviewing context', undo: 'Taking back',
 }
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000
+/** status.merged holds at most this many rows, for the whole factory. */
+const MERGED_CAP = 20
 
 const str = (x: unknown): string | null => (typeof x === 'string' && x.trim() ? x : null)
 const time = (iso: string | null | undefined): number => (iso ? Date.parse(iso) : Number.NaN)
@@ -107,6 +111,8 @@ export function toApps(d: ConsoleData, now: number): AppCard[] {
   const needsWhy = d.unavailable?.['needs-you']
   const forYou = needsWhy ? null : toRequests(d).needs
   const liveStep = d.raw?.liveStep ?? null
+  // A full merged list whose oldest row is still in the week may have left out older merges of the week.
+  const doneFloor = !!d.merged && d.merged.length >= MERGED_CAP && d.merged.every(i => now - time(i.updatedAt) <= WEEK_MS)
 
   return ids.map((id, at): AppCard => {
     const a = byId.get(id)
@@ -144,7 +150,7 @@ export function toApps(d: ConsoleData, now: number): AppCard[] {
 
     return {
       id, repo: a ? repoOf(a) : null, color: color ?? PALETTE[at % PALETTE.length],
-      related: ids.filter(o => links.get(id)!.has(o)), state, counts, live, changedAt: changed,
+      related: ids.filter(o => links.get(id)!.has(o)), state, counts, doneFloor, live, changedAt: changed,
     }
   })
 }
@@ -209,12 +215,12 @@ export function addAppTexts(sample: { repo: string; id: string; color: ColorName
   return {
     prompt: [
       `Add the GitHub repo ${repo} to my software factory as a new app.`,
-      'Use the factory MCP tool onboard (or factory onboard).',
+      `Use the factory MCP tool onboard (or factory onboard), with the name ${id}.`,
       'Give it a colour, and link it to any related app so they share context.',
-      "Open the control-repo pull request and stop. Don't merge it.",
+      "This proposes the onboarding: tell me the request key and stop. I accept the estimate; don't accept it for me.",
     ].join('\n'),
-    cli: `factory onboard github.com/${repo} --color ${color}${related ? ` --related ${related}` : ''}`,
-    mcp: JSON.stringify({ repo: `github.com/${repo}`, display: { color }, related: related ? [related] : [] }, null, 2),
+    cli: `factory onboard https://github.com/${repo} --name ${id} --color ${color}${related ? ` --related ${related}` : ''}`,
+    mcp: JSON.stringify({ repo: `https://github.com/${repo}`, name: id, display: { color }, ...related ? { related: [related] } : {} }, null, 2),
     yaml: [
       '# .factory/factory.yaml',
       'apps:',
@@ -227,5 +233,5 @@ export function addAppTexts(sample: { repo: string; id: string; color: ColorName
   }
 }
 
-/** What the page says when the factory refuses the console's sync. */
+/** What the page says when the factory refuses the console's sync (its door does not hold it yet). */
 export const SYNC_REFUSED = 'Sync needs a newer factory; run factory config --refresh'

@@ -57,6 +57,9 @@ describe('app card', () => {
     const docs = render(<AppCard app={unknown} now={NOW} />).container
     expect(docs.querySelector('[data-independent]')?.textContent).toBe('Independent')
     expect([...docs.querySelectorAll('[data-count] b')].map(b => b.textContent)).toEqual(['—', '0', '—', '—'])
+    cleanup()
+    const floor = render(<AppCard app={{ ...one('billing-api'), doneFloor: true }} now={NOW} />).container
+    expect(floor.querySelector('[data-count="done 7d"] b')?.textContent).toBe('1+')
   })
 })
 
@@ -179,7 +182,7 @@ describe('the add-an-app dialog', () => {
     // The CLI tab.
     fireEvent.mouseDown(q.getByRole('tab', { name: 'CLI' }))
     const cli = dialog.querySelector('[data-code="CLI command"] pre')!.textContent!
-    expect(cli).toBe('factory onboard github.com/acme/billing-api --color green --related web-shop')
+    expect(cli).toBe('factory onboard https://github.com/acme/billing-api --name billing-api --color green --related web-shop')
     await act(async () => { fireEvent.click(dialog.querySelector('[data-code="CLI command"] .cp')!) })
     expect(writes.at(-1)).toBe(cli)
     expect(dialog.querySelector('[data-code="YAML"] pre')?.textContent).toContain('display: { color: green }')

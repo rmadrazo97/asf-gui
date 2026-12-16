@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { GH101 } from '../src/fixtures.ts'
 import { LIVE_CONFIG } from '../src/fixtures/v1-live.ts'
-import { decisionInput, GITHUB_DEVICE_CODE_URL, GITHUB_TOKEN_URL, DEVICE_GRANT, SESSION_MS } from './decide.ts'
+import { decisionInput, GITHUB_DEVICE_CODE_URL, GITHUB_TOKEN_URL, DEVICE_GRANT, SESSION_MS, SYNC_REMOTE_REFUSED } from './decide.ts'
 import { createProxyServer } from './proxy.ts'
 import type { RemoteAccess } from './remote.ts'
 
@@ -538,6 +538,7 @@ describe('sync', () => {
       const out = await go(p, 'POST', '/_console/sync', { body: {}, headers })
       expect(out.status).toBe(403)
       expect(syncs()).toEqual([])
+      expect(JSON.parse(out.body).error).toBe(SYNC_REMOTE_REFUSED)
     } finally { await stop(p) }
   })
 

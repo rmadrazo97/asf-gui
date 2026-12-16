@@ -67,7 +67,7 @@ export function AddAppDialog({ open, onOpenChange, apps, onSync, syncing = false
               <TabsContent value="mcp"><p className="tool-name">tool: <span className="mono">onboard</span></p><CodeBlock label="MCP input" text={t.mcp} /></TabsContent>
             </Tabs>
           </Step>
-          <Step n={2} title="Review and merge the PR" lede="The agent opens a pull request on the control repo. It adds the app, its colour, and any links to other apps.">
+          <Step n={2} title="Accept, then review and merge the PR" lede="The agent proposes the onboarding. You accept its estimate (factory accept <KEY>), and the factory opens a pull request on the control repo. It adds the app, its colour, and any links to other apps.">
             <CodeBlock label="YAML" text={t.yaml} />
           </Step>
           <Step n={3} title="Sync" lede="Once it is merged, sync, and the new app appears here. The factory also picks it up on its own within a minute.">

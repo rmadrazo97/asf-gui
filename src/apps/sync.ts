@@ -19,7 +19,13 @@ export async function syncFactory(f: Fetch): Promise<{ ok: boolean; text: string
   } catch { /* not JSON */ }
   if (res.status === 403) return { ok: false, text: 'Sync works only on this computer; run factory config --refresh' }
   if (res.status === 502) return { ok: false, text: "Sync failed: the factory can't be reached" }
-  if (!res.ok || b.synced !== true) return { ok: false, text: SYNC_REFUSED }
+  // A console server without the route (404), or a factory whose door refuses the refresh (403 or 404), is older than Sync.
+  if (!res.ok) return { ok: false, text: res.status === 404 ? SYNC_REFUSED : `Sync failed (status ${res.status}); run factory config --refresh` }
+  if (b.synced !== true) {
+    if (typeof b.reason === 'string') return { ok: false, text: `Sync failed: ${b.reason}` }
+    if (b.status === 403 || b.status === 404) return { ok: false, text: SYNC_REFUSED }
+    return { ok: false, text: `Sync failed${typeof b.status === 'number' ? ` (status ${b.status})` : ''}; run factory config --refresh` }
+  }
   const commit = typeof b.appliedCommit === 'string' ? b.appliedCommit.slice(0, 7) : null
   const apps = typeof b.apps === 'number' ? b.apps : null
   return { ok: true, text: ['Synced', commit && `applied .factory @ ${commit}`, apps !== null && `${apps} ${apps === 1 ? 'app' : 'apps'}`].filter(Boolean).join(' · ') }

@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { LIVE_CONFIG, LIVE_NEEDS, LIVE_STATUS } from '../fixtures/v1-live.ts'
 import { toRequests } from '../inbox.ts'
 import { toConsoleData } from '../live.ts'
-import { CONFIG, CONFIG_PLAIN, NEEDS, NOW, STATUS } from './fixtures.ts'
+import { CONFIG, CONFIG_PLAIN, item, NEEDS, NOW, STATUS } from './fixtures.ts'
 import { addAppTexts, contextPairs, edgePath, graphLayout, litWith, PALETTE, toApps } from './model.ts'
 
 const apps = (over: Parameters<typeof toConsoleData>[0] = { status: STATUS, needs: NEEDS, config: CONFIG }, why = {}) =>
@@ -73,15 +72,34 @@ describe('toApps', () => {
     expect(byId(list, 'docs-site').live).toEqual({ kind: 'quiet', text: 'Nothing running' })
   })
 
-  it('on the live capture: running follows the run and the live step, not the item state; for-you counts add up', () => {
-    const live = toConsoleData({ status: LIVE_STATUS, needs: LIVE_NEEDS, config: LIVE_CONFIG }, NOW)
-    const list = toApps(live, NOW)
-    // GH-100 is the live step (its run waits on CI); GH-98's run is running. No other item runs.
-    expect(Object.fromEntries(list.map(a => [a.id, a.counts.running]))).toMatchObject({ 'asf-gui': 1, factory: 1, getrusty: 0 })
-    expect(list.find(a => a.id === 'asf-gui')!.live).toMatchObject({ kind: 'step', live: true })
-    expect(list.find(a => a.id === 'getrusty')!.state).not.toBe('running')
+  it('running follows the run and the live step, not the item state; for-you counts add up', () => {
+    const status = {
+      ...STATUS,
+      items: [
+        // The live step, whose run waits on CI: running. An item state of running with a waiting run: not running.
+        { ...STATUS.items[0], runState: 'waiting' },
+        item({ key: 'SHOP-4', app: 'web-shop', state: 'running', runState: 'running', title: 'Sizes', updatedAt: STATUS.items[0].updatedAt }),
+        item({ key: 'DOCS-2', app: 'docs-site', state: 'running', runState: 'waiting', title: 'Index', updatedAt: STATUS.items[0].updatedAt }),
+      ],
+    }
+    const data = toConsoleData({ status, needs: NEEDS, config: CONFIG }, NOW)
+    const list = toApps(data, NOW)
+    expect(Object.fromEntries(list.map(a => [a.id, a.counts.running]))).toEqual({ 'billing-api': 1, 'web-shop': 1, 'docs-site': 0 })
+    expect(byId(list, 'billing-api').live).toMatchObject({ kind: 'step', live: true })
+    expect(byId(list, 'docs-site').state).not.toBe('running')
     const sum = list.reduce((n, a) => n + (a.counts.forYou ?? 0), 0)
-    expect(sum).toBe(toRequests(live).needs.filter(l => l.app).length)
+    expect(sum).toBe(toRequests(data).needs.filter(l => l.app).length)
+  })
+
+  it('done 7d is a floor when the factory\'s merged list is full and all of it is in the week', () => {
+    expect(apps().every(a => !a.doneFloor)).toBe(true)
+    const row = STATUS.merged!.find(i => i.app === 'web-shop')!
+    const full = Array.from({ length: 20 }, (_, n) => ({ ...row, key: `GH-${500 + n}` }))
+    const capped = apps({ status: { ...STATUS, merged: full }, needs: NEEDS, config: CONFIG })
+    expect(byId(capped, 'web-shop')).toMatchObject({ counts: { done7d: 20 }, doneFloor: true })
+    // One row older than the week: the list reaches past it, so the count is whole.
+    const old = full.map((r, n) => n === 19 ? { ...r, updatedAt: new Date(NOW - 8 * 24 * 3600_000).toISOString() } : r)
+    expect(byId(apps({ status: { ...STATUS, merged: old }, needs: NEEDS, config: CONFIG }), 'web-shop')).toMatchObject({ counts: { done7d: 19 }, doneFloor: false })
   })
 
   it('without the config, the apps its requests name still show', () => {
@@ -113,10 +131,14 @@ describe('hover and graph', () => {
 describe('add an app', () => {
   it('the CLI and MCP texts name the repo, colour and link; the YAML is what the pull request adds', () => {
     const t = addAppTexts({ repo: 'acme/billing-api', id: 'billing-api', color: 'teal', related: 'web-shop' })
-    expect(t.cli).toBe('factory onboard github.com/acme/billing-api --color teal --related web-shop')
-    expect(JSON.parse(t.mcp)).toEqual({ repo: 'github.com/acme/billing-api', display: { color: 'teal' }, related: ['web-shop'] })
+    expect(t.cli).toBe('factory onboard https://github.com/acme/billing-api --name billing-api --color teal --related web-shop')
+    expect(JSON.parse(t.mcp)).toEqual({ repo: 'https://github.com/acme/billing-api', name: 'billing-api', display: { color: 'teal' }, related: ['web-shop'] })
+    expect(t.prompt).toContain('with the name billing-api')
+    expect(t.prompt).toContain("I accept the estimate; don't accept it for me.")
     expect(t.yaml).toContain('  billing-api:\n    repo: github.com/acme/billing-api\n    display: { color: teal }\n    related: [web-shop]')
     expect(t.refresh).toBe('factory config --refresh')
-    expect(addAppTexts({ repo: 'a/b', id: 'b', color: 'blue', related: null }).cli).toBe('factory onboard github.com/a/b --color blue')
+    const plain = addAppTexts({ repo: 'a/b', id: 'b', color: 'blue', related: null })
+    expect(plain.cli).toBe('factory onboard https://github.com/a/b --name b --color blue')
+    expect(JSON.parse(plain.mcp)).toEqual({ repo: 'https://github.com/a/b', name: 'b', display: { color: 'blue' } })
   })
 })

@@ -6,11 +6,11 @@ import { ago } from '../../live.ts'
 
 const repoName = (repo: string | null) => repo?.split('/')[1] ?? null
 
-/** One count tile: grey when it is 0, a dash when it is not known. */
-function Count({ n, label, tone }: { n: number | null; label: string; tone: string }) {
+/** One count tile: grey when it is 0, a dash when it is not known, a `+` when it is at least that many. */
+function Count({ n, label, tone, floor = false }: { n: number | null; label: string; tone: string; floor?: boolean }) {
   return (
     <div className={n ? tone : 'z'} data-count={label}>
-      <b className="num">{n ?? '—'}</b><span>{label}</span>
+      <b className="num">{n === null ? '—' : floor ? `${n}+` : n}</b><span>{label}</span>
     </div>
   )
 }
@@ -41,7 +41,7 @@ export function AppCard({ app, now, dim = false, onHover, ref, style }: {
         <div className="stats">
           <Count n={counts.forYou} label="for you" tone="nb" />
           <Count n={counts.running} label="running" tone="pb" />
-          <Count n={counts.done7d} label="done 7d" tone="db" />
+          <Count n={counts.done7d} label="done 7d" tone="db" floor={app.doneFloor} />
           <Count n={counts.failed} label="failed" tone="fb" />
         </div>
         <div className="liveln" data-live={live.kind}>
