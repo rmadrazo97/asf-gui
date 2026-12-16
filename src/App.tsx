@@ -264,7 +264,7 @@ const TITLES: Record<View, string> = {
 /** An app the sidebar can scope to before (or without) its card: its colour by name, nothing counted. */
 const bareApp = (id: string): AppCard => ({
   id, repo: null, color: 'slate', related: [], state: 'idle',
-  counts: { forYou: null, running: 0, done7d: null, failed: null }, live: { kind: 'quiet', text: '' }, changedAt: null,
+  counts: { forYou: null, running: 0, done7d: null, failed: null }, doneFloor: false, live: { kind: 'quiet', text: '' }, changedAt: null,
 })
 
 /** The whole console for one view and one live reading; pure so tests can render it. */
