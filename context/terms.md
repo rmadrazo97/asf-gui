@@ -20,8 +20,8 @@ repository does not explain a word fully, the entry says **Unclear**.
 - **Control repo**: the factory's repository (owner/name), from `controlRepo` in `/v1/config`; shown
   in the status strip so two consoles are not confused (`AGENTS.md`).
 - **Owner**: the one person who runs the factory and makes its decisions (`docs/pitch.md`).
-- **Rail**: the collapsible left navigation with the screen links and the version block
-  (`src/rail.ts`, `src/App.tsx`).
+- **Rail**: the collapsible left navigation with three screen links (Requests, Results, Settings)
+  and the version block (`src/nav.ts`, `src/rail.ts`, `src/App.tsx`).
 - **Status strip**: the bar naming the control repo, the console's address and the API port
   (`AGENTS.md`).
 
@@ -124,8 +124,8 @@ repository does not explain a word fully, the entry says **Unclear**.
 - **Explain / `explain.json`**: an item's explanation from `GET /v1/items/<KEY>/explain.json`, shown
   as a diagram (`src/components/DiagramView.tsx`).
 - **Digest**: weekly numbers from `/v1/digest` (`{week: "YYYY-Www"}`), including `results` and
-  `heartbeat` rows; feeds the Dashboard (`src/metrics.ts`, `docs/api/README.md`).
-- **Observability / Langfuse export**: the Dashboard card built from `health.export`
+  `heartbeat` rows; feeds the Results screen, `#dashboard` (`src/metrics.ts`, `docs/api/README.md`).
+- **Observability / Langfuse export**: the Results screen card built from `health.export`
   (`{on, backlog, oldestAgeSeconds}`) (`src/MetricsView.tsx`, `docs/api/README.md`).
 
 ## Display words

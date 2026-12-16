@@ -31,22 +31,37 @@ It is not: hosted on the internet, multi-user, or a console for cloud installs o
 
 ## Main screens
 
-Hash routing in `src/nav.ts`; unknown hashes open Home.
+Hash routing in `src/nav.ts`; unknown hashes open Home. The rail has three entries only:
+**Requests** (`#home`), **Results** (`#dashboard`) and **Settings** (`#settings`). The other six
+screens have no rail entry of their own; the Settings screen lists them, and the rail marks Settings
+as current while one of them is shown.
 
-- **Home / Requests** (`#home`; aliases `#inbox`, `#overview`, `#work`, `#needs`): requests in three
-  sections, Needs you, Working and Live. Each row shows the factory's own sentence and percentage.
-  Any row opens the item detail panel with the exact CLI command to copy.
-- **Dashboard / Results** (`#dashboard`, alias `#metrics`): the three result numbers from
-  `/v1/digest`, KPI tiles, weekly charts over 7, 30 or 90 days, and an Observability card for
-  Langfuse export (`src/MetricsView.tsx`, `src/metrics.ts`).
+Rail screens:
+
+- **Requests** (`#home`; aliases `#requests`, and the old hashes `#inbox`, `#overview`, `#work`,
+  `#needs`): requests in three sections, Needs you, Working and Live. Each row shows the factory's
+  own sentence and percentage. Any row opens the item detail panel with the exact CLI command to copy.
+- **Results** (`#dashboard`; aliases `#results`, and the old hash `#metrics`): the three result
+  numbers from `/v1/digest`, KPI tiles, weekly charts over 7, 30 or 90 days, and an Observability card
+  for Langfuse export (`src/MetricsView.tsx`, `src/metrics.ts`).
+- **Settings** (`#settings`): a list of the screens behind it, each with one line on what it shows
+  (`SETTINGS` in `src/nav.ts`, `Settings` in `src/App.tsx`).
+
+Screens behind Settings, in its order:
+
 - **Agents** and **Runs** (`#agents`, `#runs`): agent cards and run rows, with filters and the shared
   detail panel (`src/AgentsRunsViews.tsx`, `src/runs.ts`).
 - **Machines** (`#machines`): sandbox slots and VM toolchains (`src/components/Machines.tsx`).
 - **Context** (`#context`): per-app skills, the pinned core pack, learn suggestions and explain
   diagrams (`src/components/Context.tsx`).
-- **Health** (`#health`) and **Config** (`#config`).
-- Shell: a collapsible rail with a version block (core pack, harness, factory), a status strip naming
-  the control repo, the console's address and the API port, and a light/dark/system theme menu.
+- **Health** (`#health`) and **Configuration** (`#config`).
+
+The rail shows the names Requests and Results while their screens keep the `home` and `dashboard`
+hashes, so links made before still work (comment on `ALIASES` in `src/nav.ts`). Requests, Agents and
+Runs rows can be linked as `#<screen>/<KEY>`, for example `#runs/GH-12`, which opens that item's panel.
+
+Shell: a collapsible rail with a version block (core pack, harness, factory), a status strip naming
+the control repo, the console's address and the API port, and a light/dark/system theme menu.
 
 ## Main flows
 
@@ -93,9 +108,6 @@ Node 24 and pnpm (CI pins pnpm 11.1.3).
 
 - **Unclear:** `HANDOVER.md` talks about app `getrusty` (ASF-3), not this app; whether it applies to
   `asf-gui` is not stated.
-- **Unclear:** naming of the first screen: the rail route is `#home`, `AGENTS.md` and the components
-  call it Requests, and older names (Inbox, Overview, Work, Needs you) survive as aliases.
-  Likewise Dashboard vs Results vs Metrics for the second screen.
 - **Unclear:** the pitch's appetite is "two weeks" while its stack line says "no fixed appetite is
   promised"; the current plan or timeline is not recorded.
 - **Unclear:** the pitch lists accept and answer as out of scope, while the code now supports the
