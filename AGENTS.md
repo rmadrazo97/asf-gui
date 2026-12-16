@@ -11,7 +11,7 @@ agents, pull requests, configuration and health. See `docs/pitch.md`.
 
 It is read-only with two exceptions, both **on this computer only**: a person signed in with GitHub (device
 sign-in, 8 hours, in server memory) can make the owner's four decisions in the item panel (answer,
-accept, adjust and cancel), and the All apps page's Sync button asks the factory to read its control repo
+accept, adjust and cancel), and the header's Sync button asks the factory to read its control repo
 now (`/v1/config {"refresh": true}`). The remote (Cloudflare) address stays read-only for everyone.
 
 **It is not:** a way to change anything else (no merge, kill, request, pause or config edit: show
@@ -47,7 +47,7 @@ Each console talks to one factory. Settings, flag over env var over default:
   with a one-line message. `--port 0` takes any free port.
 - Second factory: `ASF_API_URL=http://127.0.0.1:7471 ASF_API_TOKEN_FILE=~/.config/asf-b/api-token pnpm serve`
   (or `node server/main.ts --api-url ... --token-file ...`).
-- The status strip shows the factory's control repo (`controlRepo` from `/v1/config`), the console's own address and the API port,
+- The header strip shows the factory's control repo (`controlRepo` from `/v1/config`), the console's own address and the API port,
   so two consoles can't be confused. The proxy serves the port at GET `/_console.json`.
 
 ## Factory API shapes: never guess
@@ -56,16 +56,25 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
 
 ## Layout
 
-- `src/App.tsx`: shell (rail, status strip) and the views. `src/nav.ts`: hash routing; rail `#apps` (All apps),
-  `#home` (Requests), `#dashboard` (Results), `#settings`; behind Settings `#agents`, `#runs`, `#machines`, `#context`,
-  `#health`, `#config`; aliases `#requests`, `#inbox`, `#overview`, `#work` and `#needs` (Home), `#results` and
-  `#metrics` (Dashboard). No hash opens All apps; unknown hashes open Home. Dashboard is the Metrics view
-  (`src/MetricsView.tsx`, `src/metrics.ts`).
+- `src/App.tsx`: the shell (sidebar, header strip) and the views. `src/nav.ts`: hash routing in two scopes.
+  All apps: `#apps` (Home, the All apps page), `#inbox` (Home view, the cross-app Requests page), `#dashboard` (Results,
+  `src/MetricsView.tsx`, `src/metrics.ts`), `#runs`; Factory settings `#settings` lists `#agents`, `#machines`, `#context`,
+  `#health`, `#config`. One app: `#app/<name>/<section>` (`inbox`, `runs`, `dashboard`, `context`, `pipeline`, `machines`,
+  `agents`, `settings`, `security`), with `/<KEY>` on Inbox and Runs. Old hashes are rewritten with `replaceState`
+  (`canonicalHash`): `#home`, `#requests`, `#overview`, `#work`, `#needs` to `#inbox`, `#results` and `#metrics` to
+  `#dashboard`, `#apps/<name>` to `#app/<name>/inbox`. No hash opens All apps; unknown hashes open the Inbox.
+- The sidebar (`src/components/shell/`): `Sidebar.tsx` (dark in both themes, its own `--sb-*` tokens; collapsed to a
+  72px icon rail with tooltips, kept in localStorage by `src/rail.ts`; a drawer below 1024 px), `ScopeSwitcher.tsx`
+  (shadcn Popover, `src/components/ui/popover.tsx`, portalled over the page), `ThemeButton.tsx` (light or dark, through
+  `src/theme.ts`), `AppPages.tsx` (Pipeline, Agents, App settings, Security & access; their fixed lists are in
+  `src/apps/pages.ts`) and `NewRequestDialog.tsx` (texts to copy from `src/apps/request.ts`; the console never sends a
+  request). `src/apps/scope.ts` filters the reads to one app; `src/apps/useSync.ts` is the header's Sync and its toast.
 - All apps (`src/components/AppsHome.tsx`): one card per app (`src/components/apps/AppCard.tsx`), as a grid or a graph of
   the context apps share (`AppsBoard.tsx`, FLIP with the Web Animations API, none with reduced motion), and the add-an-app
-  dialog (`AddAppDialog.tsx`, at `#apps/add`). `#apps/<name>` shows that app's requests. The pure model is
+  dialog (`AddAppDialog.tsx`, at `#apps/add`). A card opens its app at `#app/<name>/inbox`. The pure model is
   `src/apps/model.ts` (`toApps` from status, needs-you and config; `display.color` and `related` of a config app are
-  optional), its test data `src/apps/fixtures.ts`; Sync is `src/apps/sync.ts`. `src/components/AsfLogo.tsx`: the A.S.F monogram.
+  optional), its test data `src/apps/fixtures.ts`; Sync is `src/apps/sync.ts`, its button is in the header.
+  `src/components/AsfLogo.tsx`: the A.S.F monogram.
 - Requests (`src/components/Inbox.tsx`, rows in `RequestRow.tsx`) has three sections: Needs you (the needs-you rows, and
   requests whose `plain.who` is a person), Working and Live (`status.merged`). `toRequests` in `src/inbox.ts` puts every
   request in one of them; a request with two needs-you rows has a line for each. The sentence (`plain.text`, else the
@@ -102,7 +111,7 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   `App` starts; without it the panel is read-only). `src/components/SignIn.tsx` ("Sign in to decide here") and
   `src/components/DecisionPanel.tsx` (answer, accept, adjust, cancel) show inside `ItemDetailPanel` only when the
   session says `signed-out` or `signed-in`.
-- `src/styles.css`: design tokens (light and dark) and all styles. Reuse the tokens.
+- `src/styles.css`: design tokens (light and dark, plus the sidebar's `--sb-*`, the same in both) and all styles. Reuse the tokens.
 - `vite.config.ts`: dev server on `127.0.0.1:5174` only.
 
 ## Conventions

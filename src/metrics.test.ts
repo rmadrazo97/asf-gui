@@ -713,7 +713,9 @@ describe('theme', () => {
 
   it('every fill and stroke in the Metrics markup is a token or none', () => {
     const r = rangeOf(30, (w, i) => ok(weekDigest(w, i === 0 ? { heartbeat: [...HEARTBEAT, cost(2)] } : {})))
-    for (const out of [render(liveView(), r), renderSample()]) {
+    // The page's own markup: the sidebar's icons and logo are not part of the Metrics view.
+    const page = (html: string) => /<main class="page">([\s\S]*)<\/main>/.exec(html)?.[1] ?? ''
+    for (const out of [page(render(liveView(), r)), renderSample()]) {
       const attrs = out.match(/\b(fill|stroke)="[^"]*"/g) ?? []
       expect(attrs.length).toBeGreaterThan(4)
       for (const a of attrs) expect(a).toMatch(/^(fill|stroke)="(var\(--[a-z-]+\)|none)"$/)
@@ -724,10 +726,10 @@ describe('theme', () => {
 /* ---------- routing ---------- */
 
 describe('Dashboard tab (the former Metrics view)', () => {
-  it('is in the rail with hash #dashboard', () => {
+  it('is in the sidebar as Dashboard, with hash #dashboard', () => {
     const out = renderToStaticMarkup(createElement(Console, { view: 'home', d: SAMPLE, link: 'offline', ageMs: null }))
-    expect(out).toContain('href="#dashboard"')
-    expect(out).toContain('>Results<')
+    expect(out).toMatch(/<a href="#dashboard" class="sb-item"[^>]*data-nav="dashboard"/)
+    expect(out).toContain('>Dashboard<')
   })
 
   it('reads the digest range on #dashboard and on its #metrics alias', () => {

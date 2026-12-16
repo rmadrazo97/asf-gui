@@ -60,10 +60,17 @@ const ownPairs: [string, string][] = [
   ['muted', 'sunk'], // key tag, origin tag, p-mute pill
   ['ok', 'ok-soft'], ['warn', 'warn-soft'], ['bad', 'bad-soft'], ['info', 'info-soft'], ['accent', 'accent-soft'],
 ]
-// Theme menu (rail footer): trigger at rest, trigger hover/open and item hover/focus,
-// item labels on the menu surface, checked item.
+// Menus and buttons on the page: rest, hover/open and focus, labels on the menu surface, checked item.
 const menuPairs: [string, string][] = [['muted', 'panel'], ['fg', 'sunk'], ['fg', 'panel'], ['accent', 'accent-soft']]
 const pairs: [string, string][] = [...menuPairs, ...rowTexts.flatMap((t) => rowBackgrounds.map((b): [string, string] => [t, b])), ...ownPairs]
+
+// The sidebar (dark in both themes): entry labels at rest, hover and current; the scope menu and the This factory
+// panel on their raised surface; the badges, the CMS tag and the tooltips.
+const sidebarSurfaces = ['sb', 'sb-raised', 'sb-hover', 'sb-current']
+const sidebarPairs: [string, string][] = [
+  ...['sb-fg', 'sb-muted', 'sb-tag'].flatMap((t) => sidebarSurfaces.map((b): [string, string] => [t, b])),
+  ['sb-badge-fg', 'sb-badge'], ['sb-tip-fg', 'sb-tip'],
+]
 
 // PILL classes that only add motion to a colour class and set no colour of their own.
 const pillModifiers = ['running']
@@ -94,7 +101,7 @@ function uncheckedPillClasses(pill: Record<string, string>, checked: [string, st
   return out
 }
 
-describe('Runs row contrast', () => {
+describe('Runs row and sidebar contrast', () => {
   it('contrast helper follows WCAG', () => {
     expect(contrast('000000', 'ffffff')).toBeCloseTo(21, 5)
     expect(contrast('777777', '777777')).toBe(1)
@@ -115,6 +122,22 @@ describe('Runs row contrast', () => {
     const extra = `${css}\n.p-new { color: var(--faint); background: var(--bad-soft); }`
     expect(uncheckedPillClasses({ ...PILL, fresh: 'p-new' }, pairs, extra)).toEqual(['PILL class p-new (--faint on --bad-soft) has no checked contrast pair'])
     expect(uncheckedPillClasses({ ...PILL, ghost: 'p-ghost' }, pairs)).toEqual(['PILL class p-ghost has no rule in styles.css, so no checked contrast pair'])
+  })
+
+  it.each(sidebarPairs)('sidebar: --%s on --%s reaches 4.5:1', (text, bg) => {
+    expect(contrast(hex(light, text), hex(light, bg))).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it('the sidebar tokens are set once, so the sidebar is the same in both themes', () => {
+    expect(Object.keys(light).filter((k) => k.startsWith('sb'))).toHaveLength(12)
+    expect(Object.keys(dark).filter((k) => k.startsWith('sb'))).toEqual([])
+    expect(Object.keys(mediaDark).filter((k) => k.startsWith('sb'))).toEqual([])
+  })
+
+  it('the sidebar focus ring (--accent of either theme) reaches 3:1 on the sidebar surfaces', () => {
+    // The light theme's accent is dark blue: the sidebar draws its own focus ring in the light text colour.
+    for (const bg of sidebarSurfaces) expect(contrast(hex(light, 'sb-fg'), hex(light, bg)), bg).toBeGreaterThanOrEqual(3)
+    expect(block('.sidebar :focus-visible, .sb-menu :focus-visible')).toMatch(/outline-color\s*:\s*var\(--sb-fg\)/)
   })
 
   it('draws the global :focus-visible outline in --accent', () => {

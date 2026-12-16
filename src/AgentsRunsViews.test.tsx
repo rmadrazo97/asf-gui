@@ -53,6 +53,7 @@ describe('item deep links (#<screen>/<KEY>)', () => {
   })
   const go = async (hash: string) => { await act(async () => { location.hash = hash; window.dispatchEvent(new HashChangeEvent('hashchange')) }) }
   const expandBtn = (c: HTMLElement) => c.querySelector('[data-panel-expand]')!
+  const kept = (screen: string) => screen === 'home' ? 'inbox' : screen
 
   for (const screen of ['runs', 'home'] as const) {
     it(`#${screen}/<KEY> opens that item's panel, before and after the panel is expanded`, async () => {
@@ -65,7 +66,8 @@ describe('item deep links (#<screen>/<KEY>)', () => {
 
       await act(async () => { fireEvent.click(expandBtn(container)) })
       expect(expandBtn(container).getAttribute('aria-expanded')).toBe('true')
-      expect(location.hash).toBe(`#${screen}/GH-102`)
+      // `#home` is an old address: it is kept as `#inbox`.
+      expect(location.hash).toBe(`#${kept(screen)}/GH-102`)
 
       // Following another item's link while expanded shows that item, still expanded.
       await go(`#${screen}/GH-100`)
@@ -112,7 +114,7 @@ describe('item deep links (#<screen>/<KEY>)', () => {
       stub()
       location.hash = `#${screen}/GH-9999`
       const { container } = render(<App />)
-      await vi.waitFor(() => expect(location.hash).toBe(`#${screen}`))
+      await vi.waitFor(() => expect(location.hash).toBe(`#${kept(screen)}`))
       expect(container.querySelector('[data-panel]')).toBeNull()
     })
   }

@@ -25,7 +25,8 @@ function DialogOverlay({ className, ...props }: ComponentProps<typeof DialogPrim
     className={cn('dialog-overlay fixed inset-0 z-50 bg-black/40 backdrop-blur-sm', className)} {...props} />
 }
 
-function DialogContent({ className, children, ...props }: ComponentProps<typeof DialogPrimitive.Content>) {
+/** `showClose`: the text Close button at the top right; off when the content draws its own. */
+function DialogContent({ className, children, showClose = true, ...props }: ComponentProps<typeof DialogPrimitive.Content> & { showClose?: boolean }) {
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -33,9 +34,9 @@ function DialogContent({ className, children, ...props }: ComponentProps<typeof 
         className={cn('dialog-content fixed left-1/2 top-1/2 z-50 grid w-[min(1040px,94vw)] max-h-[90vh] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-auto rounded-[22px] border border-border bg-card p-6 text-foreground shadow-2xl', className)}
         {...props}>
         {children}
-        <DialogPrimitive.Close className="absolute right-4 top-4 inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-card px-2.5 py-1 text-[13px] font-medium text-foreground hover:bg-muted">
+        {showClose && <DialogPrimitive.Close className="absolute right-4 top-4 inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-card px-2.5 py-1 text-[13px] font-medium text-foreground hover:bg-muted">
           <XIcon className="size-3.5" aria-hidden="true" />Close
-        </DialogPrimitive.Close>
+        </DialogPrimitive.Close>}
       </DialogPrimitive.Content>
     </DialogPortal>
   )

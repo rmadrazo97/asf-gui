@@ -319,7 +319,7 @@ describe('a request that was taken back', () => {
     expect([text(r, 'label'), text(r, 'sentence'), text(r, 'percent')]).toEqual(['Taken back', 'Taken back by GH-5', ''])
     expect(r.querySelector('.pill')?.className).toBe('pill p-mute')
     const a = r.querySelector('a')!
-    expect([a.textContent, a.getAttribute('href'), a.closest('button')]).toEqual(['GH-5', '#home/GH-5', null])
+    expect([a.textContent, a.getAttribute('href'), a.closest('button')]).toEqual(['GH-5', '#inbox/GH-5', null])
     expect(row(c, 'GH-3').getAttribute('aria-label')).toBe('Taken back: Add a banner, Taken back by GH-5, GH-3')
     // One that is live stays as it is.
     const live = row(c, 'GH-5')
@@ -345,6 +345,6 @@ describe('a request that was taken back', () => {
     const header = c.querySelector('[data-panel="GH-3"] header')!
     expect(header.textContent).toContain('Taken back by GH-5')
     expect(header.textContent).not.toContain('Merged')
-    expect(header.querySelector('a')?.getAttribute('href')).toBe('#home/GH-5')
+    expect(header.querySelector('a')?.getAttribute('href')).toBe('#inbox/GH-5')
   })
 })

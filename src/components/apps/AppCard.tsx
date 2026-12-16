@@ -3,6 +3,7 @@ import type { CSSProperties, Ref } from 'react'
 import { STATE_LABEL, type AppCard as App } from '../../apps/model.ts'
 import { colorVars } from '../../apps/view.ts'
 import { ago } from '../../live.ts'
+import { appHash } from '../../nav.ts'
 
 const repoName = (repo: string | null) => repo?.split('/')[1] ?? null
 
@@ -30,7 +31,7 @@ export function AppCard({ app, now, dim = false, onHover, ref, style }: {
   const { id, state, counts, live } = app
   const repo = repoName(app.repo)
   return (
-    <a ref={ref} href={`#apps/${id}`} className="acard" data-app={id} data-state={state} data-dim={dim || undefined}
+    <a ref={ref} href={appHash(id)} className="acard" data-app={id} data-state={state} data-dim={dim || undefined}
       style={{ ...colorVars(app), ...style }} aria-label={`${id}: ${STATE_LABEL[state]}`}
       onMouseEnter={() => onHover?.(id)} onMouseLeave={() => onHover?.(null)} onFocus={() => onHover?.(id)} onBlur={() => onHover?.(null)}>
       <div className="hero">
