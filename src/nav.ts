@@ -1,7 +1,7 @@
 // Hash routing of the console: the screens, the rail, the screens behind Settings, and the hashes kept as aliases.
 
 /** Screens the console can show. */
-export type View = 'home' | 'dashboard' | 'agents' | 'runs' | 'machines' | 'context' | 'health' | 'config' | 'settings'
+export type View = 'apps' | 'home' | 'dashboard' | 'agents' | 'runs' | 'machines' | 'context' | 'health' | 'config' | 'settings'
 /**
  * Other hashes that open a screen. `requests` and `results` are the names the rail shows; their screens keep `home` and
  * `dashboard`, so links made before still work. The rest are old hashes: Home replaced Overview, Inbox, Work and Needs you.
@@ -9,7 +9,7 @@ export type View = 'home' | 'dashboard' | 'agents' | 'runs' | 'machines' | 'cont
 export const ALIASES = { requests: 'home', results: 'dashboard', inbox: 'home', overview: 'home', work: 'home', needs: 'home', metrics: 'dashboard' } as const satisfies Record<string, View>
 export type ViewAlias = keyof typeof ALIASES
 /** The rail, in order. */
-export const RAIL: [View, string][] = [['home', 'Requests'], ['dashboard', 'Results'], ['settings', 'Settings']]
+export const RAIL: [View, string][] = [['apps', 'All apps'], ['home', 'Requests'], ['dashboard', 'Results'], ['settings', 'Settings']]
 /** The screens Settings lists, in order, each with a line on what it shows. They have no rail entry of their own. */
 export const SETTINGS: [View, string, string][] = [
   ['agents', 'Agents', 'Who does the work: the lanes, the model and the review agent.'],
@@ -21,8 +21,9 @@ export const SETTINGS: [View, string, string][] = [
 ]
 const ROUTES: View[] = [...RAIL, ...SETTINGS].map(([id]) => id)
 
-/** The screen a hash (without "#") opens; unknown hashes open Home. */
+/** The screen a hash (without "#") opens: All apps when there is none; unknown hashes open Home. */
 export function resolveView(hash: string): View {
+  if (hash === '') return 'apps'
   if (Object.hasOwn(ALIASES, hash)) return ALIASES[hash as ViewAlias]
   return (ROUTES as string[]).includes(hash) ? hash as View : 'home'
 }
@@ -52,4 +53,18 @@ export function parseHash(hash: string): { view: View; item: string | null } {
 /** The hash (with "#") that opens `view`, with `item`'s panel when given. */
 export function itemHash(view: View, item: string | null): string {
   return `#${view}${item && ITEM_VIEWS.includes(view) ? `/${item}` : ''}`
+}
+
+/** An app name as the factory's config allows it (apps[].name). */
+export const APP_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/
+
+/**
+ * What a hash (without "#") opens on the All apps screen: `apps/add` the add-an-app dialog, `apps/<name>` one app.
+ * Any other hash, or a malformed name, gives neither.
+ */
+export function appsRoute(hash: string): { add: boolean; app: string | null } {
+  if (!hash.startsWith('apps/')) return { add: false, app: null }
+  const rest = hash.slice('apps/'.length)
+  if (rest === 'add') return { add: true, app: null }
+  return { add: false, app: APP_NAME.test(rest) ? rest : null }
 }

@@ -5,7 +5,7 @@ import type { ConfigResponse, StatusItem, StatusResponse } from './api.ts'
 import { Agents, Runs, RunsBody } from './AgentsRunsViews.tsx'
 import { Console } from './App.tsx'
 import { LIVE_CONFIG, LIVE_NEEDS, LIVE_STATUS } from './fixtures/v1-live.ts'
-import { itemHash, parseHash, RAIL, railEntry, resolveView, SETTINGS, type View, type ViewAlias } from './nav.ts'
+import { appsRoute, itemHash, parseHash, RAIL, railEntry, resolveView, SETTINGS, type View, type ViewAlias } from './nav.ts'
 import { SAMPLE, type ConsoleData } from './data.ts'
 import { toConsoleData } from './live.ts'
 import { chipValues, filterRuns, toAgentCards, toRunViews } from './runs.ts'
@@ -52,14 +52,14 @@ const NO_RUN = STATUS.items.filter(i => i.runState === null).map(i => i.key)
 /* ---------- rail and routing ---------- */
 
 describe('rail', () => {
-  const ORDER = ['Requests', 'Results', 'Settings']
+  const ORDER = ['All apps', 'Requests', 'Results', 'Settings']
 
-  it('shows exactly Requests, Results and Settings in that order', () => {
+  it('shows exactly All apps, Requests, Results and Settings in that order', () => {
     expect(RAIL.map(([, label]) => label)).toEqual(ORDER)
     for (const d of [SAMPLE, live()]) {
       const nav = /<nav class="nav">([\s\S]*?)<\/nav>/.exec(page('home', d))![1]
       expect([...nav.matchAll(/<span class="lbl">([^<]+)<\/span>/g)].map(m => m[1])).toEqual(ORDER)
-      expect([...nav.matchAll(/href="#([^"]+)"/g)].map(m => m[1])).toEqual(['home', 'dashboard', 'settings'])
+      expect([...nav.matchAll(/href="#([^"]+)"/g)].map(m => m[1])).toEqual(['apps', 'home', 'dashboard', 'settings'])
     }
   })
 
@@ -82,6 +82,17 @@ describe('rail', () => {
     expect(parseHash('settings/GH-12')).toEqual({ view: 'settings', item: null })
   })
 
+  it('opens All apps at #apps, #apps/add (the add-an-app dialog) and #apps/<name> (one app)', () => {
+    expect(parseHash('apps')).toEqual({ view: 'apps', item: null })
+    expect(parseHash('apps/add')).toEqual({ view: 'apps', item: null })
+    expect(parseHash('apps/GH-12')).toEqual({ view: 'apps', item: null })
+    expect(appsRoute('apps')).toEqual({ add: false, app: null })
+    expect(appsRoute('apps/add')).toEqual({ add: true, app: null })
+    expect(appsRoute('apps/billing-api')).toEqual({ add: false, app: 'billing-api' })
+    for (const h of ['apps/', 'apps/-x', 'apps/a b', 'home/billing-api', 'runs/GH-12', '']) expect(appsRoute(h).app).toBeNull()
+    expect(appsRoute('home/add').add).toBe(false)
+  })
+
   it('opens the former Metrics view at #dashboard and at its #metrics alias', () => {
     expect(resolveView('dashboard')).toBe('dashboard')
     expect(resolveView('metrics')).toBe('dashboard')
@@ -92,12 +103,12 @@ describe('rail', () => {
     }
   })
 
-  it('keeps #inbox, #overview, #work and #needs as aliases for Home and sends unknown hashes Home', () => {
+  it('keeps #inbox, #overview, #work and #needs as aliases for Home, sends unknown hashes Home and no hash to All apps', () => {
     expect(resolveView('inbox')).toBe('home')
     expect(resolveView('overview')).toBe('home')
     expect(resolveView('work')).toBe('home')
     expect(resolveView('needs')).toBe('home')
-    expect(resolveView('')).toBe('home')
+    expect(resolveView('')).toBe('apps')
     expect(resolveView('nope')).toBe('home')
   })
 

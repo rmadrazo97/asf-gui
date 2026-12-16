@@ -1,5 +1,5 @@
-// Decisions from the console on this computer: a GitHub device sign-in and the four owner decisions
-// (answer, accept, adjust, cancel). The console server holds every secret: the read key, the console
+// Decisions from the console on this computer: a GitHub device sign-in, the four owner decisions
+// (answer, accept, adjust, cancel) and Sync (the factory reads its control repo now). The console server holds every secret: the read key, the console
 // key, the GitHub token of each signed-in person and the pending device codes. The browser only ever
 // gets a random id in an HttpOnly cookie. Sessions live in memory only, so a restart signs everyone out.
 // Remote requests (the Cloudflare address, or anything carrying a Cloudflare header) never decide.
@@ -16,6 +16,9 @@ export const GITHUB_DEVICE_CODE_URL = 'https://github.com/login/device/code'
 export const GITHUB_TOKEN_URL = 'https://github.com/login/oauth/access_token'
 export const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
 export const REMOTE_REFUSED = 'decisions are only possible on this computer'
+export const SYNC_REMOTE_REFUSED = 'sync is only possible on this computer'
+/** The header that carries the signed-in person's GitHub token to the factory (USER_TOKEN_HEADER in @asf/api). */
+export const USER_TOKEN_HEADER = 'x-asf-user-token'
 export const DECIDE_ACTIONS: readonly string[] = ['answer', 'accept', 'adjust', 'cancel']
 const UPSTREAM_TIMEOUT_MS = 10_000
 
@@ -369,6 +372,39 @@ export function createDecide(opts: DecideOptions): Decide {
     return r.status
   }
 
+  /**
+   * Sync: asks the factory to read the control repo now (POST /v1/config {"refresh": true}), on this computer only,
+   * with the console key and the signed-in person's GitHub token when there is one. A factory that refuses (its
+   * console door does not hold it yet) gives `{synced: false, refused: true}`; the answer carries only the applied
+   * commit and the number of apps, never the config itself.
+   */
+  async function sync(req: IncomingMessage, res: ServerResponse, local: boolean): Promise<number> {
+    if (!local) return json(res, 403, { error: SYNC_REMOTE_REFUSED })
+    const consoleToken = opts.consoleToken
+    if (!consoleToken) return json(res, 200, { synced: false, refused: true, reason: `no console API key at ${opts.consoleTokenFile ?? 'the console token file'}` })
+    const s = liveSession(req)
+    let r: Response
+    try {
+      r = await opts.fetch(`${opts.upstream}/v1/config`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${consoleToken}`,
+          ...(s ? { [USER_TOKEN_HEADER]: s.githubToken } : {}),
+        },
+        body: JSON.stringify({ refresh: true }),
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+        redirect: 'error',
+      })
+    } catch {
+      return json(res, 502, { error: 'factory unreachable' })
+    }
+    const b = await readJson(r)
+    if (!r.ok) return json(res, 200, { synced: false, refused: true, status: r.status })
+    const apps = isObj(b) && Array.isArray(b.apps) ? b.apps.length : null
+    const applied = isObj(b) && typeof b.appliedCommit === 'string' && /^[0-9a-f]{7,64}$/.test(b.appliedCommit) ? b.appliedCommit : null
+    return json(res, 200, { synced: true, appliedCommit: applied, apps })
+  }
+
   return {
     secrets,
     handle(req, res, pathname, method, local, body) {
@@ -378,6 +414,7 @@ export function createDecide(opts: DecideOptions): Decide {
       if (pathname === '/_console/signin/poll') return poll(req, res, local)
       if (pathname === '/_console/signout') return Promise.resolve(signout(req, res, local))
       if (pathname === '/_console/decide') return decide(req, res, local, body)
+      if (pathname === '/_console/sync') return sync(req, res, local)
       return null
     },
   }

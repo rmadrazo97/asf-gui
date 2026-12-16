@@ -23,9 +23,11 @@ const SEEN = { version: GH101.brief.version, sha256: GH101.brief.sha256 }
 // The factory's config with the console sign-in set up and the console door open (docs/api/v1-schemas.json).
 const CONFIG_ON = { ...LIVE_CONFIG, consoleSignIn: { clientId: 'Iv1.consoletest', kind: 'github-app' }, decisionDoors: { doors: ['cli', 'console'], origin: 'policy' } }
 
-interface Call { url: string; auth: string | undefined; body: string }
+interface Call { url: string; auth: string | undefined; user: string | undefined; body: string }
 interface World {
   config: unknown
+  /** The HTTP status of the factory's /v1/config answer (200 unless a test sets it). */
+  configStatus?: number
   status: unknown
   /** GitHub's answers to the token polls, in order. */
   polls: unknown[]
@@ -38,12 +40,12 @@ const reply = (body: unknown, status = 200) => new Response(typeof body === 'str
 const stub: typeof fetch = async (input, init) => {
   const url = String(input)
   const headers = (init?.headers ?? {}) as Record<string, string>
-  calls.push({ url, auth: headers.authorization, body: String(init?.body ?? '') })
+  calls.push({ url, auth: headers.authorization, user: headers['x-asf-user-token'], body: String(init?.body ?? '') })
   if (url === GITHUB_DEVICE_CODE_URL) {
     return reply({ device_code: DEVICE_CODE, user_code: 'WDJB-MJHT', verification_uri: 'https://github.com/login/device', expires_in: 900, interval: 5 })
   }
   if (url === GITHUB_TOKEN_URL) return reply(world.polls.shift() ?? { error: 'authorization_pending' })
-  if (url === `${UPSTREAM}/v1/config`) return reply(world.config)
+  if (url === `${UPSTREAM}/v1/config`) return reply(world.config, world.configStatus ?? 200)
   if (url === `${UPSTREAM}/v1/status`) return reply(world.status)
   if (url === `${UPSTREAM}/v1/needs-you`) return reply({ items: [], echo: [READ_KEY, CONSOLE_KEY, GH_TOKEN, DEVICE_CODE] })
   return reply(world.decision.body, world.decision.status)
@@ -481,5 +483,76 @@ describe('decisionInput', () => {
     expect(decisionInput('accept', { key: KEY, confirmKey: KEY, version: 0, sha256: SEEN.sha256 })).toBeNull()
     expect(decisionInput('answer', { key: KEY, answers: Array.from({ length: 6 }, (_, i) => ({ n: (i % 5) + 1, recommended: true })) })).toBeNull()
     expect(decisionInput('adjust', { key: KEY, mode: 'other', version: 1 })).toBeNull()
+  })
+})
+
+describe('sync', () => {
+  const syncs = () => calls.filter(c => c.url === `${UPSTREAM}/v1/config` && c.body.includes('refresh'))
+
+  it('asks the factory to refresh with the console key, and with the signed-in person\'s token when there is one', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    fresh()
+    const p = await start()
+    try {
+      const out = await go(p, 'POST', '/_console/sync', { body: {} })
+      expect(out.status).toBe(200)
+      expect(JSON.parse(out.body)).toEqual({ synced: true, appliedCommit: LIVE_CONFIG.appliedCommit, apps: LIVE_CONFIG.apps.length })
+      expect(syncs()).toEqual([{ url: `${UPSTREAM}/v1/config`, auth: `Bearer ${CONSOLE_KEY}`, user: undefined, body: '{"refresh":true}' }])
+
+      const cookie = await signIn(p)
+      calls = []
+      await go(p, 'POST', '/_console/sync', { body: {}, headers: { cookie } })
+      expect(syncs().map(c => [c.auth, c.user])).toEqual([[`Bearer ${CONSOLE_KEY}`, GH_TOKEN]])
+      for (const r of p.replies) for (const v of PLANTED) expect(r.body).not.toContain(v)
+      for (const l of p.logs) for (const v of PLANTED) expect(l).not.toContain(v)
+    } finally { await stop(p) }
+  })
+
+  it('says refused when the factory refuses (an older console door), without passing its answer on', async () => {
+    fresh({ config: { error: { code: 'door', message: `the console door does not hold config ${CONSOLE_KEY}` } }, configStatus: 403 })
+    const p = await start()
+    try {
+      const out = await go(p, 'POST', '/_console/sync', { body: {} })
+      expect(out.status).toBe(200)
+      expect(JSON.parse(out.body)).toEqual({ synced: false, refused: true, status: 403 })
+    } finally { await stop(p) }
+  })
+
+  it('without a console key it is refused and the factory is not asked', async () => {
+    fresh()
+    const p = await start({ consoleToken: null })
+    try {
+      const out = JSON.parse((await go(p, 'POST', '/_console/sync', { body: {} })).body)
+      expect(out).toMatchObject({ synced: false, refused: true })
+      expect(syncs()).toEqual([])
+    } finally { await stop(p) }
+  })
+
+  it.each([
+    ['the remote hostname', { host: 'console.example.com', origin: 'https://console.example.com', 'cf-access-jwt-assertion': 'x' }],
+    ['a Cloudflare header on a loopback host', { 'cf-ray': '1' }],
+  ])('a request through %s is refused with 403 and the factory is not asked', async (_name, headers) => {
+    fresh()
+    const p = await start({ remote: REMOTE })
+    try {
+      const out = await go(p, 'POST', '/_console/sync', { body: {}, headers })
+      expect(out.status).toBe(403)
+      expect(syncs()).toEqual([])
+    } finally { await stop(p) }
+  })
+
+  it('a /v1/config read that asks for refresh is refused; a plain read is forwarded with the read key', async () => {
+    fresh()
+    const p = await start()
+    try {
+      for (const body of [{ refresh: true }, { refresh: 'yes' }]) {
+        const out = await go(p, 'POST', '/v1/config', { body })
+        expect(out.status).toBe(403)
+      }
+      expect(syncs()).toEqual([])
+      expect((await go(p, 'POST', '/v1/config', { body: {} })).status).toBe(200)
+      expect((await go(p, 'POST', '/v1/config', { body: { refresh: false } })).status).toBe(200)
+      expect(calls.filter(c => c.url === `${UPSTREAM}/v1/config`).map(c => c.auth)).toEqual([`Bearer ${READ_KEY}`, `Bearer ${READ_KEY}`])
+    } finally { await stop(p) }
   })
 })
