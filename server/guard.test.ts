@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { request, type IncomingMessage, type Server } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import { createServer as createNetServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -255,18 +255,25 @@ describe('console on a port other than 5174', () => {
     await new Promise<void>(ok => proxy.listen(0, '127.0.0.1', () => ok()))
     const port = (proxy.address() as AddressInfo).port
     expect(port).not.toBe(5174)
+    // The proxy stays bound to its TCP port, so the guard reads that port from server.address(), but
+    // the requests reach it over a Unix socket handed to it as connections: a loopback TCP connect
+    // never completes in some sandboxes, which made this test hang until its timeout.
+    const bridge = createNetServer(socket => { proxy.emit('connection', socket) })
+    const sock = join(tmp, `g${n++}.sock`)
+    await new Promise<void>(ok => bridge.listen(sock, () => ok()))
     try {
       for (const h of [`127.0.0.1:${port}`, `localhost:${port}`]) {
-        const r = await call(port, 'POST', '/v1/status', { body: '{}', headers: { ...JSON_TYPE, host: h, origin: `http://${h}` } })
+        const r = await call(sock, 'POST', '/v1/status', { body: '{}', headers: { ...JSON_TYPE, host: h, origin: `http://${h}` } })
         expect(r.status).toBe(200)
       }
       // The Vite dev server's page (5174) still POSTs through this proxy.
-      expect((await call(port, 'POST', '/v1/status', { body: '{}', headers: { ...JSON_TYPE, origin: 'http://127.0.0.1:5174' } })).status).toBe(200)
+      expect((await call(sock, 'POST', '/v1/status', { body: '{}', headers: { ...JSON_TYPE, origin: 'http://127.0.0.1:5174' } })).status).toBe(200)
       const other = port === 65535 ? port - 1 : port + 1
-      expect((await call(port, 'POST', '/v1/status', { body: '{}', headers: { ...JSON_TYPE, host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${other}` } })).status).toBe(403)
-      expect((await call(port, 'POST', '/v1/status', { body: '{}', headers: { ...JSON_TYPE, host: `127.0.0.1:${other}`, origin: `http://127.0.0.1:${port}` } })).status).toBe(403)
+      expect((await call(sock, 'POST', '/v1/status', { body: '{}', headers: { ...JSON_TYPE, host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${other}` } })).status).toBe(403)
+      expect((await call(sock, 'POST', '/v1/status', { body: '{}', headers: { ...JSON_TYPE, host: `127.0.0.1:${other}`, origin: `http://127.0.0.1:${port}` } })).status).toBe(403)
     } finally {
       await close(proxy)
+      await new Promise<void>(ok => bridge.close(() => ok()))
     }
     expect(seen).toHaveLength(3)
   })
