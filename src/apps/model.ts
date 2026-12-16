@@ -114,7 +114,9 @@ export function toApps(d: ConsoleData, now: number): AppCard[] {
     const items = d.items.filter(i => i.app === id)
     const merged = d.merged?.filter(i => i.app === id) ?? null
     const failedNeeds = needsWhy ? null : d.needs.filter(n => n.app === id && (n.kind === 'failed-run' || n.kind === 'failed-triage'))
-    const running = items.filter(i => i.run === 'running' || i.state === 'running')
+    // Running: its run says so (runState), or it is the step running now; an item's own state stays `running`
+    // while its run waits (on CI, say), so that alone is not enough.
+    const running = items.filter(i => i.run === 'running' || i.key === liveStep?.key)
     const mine = forYou?.filter(l => l.app === id).length ?? null
     const counts = {
       forYou: mine,

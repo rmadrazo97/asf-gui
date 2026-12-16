@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { LIVE_CONFIG, LIVE_NEEDS, LIVE_STATUS } from '../fixtures/v1-live.ts'
+import { toRequests } from '../inbox.ts'
 import { toConsoleData } from '../live.ts'
 import { CONFIG, CONFIG_PLAIN, NEEDS, NOW, STATUS } from './fixtures.ts'
 import { addAppTexts, contextPairs, edgePath, graphLayout, litWith, PALETTE, toApps } from './model.ts'
@@ -69,6 +71,17 @@ describe('toApps', () => {
     const list = apps({ status: { ...STATUS, merged: undefined }, needs: null, config: CONFIG }, { 'needs-you': 'failed' })
     expect(byId(list, 'web-shop').counts).toEqual({ forYou: null, running: 0, done7d: null, failed: null })
     expect(byId(list, 'docs-site').live).toEqual({ kind: 'quiet', text: 'Nothing running' })
+  })
+
+  it('on the live capture: running follows the run and the live step, not the item state; for-you counts add up', () => {
+    const live = toConsoleData({ status: LIVE_STATUS, needs: LIVE_NEEDS, config: LIVE_CONFIG }, NOW)
+    const list = toApps(live, NOW)
+    // GH-100 is the live step (its run waits on CI); GH-98's run is running. No other item runs.
+    expect(Object.fromEntries(list.map(a => [a.id, a.counts.running]))).toMatchObject({ 'asf-gui': 1, factory: 1, getrusty: 0 })
+    expect(list.find(a => a.id === 'asf-gui')!.live).toMatchObject({ kind: 'step', live: true })
+    expect(list.find(a => a.id === 'getrusty')!.state).not.toBe('running')
+    const sum = list.reduce((n, a) => n + (a.counts.forYou ?? 0), 0)
+    expect(sum).toBe(toRequests(live).needs.filter(l => l.app).length)
   })
 
   it('without the config, the apps its requests name still show', () => {
