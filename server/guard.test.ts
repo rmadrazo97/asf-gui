@@ -250,7 +250,8 @@ describe('console on a port other than 5174', () => {
     expect(allowedOrigins(REMOTE, 5180).has('http://localhost:5181')).toBe(false)
   })
 
-  it('serves same-origin POSTs on the TCP port it is bound to and refuses other ports', async () => {
+  // Repeated so every run shows it passes ten times in a row without hanging (it used to time out).
+  it('serves same-origin POSTs on the TCP port it is bound to and refuses other ports', { repeats: 9 }, async () => {
     const proxy = createProxyServer({ distDir: dist, token: TOKEN, upstream: 'http://127.0.0.1:7461', fetch: stubFetch })
     await new Promise<void>(ok => proxy.listen(0, '127.0.0.1', () => ok()))
     const port = (proxy.address() as AddressInfo).port
