@@ -11,7 +11,7 @@ import { RAIL_KEY } from './rail.ts'
 import { THEME_KEY } from './theme.ts'
 
 beforeEach(() => localStorage.clear())
-afterEach(() => { cleanup(); localStorage.clear() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear() })
 
 const mount = () => render(<Console view="home" d={SAMPLE} link="offline" ageMs={null} />)
 const shell = (c: HTMLElement) => c.querySelector('.shell')!
@@ -179,6 +179,18 @@ describe('sidebar scopes', () => {
     expect(container.querySelector('[data-nav="factory-settings"] [role="tooltip"]')?.textContent).toBe('Factory settings')
   })
 
+  it('collapsed, a tooltip sits beside its control, fixed to the viewport; a scroll of the sidebar hides it', () => {
+    localStorage.setItem(RAIL_KEY, 'collapsed')
+    const { container } = at({ app: 'billing-api', section: 'inbox' })
+    const pipeline = container.querySelector<HTMLAnchorElement>('[data-nav="pipeline"]')!
+    pipeline.getBoundingClientRect = () => ({ left: 10, right: 62, top: 300, bottom: 340, width: 52, height: 40, x: 10, y: 300, toJSON() {} })
+    fireEvent.mouseEnter(pipeline)
+    const tip = pipeline.querySelector<HTMLElement>('[role="tooltip"]')!
+    expect([tip.style.left, tip.style.top]).toEqual(['74px', '320px'])
+    fireEvent.scroll(container.querySelector('#rail')!)
+    expect(container.querySelector('[role="tooltip"]')).toBeNull()
+  })
+
   it('shows no tooltip while expanded', () => {
     const { container } = at()
     const dash = container.querySelector<HTMLAnchorElement>('[data-nav="dashboard"]')!
@@ -216,6 +228,9 @@ describe('sidebar scopes', () => {
     const panel = container.querySelector('[data-factory-panel]')!
     expect(panel.querySelector('.sb-fh b')?.textContent).toBe('This factory')
     expect(panel.querySelector('[data-status="live"]')?.textContent).toBe('2 slots · :7461')
+    // Only the dot is an image with a label; the slots and port stay readable text.
+    expect(panel.querySelector('[data-status="live"]')?.hasAttribute('role')).toBe(false)
+    expect(panel.querySelector('[data-status="live"] i[role="img"]')?.getAttribute('aria-label')).toBe('Factory live')
     expect(panel.querySelector('[data-nav="factory-settings"]')?.getAttribute('aria-current')).toBe('page')
     fireEvent.click(panel.querySelector('[data-sign-in-button]')!)
     expect(decide.flow.start).toHaveBeenCalledOnce()
@@ -239,6 +254,8 @@ describe('the New request dialog', () => {
   const code = (dialog: HTMLElement) => dialog.querySelector('[role="tabpanel"]:not([hidden]) pre')?.textContent
 
   it('with no app in scope it asks for one first, then shows the text to copy for each way, updated as you type', async () => {
+    const sent = vi.fn(async () => new Response('{}'))
+    vi.stubGlobal('fetch', sent)
     const { container } = at()
     const dialog = await open(container)
     expect(dialog.querySelector('h2')?.textContent).toBe('New request')
@@ -261,8 +278,8 @@ describe('the New request dialog', () => {
     fireEvent.mouseDown(within(dialog).getByRole('tab', { name: 'MCP' }))
     expect(code(dialog)).toBe('request {"app":"web-shop","text":"Show \\"free\\" when $0 `now`"}')
     expect([...dialog.querySelectorAll('[data-request-steps] li')].map(l => l.textContent)).toEqual(['Triage', '→You accept', '→It runs', '→You merge'])
-    // The console never sends it: no request goes out.
-    expect(container.querySelector('form')).toBeNull()
+    // The console never sends it: no request went out while typing, switching tabs and copying.
+    expect(sent).not.toHaveBeenCalled()
   })
 
   it('in an app scope it is for that app; an example fills the text box; Close closes it', async () => {

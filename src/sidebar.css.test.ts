@@ -40,6 +40,15 @@ describe('sidebar and drawer CSS', () => {
     const hidden = /([^{}]*)\{ display: none; \}/.exec(wide)?.[1] ?? ''
     for (const part of ['.sb-lbl', '.sb-chev', '.sb-tag', '.sb-badge']) expect(hidden).toContain(`.shell[data-rail="collapsed"] ${part}`)
     expect(section).toMatch(/\.shell \{ display: grid; grid-template-columns: 260px /)
+    // Collapsed it still scrolls on a short screen; the tooltips are fixed, so the scroll box never clips them.
+    expect(wide).not.toMatch(/overflow:\s*visible/)
+    expect(section).toMatch(/\.sidebar \{[^}]*overflow-y: auto;/)
+    expect(section).toMatch(/\.sb-tip \{ position: fixed;/)
+  })
+
+  it('the page has no body margin, so the sidebar sits flush with the window', async () => {
+    const css = (await stylesCss()).replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(css).toMatch(/\nbody \{ margin: 0;/)
   })
 
   it('the scope menu is portalled and drawn in the sidebar colours', async () => {

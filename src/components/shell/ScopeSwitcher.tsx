@@ -9,13 +9,15 @@ import { AppSquare } from './NewRequestDialog.tsx'
  * The sidebar's scope: All apps, or one app. The menu lists this factory and its apps, with a search and the way to
  * add one. It is portalled over the page, so the sidebar never clips it; arrow keys move between its entries.
  */
-export function ScopeSwitcher({ apps, app, collapsed, tip }: {
+export function ScopeSwitcher({ apps, app, collapsed, tip, onPick }: {
   apps: readonly AppCard[]
   /** The app in scope; null: All apps. */
   app: AppCard | null
   collapsed: boolean
   /** The collapsed sidebar's tooltip for the trigger. */
   tip?: { props: object; el: ReactNode }
+  /** Called when an entry is picked: the drawer closes with the menu. */
+  onPick?: () => void
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -35,7 +37,7 @@ export function ScopeSwitcher({ apps, app, collapsed, tip }: {
     else if (e.key === 'Home' && at > 0) go(1)
     else if (e.key === 'End' && at > 0) go(all.length - 1)
   }
-  const close = () => onOpenChange(false)
+  const close = () => { onOpenChange(false); onPick?.() }
 
   return (
     <Popover open={open} onOpenChange={onOpenChange}>

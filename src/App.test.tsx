@@ -381,6 +381,21 @@ describe('the narrow-screen drawer', () => {
     expect(rail.getAttribute('data-drawer')).toBe('closed')
   })
 
+  it('picking an entry in the scope menu closes the drawer too', async () => {
+    narrowScreen()
+    const { container } = render(<Console view="home" d={SAMPLE} link="offline" ageMs={null} />)
+    const rail = container.querySelector('#rail')!
+    for (const pick of ['[data-scope-add]', '[data-scope="all"]']) {
+      openDrawer(container)
+      expect(rail.getAttribute('data-drawer')).toBe('open')
+      await act(async () => { fireEvent.click(container.querySelector<HTMLButtonElement>('[data-scope-trigger]')!) })
+      await act(async () => { fireEvent.click(document.querySelector(`[data-scope-menu] ${pick}`)!) })
+      expect(document.querySelector('[data-scope-menu]')).toBeNull()
+      expect(rail.getAttribute('data-drawer')).toBe('closed')
+      expect(container.querySelector('.main')?.hasAttribute('inert')).toBe(false)
+    }
+  })
+
   it('while the drawer is open the main content is inert and Tab cycles only over drawer elements', () => {
     narrowScreen()
     const { container } = render(<Console view="home" d={{ ...SAMPLE, versions: [] }} link="offline" ageMs={null} />)
@@ -433,6 +448,7 @@ describe('the header', () => {
     const { container } = render(<Console view="home" d={SAMPLE} link="offline" ageMs={null} remoteEmail="owner@example.test" />)
     const me = container.querySelector<HTMLElement>('[data-person="remote"]')!
     expect(me.getAttribute('aria-label')).toBe('owner@example.test · Signed in remotely · read-only')
+    expect(me.getAttribute('role')).toBe('img')
     expect(me.querySelector('.sb-av')?.textContent).toBe('OW')
     fireEvent.mouseEnter(me)
     expect(me.querySelector('[role="tooltip"]')?.textContent).toBe('owner@example.test · Signed in remotely · read-only')

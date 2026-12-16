@@ -54,14 +54,20 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
   const flow = decide?.flow
 
   // Tooltips of the collapsed sidebar: one at a time, on hover or keyboard focus, hidden by Escape.
-  const [tip, setTip] = useState<string | null>(null)
+  // They are fixed to the viewport beside their control, so the sidebar can scroll and still not clip them.
+  // A scroll of the sidebar hides them.
+  const [tip, setTip] = useState<{ id: string; x: number; y: number } | null>(null)
+  const show = (id: string, el: Element) => {
+    const r = el.getBoundingClientRect()
+    setTip({ id, x: r.right + 12, y: r.top + r.height / 2 })
+  }
   const tipOf = (id: string, text: string) => collapsed ? {
     props: {
-      onMouseEnter: () => setTip(id), onMouseLeave: () => setTip(t => t === id ? null : t),
-      onFocus: () => setTip(id), onBlur: () => setTip(t => t === id ? null : t),
+      onMouseEnter: (e: { currentTarget: Element }) => show(id, e.currentTarget), onMouseLeave: () => setTip(t => t?.id === id ? null : t),
+      onFocus: (e: { currentTarget: Element }) => show(id, e.currentTarget), onBlur: () => setTip(t => t?.id === id ? null : t),
       onKeyDown: (e: ReactKeyboardEvent) => { if (e.key === 'Escape') setTip(null) },
     },
-    el: tip === id ? <span className="sb-tip" role="tooltip" aria-hidden="true">{text}</span> : null,
+    el: tip?.id === id ? <span className="sb-tip" role="tooltip" aria-hidden="true" style={{ left: tip.x, top: tip.y }}>{text}</span> : null,
   } : { props: {}, el: null }
 
   const closeDrawer = narrow ? () => setDrawerOpen(false) : undefined
@@ -108,7 +114,8 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
 
   return (
     <aside className="sidebar" id="rail" aria-label="Sidebar" ref={asideRef} onKeyDown={onKeyDown}
-      data-drawer={narrow ? (drawerOpen ? 'open' : 'closed') : undefined} inert={narrow && !drawerOpen}>
+      data-drawer={narrow ? (drawerOpen ? 'open' : 'closed') : undefined} inert={narrow && !drawerOpen}
+      onScroll={tip ? () => setTip(null) : undefined}>
       <div className="sb-brand">
         <AsfLogo size={30} title="A.S.F" />
         <b className="sb-lbl">Factory</b>
@@ -120,7 +127,7 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
             {toggleTip.el}
           </button>}
       </div>
-      <ScopeSwitcher apps={apps} app={app} collapsed={collapsed} tip={scopeTip} />
+      <ScopeSwitcher apps={apps} app={app} collapsed={collapsed} tip={scopeTip} onPick={closeDrawer} />
       {app && <a className="sb-back" href="#apps" aria-label={collapsed ? 'All apps' : undefined} onClick={closeDrawer} data-back {...backTip.props}>
         <ChevronLeftIcon aria-hidden="true" /><span className="sb-lbl">All apps</span>{backTip.el}
       </a>}
@@ -132,8 +139,8 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
         <div className="sb-fh">
           <AsfLogo size={20} />
           <b className="sb-lbl">This factory</b>
-          <span className="sb-status" data-status={link} aria-label={LINK_WORD[link]} role="img" {...statusTip.props}>
-            <i aria-hidden="true" />
+          <span className="sb-status" data-status={link} {...statusTip.props}>
+            <i role="img" aria-label={LINK_WORD[link]} />
             <span className="sb-lbl">{slots !== null && `${slots} ${slots === 1 ? 'slot' : 'slots'} · `}<span className="mono">:{apiPort ?? '—'}</span></span>
             {statusTip.el}
           </span>
@@ -152,7 +159,7 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
         </div>}
         {person
           ? <div className="sb-me" data-person={remoteEmail ? 'remote' : 'signed-in'} tabIndex={collapsed ? 0 : undefined}
-            aria-label={collapsed ? `${person.name} · ${person.what}` : undefined} {...personTip.props}>
+            role={collapsed ? 'img' : undefined} aria-label={collapsed ? `${person.name} · ${person.what}` : undefined} {...personTip.props}>
             <span className="sb-av" aria-hidden="true">{person.avatar ?? <UserIcon />}</span>
             <span className="sb-lbl"><b>{person.name}</b><small>{person.what}</small></span>
             {personTip.el}

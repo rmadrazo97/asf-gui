@@ -41,7 +41,7 @@
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
-body { background: var(--bg); color: var(--fg); font-family: var(--font-ui); font-size: 14px; line-height: 1.5; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font-ui); font-size: 14px; line-height: 1.5; }
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--panel); }
 #root { height: 100%; }
 button { font: inherit; color: inherit; }
@@ -112,7 +112,7 @@ button { font: inherit; color: inherit; }
 .sb-code a { text-decoration: underline; }
 .sb-err { white-space: normal; font-size: 12px; color: #fca5a5; }
 .sidebar :focus-visible, .sb-menu :focus-visible { outline-color: var(--sb-fg); }
-.sb-tip { position: absolute; left: calc(100% + 12px); top: 50%; transform: translateY(-50%); z-index: 40; white-space: nowrap; pointer-events: none; background: var(--sb-tip); color: var(--sb-tip-fg); font-size: 12px; font-weight: 500; line-height: 1.4; padding: 4px 9px; border-radius: 7px; animation: sb-tip-in 120ms ease; }
+.sb-tip { position: fixed; transform: translateY(-50%); z-index: 40; white-space: nowrap; pointer-events: none; background: var(--sb-tip); color: var(--sb-tip-fg); font-size: 12px; font-weight: 500; line-height: 1.4; padding: 4px 9px; border-radius: 7px; animation: sb-tip-in 120ms ease; }
 @keyframes sb-tip-in { from { opacity: 0; } to { opacity: 1; } }
 /* The scope menu: portalled to the body, so it overlays the page. */
 .sb-menu { width: 280px; max-height: min(70vh, 520px); overflow-y: auto; background: var(--sb-raised); color: var(--sb-fg); border: 1px solid var(--sb-line); border-radius: 14px; box-shadow: 0 18px 40px #0008; padding: 8px; font-size: 14px; animation: sb-menu-in .18s ease; }
@@ -132,7 +132,8 @@ button { font: inherit; color: inherit; }
 .scrim, .menu-btn { display: none; }
 @media (min-width: 1024px) {
   .shell[data-rail="collapsed"] { grid-template-columns: 72px minmax(0, 1fr); }
-  .shell[data-rail="collapsed"] .sidebar { padding: 14px 10px; overflow: visible; }
+  /* It still scrolls on a short screen, with no bar to narrow the rail; its tooltips are fixed, so it never clips them. */
+  .shell[data-rail="collapsed"] .sidebar { padding: 14px 10px; scrollbar-width: none; }
   .shell[data-rail="collapsed"] .sb-lbl, .shell[data-rail="collapsed"] .sb-chev, .shell[data-rail="collapsed"] .sb-tag,
   .shell[data-rail="collapsed"] .sb-badge { display: none; }
   .shell[data-rail="collapsed"] .sb-brand { flex-direction: column; gap: 12px; padding-inline: 0; }
@@ -431,13 +432,6 @@ pre.file .k { color: var(--accent); }
 .code .cp:hover { background: rgb(255 255 255 / .2); }
 .add-note { display: flex; gap: 8px; align-items: center; margin: 0; font-size: 12.5px; color: var(--muted); }
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 70; background: #141414; color: #fff; border-radius: 10px; padding: 10px 16px; font-weight: 500; box-shadow: 0 10px 30px rgb(0 0 0 / .25); animation: apps-toast-in .25s ease; }
-/* One app (#apps/<name>): the way back above its requests. */
-.app-crumb { --c1: #7cb6ff; --c2: #2f6fe4; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-bottom: -8px; }
-.app-crumb a { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); text-decoration: none; }
-.app-crumb a:hover { color: var(--fg); }
-.app-crumb .sep { color: var(--faint); }
-.app-crumb .mini { width: 14px; height: 14px; border-radius: 4px; background: linear-gradient(150deg, var(--c1), var(--c2)); }
-.app-crumb b { color: var(--fg); }
 @media (max-width: 900px) { .add-steps { grid-template-columns: 1fr; } }
 @keyframes apps-pulse { 0% { box-shadow: 0 0 0 0 rgb(168 85 247 / .6); } 70% { box-shadow: 0 0 0 7px rgb(168 85 247 / 0); } 100% { box-shadow: 0 0 0 0 rgb(168 85 247 / 0); } }
 @keyframes apps-spin { to { transform: rotate(360deg); } }
