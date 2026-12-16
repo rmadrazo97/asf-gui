@@ -4,7 +4,7 @@ import type { AgentCard, RunView } from './runs.ts';
 
 import { versionItems, type VersionItem } from './versions.ts';
 
-import type { ConfigResponse, HandOver, Plain, Progress } from './api.ts';
+import type { ConfigResponse, HandOver, LiveStep, Plain, Progress } from './api.ts';
 
 export type ItemState = 'created' | 'triaged' | 'queued' | 'running' | 'in_review' | 'merged' | 'failed' | 'cancelled';
 export type RunState = 'queued' | 'running' | 'waiting' | 'done' | 'failed' | 'cancelled';
@@ -31,7 +31,9 @@ export interface Item {
 /** One needs-you row: what it asks, the exact command for it, and its app and review tier when the factory sends them. */
 export interface Need { kind: string; key: string; text: string; cmd: string; sev: 'warn' | 'accent' | 'bad'; facts?: string[]; /** How many assumptions a brief row counts; absent when none. */ assumptionCount?: number; app?: string | null; tier?: string | null;
   /** The request's title and the factory's hand-over (ready, or why a person must decide), when it sends them. */
-  title?: string | null; handOver?: HandOver }
+  title?: string | null; handOver?: HandOver;
+  /** Why a failed run failed (failed-run rows), as the factory says it. */
+  reason?: string | null }
 export interface RunRow { id: string; key: string; agent: string; step: string; state: RunState; took: string; cost: string; isolation: string; egress: string }
 export interface Agent { name: string; does: string; state: 'idle' | 'running' | 'waiting' | 'scheduled'; note: string }
 export interface Heart { label: string; value: string; note: string; trend: number[] | null }
@@ -231,10 +233,10 @@ export interface ConsoleData {
   /** Cards of the Agents screen, one per lane agent; null: unavailable. */
   agentCards?: AgentCard[] | null;
   /**
-   * The live status.health block and /v1/config answer, for the Machines and Context screens.
-   * Absent with sample data: those screens then show every field as not reported.
+   * The live status.health block and /v1/config answer, for the Machines and Context screens, and status.liveStep
+   * for the All apps screen. Absent with sample data: those screens then show every field as not reported.
    */
-  raw?: { health: unknown; config: ConfigResponse | null };
+  raw?: { health: unknown; config: ConfigResponse | null; liveStep?: LiveStep | null };
 }
 
 export type Unavailable = Partial<Record<'needs-you' | 'digest' | 'config', 'loading' | 'failed'>>;

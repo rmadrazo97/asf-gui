@@ -59,10 +59,23 @@ Every POST passes the guard above first. Answers are JSON with `cache-control: n
   returns the factory's status and body (a refusal is `{error: {code, message, rule}}`; the panel shows
   `error.message` unchanged). Unknown actions and malformed inputs get 400 first.
 
+## Sync on this computer
+
+- `POST /_console/sync` (body `{}`): the All apps page's Sync button. The console server posts
+  `/v1/config {"refresh": true}` with the console key, and with the signed-in person's GitHub token in
+  the `x-asf-user-token` header when there is a live session (none is needed). It answers
+  `{synced: true, appliedCommit, apps}` (the commit and the number of apps only, never the config), or
+  `{synced: false, refused: true, status?}` when the console key is missing or the factory refuses (a
+  factory whose console door does not hold `config` yet); the page then shows the command
+  `factory config --refresh`. An unreachable factory is 502.
+- The `/v1/config` read forward never asks for a refresh: a body with `refresh` set to anything but
+  `false` gets 403 and nothing is forwarded, so a page, local or remote, can only refresh through
+  `/_console/sync`.
+
 **Local only.** A request is local only when `hostOk` let it in with no email (a loopback Host and no
 Cloudflare header: any header whose name starts with `cf-`) and its Host is not the remote hostname. Every other request, the owner's on the
 remote address included, gets 403 `decisions are only possible on this computer` from each of these
-routes, and `off` from the session route. Nothing is started or forwarded for it.
+routes (`sync is only possible on this computer` from sync), and `off` from the session route. Nothing is started or forwarded for it.
 
 ## Session cookies
 
@@ -76,7 +89,7 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
 
 - **Read key**: every forwarded read uses the key from `--token-file` or `ASF_API_TOKEN_FILE`
   (default `~/.config/asf/api-token`), read once at start.
-- **Console key**: decisions and their nonce-carrying `/v1/status` read use only the key from
+- **Console key**: decisions, their nonce-carrying `/v1/status` read and Sync use only the key from
   `--console-token-file` or `ASF_API_CONSOLE_TOKEN_FILE` (default `~/.config/asf/api-token-console`),
   read once at start. Without it the console stays read-only and says so, naming the path. The server
   never reads or uses the CLI API token or the Slack tokens.

@@ -9,9 +9,10 @@ Factory Console: a web console for one owner's local agentic software factory (t
 `http://127.0.0.1:7461`). It shows the factory's setup, state and work in progress: items, runs,
 agents, pull requests, configuration and health. See `docs/pitch.md`.
 
-It is read-only with one exception: **on this computer only**, a person signed in with GitHub (device
-sign-in, 8 hours, in server memory) can make the owner's four decisions in the item panel: answer,
-accept, adjust and cancel. The remote (Cloudflare) address stays read-only for everyone.
+It is read-only with two exceptions, both **on this computer only**: a person signed in with GitHub (device
+sign-in, 8 hours, in server memory) can make the owner's four decisions in the item panel (answer,
+accept, adjust and cancel), and the All apps page's Sync button asks the factory to read its control repo
+now (`/v1/config {"refresh": true}`). The remote (Cloudflare) address stays read-only for everyone.
 
 **It is not:** a way to change anything else (no merge, kill, request, pause or config edit: show
 the CLI command to copy instead); hosted on the internet; multi-user; a console for cloud installs.
@@ -55,10 +56,16 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
 
 ## Layout
 
-- `src/App.tsx`: shell (rail, status strip) and the views. `src/nav.ts`: hash routing;
-  rail `#home`, `#dashboard`, `#agents`, `#runs`, `#machines`, `#context`, `#health`, `#config`; aliases
-  `#inbox`, `#overview`, `#work` and `#needs` (Home), `#metrics` (Dashboard); unknown hashes open Home.
-  Dashboard is the Metrics view (`src/MetricsView.tsx`, `src/metrics.ts`).
+- `src/App.tsx`: shell (rail, status strip) and the views. `src/nav.ts`: hash routing; rail `#apps` (All apps),
+  `#home` (Requests), `#dashboard` (Results), `#settings`; behind Settings `#agents`, `#runs`, `#machines`, `#context`,
+  `#health`, `#config`; aliases `#requests`, `#inbox`, `#overview`, `#work` and `#needs` (Home), `#results` and
+  `#metrics` (Dashboard). No hash opens All apps; unknown hashes open Home. Dashboard is the Metrics view
+  (`src/MetricsView.tsx`, `src/metrics.ts`).
+- All apps (`src/components/AppsHome.tsx`): one card per app (`src/components/apps/AppCard.tsx`), as a grid or a graph of
+  the context apps share (`AppsBoard.tsx`, FLIP with the Web Animations API, none with reduced motion), and the add-an-app
+  dialog (`AddAppDialog.tsx`, at `#apps/add`). `#apps/<name>` shows that app's requests. The pure model is
+  `src/apps/model.ts` (`toApps` from status, needs-you and config; `display.color` and `related` of a config app are
+  optional), its test data `src/apps/fixtures.ts`; Sync is `src/apps/sync.ts`. `src/components/AsfLogo.tsx`: the A.S.F monogram.
 - Requests (`src/components/Inbox.tsx`, rows in `RequestRow.tsx`) has three sections: Needs you (the needs-you rows, and
   requests whose `plain.who` is a person), Working and Live (`status.merged`). `toRequests` in `src/inbox.ts` puts every
   request in one of them; a request with two needs-you rows has a line for each. The sentence (`plain.text`, else the
@@ -89,7 +96,7 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   (default `127.0.0.1:7461`), adding the bearer token. `server/settings.ts`: flags, env vars, loopback check, port choice.
   `server/guard.ts`: checks on every POST (Host and Origin or Referer must be the console's own, else 403;
   only `application/json`, else 415; strict JSON, else 400) and the session cookie helper. See `docs/security.md`.
-  `server/decide.ts`: the local-only `/_console/` routes (session, GitHub device sign-in, sign-out, decide),
+  `server/decide.ts`: the local-only `/_console/` routes (session, GitHub device sign-in, sign-out, decide, sync),
   the in-memory sessions, and the nonce and plan check before each decision. The `/v1/status` forward drops `decisionNonce`.
 - `src/decide.ts`: the browser's calls to `/_console/`, the answer builders and `DecideContext` (the session, read when
   `App` starts; without it the panel is read-only). `src/components/SignIn.tsx` ("Sign in to decide here") and
@@ -101,8 +108,9 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
 ## Conventions
 
 - Read-only, except the four decisions (`answer`, `accept`, `adjust`, `cancel`), which only the console
-  server sends, only for a local signed-in request, with the console key. Never call any other `/v1`
-  route that changes state, and never forward one from the browser.
+  server sends, only for a local signed-in request, with the console key, and Sync (`/_console/sync`), which only
+  the console server sends, only for a local request, with the console key. Never call any other `/v1`
+  route that changes state, and never forward one from the browser (the `/v1/config` forward refuses `refresh`).
 - **Secrets never reach the browser.** The factory API takes a bearer token from
   `~/.config/asf/api-token` (reads) and `~/.config/asf/api-token-console` (decisions); only a
   server-side process on the owner's machine may read them. The decision nonce stays on the server too.

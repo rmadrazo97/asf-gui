@@ -1,6 +1,7 @@
 import { useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { Context, type ContextReads } from './components/Context.tsx'
 import { Agents, Runs } from './AgentsRunsViews.tsx'
+import { AppsHome } from './components/AppsHome.tsx'
 import { Cmd } from './components/CopyCommand.tsx'
 import { Home } from './components/Inbox.tsx'
 import { Machines, type MachinesReads } from './components/Machines.tsx'
@@ -11,11 +12,12 @@ import { ageText, createDigestCache, fetchConsoleInfo, DIGEST_REFRESH_MS, emptyL
 import { Metrics } from './MetricsView.tsx'
 import { toRequests } from './inbox.ts'
 import { useRail } from './rail.ts'
-import { itemHash, parseHash, RAIL, railEntry, resolveView, SETTINGS, type View, type ViewAlias } from './nav.ts'
+import { appsRoute, itemHash, parseHash, RAIL, railEntry, resolveView, SETTINGS, type View, type ViewAlias } from './nav.ts'
 export type { View } from './nav.ts'
 import { offlineRange, rangeReadsOn, rangeWeeks, type RangeDays, type RangeView } from './metrics.ts'
 
 const ICONS: Record<View, ReactNode> = {
+  apps: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
   home: <path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5" />,
   dashboard: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
   agents: <><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" /></>,
@@ -236,7 +238,14 @@ export default function App() {
   const [range, setRange] = useRangeDigests(rangeReadsOn(view, live.link))
   const screens = useScreenReads(view, live.link, live.d.items)
   const decide = useDecideApi(globalFetch)
-  return <DecideContext value={decide}><Console view={view} item={item} onItem={link} {...live} apiPort={apiPort} remoteEmail={email} range={range} onRange={setRange} screens={screens} /></DecideContext>
+  // `#apps/add` and `#apps/<name>`: read from the hash on each render, as `link` rewrites it without a hashchange.
+  const apps = appsRoute(location.hash.slice(1))
+  const onAdd = useCallback((open: boolean) => {
+    if (open) location.hash = '#apps/add'
+    else if (appsRoute(location.hash.slice(1)).add) link(null)
+  }, [link])
+  return <DecideContext value={decide}><Console view={view} item={item} onItem={link} {...live} apiPort={apiPort} remoteEmail={email} range={range} onRange={setRange} screens={screens}
+    apps={apps} onAdd={onAdd} /></DecideContext>
 }
 
 /** The page's fetch, stable across renders (tests stub the global one). */
@@ -248,8 +257,12 @@ const consoleHost = (): string => (typeof location !== 'undefined' ? location.ho
 const NO_SCREEN_READS = { machines: { slots: LOADING, toolchains: LOADING }, context: { suggestions: LOADING, explains: {} } }
 
 /** The whole console for one view and one live reading; pure so tests can render it. */
-export function Console({ view: asked, item = null, onItem, d, link, ageMs, loaded = true, apiPort = null, host = consoleHost(), remoteEmail = null, now, range, onRange, screens = NO_SCREEN_READS }: {
+export function Console({ view: asked, item = null, onItem, d, link, ageMs, loaded = true, apiPort = null, host = consoleHost(), remoteEmail = null, now, range, onRange, screens = NO_SCREEN_READS, apps, onAdd }: {
   view: View | ViewAlias; apiPort?: number | null
+  /** What the All apps hash opens: the add-an-app dialog (`#apps/add`) or one app (`#apps/<name>`). */
+  apps?: { add: boolean; app: string | null }
+  /** Opens or closes the add-an-app dialog by its hash. */
+  onAdd?: (open: boolean) => void
   /** The address and port this console is served on; the page's own by default. */
   host?: string
   /** The item a deep link (`#runs/GH-12`) opens; `onItem` reports the open row so the hash can follow it. */
@@ -421,6 +434,7 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, load
         </div>}
         <main className="page">
           {notLoaded && <NotLoaded title={notLoaded} link={link} />}
+          {view === 'apps' && <AppsHome d={d} loaded={loaded} link={link} now={now} add={apps?.add} app={apps?.app} onAdd={onAdd} />}
           {loaded && view === 'home' && <Home d={d} now={now} link={item} onLink={onItem} loaded />}
           {loaded && view === 'agents' && <Agents d={d} now={now} link={item} onLink={onItem} loaded />}
           {loaded && view === 'runs' && <Runs d={d} now={now} link={item} onLink={onItem} loaded />}

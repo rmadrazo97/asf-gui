@@ -283,6 +283,133 @@ pre.file .k { color: var(--accent); }
 @keyframes panel-in-normal { from { opacity: .6; } }
 @media (prefers-reduced-motion: reduce) { .inbox-panel[data-expanded] { animation: none; } }
 
+/* ---------- All apps (src/components/AppsHome.tsx) ---------- */
+.btn-sync, .btn-dark { display: inline-flex; align-items: center; gap: 7px; }
+.btn-sync { padding: 7px 12px; border-radius: 10px; font-size: 13px; }
+.btn-sync:disabled, .btn-dark:disabled { opacity: .6; cursor: default; }
+.btn-dark { align-self: flex-start; border: 1px solid var(--fg); background: var(--fg); color: var(--panel); border-radius: 10px; padding: 7px 12px; font-size: 13px; font-weight: 500; cursor: pointer; }
+.apps-h { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.apps-h h2 { display: flex; align-items: baseline; gap: 8px; font-size: 15px; }
+.apps-h small { color: var(--faint); font-weight: 500; font-size: 12px; }
+.seg { margin-left: auto; display: inline-flex; background: var(--sunk); border-radius: 9px; padding: 3px; gap: 2px; }
+.seg button { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; padding: 4px 10px; border-radius: 7px; font-size: 12px; font-weight: 500; color: var(--muted); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--panel); color: var(--fg); box-shadow: 0 1px 2px rgb(0 0 0 / .07); }
+
+.board { position: relative; }
+.apps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 20px; position: relative; }
+.acard { --c1: #7cb6ff; --c2: #2f6fe4; position: relative; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 22px; padding: 10px; color: inherit; text-decoration: none; cursor: pointer; transform-origin: 0 0;
+  box-shadow: 0 1px 2px rgb(0 0 0 / .04), 0 8px 24px -14px rgb(0 0 0 / .16); transition: box-shadow .25s, border-color .25s, opacity .3s; }
+.acard:hover, .acard:focus-visible { box-shadow: 0 2px 4px rgb(0 0 0 / .05), 0 18px 36px -16px color-mix(in srgb, var(--c2) 45%, transparent); border-color: color-mix(in srgb, var(--c2) 30%, var(--line)); }
+.acard:focus-visible { outline-offset: 3px; border-radius: 22px; }
+.acard[data-dim] { opacity: .3; }
+.acard .hero { position: relative; height: 100px; border-radius: 15px; overflow: hidden; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; padding: 12px 14px;
+  background: linear-gradient(150deg, color-mix(in srgb, var(--c1) 75%, #fff), var(--c2)); }
+.acard .hero::after { content: ""; position: absolute; inset: 0; background-image: radial-gradient(rgb(255 255 255 / .25) 1px, transparent 1px); background-size: 12px 12px; mask: linear-gradient(90deg, transparent 30%, #000); pointer-events: none; }
+.acard .ht { position: relative; z-index: 1; color: #fff; min-width: 0; max-width: 100%; }
+.acard .ht b { display: block; font-size: 19px; letter-spacing: -.02em; line-height: 1.15; text-shadow: 0 1px 2px rgb(0 0 0 / .13); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acard .ht span { font: 11px var(--font-mono); opacity: .9; white-space: nowrap; }
+.acard .state { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; background: rgb(255 255 255 / .85); backdrop-filter: blur(6px); border-radius: 99px; padding: 3px 9px 3px 8px; color: #222; }
+.acard .state i { width: 7px; height: 7px; border-radius: 9px; display: block; background: #bbb; }
+.acard .state[data-pill="running"] i { background: #a855f7; animation: apps-pulse 1.6s infinite; }
+.acard .state[data-pill="needs-you"] i { background: #3b82f6; }
+.acard .state[data-pill="failed"] i { background: #ef4444; }
+.acard .body { padding: 10px 6px 4px; display: flex; flex-direction: column; gap: 10px; }
+.acard .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+.acard .stats div { border-radius: 10px; background: var(--sunk); padding: 6px 7px; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.acard .stats b { font-size: 17px; letter-spacing: -.02em; line-height: 1.1; }
+.acard .stats span { font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acard .stats .z b { color: var(--faint); opacity: .55; }
+.acard .stats .nb b { color: #3b82f6; } .acard .stats .pb b { color: #a855f7; } .acard .stats .db b { color: #22c55e; } .acard .stats .fb b { color: #ef4444; }
+.acard .liveln { display: flex; align-items: center; gap: 8px; font-size: 12.5px; min-height: 20px; min-width: 0; }
+.acard .liveln .txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acard .liveln .quiet { color: var(--faint); }
+.acard .liveln .stepk { flex: none; font-size: 11px; color: var(--faint); }
+.acard .liveln .bar { flex: 1; height: 5px; border-radius: 9px; background: var(--sunk); overflow: hidden; max-width: 90px; min-width: 40px; margin-left: auto; }
+.acard .liveln .bar i { display: block; height: 100%; border-radius: 9px; background: linear-gradient(90deg, var(--c1), var(--c2)); }
+.acard .liveln .spin { width: 12px; height: 12px; border-radius: 9px; border: 2px solid color-mix(in srgb, var(--c2) 25%, var(--panel)); border-top-color: var(--c2); animation: apps-spin 1s linear infinite; flex: none; }
+.acard .foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 9px; font-size: 12px; color: var(--muted); }
+.acard .foot .lk { display: inline-flex; align-items: center; gap: 5px; background: var(--sunk); border-radius: 7px; padding: 2px 7px; color: var(--fg); font-weight: 500; }
+.acard .foot .up { margin-left: auto; color: var(--faint); }
+.acard.skel { cursor: default; }
+.acard.skel .hero { background: var(--sunk); }
+.acard.skel .stats div { height: 40px; }
+.acard.skel .hero, .acard.skel .stats div { animation: apps-shimmer 1.4s ease-in-out infinite; }
+.add-tile { min-height: 244px; display: grid; place-content: center; justify-items: center; gap: 4px; border: 1.5px dashed var(--line); border-radius: 22px; background: transparent; color: var(--muted); cursor: pointer; text-align: center; transition: background .2s, border-color .2s; }
+.add-tile:hover { background: var(--panel); border-color: var(--faint); color: var(--fg); }
+.add-tile b { color: var(--fg); }
+.add-tile .sub { font-size: 12.5px; }
+.add-tile .plus { width: 46px; height: 46px; border-radius: 14px; background: var(--fg); color: var(--panel); display: grid; place-items: center; margin-bottom: 8px; box-shadow: 0 6px 16px rgb(0 0 0 / .2); }
+
+/* The graph view: compact nodes round the hub, on a dotted ground. */
+.board[data-view="graph"] { height: 560px; border-radius: 24px; border: 1px solid var(--line); overflow: hidden; background: radial-gradient(circle at 50% 50%, var(--panel), var(--sunk) 70%); }
+.board[data-view="graph"]::before { content: ""; position: absolute; inset: 0; background-image: radial-gradient(rgb(0 0 0 / .1) 1px, transparent 1px); background-size: 22px 22px; mask: radial-gradient(circle at 50% 50%, #000 30%, transparent 75%); }
+.board[data-view="graph"] .apps-grid { display: block; height: 100%; }
+.board[data-view="graph"] .acard { position: absolute; width: 168px; padding: 6px; border-radius: 20px; z-index: 2; }
+.board[data-view="graph"] .acard .hero { height: 76px; }
+.board[data-view="graph"] .acard .ht b { font-size: 16px; }
+.board[data-view="graph"] .acard .ht span, .board[data-view="graph"] .acard .body { display: none; }
+.board[data-view="graph"] .acard .state { position: absolute; top: 7px; right: 7px; font-size: 0; gap: 0; padding: 4px; }
+.rel { position: absolute; inset: 0; pointer-events: none; overflow: visible; z-index: 1; }
+.rel .spoke { stroke: color-mix(in srgb, var(--fg) 14%, transparent); stroke-width: 1.5; stroke-dasharray: 3 6; fill: none; }
+.rel .ctx { stroke: url(#apps-edge); stroke-width: 3; fill: none; stroke-linecap: round; }
+.rel .draw { stroke-dasharray: var(--len); stroke-dashoffset: var(--len); animation: apps-draw .9s .35s forwards cubic-bezier(.6, 0, .2, 1); }
+.rel .flow { stroke: #fff; stroke-width: 3; stroke-dasharray: 2 14; fill: none; stroke-linecap: round; opacity: 0; animation: apps-flow 1.1s linear 1.2s infinite; }
+.rel .elbl { opacity: 0; animation: apps-fade .4s 1.1s forwards; }
+.rel .elbl rect { fill: #141414; } .rel .elbl text { fill: #fff; font: 600 11px var(--font-ui); }
+.hub { position: absolute; width: 96px; height: 96px; margin: -48px 0 0 -48px; border-radius: 30px; z-index: 1; display: grid; place-items: center; text-align: center; font-size: 11px; font-weight: 600;
+  background: #141414; color: #fff; box-shadow: 0 0 0 10px rgb(20 20 20 / .06), 0 0 0 22px rgb(20 20 20 / .03), 0 18px 40px -10px rgb(0 0 0 / .4); animation: apps-hub-in .6s .15s both cubic-bezier(.2, .8, .2, 1); }
+.hub .hub-sub { opacity: .6; font-weight: 500; }
+.legend { position: absolute; left: 16px; bottom: 14px; z-index: 3; display: flex; gap: 14px; font-size: 12px; color: var(--muted); background: color-mix(in srgb, var(--panel) 80%, transparent); backdrop-filter: blur(6px); border: 1px solid var(--line); border-radius: 10px; padding: 7px 12px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { display: inline-block; width: 22px; height: 3px; border-radius: 3px; }
+.legend .lg-ctx { background: linear-gradient(90deg, #7c3aed, #2f6fe4); }
+.legend .lg-run { background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--fg) 25%, transparent) 0 3px, transparent 3px 8px); }
+
+/* The add-an-app dialog. */
+.dialog-overlay[data-state="open"] { animation: apps-fade-in .25s ease; }
+.dialog-content[data-state="open"] { animation: apps-modal-in .28s cubic-bezier(.2, .8, .2, 1); }
+.add-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.add-step { border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 8px; background: var(--bg); min-width: 0; }
+.add-step h3 { margin: 0; font-size: 14px; }
+.add-step p { margin: 0; color: var(--muted); font-size: 13px; }
+.add-step .sk { width: 22px; height: 22px; border-radius: 7px; background: var(--fg); color: var(--panel); font-size: 12px; font-weight: 600; display: grid; place-items: center; }
+.add-step .tool-name { margin: 0 0 6px; font-size: 12px; }
+/* Unlayered `button { font: inherit }` beats Tailwind's layered sizes, so the dialog's buttons set theirs here. */
+.add-step [data-slot="tabs-trigger"] { font-size: 12px; }
+[data-slot="dialog-content"] > button { font-size: 13px; }
+.code { position: relative; background: #141414; color: #e8e8e8; border-radius: 10px; padding: 30px 12px 11px; }
+.code pre { margin: 0; font: 12px/1.55 var(--font-mono); white-space: pre-wrap; word-break: break-word; }
+.code .cp { position: absolute; top: 7px; right: 7px; border: 0; background: rgb(255 255 255 / .1); color: #fff; border-radius: 6px; padding: 2px 8px; font-size: 11px; font-weight: 500; cursor: pointer; }
+.code .cp:hover { background: rgb(255 255 255 / .2); }
+.add-note { display: flex; gap: 8px; align-items: center; margin: 0; font-size: 12.5px; color: var(--muted); }
+.toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 70; background: #141414; color: #fff; border-radius: 10px; padding: 10px 16px; font-weight: 500; box-shadow: 0 10px 30px rgb(0 0 0 / .25); animation: apps-toast-in .25s ease; }
+/* One app (#apps/<name>): the way back above its requests. */
+.app-crumb { --c1: #7cb6ff; --c2: #2f6fe4; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-bottom: -8px; }
+.app-crumb a { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); text-decoration: none; }
+.app-crumb a:hover { color: var(--fg); }
+.app-crumb .sep { color: var(--faint); }
+.app-crumb .mini { width: 14px; height: 14px; border-radius: 4px; background: linear-gradient(150deg, var(--c1), var(--c2)); }
+.app-crumb b { color: var(--fg); }
+@media (max-width: 900px) { .add-steps { grid-template-columns: 1fr; } }
+@keyframes apps-pulse { 0% { box-shadow: 0 0 0 0 rgb(168 85 247 / .6); } 70% { box-shadow: 0 0 0 7px rgb(168 85 247 / 0); } 100% { box-shadow: 0 0 0 0 rgb(168 85 247 / 0); } }
+@keyframes apps-spin { to { transform: rotate(360deg); } }
+@keyframes apps-shimmer { 50% { opacity: .55; } }
+@keyframes apps-draw { to { stroke-dashoffset: 0; } }
+@keyframes apps-flow { from { opacity: .9; stroke-dashoffset: 32; } to { opacity: .9; stroke-dashoffset: 0; } }
+@keyframes apps-fade { to { opacity: 1; } }
+@keyframes apps-fade-in { from { opacity: 0; } }
+@keyframes apps-hub-in { from { transform: scale(.4); opacity: 0; } }
+@keyframes apps-modal-in { from { opacity: 0; transform: translate(-50%, -46%) scale(.97); } }
+@keyframes apps-toast-in { from { opacity: 0; transform: translate(-50%, 20px); } }
+/* Less motion: no draw-in, flow, pulse, spin or shimmer; edges and labels show at once. */
+@media (prefers-reduced-motion: reduce) {
+  .acard, .add-tile { transition: none; }
+  .acard .state i, .acard .liveln .spin, .acard.skel .hero, .acard.skel .stats div, .hub, .toast, .dialog-overlay[data-state="open"], .dialog-content[data-state="open"] { animation: none; }
+  .rel .draw { animation: none; stroke-dashoffset: 0; }
+  .rel .flow { animation: none; opacity: 0; }
+  .rel .elbl { animation: none; opacity: 1; }
+}
+
 /* ---------- metrics (tokens only: no color literals in this section) ---------- */
 .metrics { display: flex; flex-direction: column; gap: 20px; }
 /* The three result numbers: side by side, one column on a phone. */

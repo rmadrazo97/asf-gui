@@ -120,7 +120,7 @@ export function toNeed(r: NeedsYouRow): Need {
       kind: r.kind, key, sev: 'bad', facts, app,
       text: `Run failed${str(r.reason) ? `: ${r.reason}` : ''}${str(r.title) ? ` · ${r.title}` : ''}`,
       cmd: `factory status ${key}`,
-      title: str(r.title), ...handOverOf(r.handOver),
+      title: str(r.title), reason: str(r.reason), ...handOverOf(r.handOver),
     }
   }
   if (isSessionBranch(r)) {
@@ -318,7 +318,7 @@ export function toConsoleData(
     metrics: toMetrics(status, n, unavailable['needs-you'] ?? 'failed'),
     runList: Array.isArray(status.items) ? runList : null,
     agentCards: toAgentCards(status, c, runList, now),
-    raw: { health: status.health, config: c ?? null },
+    raw: { health: status.health, config: c ?? null, liveStep: status.liveStep ?? null },
     ...(Object.keys(unavailable).length ? { unavailable } : {}),
   }
 }

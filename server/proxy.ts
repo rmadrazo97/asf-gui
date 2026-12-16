@@ -138,6 +138,17 @@ async function readBody(req: IncomingMessage): Promise<Buffer | null> {
   return Buffer.concat(chunks)
 }
 
+/** True when a /v1/config body asks for `refresh` (any value but false). The body already parsed in the POST guard. */
+export function asksRefresh(body: Buffer | null): boolean {
+  if (!body?.length) return false
+  try {
+    const b: unknown = JSON.parse(body.toString('utf8'))
+    return !!b && typeof b === 'object' && 'refresh' in b && (b as { refresh: unknown }).refresh !== false
+  } catch {
+    return false
+  }
+}
+
 /** Removes every occurrence of the token (or of each token in a list) from a text, as a last guard against an upstream echo. */
 export function redact(text: string, token: string | null | readonly (string | null)[]): string {
   return redactSecrets(text, Array.isArray(token) ? token : [token as string | null])
@@ -253,6 +264,11 @@ export function createProxyServer(opts: ProxyOptions): Server {
         }
       }
       if (pathname === '/v1' || pathname.startsWith('/v1/')) {
+        // A read never asks the factory to apply its config: that is Sync, local only (/_console/sync).
+        if (pathname === '/v1/config' && method === 'POST' && asksRefresh(body)) {
+          send(res, 403, JSON.stringify({ error: 'refresh only through /_console/sync, on this computer' }))
+          return 403
+        }
         if (method === 'POST' && ALLOWED_ACTIONS.has(pathname)) return forward(res, pathname, opts, decide.secrets(), 'POST', body)
         if (method === 'GET' && EXPLAIN_PATH.test(pathname)) return forward(res, pathname, opts, decide.secrets(), 'GET')
         notFound(res)

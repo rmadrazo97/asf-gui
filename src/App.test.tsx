@@ -136,10 +136,10 @@ describe('the rail and the Home addresses', () => {
   const offline = () => vi.stubGlobal('fetch', async () => { throw new Error('offline') })
   const rail = (c: HTMLElement) => [...c.querySelectorAll('nav.nav a')].map(a => [a.getAttribute('href'), a.querySelector('.lbl')?.textContent])
 
-  it('shows the rail with Requests first and no entry for the old screens', () => {
+  it('shows the rail with All apps first and no entry for the old screens', () => {
     offline()
     const { container } = render(<App />)
-    expect(rail(container)).toEqual([['#home', 'Requests'], ['#dashboard', 'Results'], ['#settings', 'Settings']])
+    expect(rail(container)).toEqual([['#apps', 'All apps'], ['#home', 'Requests'], ['#dashboard', 'Results'], ['#settings', 'Settings']])
   })
 
   it('every old screen opens from Settings and at its old address', async () => {
@@ -156,7 +156,15 @@ describe('the rail and the Home addresses', () => {
     }
   })
 
-  it.each(['#home', '#overview', '#inbox', '#work', '#needs', ''])('opening %s shows the Requests page', hash => {
+  it('opening the console with no hash shows All apps', () => {
+    offline()
+    location.hash = ''
+    const { container } = render(<App />)
+    expect(container.querySelector('h1')?.textContent).toBe('All apps')
+    expect(container.querySelector('nav.nav a[aria-current="page"]')?.getAttribute('href')).toBe('#apps')
+  })
+
+  it.each(['#home', '#overview', '#inbox', '#work', '#needs'])('opening %s shows the Requests page', hash => {
     offline()
     location.hash = hash
     const { container } = render(<App />)
