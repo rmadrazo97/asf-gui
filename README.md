@@ -2,6 +2,7 @@
 
 A local web console for an agentic software factory: read-only, except that on this computer the owner can sign in with GitHub and answer, accept, adjust or cancel plans. See `docs/pitch.md` and
 `AGENTS.md`.
+The project glossary, [`context/terms.md`](context/terms.md), lists the words and names the console uses.
 
 ## Run
 
