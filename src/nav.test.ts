@@ -92,7 +92,7 @@ describe('sidebar', () => {
     const behind: View[] = ['agents', 'machines', 'context', 'health', 'config']
     expect(SETTINGS.map(([id]) => id)).toEqual(behind)
     const out = page('settings')
-    expect(out).toContain('<h1>Factory settings</h1>')
+    expect(out).toContain('<h1 class="title-hello">Factory settings</h1>')
     expect([...out.matchAll(/<a href="#([^"]+)" data-setting=/g)].map(m => m[1])).toEqual(behind)
     for (const v of ['settings', ...behind] as const) {
       expect(menuEntry(v)).toBe('settings')
@@ -443,7 +443,7 @@ describe('app scope: #app/<name>/<section>', () => {
     const apps = [...inbox.matchAll(/data-row-app="([^"]+)"/g)].map(m => m[1])
     expect(apps.length).toBeGreaterThan(0)
     expect(new Set(apps)).toEqual(new Set(['asf-gui']))
-    expect(scopedPage('asf-gui', 'runs', d)).toContain('<h1>Runs</h1>')
+    expect(scopedPage('asf-gui', 'runs', d)).toContain('<h1 class="title-list">Runs</h1>')
     expect(scopedPage('asf-gui', 'dashboard', d)).toMatch(/data-view="dashboard"[\s\S]*data-app-picker[^>]*>.*asf-gui/)
     expect(scopedPage('asf-gui', 'context', d)).toContain('<h1>Context</h1>')
     expect(scopedPage('asf-gui', 'machines', d)).toContain('<h1>Machines</h1>')

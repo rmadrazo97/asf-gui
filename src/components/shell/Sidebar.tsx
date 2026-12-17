@@ -1,13 +1,14 @@
 import {
-  ActivityIcon, BotIcon, ChevronLeftIcon, ContainerIcon, HouseIcon, InboxIcon, LayoutDashboardIcon, LightbulbIcon, LogInIcon,
-  PanelLeftCloseIcon, PanelLeftOpenIcon, SettingsIcon, ShieldCheckIcon, SlidersHorizontalIcon, UserIcon, WaypointsIcon, XIcon,
-  type LucideIcon,
+  ActivityIcon, BotIcon, ChartColumnIncreasingIcon, ChevronLeftIcon, ContainerIcon, HouseIcon, InboxIcon, LayoutDashboardIcon, LightbulbIcon,
+  ListIcon, LogInIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, Settings2Icon, SettingsIcon, ShieldCheckIcon, SlidersHorizontalIcon, UserIcon,
+  WaypointsIcon, XIcon, type LucideIcon,
 } from 'lucide-react'
 import { useContext, useState, type KeyboardEvent as ReactKeyboardEvent, type Ref } from 'react'
 import type { AppCard } from '../../apps/model.ts'
 import { initials } from '../../apps/pages.ts'
-import type { VersionItem } from '../../versions.ts'
 import { DecideContext } from '../../decide.ts'
+import { hhmm, roleText } from '../../shell.ts'
+import { useWhoami } from '../../useWhoami.ts'
 import type { Link } from '../../live.ts'
 import { ALL_MENU, APP_MENU, appHash, HASH, menuEntry, type Section, type View } from '../../nav.ts'
 import type { Rail } from '../../rail.ts'
@@ -15,18 +16,14 @@ import { AsfLogo } from '../AsfLogo.tsx'
 import { ScopeSwitcher } from './ScopeSwitcher.tsx'
 import { ThemeButton } from './ThemeButton.tsx'
 
-const VIEW_ICON: Partial<Record<View, LucideIcon>> = { apps: HouseIcon, home: InboxIcon, dashboard: LayoutDashboardIcon, runs: ActivityIcon }
+// The all-apps menu's icons; one app's sections keep their own (activity for Runs, the layout for Dashboard), as the mock does.
+const VIEW_ICON: Partial<Record<View, LucideIcon>> = { apps: HouseIcon, home: InboxIcon, dashboard: ChartColumnIncreasingIcon, runs: ListIcon }
 const SECTION_ICON: Record<Section, LucideIcon> = {
   inbox: InboxIcon, runs: ActivityIcon, dashboard: LayoutDashboardIcon, context: LightbulbIcon, pipeline: WaypointsIcon,
   machines: ContainerIcon, agents: BotIcon, settings: SlidersHorizontalIcon, security: ShieldCheckIcon,
 }
 /** What the status dot says for each state of the link to the factory. */
 const LINK_WORD: Record<Link, string> = { live: 'Factory live', stale: 'Factory out of date', offline: 'Factory offline', connecting: 'Connecting to the factory' }
-
-const hhmm = (iso: string) => {
-  const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? null : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-}
 
 interface Entry { id: string; href: string; label: string; Icon: LucideIcon; current: boolean; badge?: { n: number; tone: 'needs' | 'count'; what: string }; tag?: string }
 
@@ -35,7 +32,7 @@ interface Entry { id: string; href: string; label: string; Icon: LucideIcon; cur
  * "This factory" panel (status, Factory settings, the theme button and who is signed in). Collapsed, it is a 72px
  * rail of icons with tooltips; below 1024 px it is a drawer.
  */
-export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, app, view, section, inbox, running, link, slots, apiPort, versions, remoteEmail }: {
+export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, app, view, section, inbox, running, link, slots, apiPort, remoteEmail }: {
   rail: Rail; collapsed: boolean
   asideRef?: Ref<HTMLElement>; closeRef?: Ref<HTMLButtonElement>; onKeyDown?: (e: ReactKeyboardEvent) => void
   apps: readonly AppCard[]
@@ -45,7 +42,6 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
   /** The all-apps scope's badges: rows that need you (null: not known) and runs going now. */
   inbox: number | null; running: number
   link: Link; slots: number | null; apiPort: number | null
-  versions?: VersionItem[]
   remoteEmail?: string | null
 }) {
   const { narrow, drawerOpen, setDrawerOpen } = rail
@@ -104,12 +100,17 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
   const statusTip = tipOf('status', LINK_WORD[link])
   const settingsTip = tipOf('settings', 'Factory settings')
   const themeTip = tipOf('theme', 'Theme')
+  const modeTip = tipOf('mode', 'Local mode')
 
   const signedIn = session?.decide === 'signed-in'
   const until = signedIn && session.expiresAt ? hhmm(session.expiresAt) : null
+  // Who is signed in here, from whoami: read only while signed in on this computer (the Inbox reads it on its own).
+  const who = useWhoami(signedIn ? session : null, !!remoteEmail, decide?.fetcher).whoami
+  const me = who?.viewer === 'signed-in' && who.whoami.login ? who.whoami : null
   const person = remoteEmail
-    ? { name: remoteEmail, what: 'Signed in remotely · read-only', avatar: initials(remoteEmail) }
-    : signedIn ? { name: 'Signed in', what: `On this computer${until ? ` · until ${until}` : ''}`, avatar: null } : null
+    ? { name: remoteEmail, what: 'Signed in remotely · read-only', avatar: initials(remoteEmail), title: undefined }
+    : signedIn && me ? { name: me.login!, what: roleText(me.owner, me.level), avatar: initials(me.login!), title: `On this computer${until ? ` · until ${until}` : ''}` }
+      : signedIn ? { name: 'Signed in', what: `On this computer${until ? ` · until ${until}` : ''}`, avatar: null, title: undefined } : null
   const personTip = tipOf('person', person ? `${person.name} · ${person.what}` : 'Sign in')
 
   return (
@@ -127,7 +128,13 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
             {toggleTip.el}
           </button>}
       </div>
-      <ScopeSwitcher apps={apps} app={app} collapsed={collapsed} tip={scopeTip} onPick={closeDrawer} />
+      <div className="sb-scoperow">
+        <ScopeSwitcher apps={apps} app={app} collapsed={collapsed} tip={scopeTip} onPick={closeDrawer} />
+        <a className="sb-icon sb-opts" href={app ? appHash(app.id, 'settings') : '#settings'} onClick={closeDrawer}
+          aria-label={app ? `${app.id} settings` : 'Factory settings'} title={app ? 'App settings' : 'Factory settings'} data-scope-options>
+          <Settings2Icon aria-hidden="true" />
+        </a>
+      </div>
       {app && <a className="sb-back" href="#apps" aria-label={collapsed ? 'All apps' : undefined} onClick={closeDrawer} data-back {...backTip.props}>
         <ChevronLeftIcon aria-hidden="true" /><span className="sb-lbl">All apps</span>{backTip.el}
       </a>}
@@ -145,6 +152,10 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
             {statusTip.el}
           </span>
         </div>
+        <div className="sb-mode" data-local-mode title="Local mode: seat route, your own repos only. Off locally: no microVM (every run shares one Lima VM, poc-vm), open egress (no run proxy), the claude login sits in the same VM as agent commands."
+          role={collapsed ? 'img' : undefined} aria-label={collapsed ? 'Local mode' : undefined} tabIndex={collapsed ? 0 : undefined} {...modeTip.props}>
+          <i aria-hidden="true" /><span className="sb-lbl">Local mode</span>{modeTip.el}
+        </div>
         <div className="sb-frow">
           <a href="#settings" className="sb-item" aria-current={!app && menuEntry(view) === 'settings' ? 'page' : undefined} data-nav="factory-settings"
             aria-label={collapsed ? 'Factory settings' : undefined} onClick={closeDrawer} {...settingsTip.props}>
@@ -152,13 +163,8 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
           </a>
           <ThemeButton tip={themeTip.el} {...themeTip.props} />
         </div>
-        {!!versions?.length && !collapsed && <div className="sb-versions" aria-label="Versions" data-versions>
-          {versions.map(v => v.href
-            ? <a key={v.label} className="ver" href={v.href} target="_blank" rel="noopener noreferrer" title={v.title}>{v.text}</a>
-            : <span key={v.label} className="ver" title={v.title}>{v.text}</span>)}
-        </div>}
         {person
-          ? <div className="sb-me" data-person={remoteEmail ? 'remote' : 'signed-in'} tabIndex={collapsed ? 0 : undefined}
+          ? <div className="sb-me" data-person={remoteEmail ? 'remote' : 'signed-in'} tabIndex={collapsed ? 0 : undefined} title={person.title}
             role={collapsed ? 'img' : undefined} aria-label={collapsed ? `${person.name} · ${person.what}` : undefined} {...personTip.props}>
             <span className="sb-av" aria-hidden="true">{person.avatar ?? <UserIcon />}</span>
             <span className="sb-lbl"><b>{person.name}</b><small>{person.what}</small></span>
@@ -168,9 +174,10 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
             {flow.code
               ? <span className="sb-code" data-device-code>Enter <code className="mono">{flow.code.userCode}</code> at{' '}
                 <a href={flow.code.verificationUri} target="_blank" rel="noreferrer">{flow.code.verificationUri.replace(/^https:\/\//, '')}</a></span>
-              : <button type="button" className="sb-item sb-signin" onClick={flow.start} disabled={flow.busy}
+              : <button type="button" className="sb-signin" onClick={flow.start} disabled={flow.busy}
                 aria-label={collapsed ? 'Sign in' : undefined} data-sign-in-button {...personTip.props}>
-                <LogInIcon aria-hidden="true" /><span className="sb-lbl">Sign in</span>{personTip.el}
+                <span className="sb-av" aria-hidden="true"><LogInIcon /></span>
+                <span className="sb-lbl"><b>Sign in</b><small>To decide on this computer</small></span>{personTip.el}
               </button>}
             {flow.error && <span role="alert" className="sb-err">{flow.error}</span>}
           </div>}

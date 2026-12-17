@@ -1,4 +1,4 @@
-import { CheckIcon, ChevronsUpDownIcon, LayoutGridIcon, PlusIcon } from 'lucide-react'
+import { CheckIcon, ChevronDownIcon, LayoutGridIcon, PlusIcon } from 'lucide-react'
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { AppCard } from '../../apps/model.ts'
 import { appHash } from '../../nav.ts'
@@ -44,7 +44,7 @@ export function ScopeSwitcher({ apps, app, collapsed, tip, onPick }: {
       <PopoverTrigger className="sb-scope" aria-label={collapsed ? `Scope: ${name}. Switch app` : undefined} data-scope-trigger {...tip?.props}>
         {app ? <AppSquare app={app} size={26} /> : <span className="sb-ws" aria-hidden="true"><LayoutGridIcon /></span>}
         <span className="sb-lbl">{name}</span>
-        <ChevronsUpDownIcon className="sb-chev" aria-hidden="true" />
+        <ChevronDownIcon className="sb-chev" aria-hidden="true" />
         {!open && tip?.el}
       </PopoverTrigger>
       <PopoverContent side={collapsed ? 'right' : 'bottom'} className="sb-menu" aria-label="Switch scope" data-scope-menu onKeyDown={onKey}>

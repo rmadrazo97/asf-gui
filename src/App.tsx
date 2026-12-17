@@ -8,10 +8,11 @@ import { Home } from './components/Inbox.tsx'
 import { Machines, type MachinesReads } from './components/Machines.tsx'
 import { Card, Status, StatusRow } from './components/Panel.tsx'
 import { AppAgents, AppSettings, Pipeline, Security } from './components/shell/AppPages.tsx'
-import { AppSquare, NewRequestDialog } from './components/shell/NewRequestDialog.tsx'
+import { HealthPill } from './components/shell/HealthPill.tsx'
+import { NewRequestDialog } from './components/shell/NewRequestDialog.tsx'
 import { Sidebar } from './components/shell/Sidebar.tsx'
 import type { ConsoleData, Unavailable as Why } from './data.ts'
-import { ageText, createDigestCache, fetchConsoleInfo, DIGEST_REFRESH_MS, emptyLiveState, OFFLINE_FAILS, OFFLINE_MS, REFRESH_MS, startLive, toLiveView, type ConsoleInfo, type Link, type LiveHandle, type LiveState, type LiveView } from './live.ts'
+import { ageText, createDigestCache, fetchConsoleInfo, DIGEST_REFRESH_MS, emptyLiveState, startLive, toLiveView, type ConsoleInfo, type Link, type LiveHandle, type LiveState, type LiveView } from './live.ts'
 import { Dashboard } from './components/dashboard/Dashboard.tsx'
 import { inboxCount, toInboxGroups } from './inbox.ts'
 import { useRail } from './rail.ts'
@@ -20,6 +21,7 @@ import { configFor, contextFor, machinesFor, scopeTo } from './apps/scope.ts'
 import { useSync, type SyncState } from './apps/useSync.ts'
 import { appHash, appsRoute, canonicalHash, itemHash, parseAppHash, parseHash, resolveView, SECTION_VIEW, SETTINGS, type Section, type View, type ViewAlias } from './nav.ts'
 import { useNow } from './useNow.ts'
+import { hhmm } from './shell.ts'
 export type { View } from './nav.ts'
 import { offlineRange, rangeReadsOn } from './metrics.ts'
 import { type DailyRuns, DEFAULT_PERIOD, loadPeriod, periodView, periodWeeks, type Period, type PeriodView, type Tab as DashboardTab } from './dashboard.ts'
@@ -37,8 +39,8 @@ function ReadUnavailable({ what, action, why }: { what: string; action: keyof Wh
     : <div className="card-b sub" data-read-unavailable={action}>{what} unavailable: /v1/{action} did not answer.</div>
 }
 
-function Head({ title, lede, aside }: { title: string; lede: ReactNode; aside?: ReactNode }) {
-  return <div className="head"><div><h1>{title}</h1><p className="lede">{lede}</p></div>{aside}</div>
+function Head({ title, lede, aside, size }: { title: string; lede: ReactNode; aside?: ReactNode; size?: 'hello' }) {
+  return <div className="head"><div><h1 className={size ? `title-${size}` : undefined}>{title}</h1><p className="lede">{lede}</p></div>{aside}</div>
 }
 
 
@@ -122,7 +124,7 @@ const SETTING_ICON: Partial<Record<View, LucideIcon>> = { agents: BotIcon, machi
 /** Factory settings: the way to every factory-wide screen that has no menu entry of its own. */
 function Settings() {
   return <>
-    <Head title="Factory settings" lede="How the factory is set up and how it runs, across every app. The console only shows it." />
+    <Head size="hello" title="Factory settings" lede="How the factory is set up and how it runs, across every app. The console only shows it." />
     <Card>{SETTINGS.map(([id, label, what]) => {
       const Icon = SETTING_ICON[id] ?? ActivityIcon
       return <a key={id} href={`#${id}`} data-setting={id}
@@ -308,7 +310,9 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
   const rail = useRail()
   const { narrow, drawerOpen, setDrawerOpen } = rail
   // Signed in on this computer, the console is no longer read-only.
-  const signedIn = useContext(DecideContext)?.session?.decide === 'signed-in'
+  const session = useContext(DecideContext)?.session
+  const signedIn = session?.decide === 'signed-in'
+  const until = signedIn && session.expiresAt ? hhmm(session.expiresAt) : null
   const collapsed = rail.collapsed && !narrow
   const asideRef = useRef<HTMLElement>(null)
   const menuRef = useRef<HTMLButtonElement>(null)
@@ -386,7 +390,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
       {narrow && <div className="scrim" data-open={drawerOpen} aria-hidden="true" onClick={() => setDrawerOpen(false)} />}
       <Sidebar rail={rail} collapsed={collapsed} asideRef={asideRef} closeRef={closeRef} onKeyDown={trapFocus}
         apps={cards} app={app} view={view} section={scope?.section ?? null} inbox={needs} running={running}
-        link={link} slots={slots} apiPort={apiPort} versions={d.versions} remoteEmail={remoteEmail} />
+        link={link} slots={slots} apiPort={apiPort} remoteEmail={remoteEmail} />
       <div className="main" inert={drawerOpen}>
         <header className="strip">
           {narrow && <button ref={menuRef} className="sb-icon menu-btn" type="button" aria-label="Open navigation"
@@ -394,19 +398,13 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
             <MenuIcon aria-hidden="true" />
           </button>}
           <div className="crumbs" data-crumbs>{app
-            ? <><a href="#apps" className="proj">All apps</a><span className="sep" aria-hidden="true">/</span><AppSquare app={app} /><b>{app.id}</b></>
+            ? <><a href="#apps" className="proj">All apps</a><span className="sep" aria-hidden="true">/</span><b>{app.id}</b></>
             : <b>{TITLES[view]}</b>}</div>
-          {link === 'live'
-            ? <span className="live" data-link="live" title={`Age of the oldest data on screen. Status, needs-you and config are read every ${REFRESH_MS / 1000} s, digest every ${DIGEST_REFRESH_MS / 1000} s.`}>{ageMs === null ? 'Live' : `Live · ${ageText(ageMs)}`}</span>
-            : link === 'stale'
-              ? <span className="stale" data-link="stale" title={`A read from the factory failed; this is the last data it sent. Offline after ${OFFLINE_FAILS} failed status reads in a row or ${OFFLINE_MS / 1000} s without an answer.`}>{`Out of date${ageMs === null ? '' : ` · Last updated ${ageText(ageMs)} ago`}`}</span>
-              : link === 'offline'
-                ? <span className="down" data-link="offline">{`Offline${loaded && ageMs !== null ? ` · Last updated ${ageText(ageMs)} ago` : ''}`}</span>
-                : <span className="sample" data-link="connecting">Connecting…</span>}
-          {signedIn
-            ? <span className="ro" title="Signed in on this computer: the item panel can answer, accept, adjust and cancel. Kill, merge and everything else stay in your terminal." data-strip-signed-in>signed in</span>
-            : <span className="ro" title="Read-only: this console changes nothing. Accept, answer, kill and merge stay in your terminal.">read-only</span>}
-          <span className="mode" title="Seat route, your own repos only. Off locally: no microVM (every run shares one Lima VM, poc-vm), open egress (no run proxy), the claude login sits in the same VM as agent commands.">LOCAL MODE</span>
+          <HealthPill link={link} ageMs={ageMs} loaded={loaded} health={d.health} paused={d.paused} needs={needs} running={running} signedIn={signedIn} until={until}
+            owner={d.owner} controlRepo={d.controlRepo} settings={settings} settingsWhy={settingsWhy === 'loading' || settingsWhy === 'failed' ? settingsWhy : undefined}
+            host={host} apiPort={apiPort} versions={d.versions} />
+          {/* Below 1024px the sidebar (and its Local mode line) is a closed drawer, so the header keeps the mark. */}
+          {narrow && <span className="mode hd-local" data-local-mode-header title="Local mode: seat route, your own repos only. No microVM, open egress, and the claude login sits in the same VM as agent commands. Details in the health pill.">Local</span>}
           <span className="spacer" />
           <button type="button" className="btn btn-sync" onClick={() => { void sync.sync() }} disabled={sync.syncing} data-sync="page"
             title="Ask the factory to read its control repo now (factory config --refresh)">
@@ -415,11 +413,6 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
           <button type="button" className="btn-dark" onClick={() => setAsking(true)} data-new-request>
             <PlusIcon className="size-3.5" aria-hidden="true" />New request
           </button>
-          <span className="factory" title="The factory this console is connected to: its owner and control repo (from /v1/config), the address this console is served on and the factory API port. Run one console per factory.">
-            {settings
-              ? <><span data-settings-unavailable={settingsWhy}>{settings}</span> · </>
-              : <>{d.owner} · factory <span className="mono">{d.controlRepo}</span> · </>}console <span className="mono" data-console-host>{host || '—'}</span> · API <span className="mono">:{apiPort ?? '—'}</span>
-          </span>
         </header>
         {link === 'offline' && <div className="offline" role="status" data-offline={loaded ? 'last-data' : 'never-loaded'}>
           {loaded

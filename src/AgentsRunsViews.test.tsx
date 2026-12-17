@@ -35,7 +35,8 @@ describe('Runs opens a run in the Inbox detail panel', () => {
     expect(v1).toEqual([
       'GET /v1/items/GH-102/explain.json',
       'POST /v1/config {}', 'POST /v1/digest {}', 'POST /v1/needs-you {}',
-      'POST /v1/status {"key":"GH-102"}', 'POST /v1/status {}',
+      // The sidebar's slot count (This factory panel), read on every screen.
+      'POST /v1/slots {}', 'POST /v1/status {"key":"GH-102"}', 'POST /v1/status {}',
     ])
   })
 })

@@ -41,7 +41,7 @@ export function AppsHome({ d, loaded, link, now: fixedNow, add = false, onAdd, f
   return <>
     <div className="head">
       <div>
-        <h1>All apps</h1>
+        <h1 className="title-hello">All apps</h1>
         <p className="lede">{!loaded ? 'Live data from the factory.' : `${count} ${count === 1 ? 'app' : 'apps'} on this factory. Open one to work in it.`}</p>
       </div>
     </div>

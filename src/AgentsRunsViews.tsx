@@ -16,8 +16,8 @@ import { usePanelClose } from './usePanelClose.ts'
 
 const show = (v: string | number | null | undefined) => (v === null || v === undefined || v === '' ? NA : String(v))
 
-function Head({ title, lede }: { title: string; lede: ReactNode }) {
-  return <div className="head"><div><h1>{title}</h1><p className="lede">{lede}</p></div></div>
+function Head({ title, lede, size }: { title: string; lede: ReactNode; size?: 'list' }) {
+  return <div className="head"><div><h1 className={size ? `title-${size}` : undefined}>{title}</h1><p className="lede">{lede}</p></div></div>
 }
 
 function Why({ what, d }: { what: string; d: ConsoleData }) {
@@ -212,7 +212,7 @@ export function Runs({ d, initial, now: fixedNow, fetcher, link = null, onLink, 
     loaded && runs !== null ? key => runs.some(r => r.key === key) : null)
   const open = useItemDetail(openKey && runs?.some(r => r.key === openKey) ? openKey : null, fetcher)
   return <>
-    <Head title="Runs" lede="Every run: live first, then waiting, then finished. Items with no run yet are on Home. Cost, when a run reports it, is the harness's figure at list price, not a bill." />
+    <Head size="list" title="Runs" lede="Every run: live first, then waiting, then finished. Items with no run yet are on Home. Cost, when a run reports it, is the harness's figure at list price, not a bill." />
     {runs === null
       ? <section className="card"><div className="card-b sub" data-unavailable>Run list {NA}: /v1/status gave no items.</div></section>
       : <RunsBody runs={runs} filter={filter} openKey={openKey} onFilter={setFilter} onOpen={setOpen} now={now} paused={d.paused === true} open={open} />}
