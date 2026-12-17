@@ -1,7 +1,7 @@
 # Console security
 
 How the console server (`server/`) keeps a website in the owner's browser from acting through it,
-which secrets it holds, and how decisions are kept to this computer.
+which secrets it holds, and how decisions and run control are kept to this computer.
 
 ## POST routes
 
@@ -32,15 +32,23 @@ The console sends no CORS headers on any route: no `Access-Control-Allow-Origin`
 the factory API. Other sites' pages therefore cannot read its responses, which the factory's decision
 nonce in the status response relies on. `server/guard.test.ts` checks this.
 
-## Deciding on this computer
+## Deciding and acting on this computer
 
 The console server serves these routes itself (`server/decide.ts`); none is forwarded as it is.
 Every POST passes the guard above first. Answers are JSON with `cache-control: no-store`.
 
-- `GET /_console/session`: `{decide: "off" | "signed-out" | "signed-in", code?, reason?, expiresAt?}`.
-  `off` when the request is remote, the console key file is missing (the reason names the setting and
-  path, never a value), `/v1/config` has no `consoleSignIn`, or its `decisionDoors.doors` lacks
-  `console` (absent counts as lacking). The config is read with the read key and reused for 15 s.
+There are two gates:
+
+- **sign-in gate**: a local request, the console key file present, and `consoleSignIn` set in `/v1/config`.
+  Sign-in (`signin/start`), `whoami` and `act` need it.
+- **decision gate**: the sign-in gate, and `console` in `/v1/config`'s `decisionDoors.doors` (absent counts as
+  lacking). `decide` needs it. With the console door off, a person can still sign in, ask whoami and use run
+  control; only the four decisions become commands to copy.
+
+- `GET /_console/session`: `{decide: "off" | "signed-out" | "signed-in", decisions: "on" | "off", code?, reason?, expiresAt?}`.
+  `off` when the sign-in gate is closed: the request is remote, the console key file is missing (the reason names
+  the setting and path, never a value), or `/v1/config` has no `consoleSignIn`. `decisions` says whether the
+  decision gate is open too (always `off` with `decide: "off"`). The config is read with the read key and reused for 15 s.
 - `POST /_console/signin/start`: starts GitHub's device flow with `consoleSignIn.clientId` and no scope
   (`https://github.com/login/device/code`). Answers `{userCode, verificationUri, expiresAt, interval}`;
   the device code stays on the server under a random id set as the session cookie.
@@ -49,12 +57,33 @@ Every POST passes the guard above first. Answers are JSON with `cache-control: n
   success the GitHub token is kept in memory under a new random 32-byte session id, for 8 hours or
   until GitHub's token expires, whichever is first. A restart forgets every session.
 - `POST /_console/signout`: forgets the session at once and clears the cookie.
+- `POST /_console/whoami` (body `{}`, anything else is 400): who the person here is. A remote request gets
+  `{viewer: "remote"}` and the factory is not asked. Otherwise, behind the sign-in gate (403), the server posts
+  `/v1/whoami` with the console key, and only for a live session the person's GitHub token in the
+  `x-asf-user-token` header and `{signedInAt}` in the body. It answers `{viewer: "signed-in" | "signed-out", whoami}`
+  with only the WhoamiView fields of the schema, copied one by one and redacted. A factory 401 with rule
+  `user-token` ends the session (the cookie is cleared) and answers `{viewer: "signed-out"}`; `refused` gives
+  `{viewer: "no-access", message}`; a 404 or a `door` refusal gives `{viewer: "old-factory"}`; anything else
+  (unavailable, 502, a timeout, a malformed answer) gives `{viewer: "unknown"}`. A good answer is reused for 15 s
+  for the same session only, and dropped on sign-in, sign-out and after every act or decide.
+- `POST /_console/act` `{action, input}`: run control for one item. The checks, in order: a remote request is
+  403 `run control is only possible on this computer`; no live session (expired sessions are dropped first) is
+  401 `sign in again`; an input other than exactly `retry {key}`, `kill {key}` or `close {key, reason}` (reason
+  one of `wrong`, `not-worth-it`, `duplicate`, `later`; `kill {app}` and `{all}` included) is 400; no console key
+  is 403; a closed sign-in gate, from a fresh `/v1/config`, is 403. Only then does the server post `/v1/<action>`
+  with the console key, the input's fields only in the body and the person's GitHub token in the
+  `x-asf-user-token` header (never the body), with a 10 s timeout and no redirects. The factory checks the person's
+  level; its status and redacted body come back (a refusal's `error.message` is shown unchanged). The factory
+  checks no proof age for run control, so the 8-hour in-memory session is its only freshness bound.
 - `POST /_console/decide` `{action, input, seen}`: needs a live session (else 401 `sign in again`).
-  Before every decision it checks again, from a fresh `/v1/config` (no 15 s reuse), that `consoleSignIn`
-  is set and the console door is open; otherwise 403 with the reason and nothing is read or forwarded.
+  Before every decision it checks again, from a fresh `/v1/config` (no 15 s reuse), that the decision gate is
+  open; otherwise 403 with the reason and nothing is read or forwarded.
   The server reads `/v1/status {key}` with the console key for `decisionNonce` and the live `brief`;
   no nonce is 403; a `seen` version or sha256 that differs from the live brief is 409
-  `{error: "plan changed", brief}` and nothing is forwarded. Otherwise it posts `/v1/<action>` with the
+  `{error: "plan changed", brief}` and nothing is forwarded. For `answer`, `seen` may also carry
+  `{runId, questionsSha256}` (sha256 of the JSON array of the question texts the person read, in order); when the
+  live run's id or questions differ, it is 409 `{error: "questions changed", runId, questions}` and nothing is
+  forwarded. Otherwise it posts `/v1/<action>` with the
   console key, with only the schema's fields of `input` plus `userToken`, `nonce` and `signedInAt`, and
   returns the factory's status and body (a refusal is `{error: {code, message, rule}}`; the panel shows
   `error.message` unchanged). Unknown actions and malformed inputs get 400 first.
@@ -75,7 +104,8 @@ Every POST passes the guard above first. Answers are JSON with `cache-control: n
 **Local only.** A request is local only when `hostOk` let it in with no email (a loopback Host and no
 Cloudflare header: any header whose name starts with `cf-`) and its Host is not the remote hostname. Every other request, the owner's on the
 remote address included, gets 403 `decisions are only possible on this computer` from each of these
-routes (`sync is only possible on this computer` from sync), and `off` from the session route. Nothing is started or forwarded for it.
+routes (`sync is only possible on this computer` from sync, `run control is only possible on this computer`
+from act), `{viewer: "remote"}` from whoami, and `off` from the session route. Nothing is started or forwarded for it.
 
 ## Session cookies
 
@@ -87,14 +117,19 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
 
 ## Tokens
 
-- **Read key**: every forwarded read uses the key from `--token-file` or `ASF_API_TOKEN_FILE`
-  (default `~/.config/asf/api-token`), read once at start.
-- **Console key**: decisions, their nonce-carrying `/v1/status` read and Sync use only the key from
-  `--console-token-file` or `ASF_API_CONSOLE_TOKEN_FILE` (default `~/.config/asf/api-token-console`),
-  read once at start. Without it the console stays read-only and says so, naming the path. The server
+- **Read key**: forwarded reads use the key from `--token-file` or `ASF_API_TOKEN_FILE`
+  (default `~/.config/asf/api-token`), read once at start. Remote requests always get read-key answers, so
+  agent titles show there as the CLI door's read key shows them.
+- **Console key**: decisions, their nonce-carrying `/v1/status` read, whoami, run control and Sync use only the key
+  from `--console-token-file` or `ASF_API_CONSOLE_TOKEN_FILE` (default `~/.config/asf/api-token-console`),
+  read once at start. A local request's `/v1/needs-you`, `/v1/history` and `/v1/status` reads go with it too when
+  it is there (the console door shows raised titles); the status forward still drops `decisionNonce`. A 401 to the
+  console key is asked once more with the read key, so a console key the factory no longer takes does not stop the reads. Without it the console stays read-only and says so, naming the path. The server
   never reads or uses the CLI API token or the Slack tokens.
 - **GitHub sign-in**: the GitHub token stays in server memory. It never appears in HTML, JS, local
-  storage, a URL, a response or a log line; the browser holds only the session cookie's random id.
+  storage, a URL, a response or a log line; the browser holds only the session cookie's random id. It leaves the
+  server only to the factory: in the body of a decision (the schema's `userToken`), and in the `x-asf-user-token`
+  header of whoami, run control and Sync.
 - **Decision nonce**: read with the console key just before each decision and never sent to the
   browser; the `/v1/status` forward removes `decisionNonce` from what it returns.
 - Every body sent to the browser is redacted of both keys, every live GitHub token, every device code

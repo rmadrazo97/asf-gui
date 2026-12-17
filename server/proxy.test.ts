@@ -72,8 +72,8 @@ async function withProxy(fn: (port: string, logs: string[]) => Promise<void>, to
 }
 
 describe('allowlist', () => {
-  const ALLOWED = ['/v1/config', '/v1/digest', '/v1/learn/suggestions', '/v1/needs-you', '/v1/slots', '/v1/status', '/v1/vm/toolchains']
-  it('forwards exactly the seven read-only actions with POST and a bearer token', async () => {
+  const ALLOWED = ['/v1/config', '/v1/digest', '/v1/history', '/v1/learn/suggestions', '/v1/needs-you', '/v1/slots', '/v1/status', '/v1/vm/toolchains']
+  it('forwards exactly the eight read-only actions with POST and a bearer token', async () => {
     expect([...ALLOWED_ACTIONS].sort()).toEqual(ALLOWED)
     await withProxy(async port => {
       for (const path of ALLOWED_ACTIONS) {
@@ -90,6 +90,8 @@ describe('allowlist', () => {
 
   it.each([
     ['POST', '/v1/accept'], ['POST', '/v1/answer'], ['POST', '/v1/merge'], ['POST', '/v1/kill'],
+    // whoami and run control only through the console server's own /_console/ routes.
+    ['POST', '/v1/whoami'], ['POST', '/v1/retry'], ['POST', '/v1/close'], ['GET', '/v1/history'],
     ['POST', '/v1/request'], ['POST', '/v1/pause'], ['POST', '/v1'], ['POST', '/v1/'],
     ['POST', '/v1/status/'], ['POST', '/v1/status/../accept'], ['POST', '/v1/%73tatus'], ['POST', '/V1/status'],
     ['POST', '/v2/status'], ['POST', '/status'], ['POST', '/'], ['POST', '/index.html'],
@@ -257,7 +259,7 @@ describe('token stays private', () => {
       expect(logs.length).toBeGreaterThan(0)
       expect(logs.join('\n')).not.toContain(TOKEN)
     })
-    expect(seen).toHaveLength(7)
+    expect(seen).toHaveLength(8)
   })
 
   it('answers 503 without contacting the factory when there is no token', async () => {

@@ -1,14 +1,21 @@
-// The browser side of deciding in the console on this computer. Every call goes to the console's own
-// server (/_console/...), which holds the GitHub token, the keys and the nonce: the browser sends only
-// what the person typed and the version and sha256 of the plan it showed. See server/decide.ts.
+// The browser side of deciding and acting in the console on this computer. Every call goes to the console's
+// own server (/_console/...), which holds the GitHub token, the keys and the nonce: the browser sends only
+// what the person typed, the version and sha256 of the plan it showed and the digest of the questions it
+// showed. See server/decide.ts.
 import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ItemBrief } from './api.ts'
+import type {
+  CloseInput, CloseOutput, ItemBrief, KillInput, KillOutput, RetryInput, RetryOutput, RunQuestion, WhoamiView,
+} from './api.ts'
 import { REFRESH_MS } from './live.ts'
 import type { Fetch } from './useItemDetail.ts'
 
-/** What the console server says about deciding here. `code` tells why it is off. */
+/**
+ * What the console server says about deciding here. `code` tells why it is off. `decisions` says whether the
+ * factory takes the four decisions from the console (its decisionDoors); sign-in and run control work without.
+ */
 export interface ConsoleSession {
   decide: 'off' | 'signed-out' | 'signed-in'
+  decisions?: 'on' | 'off'
   code?: string
   reason?: string
   expiresAt?: string
@@ -18,6 +25,13 @@ export const SESSION_OFF: ConsoleSession = { decide: 'off' }
 
 /** The plan a decision was made on: its version and sha256 as shown. */
 export interface SeenPlan { version: number; sha256: string }
+/** The questions an answer was made on: the run's id and `questionsDigest` of the questions as shown. */
+export interface SeenQuestions { runId: string; questionsSha256: string }
+/**
+ * What a decision was made on; `answer` alone may carry the questions too. Send the plan pair whenever the item
+ * has a brief: the server compares it first, and a missing plan on an item with a brief is 409 `plan changed`.
+ */
+export type Seen = SeenPlan | SeenQuestions | (SeenPlan & SeenQuestions)
 
 export type DecideAction = 'answer' | 'accept' | 'adjust' | 'cancel'
 export const CANCEL_REASONS = ['wrong', 'not-worth-it', 'duplicate', 'later'] as const
@@ -39,6 +53,7 @@ export async function fetchSession(f: Fetch): Promise<ConsoleSession> {
     if (o.decide !== 'off' && o.decide !== 'signed-out' && o.decide !== 'signed-in') return SESSION_OFF
     return {
       decide: o.decide,
+      ...(o.decisions === 'on' || o.decisions === 'off' ? { decisions: o.decisions } : {}),
       ...(typeof o.code === 'string' ? { code: o.code } : {}),
       ...(typeof o.reason === 'string' ? { reason: o.reason } : {}),
       ...(typeof o.expiresAt === 'string' ? { expiresAt: o.expiresAt } : {}),
@@ -69,7 +84,13 @@ export function failureMessage(text: string, status: number): string {
   return text || `HTTP ${status}`
 }
 
-export type Outcome<T> = { ok: true; body: T } | { ok: false; status: number; message: string; brief?: ItemBrief | null }
+/**
+ * A 409 carries the live plan (`plan changed`, `brief`) or the live questions (`questions changed`, `runId`
+ * and `questions`), so the panel can show what changed while the person looked.
+ */
+export type Outcome<T> = { ok: true; body: T } | {
+  ok: false; status: number; message: string; brief?: ItemBrief | null; runId?: string | null; questions?: RunQuestion[]
+}
 
 async function outcome<T>(r: Promise<Response>): Promise<Outcome<T>> {
   let res: Response
@@ -85,8 +106,12 @@ async function outcome<T>(r: Promise<Response>): Promise<Outcome<T>> {
   const out: Outcome<T> = { ok: false, status: res.status, message: failureMessage(text, res.status) }
   if (res.status === 409) {
     try {
-      const b = JSON.parse(text) as { brief?: unknown }
+      const b = JSON.parse(text) as { brief?: unknown; runId?: unknown; questions?: unknown }
       if (b.brief && typeof b.brief === 'object') out.brief = b.brief as ItemBrief
+      if (Array.isArray(b.questions)) {
+        out.questions = b.questions as RunQuestion[]
+        out.runId = typeof b.runId === 'string' ? b.runId : null
+      }
     } catch { /* no new plan to show */ }
   }
   return out
@@ -97,9 +122,77 @@ export const startSignIn = (f: Fetch) => outcome<DeviceCode>(post(f, '/_console/
 export const pollSignIn = (f: Fetch) => outcome<{ state: 'pending' | 'signed-in' | 'expired' | 'denied'; expiresAt?: string }>(post(f, '/_console/signin/poll', {}))
 export const signOut = (f: Fetch) => outcome<unknown>(post(f, '/_console/signout', {}))
 
-/** Sends one decision with the plan it was made on. The server adds the sign-in proof. */
-export const sendDecision = (f: Fetch, action: DecideAction, input: Record<string, unknown>, seen: SeenPlan | null) =>
+/** Sends one decision with the plan (and, for `answer`, the questions) it was made on. The server adds the sign-in proof. */
+export const sendDecision = (f: Fetch, action: DecideAction, input: Record<string, unknown>, seen: Seen | null) =>
   outcome<Record<string, unknown>>(post(f, '/_console/decide', { action, input, seen }))
+
+/** Run control the console sends, one item at a time: `kill` is `{key}` only, `close` needs a reason. */
+export interface ActInputs { retry: RetryInput; kill: KillInput; close: CloseInput }
+export interface ActOutputs { retry: RetryOutput; kill: KillOutput; close: CloseOutput }
+export type ActAction = keyof ActInputs
+
+/** Sends one run control action. The server adds the person's GitHub token; the factory checks their level. */
+export const sendAct = <A extends ActAction>(f: Fetch, action: A, input: ActInputs[A]) =>
+  outcome<ActOutputs[A]>(post(f, '/_console/act', { action, input }))
+
+/**
+ * Who the person here is, from POST /_console/whoami. `signed-in` and `signed-out` carry the factory's
+ * WhoamiView (signed out, its flags are the console key's, not a person's); `no-access` the factory's
+ * message; `unknown` when it could not be read; `old-factory` when the factory has no whoami yet.
+ */
+export type ConsoleWhoami =
+  | { viewer: 'signed-in' | 'signed-out'; whoami: WhoamiView }
+  | { viewer: 'signed-out' }
+  | { viewer: 'remote' }
+  | { viewer: 'no-access'; message: string }
+  | { viewer: 'unknown' }
+  | { viewer: 'old-factory' }
+
+export const WHOAMI_UNKNOWN: ConsoleWhoami = { viewer: 'unknown' }
+
+const isWhoamiView = (w: unknown): w is WhoamiView => {
+  if (!w || typeof w !== 'object') return false
+  const o = w as Record<string, unknown>
+  return (o.login === null || typeof o.login === 'string') && (o.level === null || typeof o.level === 'string')
+    && typeof o.owner === 'boolean' && typeof o.canDecide === 'boolean' && typeof o.canAct === 'boolean' && Array.isArray(o.decisionDoors)
+}
+
+/** Reads whoami; anything unreadable is `unknown`. */
+export async function fetchWhoami(f: Fetch): Promise<ConsoleWhoami> {
+  try {
+    const r = await post(f, '/_console/whoami', {})
+    if (!r.ok) return WHOAMI_UNKNOWN
+    const b: unknown = await r.json()
+    if (!b || typeof b !== 'object') return WHOAMI_UNKNOWN
+    const o = b as Record<string, unknown>
+    switch (o.viewer) {
+      case 'signed-in':
+        return isWhoamiView(o.whoami) ? { viewer: 'signed-in', whoami: o.whoami } : WHOAMI_UNKNOWN
+      case 'signed-out':
+        if (o.whoami === undefined) return { viewer: 'signed-out' }
+        return isWhoamiView(o.whoami) ? { viewer: 'signed-out', whoami: o.whoami } : WHOAMI_UNKNOWN
+      case 'no-access':
+        return { viewer: 'no-access', message: typeof o.message === 'string' ? o.message : '' }
+      case 'remote':
+      case 'old-factory':
+        return { viewer: o.viewer }
+      default:
+        return WHOAMI_UNKNOWN
+    }
+  } catch {
+    return WHOAMI_UNKNOWN
+  }
+}
+
+/**
+ * Async (Web Crypto). The sha256 (hex) of a run's questions as shown: the JSON array of their texts, in order. The console
+ * server compares it with the live questions before an answer (server/decide.ts questionsSha256).
+ */
+export async function questionsDigest(questions: readonly Pick<RunQuestion, 'text'>[]): Promise<string> {
+  const bytes = new TextEncoder().encode(JSON.stringify(questions.map(q => q.text)))
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+  return Array.from(hash, b => b.toString(16).padStart(2, '0')).join('')
+}
 
 /** The version and sha256 of a plan, when it has both. */
 export function seenOf(brief: ItemBrief | null | undefined): SeenPlan | null {

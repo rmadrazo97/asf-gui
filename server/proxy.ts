@@ -1,8 +1,9 @@
 // A small local door to the factory API. It serves the built console and forwards only read-only
-// routes to the factory: seven actions with POST (status also answers one item for a {"key"} body)
-// and one item's explain.json with GET, adding the read key itself. On this computer only, the
-// /_console/ routes in decide.ts add a GitHub sign-in and the owner's decisions, sent with the
-// console key. Keys are read once at startup and never reach the browser, a response or a log line.
+// routes to the factory: eight actions with POST (status also answers one item for a {"key"} body)
+// and one item's explain.json with GET, adding the read key itself. On this computer only, needs-you,
+// history and status go with the console key when there is one (the console door shows raised titles),
+// and the /_console/ routes in decide.ts add a GitHub sign-in, whoami, the owner's decisions and run
+// control, sent with the console key. Keys are read once at startup and never reach the browser, a response or a log line.
 // Every POST first passes the guard in guard.ts (Host, Origin or Referer, JSON only); see docs/security.md.
 import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
@@ -21,12 +22,16 @@ export const CONSOLE_INFO_PATH = '/_console.json'
 /**
  * The only actions forwarded with POST. With EXPLAIN_PATH they are the whole allowlist: every other path or method gets 404.
  * Each is a read-only action of @asf/api (listed in docs/api/v1-schemas.json): slots, vm/toolchains and
- * learn/suggestions feed the Machines and Context screens.
+ * learn/suggestions feed the Machines and Context screens, history the Inbox's Done group.
+ * `/v1/whoami` is never here: only the console server asks it, through POST /_console/whoami.
  */
 export const ALLOWED_ACTIONS: ReadonlySet<string> = new Set([
-  '/v1/status', '/v1/needs-you', '/v1/config', '/v1/digest',
+  '/v1/status', '/v1/needs-you', '/v1/history', '/v1/config', '/v1/digest',
   '/v1/slots', '/v1/vm/toolchains', '/v1/learn/suggestions',
 ])
+
+/** Reads forwarded with the console key, when there is one, for a local request only; remote requests always use the read key. */
+export const CONSOLE_KEY_READS: ReadonlySet<string> = new Set(['/v1/needs-you', '/v1/history', '/v1/status'])
 
 /** One item's design diagram, forwarded with GET only. The key is the tracker's (GH-92); nothing else matches. */
 export const EXPLAIN_PATH = /^\/v1\/items\/[A-Z][A-Z0-9]*-[0-9]+\/explain\.json$/
@@ -62,7 +67,7 @@ export interface ProxyOptions {
   distDir: string
   /** Read key: bearer token for every forwarded read, or null when none could be read. */
   token: string | null
-  /** Console key: used only for the server's own decision calls and their nonce-carrying status read. */
+  /** Console key: the server's own whoami, decision and run control calls, and local needs-you, history and status reads. */
   consoleToken?: string | null
   /** Where the console key was looked for; named (never its value) when it is missing. */
   consoleTokenFile?: string | null
@@ -154,9 +159,11 @@ export function redact(text: string, token: string | null | readonly (string | n
   return redactSecrets(text, Array.isArray(token) ? token : [token as string | null])
 }
 
-/** Forwards one allowed action. A POST's body was already read and checked by the POST guard. */
-async function forward(res: ServerResponse, path: string, opts: ProxyOptions, secrets: readonly string[], method: 'POST' | 'GET' = 'POST', body: Buffer | null = null): Promise<number> {
-  const { token } = opts
+/**
+ * Forwards one allowed action with `token`. A POST's body was already read and checked by the POST guard.
+ * A 401 to `token` is asked once more with `fallback` when there is one (a console key the factory no longer takes).
+ */
+async function forward(res: ServerResponse, path: string, opts: ProxyOptions, token: string | null, secrets: readonly string[], method: 'POST' | 'GET' = 'POST', body: Buffer | null = null, fallback: string | null = null): Promise<number> {
   if (!token) {
     send(res, 503, JSON.stringify({ error: 'no factory API token on this machine' }))
     return 503
@@ -182,6 +189,10 @@ async function forward(res: ServerResponse, path: string, opts: ProxyOptions, se
   } catch {
     send(res, 502, JSON.stringify({ error: 'factory unreachable' }))
     return 502
+  }
+  if (upstream.status === 401 && fallback && fallback !== token) {
+    await upstream.body?.cancel()
+    return forward(res, path, opts, fallback, secrets, method, body)
   }
   // The decision nonce stays on the server: the console's own decide route reads it with the console key.
   const raw = await upstream.text()
@@ -263,20 +274,26 @@ export function createProxyServer(opts: ProxyOptions): Server {
           return 400
         }
       }
+      // Local only: a loopback Host with no Cloudflare header (hostOk gave no email) and not the remote hostname.
+      const local = access.email === null && !isRemoteRequest(req, opts.remote)
       if (pathname === '/v1' || pathname.startsWith('/v1/')) {
         // A read never asks the factory to apply its config: that is Sync, local only (/_console/sync).
         if (pathname === '/v1/config' && method === 'POST' && asksRefresh(body)) {
           send(res, 403, JSON.stringify({ error: 'refresh only through /_console/sync, on this computer' }))
           return 403
         }
-        if (method === 'POST' && ALLOWED_ACTIONS.has(pathname)) return forward(res, pathname, opts, decide.secrets(), 'POST', body)
-        if (method === 'GET' && EXPLAIN_PATH.test(pathname)) return forward(res, pathname, opts, decide.secrets(), 'GET')
+        if (method === 'POST' && ALLOWED_ACTIONS.has(pathname)) {
+          const withConsoleKey = local && CONSOLE_KEY_READS.has(pathname) && !!opts.consoleToken
+          // A console key the factory refuses must not take the local reads down: they fall back to the read key.
+          return withConsoleKey
+            ? forward(res, pathname, opts, opts.consoleToken ?? null, decide.secrets(), 'POST', body, opts.token)
+            : forward(res, pathname, opts, opts.token, decide.secrets(), 'POST', body)
+        }
+        if (method === 'GET' && EXPLAIN_PATH.test(pathname)) return forward(res, pathname, opts, opts.token, decide.secrets(), 'GET')
         notFound(res)
         return 404
       }
       if (pathname.startsWith('/_console/')) {
-        // Local only: a loopback Host with no Cloudflare header (hostOk gave no email) and not the remote hostname.
-        const local = access.email === null && !isRemoteRequest(req, opts.remote)
         const answered = decide.handle(req, res, pathname, method, local, body)
         if (answered) return answered
       }

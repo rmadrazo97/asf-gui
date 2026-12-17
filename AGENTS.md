@@ -9,13 +9,16 @@ Factory Console: a web console for one owner's local agentic software factory (t
 `http://127.0.0.1:7461`). It shows the factory's setup, state and work in progress: items, runs,
 agents, pull requests, configuration and health. See `docs/pitch.md`.
 
-It is read-only with two exceptions, both **on this computer only**: a person signed in with GitHub (device
+It is read-only with three exceptions, all **on this computer only**: a person signed in with GitHub (device
 sign-in, 8 hours, in server memory) can make the owner's four decisions in the item panel (answer,
-accept, adjust and cancel), and the header's Sync button asks the factory to read its control repo
-now (`/v1/config {"refresh": true}`). The remote (Cloudflare) address stays read-only for everyone.
+accept, adjust and cancel) while the factory's `decisionDoors` holds `console`, and can retry, close
+or kill one item (run control, at that person's level, which the factory checks); and the header's
+Sync button asks the factory to read its control repo now (`/v1/config {"refresh": true}`). The
+remote (Cloudflare) address stays read-only for everyone.
 
-**It is not:** a way to change anything else (no merge, kill, request, pause or config edit: show
-the CLI command to copy instead); hosted on the internet; multi-user; a console for cloud installs.
+**It is not:** a way to change anything else (no merge, request, pause, resume, undo, replay,
+takeover, kill of an app or of everything, or config edit: show the CLI command to copy instead);
+hosted on the internet; multi-user; a console for cloud installs.
 
 ## Build and test
 
@@ -39,7 +42,7 @@ Each console talks to one factory. Settings, flag over env var over default:
 | --- | --- | --- | --- |
 | Factory API URL (loopback only) | `--api-url` | `ASF_API_URL` | `http://127.0.0.1:7461` |
 | Token file (read key) | `--token-file` | `ASF_API_TOKEN_FILE` | `~/.config/asf/api-token` |
-| Console key file (decisions) | `--console-token-file` | `ASF_API_CONSOLE_TOKEN_FILE` | `~/.config/asf/api-token-console` |
+| Console key file (decisions, run control, local reads) | `--console-token-file` | `ASF_API_CONSOLE_TOKEN_FILE` | `~/.config/asf/api-token-console` |
 | Console port | `--port` | | first free of 5174-5199 |
 
 - An API URL that is not on loopback (127.0.0.0/8, `::1`, `localhost`) stops the console at start.
@@ -100,33 +103,47 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   Machines or Context read (`src/useScreenReads.ts`, 12 s too) marks its card; offline only after 3 failed status reads in a row or 60 s with no good read. Before any good read
   the page says the factory can't be reached.
 - `server/`: the local proxy (node:http, no dependency). Forwards only POST `/v1/status`,
-  `/v1/needs-you`, `/v1/config`, `/v1/digest`, `/v1/slots`, `/v1/vm/toolchains`, `/v1/learn/suggestions`
+  `/v1/needs-you`, `/v1/history`, `/v1/config`, `/v1/digest`, `/v1/slots`, `/v1/vm/toolchains`, `/v1/learn/suggestions`
   and GET `/v1/items/<KEY>/explain.json` to the factory API
-  (default `127.0.0.1:7461`), adding the bearer token. `server/settings.ts`: flags, env vars, loopback check, port choice.
+  (default `127.0.0.1:7461`), adding the bearer token: the read key, except that a local request's needs-you,
+  history and status go with the console key when there is one (the console door shows raised titles).
+  `/v1/whoami` and run control are never forwarded from the browser. `server/settings.ts`: flags, env vars, loopback check, port choice.
   `server/guard.ts`: checks on every POST (Host and Origin or Referer must be the console's own, else 403;
   only `application/json`, else 415; strict JSON, else 400) and the session cookie helper. See `docs/security.md`.
-  `server/decide.ts`: the local-only `/_console/` routes (session, GitHub device sign-in, sign-out, decide, sync),
-  the in-memory sessions, and the nonce and plan check before each decision. The `/v1/status` forward drops `decisionNonce`.
-- `src/decide.ts`: the browser's calls to `/_console/`, the answer builders and `DecideContext` (the session, read when
-  `App` starts; without it the panel is read-only). `src/components/SignIn.tsx` ("Sign in to decide here") and
+  `server/decide.ts`: the local-only `/_console/` routes (session, GitHub device sign-in, sign-out, whoami, act,
+  decide, sync), the in-memory sessions, the two gates (sign-in; decisions = sign-in plus the console in
+  `decisionDoors`), and the nonce, plan and questions checks before each decision. The `/v1/status` forward drops
+  `decisionNonce`. Its tests: `decide.test.ts`, and `inbox.test.ts` for the Inbox routes.
+- `src/decide.ts`: the browser's calls to `/_console/` (`fetchSession`, whose `decisions` says whether the factory takes
+  decisions from the console; `fetchWhoami`; `sendDecision`; `sendAct`), the answer builders, `questionsDigest` (the
+  questions an answer was made on) and `DecideContext` (the session, read when `App` starts; without it the panel is
+  read-only). `src/components/SignIn.tsx` ("Sign in to decide here") and
   `src/components/DecisionPanel.tsx` (answer, accept, adjust, cancel) show inside `ItemDetailPanel` only when the
-  session says `signed-out` or `signed-in`.
+  session says `signed-out` or `signed-in`. The panel does not read `decisions` yet (Inbox B2), so with the console
+  door closed its decisions are refused with 403.
 - `src/styles.css`: design tokens (light and dark, plus the sidebar's `--sb-*`, the same in both) and all styles. Reuse the tokens.
 - `vite.config.ts`: dev server on `127.0.0.1:5174` only.
 
 ## Conventions
 
-- Read-only, except the four decisions (`answer`, `accept`, `adjust`, `cancel`), which only the console
-  server sends, only for a local signed-in request, with the console key, and Sync (`/_console/sync`), which only
-  the console server sends, only for a local request, with the console key. Never call any other `/v1`
-  route that changes state, and never forward one from the browser (the `/v1/config` forward refuses `refresh`).
+- Read-only, except:
+  - the four decisions (`answer`, `accept`, `adjust`, `cancel`), which only the console server sends, only for a
+    local signed-in request while the console door is open in `decisionDoors`, with the console key;
+  - run control (`retry {key}`, `kill {key}`, `close {key, reason}`, through `/_console/act`), which only the console
+    server sends, only for a local signed-in request, with the console key and the person's GitHub token in the
+    `x-asf-user-token` header; never `kill {app}` or `{all}`;
+  - Sync (`/_console/sync`), which only the console server sends, only for a local request, with the console key.
+
+  Never call any other `/v1` route that changes state, and never forward one from the browser (the `/v1/config`
+  forward refuses `refresh`).
 - **Secrets never reach the browser.** The factory API takes a bearer token from
-  `~/.config/asf/api-token` (reads) and `~/.config/asf/api-token-console` (decisions); only a
+  `~/.config/asf/api-token` (reads) and `~/.config/asf/api-token-console` (decisions, run control, whoami and
+  local needs-you, history and status reads); only a
   server-side process on the owner's machine may read them. The decision nonce stays on the server too.
   Never log, print, bundle or commit a token value.
 - The console server calls the factory only with its own key files (read key, console key), never the CLI API
-  token or the Slack tokens. Decisions are local only: a request with a Cloudflare header or the remote Host
-  never decides, whoever sends it. A GitHub token from a web sign-in never leaves the server (no HTML, JS,
+  token or the Slack tokens. Decisions and run control are local only: a request with a Cloudflare header or the
+  remote Host never decides or acts, whoever sends it. A GitHub token from a web sign-in never leaves the server (no HTML, JS,
   local storage, URL or log). Session cookies: HttpOnly, SameSite=Strict, Path=/, no Domain, Secure on
   the remote host. See `docs/security.md`.
 - Loopback only: never bind `0.0.0.0` or another interface.

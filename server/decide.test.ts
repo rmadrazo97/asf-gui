@@ -134,7 +134,7 @@ describe('sign-in', () => {
     fresh()
     const p = await start()
     try {
-      expect(JSON.parse((await go(p, 'GET', '/_console/session')).body)).toEqual({ decide: 'signed-out' })
+      expect(JSON.parse((await go(p, 'GET', '/_console/session')).body)).toEqual({ decide: 'signed-out', decisions: 'on' })
       const s = await go(p, 'POST', '/_console/signin/start', { body: {} })
       expect(JSON.parse(s.body)).toEqual({ userCode: 'WDJB-MJHT', verificationUri: 'https://github.com/login/device', expiresAt: '2026-12-14T09:15:00.000Z', interval: 5 })
       expect(s.headers['set-cookie']?.[0]).toMatch(/^asf_console=[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Strict; Max-Age=900$/)
@@ -157,11 +157,11 @@ describe('sign-in', () => {
       const poll = calls.filter(c => c.url === GITHUB_TOKEN_URL).at(-1)!
       expect(new URLSearchParams(poll.body).get('grant_type')).toBe(DEVICE_GRANT)
       expect(JSON.parse((await go(p, 'GET', '/_console/session', { headers: { cookie } })).body))
-        .toEqual({ decide: 'signed-in', expiresAt: '2026-12-14T17:00:05.000Z' })
+        .toEqual({ decide: 'signed-in', decisions: 'on', expiresAt: '2026-12-14T17:00:05.000Z' })
 
       // 8 h and 1 s later the session is gone and a decision is refused.
       vi.setSystemTime(Date.now() + SESSION_MS + 1_000)
-      expect(JSON.parse((await go(p, 'GET', '/_console/session', { headers: { cookie } })).body)).toEqual({ decide: 'signed-out' })
+      expect(JSON.parse((await go(p, 'GET', '/_console/session', { headers: { cookie } })).body)).toEqual({ decide: 'signed-out', decisions: 'on' })
       const d = await go(p, 'POST', '/_console/decide', { body: { action: 'accept', input: { key: KEY, confirmKey: KEY, ...SEEN }, seen: SEEN }, headers: { cookie } })
       expect(d.status).toBe(401)
       expect(JSON.parse(d.body)).toEqual({ error: 'sign in again' })
@@ -200,7 +200,7 @@ describe('sign-in', () => {
       const cookie = await signIn(p)
       const out = await go(p, 'POST', '/_console/signout', { body: {}, headers: { cookie } })
       expect(out.headers['set-cookie']?.[0]).toBe('asf_console=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0')
-      expect(JSON.parse((await go(p, 'GET', '/_console/session', { headers: { cookie } })).body)).toEqual({ decide: 'signed-out' })
+      expect(JSON.parse((await go(p, 'GET', '/_console/session', { headers: { cookie } })).body)).toEqual({ decide: 'signed-out', decisions: 'on' })
     } finally { await stop(p) }
   })
 
@@ -215,7 +215,7 @@ describe('sign-in', () => {
     } finally { await stop(a) }
     const b = await start()
     try {
-      expect(JSON.parse((await go(b, 'GET', '/_console/session', { headers: { cookie } })).body)).toEqual({ decide: 'signed-out' })
+      expect(JSON.parse((await go(b, 'GET', '/_console/session', { headers: { cookie } })).body)).toEqual({ decide: 'signed-out', decisions: 'on' })
       expect((await go(b, 'POST', '/_console/decide', { body: { action: 'cancel', input: { key: KEY }, seen: SEEN }, headers: { cookie } })).status).toBe(401)
     } finally { await stop(b) }
   })
@@ -224,8 +224,6 @@ describe('sign-in', () => {
 describe('off states', () => {
   it.each([
     ['no consoleSignIn in /v1/config', { config: LIVE_CONFIG }, 'no-sign-in'],
-    ['decisionDoors without console', { config: { ...CONFIG_ON, decisionDoors: { doors: ['cli'], origin: 'default' } } }, 'door-closed'],
-    ['no decisionDoors', { config: { ...LIVE_CONFIG, consoleSignIn: CONFIG_ON.consoleSignIn } }, 'door-closed'],
   ])('%s: the session is off and sign-in is refused', async (_name, over, code) => {
     fresh(over)
     const p = await start()
@@ -283,7 +281,7 @@ describe('off states', () => {
       const cookie = await signIn(p)
       calls = []
       const s = JSON.parse((await go(p, 'GET', '/_console/session', { headers: { ...headers, cookie } })).body)
-      expect(s).toEqual({ decide: 'off', code: 'remote', reason: 'decisions are only possible on this computer' })
+      expect(s).toEqual({ decide: 'off', decisions: 'off', code: 'remote', reason: 'decisions are only possible on this computer' })
       for (const path of ['/_console/signin/start', '/_console/signin/poll', '/_console/signout']) {
         const r = await go(p, 'POST', path, { body: {}, headers: { ...headers, cookie } })
         expect(r.status).toBe(403)
@@ -310,7 +308,7 @@ describe('decisions', () => {
     try {
       const cookie = await signIn(p)
       calls = []
-      // The panel's own reads go through the existing proxy with the read key, and lose the nonce.
+      // The panel's own reads go through the existing proxy, locally with the console key, and lose the nonce.
       const read = await go(p, 'POST', '/v1/status', { body: { key: KEY } })
       expect(JSON.parse(read.body).decisionNonce).toBeUndefined()
       expect(JSON.parse(read.body).brief.sha256).toBe(GH101.brief.sha256)
@@ -319,8 +317,8 @@ describe('decisions', () => {
       expect(r.status).toBe(200)
       expect(JSON.parse(r.body)).toEqual(world.decision.body)
       expect(calls.map(c => [c.url.replace(UPSTREAM, ''), c.auth])).toEqual([
-        ['/v1/status', `Bearer ${READ_KEY}`],
-        ['/v1/needs-you', `Bearer ${READ_KEY}`],
+        ['/v1/status', `Bearer ${CONSOLE_KEY}`],
+        ['/v1/needs-you', `Bearer ${CONSOLE_KEY}`],
         // The sign-in checks again, with a fresh config read with the read key.
         ['/v1/config', `Bearer ${READ_KEY}`],
         ['/v1/status', `Bearer ${CONSOLE_KEY}`],
