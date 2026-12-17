@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { SAMPLE, type Item, type Need } from './data.ts'
 import { GH100, GH101, GH102, GH103, GH98 } from './fixtures.ts'
 import type { NeedsYouRow } from './api.ts'
-import { FULL_ROWS, RUN_PR_CONFLICT } from './fixtures/v1-inbox.ts'
+import { BARE_ROWS, FAILED_RUN_NO_CHANGE, FULL_ROWS, HISTORY_ROWS, RUN_PR_CONFLICT, SESSION_BRANCH } from './fixtures/v1-inbox.ts'
+import { expiryTag, historyLine, inboxCount, inboxMatches, toInboxGroups } from './inbox.ts'
 import { briefAssumptions, briefQuestions, lineMatches, needHeading, needLabel, orderNeeds, parseBriefQuestion, runQuestions, stateSentence, toRequests, toTimeline, validDoc, waitOf } from './inbox.ts'
 import { toNeed } from './live.ts'
 
@@ -250,5 +251,92 @@ describe('validDoc', () => {
     expect(validDoc({ version: 1 })).toBeNull()
     expect(validDoc(null)).toBeNull()
     expect(validDoc('x')).toBeNull()
+  })
+})
+
+/* ---------- the Inbox screen ---------- */
+
+describe('toInboxGroups', () => {
+  const needs = [...[...FULL_ROWS, RUN_PR_CONFLICT, FAILED_RUN_NO_CHANGE, SESSION_BRANCH].map(r => toNeed(r as unknown as NeedsYouRow)),
+    toNeed({ kind: 'deploy-key', key: 'SHOP-99', app: 'shop' } as unknown as NeedsYouRow),
+    { kind: 'budget', key: '—', text: 'Daily runs 9/10 used', cmd: 'factory status', sev: 'warn' } as Need]
+  const item = (key: string, state: string, who: string): Item => ({ ...SAMPLE.items[0], key, state, app: 'shop', title: `Title of ${key}`, plain: { text: 'x', who } })
+  const base = { items: [item('SHOP-70', 'running', 'factory'), item('SHOP-71', 'triaged', 'owner'), item('SHOP-72', 'failed', 'factory')], needs, merged: null }
+  const keys = (ls: { need: Need | null; key: string }[]) => ls.map(l => l.need?.kind ?? l.key)
+
+  it('puts every needs-you kind in its group: failed runs and triage under Failed, blocked and level-wait under Blocked, the rest (unknown too) under Needs you', () => {
+    const g = toInboxGroups(base, null)
+    expect(keys(g.needs)).toEqual(['budget', 'brief', 'question', 'run-pr', 'session-pr', 'session-review', 'session-branch', 'raised', 'deploy-key', 'SHOP-71'])
+    expect(keys(g.failed)).toEqual(['failed-run', 'failed-triage', 'SHOP-72'])
+    expect(keys(g.blocked)).toEqual(['blocked', 'level-wait'])
+    expect(keys(g.working)).toEqual(['SHOP-70'])
+    expect(g.done).toBeNull()
+    // The budget line is an info row with no key.
+    expect([g.needs[0].info, g.needs[0].title]).toEqual([true, 'Daily runs 9/10 used'])
+    expect(inboxCount(g)).toBe(9 + 3 + 2)
+  })
+
+  it('a row with no title says "Untitled", never a guess; a row with one shows it', () => {
+    const bare = BARE_ROWS.map(r => toNeed(r as unknown as NeedsYouRow))
+    const g = toInboxGroups({ items: [], needs: [...bare, toNeed(SESSION_BRANCH as unknown as NeedsYouRow)], merged: null }, null)
+    const all = [...g.needs, ...g.failed, ...g.blocked]
+    const shown = Object.fromEntries(all.map(l => [l.need!.kind, l.untitled ? null : l.title]))
+    expect(shown).toMatchObject({
+      question: null, raised: null, blocked: null, 'level-wait': null, 'failed-triage': null, 'session-branch': null,
+      brief: 'Add a light theme', 'session-pr': 'Rename the env file', 'session-review': 'Tidy the order emails',
+    })
+    for (const l of all.filter(l => l.untitled)) expect(l.title).toBe('Untitled')
+    // The row's own sentence is the factory's need text, as sent.
+    expect(all.find(l => l.need!.kind === 'blocked')?.sentence).toBe('Blocked (other)')
+  })
+
+  it('carries a row\'s expiresAt', () => {
+    const g = toInboxGroups(base, null)
+    expect(g.blocked[0].expiresAt).toBe(FULL_ROWS.find(r => r.kind === 'blocked')!.expiresAt)
+    expect(g.failed[0].expiresAt).toBeNull()
+  })
+
+  it('Done lists the finished requests of history, never a key shown above or a failed one; without history it is status.merged', () => {
+    const rows = [...Object.values(HISTORY_ROWS), { ...HISTORY_ROWS.merged, key: 'SHOP-70' }, { ...HISTORY_ROWS.merged, key: 'SHOP-80', state: 'failed' as const }]
+    expect(toInboxGroups(base, rows).done!.map(l => l.key)).toEqual(['SHOP-12', 'SHOP-11', 'SHOP-10', 'SHOP-9'])
+    const merged = [{ ...SAMPLE.items[0], key: 'SHOP-60', state: 'merged' }]
+    expect(toInboxGroups({ ...base, merged }, null).done!.map(l => l.key)).toEqual(['SHOP-60'])
+    expect(toInboxGroups({ ...base, merged }, []).done).toEqual([])
+  })
+
+  it('a needs-you read that failed leaves Needs you, Failed and Blocked empty; the requests that wait on a person still show', () => {
+    const g = toInboxGroups({ ...base, unavailable: { 'needs-you': 'failed' } }, null)
+    expect([keys(g.needs), g.failed.map(l => l.key), g.blocked]).toEqual([['SHOP-71'], ['SHOP-72'], []])
+  })
+})
+
+describe('historyLine', () => {
+  it('says how each request finished, as sent', () => {
+    const l = (k: keyof typeof HISTORY_ROWS) => { const x = historyLine(HISTORY_ROWS[k]); return [x.label, x.sentence, x.title, x.untitled, x.takenBackBy] }
+    expect(l('merged')).toEqual(['Merged', null, 'Add a sitemap', false, null])
+    expect(l('takenBack')).toEqual(['Taken back', 'Taken back by SHOP-13', 'Inline the fonts', false, 'SHOP-13'])
+    expect(l('cancelled')).toEqual(['Cancelled', 'killed', 'Untitled', true, null])
+    expect(l('expired')).toEqual(['Expired', 'expired', 'Old idea', false, null])
+  })
+
+  it('is found by its state and reason', () => {
+    expect(inboxMatches(historyLine(HISTORY_ROWS.cancelled), 'kill')).toBe(true)
+    expect(inboxMatches(historyLine(HISTORY_ROWS.expired), 'expired')).toBe(true)
+    expect(inboxMatches(historyLine(HISTORY_ROWS.merged), 'nothing like this')).toBe(false)
+  })
+})
+
+describe('expiryTag', () => {
+  const NOW = Date.parse('2026-12-17T12:00:00Z')
+  const at = (ms: number) => new Date(NOW + ms).toISOString()
+  it('says when the wait expires, in red under 24 h', () => {
+    expect(expiryTag(at(3 * 3_600_000), NOW)).toEqual({ text: 'expires in 3 h', soon: true })
+    expect(expiryTag(at(25 * 60_000), NOW)).toEqual({ text: 'expires in 25 min', soon: true })
+    expect(expiryTag(at(30 * 3_600_000), NOW)).toEqual({ text: 'expires in 30 h', soon: false })
+    expect(expiryTag(at(8 * 86_400_000), NOW)).toEqual({ text: 'expires in 8 days', soon: false })
+    expect(expiryTag(at(-1000), NOW)).toEqual({ text: 'expires now', soon: true })
+  })
+  it('is absent with no expiresAt', () => {
+    for (const x of [null, undefined, '', 'soon']) expect(expiryTag(x, NOW)).toBeNull()
   })
 })

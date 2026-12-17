@@ -501,7 +501,7 @@ describe('Live badge age', () => {
 describe('Requests', () => {
   const textOf = (html: string) => html.replace(/<[^>]*>/g, ' ')
   const check = (html: string) => {
-    for (const title of ['Needs you', 'Working', 'Live']) expect(html).toContain(`<h2>${title}</h2>`)
+    for (const title of ['Needs you', 'Failed', 'Blocked', 'Working', 'Done']) expect(html).toContain(`<h2>${title}</h2>`)
     expect(html).not.toContain('data-chip')
     expect(html).toContain('type="search"')
     expect(html).toContain('<h1>Requests</h1>')

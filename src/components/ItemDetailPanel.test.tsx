@@ -261,23 +261,25 @@ describe('panel review follow-ups (GH-138)', () => {
       needs: LIVE_NEEDS, digest: null, config: LIVE_CONFIG,
     }, NOW)
     type D = typeof LIVE
+    const fail = async () => new Response('{}', { status: 500 })
     /** The App's hash route in small: `onLink` writes the open key back, as `history.replaceState` does. */
     function Linked({ screenName, d, loaded, start, onLink }: { screenName: 'Runs' | 'Home'; d: D; loaded: boolean; start: string; onLink: (k: string | null) => void }) {
       const [link, setLink] = useState<string | null>(start)
       const report = (k: string | null) => { onLink(k); setLink(k) }
       return screenName === 'Runs'
         ? <Runs d={d} now={NOW} fetcher={never} link={link} onLink={report} loaded={loaded} />
-        : <Home d={d} now={NOW} fetcher={never} link={link} onLink={report} loaded={loaded} />
+        : <Home d={d} now={NOW} fetcher={fail} link={link} onLink={report} loaded={loaded} />
     }
 
     for (const screenName of ['Runs', 'Home'] as const) {
-      it(`${screenName}: is removed from the URL once data has loaded, and its panel never opens later`, () => {
+      it(`${screenName}: is removed from the URL once data has loaded, and its panel never opens later`, async () => {
         const onLink = vi.fn()
         const { container, rerender } = render(<Linked screenName={screenName} d={LIVE} loaded={false} start="GH-9999" onLink={onLink} />)
         // Still loading: the key may yet arrive, so the link stays.
         expect(onLink).not.toHaveBeenCalled()
         rerender(<Linked screenName={screenName} d={LIVE} loaded start="GH-9999" onLink={onLink} />)
-        expect(onLink).toHaveBeenCalledWith(null)
+        // The Inbox first asks `status {key}` once (an old Done link); here that read fails.
+        await vi.waitFor(() => expect(onLink).toHaveBeenCalledWith(null))
         expect(container.querySelector('[data-panel]')).toBeNull()
         // The key shows up in a later read: no panel opens by itself.
         rerender(<Linked screenName={screenName} d={MORE} loaded start="GH-9999" onLink={onLink} />)

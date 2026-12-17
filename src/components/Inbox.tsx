@@ -1,54 +1,122 @@
-import { SearchIcon } from 'lucide-react'
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  CircleCheckIcon, CircleXIcon, LoaderCircleIcon, MessageSquareIcon, OctagonPauseIcon, SearchIcon, type LucideIcon,
+} from 'lucide-react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import type { HistoryRow, ItemStatusResponse, StatusItem } from '../api.ts'
+import { toApps } from '../apps/model.ts'
+import { colorVars } from '../apps/view.ts'
 import { DecideContext } from '../decide.ts'
 import type { ConsoleData, Item, Need } from '../data.ts'
-import { lineMatches, needHeading, needIdentity, orderNeeds, toRequests, type RequestLine } from '../inbox.ts'
-import { requestCommand } from '../live.ts'
+import { GROUPS, inboxCount, inboxMatches, needHeading, needIdentity, orderNeeds, toInboxGroups, type GroupId, type InboxLine } from '../inbox.ts'
+import { fetchItem, requestCommand, timed, toItem } from '../live.ts'
+import { ITEM_KEY } from '../nav.ts'
+import { useHistory } from '../useHistory.ts'
 import { useItemDetail, type Fetch } from '../useItemDetail.ts'
 import { useNow } from '../useNow.ts'
 import { usePanelClose } from '../usePanelClose.ts'
+import { LoadingState } from './bui/loading-state.tsx'
+import { SegmentedControl, type Segment } from './bui/segmented-control.tsx'
+import { ShimmerBar } from './bui/shimmer.tsx'
+import { TaskRow, TaskRows } from './bui/task-rows.tsx'
 import { Cmd } from './CopyCommand.tsx'
+import { inboxBanners } from './inbox/banners.ts'
+import { Banners } from './inbox/Banners.tsx'
+import { InboxRow } from './inbox/InboxRow.tsx'
+import { Suggestions } from './inbox/Suggestions.tsx'
+import { useSuggestions } from './inbox/useSuggestions.ts'
 import { ItemDetailPanel } from './ItemDetailPanel.tsx'
-import { RequestRow } from './RequestRow.tsx'
 import { Input } from './ui/input.tsx'
 
 /** A stand-in for the detail panel, built only from a needs-you row whose request is not listed. */
 function itemForNeed(n: Need): Item {
   return {
-    key: n.key, title: needHeading(n), state: '', run: null, route: null, agent: null, pr: null, tier: n.tier ?? null, wait: null,
+    key: n.key, title: n.title ?? needHeading(n), state: '', run: null, route: null, agent: null, pr: null, tier: n.tier ?? null, wait: null,
     updated: '—', steps: null, app: n.app ?? null, updatedAt: null,
   }
+}
+
+/** The same for a finished request from `history`. */
+function itemForHistory(h: HistoryRow): Item {
+  return {
+    key: h.key, title: h.title ?? 'Untitled', state: h.state, run: null, route: null, agent: null, pr: null, tier: null, wait: null,
+    updated: '—', steps: null, app: h.app, updatedAt: h.at, ...(h.takenBackBy ? { takenBackBy: h.takenBackBy } : {}),
+  }
+}
+
+/** The same for a key found only by asking `status {key}`: an old Done link. */
+function itemForStatus(key: string, r: ItemStatusResponse, now: number): Item {
+  return toItem({ ...r.item, key, state: typeof r.item?.state === 'string' ? r.item.state : '' } as StatusItem, now)
 }
 
 /** Which row is open: a request by key, or a needs-you row by its identity (see `needIdentity`). */
 type Open = { type: 'item'; key: string } | { type: 'need'; id: string }
 
-/** One section of the page: its rows, or a line that says why there are none (`empty`; null when there are rows the count leaves out). */
-function Section({ title, count, empty, children }: { title: string; count: number | null; empty: string | null; children?: ReactNode }) {
+type Filter = 'all' | GroupId
+
+const GROUP_ICON: Record<GroupId, LucideIcon> = {
+  needs: MessageSquareIcon, failed: CircleXIcon, blocked: OctagonPauseIcon, working: LoaderCircleIcon, done: CircleCheckIcon,
+}
+const GROUP_TONE: Record<GroupId, string> = { needs: 'text-primary', failed: 'text-bad', blocked: 'text-warn', working: 'text-info', done: 'text-ok' }
+
+/** One group under its labelled divider: its rows, or one muted line saying why there are none. */
+function Group({ id, label, count, children, note }: { id: GroupId; label: string; count: string | null; children?: ReactNode; note?: ReactNode }) {
+  const Icon = GROUP_ICON[id]
   return (
-    <section className="card overflow-hidden" aria-label={title} data-group={title}>
-      <div className="card-h"><h2>{title}</h2>{count !== null && <span className="hint num" data-count>{count}</span>}</div>
+    <section aria-label={label} data-group={label}>
+      <div className="inbox-divider">
+        <Icon className={`size-3.5 ${GROUP_TONE[id]}`} aria-hidden="true" /><h2>{label}</h2>
+        {count !== null && <span className="num text-xs text-faint" data-count>{count}</span>}<i />
+      </div>
       {children}
-      {count === 0 && empty && <div className="card-b sub" data-empty>{empty}</div>}
+      {note}
     </section>
   )
 }
 
+const Muted = ({ children, ...data }: { children: ReactNode } & Record<`data-${string}`, string | boolean>) =>
+  <p className="px-1 py-2 text-[13px] text-faint" {...data}>{children}</p>
+
+/** Rows still loading: shimmering bars the shape of a row. */
+function Skeleton({ rows = 3 }: { rows?: number }) {
+  return (
+    <TaskRows className="inbox-list" aria-hidden="true" data-skeleton>
+      {Array.from({ length: rows }, (_, i) => (
+        <TaskRow key={i} className="grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-3 px-4 py-3.5 hover:bg-transparent">
+          <ShimmerBar className="size-5 rounded-[7px]" />
+          <span className="grid gap-2"><ShimmerBar className="w-2/5" /><ShimmerBar className="w-3/5" /></span>
+        </TaskRow>
+      ))}
+    </TaskRows>
+  )
+}
+
+const EMPTY: Record<GroupId, string> = {
+  needs: 'Nothing needs you.', failed: 'Nothing failed.', blocked: 'Nothing is blocked.', working: 'Nothing is in progress.', done: 'Nothing has finished yet.',
+}
+
 /**
- * The Requests page: what needs you, what the factory works on and what is live, each row with the factory's own
- * sentence and percentage, and the shared detail panel beside the list.
+ * The Inbox: what needs you, what failed or is blocked, what the factory works on and what is done, across every app
+ * or in one (`app`). Every word on a row is the factory's; any row opens the shared detail panel beside the list.
  */
-export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = true }: {
+export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = true, app = null, remote = false, offline = false }: {
   d: ConsoleData; now?: number; fetcher?: Fetch
-  /** The request a deep link (`#home/GH-12`) opens; `onLink` reports the open request (null for none, or a row with no listed request). */
+  /** The request a deep link (`#inbox/GH-12`) opens; `onLink` reports the open request (null for none, or a row with no key). */
   link?: string | null; onLink?: (key: string | null) => void
-  /** The data has loaded (not the sample shown while connecting), so an unlisted deep-link key can be dropped. */
+  /** The data has loaded (not the empty data shown while connecting): before that the list is skeleton rows. */
   loaded?: boolean
+  /** One app's Inbox (`#app/<name>/inbox`): no app filter, and `history` is read for that app. */
+  app?: string | null
+  /** Shown on the remote address: read-only for everyone. */
+  remote?: boolean
+  /** Before any read: the factory can't be reached. */
+  offline?: boolean
 }) {
   const now = useNow(fixedNow)
-  // Signed in on this computer, the console is no longer read-only.
-  const signedIn = useContext(DecideContext)?.session?.decide === 'signed-in'
+  const decide = useContext(DecideContext)
+  const signedIn = decide?.session?.decide === 'signed-in'
   const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<Filter>('all')
+  const [appFilter, setAppFilter] = useState('')
   const [opened, setOpened] = useState<Open | null>(link ? { type: 'item', key: link } : null)
   const [expanded, setExpanded] = useState(false)
   // A new deep link opens its item (or closes the panel); links this screen wrote itself are already open.
@@ -57,8 +125,13 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
     setLinked(link)
     setOpened(link ? { type: 'item', key: link } : null)
   }
-  const open = (l: RequestLine) => {
-    const key = l.item?.key ?? null
+  const history = useHistory(app, loaded, fetcher)
+  const suggestions = useSuggestions(app, loaded, fetcher)
+  const read = history.read
+  const historyRows = read.state === 'ok' ? read.rows : null
+
+  const open = (l: InboxLine) => {
+    const key = ITEM_KEY.test(l.key) ? l.key : null
     setOpened(l.need ? { type: 'need', id: needIdentity(l.need) } : { type: 'item', key: l.key })
     if (onLink) { setLinked(key); onLink(key) }
   }
@@ -68,67 +141,157 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   }, [onLink])
   const needsWhy = d.unavailable?.['needs-you']
 
-  const all = useMemo(() => toRequests(d), [d])
-  const found = (lines: RequestLine[]) => lines.filter(l => lineMatches(l, query))
-  const needs = found(all.needs), working = found(all.working), live = all.live && found(all.live)
+  const groups = useMemo(() => toInboxGroups(d, historyRows), [d, historyRows])
+  const colors = useMemo(() => new Map(toApps(d, 0).map(a => [a.id, colorVars(a)])), [d])
+  const styleOf = useCallback((a: string): CSSProperties => colors.get(a) ?? colorVars({ color: 'slate' }), [colors])
+  const apps = useMemo(() => [...new Set([...groups.needs, ...groups.failed, ...groups.blocked, ...groups.working, ...groups.done ?? []]
+    .map(l => l.app).filter((a): a is string => !!a))].sort(), [groups])
+  const shownApp = app ? '' : appFilter
+  const found = (lines: InboxLine[]) => lines.filter(l => (!shownApp || l.app === shownApp) && inboxMatches(l, query))
+  const shown: Record<GroupId, InboxLine[]> = {
+    needs: found(groups.needs), failed: found(groups.failed), blocked: found(groups.blocked), working: found(groups.working),
+    done: read.state === 'ok' || read.state === 'old' ? found(groups.done ?? []) : [],
+  }
+  const more = read.state === 'ok' && read.next !== null
+  const counts: Record<GroupId, string | null> = {
+    needs: needsWhy ? null : String(inboxCount({ needs: shown.needs, failed: [], blocked: [] })),
+    failed: needsWhy ? null : String(shown.failed.length), blocked: needsWhy ? null : String(shown.blocked.length),
+    working: String(shown.working.length),
+    done: read.state === 'ok' || read.state === 'old' ? `${shown.done.length}${more ? '+' : ''}` : null,
+  }
+
+  // Every key a link may open: requests listed, merged, needs-you rows and the finished requests loaded.
   const listed = useMemo(() => [...d.items, ...d.merged ?? []], [d.items, d.merged])
+  const known = (key: string) => listed.some(i => i.key === key) || d.needs.some(n => n.key === key) || !!historyRows?.some(h => h.key === key)
+  // A key found nowhere is asked for once with `status {key}` (an old Done link) before the link is dropped.
+  const [probe, setProbe] = useState<{ key: string; item: Item | null } | null>(null)
+  const unknown = loaded && read.state !== 'loading' && !!link && !known(link) ? link : null
+  useEffect(() => {
+    if (!unknown) return
+    const ctl = new AbortController()
+    void timed(s => fetchItem(unknown, fetcher ?? ((i, init) => fetch(i, init)), s), ctl.signal, null).then(r => {
+      // Only an answer about this very key opens it.
+      if (!ctl.signal.aborted) setProbe({ key: unknown, item: r?.item?.key === unknown ? itemForStatus(unknown, r, Date.now()) : null })
+    })
+    return () => ctl.abort()
+  }, [unknown, fetcher])
+  const probed = probe && unknown && probe.key === unknown ? probe.item : null
+  const dropped = !!unknown && probe?.key === unknown && probe.item === null
 
   // A request opened by its key shows its needs-you row's command too, when it has one.
   const openNeed = needsWhy || !opened ? null
     : opened.type === 'need' ? d.needs.find(n => needIdentity(n) === opened.id) ?? null : orderNeeds(d.needs).find(n => n.key === opened.key) ?? null
-  const openItem = opened?.type === 'item' ? listed.find(i => i.key === opened.key) ?? null
+  const openHistory = opened?.type === 'item' ? historyRows?.find(h => h.key === opened.key) ?? null : null
+  const openItem = opened?.type === 'item'
+    ? listed.find(i => i.key === opened.key) ?? (openNeed ? itemForNeed(openNeed) : null) ?? (openHistory ? itemForHistory(openHistory) : null)
+      ?? (probed && probed.key === opened.key ? probed : null)
     : openNeed ? listed.find(i => i.key === openNeed.key) ?? itemForNeed(openNeed) : null
   // The open needs-you row went away (resolved, or the read failed): stay on its request, or close; never show another row.
   if (opened?.type === 'need' && !openNeed) setOpened(linked && listed.some(i => i.key === linked) ? { type: 'item', key: linked } : null)
   const { detail, explain } = useItemDetail(openItem?.key ?? null, fetcher)
   // Expanded stays set while items change and resets when the panel closes.
   if (!openItem && expanded) setExpanded(false)
-  // A deep link to a key that is not in the loaded list leaves the URL, so its panel never opens by itself later.
-  const unknownLink = loaded && !!link && !listed.some(i => i.key === link)
-  if (unknownLink && opened?.type === 'item' && opened.key === link) setOpened(null)
-  useEffect(() => { if (unknownLink) onLink?.(null) }, [unknownLink, onLink])
+  // A deep link to a key found nowhere leaves the URL, so its panel never opens by itself later.
+  if (dropped && opened?.type === 'item' && opened.key === link) setOpened(null)
+  useEffect(() => { if (dropped) onLink?.(null) }, [dropped, onLink])
   const list = useRef<HTMLDivElement>(null)
   // Stable across renders, and hands focus back to the row that opened the panel.
   const onClose = usePanelClose(list, !!openItem, close)
   const onExpand = useCallback(() => setExpanded(x => !x), [])
 
-  const idOf = (l: RequestLine) => (l.need ? needIdentity(l.need) : l.key)
-  const rows = (lines: RequestLine[], tone: 'p-warn' | 'p-mute' | 'p-ok') => (
+  const banners = inboxBanners({ remote, session: decide?.session, paused: d.paused === true, needsPartial: !!d.needsPartial })
+  const segments: Segment<Filter>[] = [{ value: 'all', label: 'All' }, ...GROUPS.map(([id, label]) => ({ value: id, label, count: counts[id] }))]
+
+  const idOf = (l: InboxLine) => (l.need ? needIdentity(l.need) : l.history ? `done ${l.key}` : l.key)
+  const isOpen = (l: InboxLine) => !!openItem && (l.need ? !!openNeed && needIdentity(l.need) === needIdentity(openNeed)
+    : !openNeed && l.key === openItem.key)
+  const rows = (id: GroupId, lines: InboxLine[]) => lines.length > 0 && (
     // Rows with the same identity are told apart by their position among each other.
-    <div>{lines.map((l, i) => (
-      <RequestRow key={`${idOf(l)} ${lines.slice(0, i).filter(x => idOf(x) === idOf(l)).length}`} line={l} tone={tone} now={now} onOpen={() => open(l)}
-        selected={!!openItem && (l.need ? !!openNeed && needIdentity(l.need) === needIdentity(openNeed) : l.key === openItem.key)} />
-    ))}</div>
+    <TaskRows className="inbox-list">{lines.map((l, i) => (
+      <InboxRow key={`${idOf(l)} ${lines.slice(0, i).filter(x => idOf(x) === idOf(l)).length}`} line={l} group={id} now={now} onOpen={() => open(l)}
+        selected={isOpen(l)} showApp={!app} appStyle={l.app ? styleOf(l.app) : undefined} />
+    ))}</TaskRows>
   )
-  const none = (text: string) => (query.trim() ? 'No requests match.' : text)
+  const none = (id: GroupId) => (query.trim() || shownApp ? 'No requests match.' : id === 'needs' && d.needsPartial ? 'Nothing else is known to need you.' : EMPTY[id])
+  const empty = (id: GroupId) => shown[id].length === 0 && <Muted data-empty>{none(id)}</Muted>
+
+  const group = (id: GroupId, label: string): ReactNode => {
+    switch (id) {
+      case 'needs': return <Group key={id} id={id} label={label} count={counts.needs}>
+        {needsWhy === 'loading' && <><Skeleton /><span className="sr-only" data-loading="needs-you">Needs you loading from /v1/needs-you…</span></>}
+        {needsWhy === 'failed' && <Muted data-read-unavailable="needs-you">Needs you unavailable: /v1/needs-you did not answer.</Muted>}
+        {rows(id, shown.needs)}
+        {!needsWhy && empty(id)}
+        {d.needsNote && !needsWhy && <p className="px-1 pt-2 text-xs text-faint" data-needs-note>{`In total: ${d.needsNote}`}</p>}
+      </Group>
+      case 'failed': case 'blocked': return <Group key={id} id={id} label={label} count={counts[id]}>
+        {needsWhy === 'loading' && <Skeleton rows={1} />}
+        {needsWhy === 'failed' && <Muted data-group-unavailable>Not known: /v1/needs-you did not answer.</Muted>}
+        {rows(id, shown[id])}
+        {!needsWhy && empty(id)}
+      </Group>
+      case 'working': return <Group key={id} id={id} label={label} count={counts.working}>{rows(id, shown.working)}{empty(id)}</Group>
+      case 'done': return <Group key={id} id={id} label={label} count={counts.done}>
+        {read.state === 'loading' && <Skeleton rows={2} />}
+        {read.state === 'failed' && <Muted data-history-unavailable>Done unavailable: /v1/history did not answer.</Muted>}
+        {read.state === 'not-found' && <Muted data-history-not-found>{read.message}</Muted>}
+        {read.state === 'old' && <Muted data-history-old>The last merged requests. Older history needs a newer factory.</Muted>}
+        {(read.state === 'ok' || read.state === 'old') && <>{rows(id, shown.done)}{empty(id)}</>}
+        {more && <div className="flex justify-center pt-3">
+          <button type="button" className="btn" onClick={history.loadOlder} disabled={read.more} data-load-older>{read.more ? 'Loading older…' : 'Load older'}</button>
+        </div>}
+      </Group>
+    }
+  }
+
+  const head = (
+    <div className="head">
+      <div><h1>Requests</h1><p className="lede">What needs you, what failed or is blocked, what the factory works on, and what is done. {signedIn
+        ? 'Signed in here: an item\'s panel can answer, accept, adjust and cancel; other actions are commands to copy.'
+        : 'The console is read-only: actions are commands to copy.'}</p></div>
+      <Cmd text={requestCommand(d.app)} max={420} />
+    </div>
+  )
+
+  if (!loaded) {
+    return (
+      <div className="inbox grid gap-4" data-inbox="loading">
+        {head}
+        <div data-not-loaded={offline ? 'offline' : 'connecting'}>
+          {offline ? <Muted>Nothing to show: the factory can&apos;t be reached.</Muted> : <LoadingState label="Connecting to the factory…" />}
+        </div>
+        {!offline && <Skeleton rows={4} />}
+      </div>
+    )
+  }
 
   return (
     <div className="inbox grid gap-4">
-      <div className="head">
-        <div><h1>Requests</h1><p className="lede">What needs you, what the factory works on, and what is live. {signedIn
-          ? 'Signed in here: an item\'s panel can answer, accept, adjust and cancel; other actions are commands to copy.'
-          : 'The console is read-only: actions are commands to copy.'}</p></div>
-        <Cmd text={requestCommand(d.app)} max={420} />
+      {head}
+      <Banners banners={banners} pauseReason={d.pauseReason} />
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="max-w-full overflow-x-auto"><SegmentedControl label="Show" options={segments} value={filter} onChange={setFilter} /></div>
+        <label className="relative w-full max-w-72">
+          <span className="sr-only">Search requests</span>
+          <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-faint" aria-hidden="true" />
+          <Input type="search" placeholder="Search requests" value={query} onChange={e => setQuery(e.target.value)} className="pl-8" />
+        </label>
+        {!app && apps.length > 1 && <label className="flex items-center gap-2 text-[13px] text-muted-foreground">App
+          <select value={appFilter} onChange={e => setAppFilter(e.target.value)} data-app-filter
+            className="h-9 rounded-[var(--r)] border border-solid border-border bg-card px-2 text-foreground [font:inherit]">
+            <option value="">All apps</option>
+            {apps.map(a => <option key={a} value={a}>{a}</option>)}
+          </select>
+        </label>}
       </div>
-      <label className="relative w-full max-w-72">
-        <span className="sr-only">Search requests</span>
-        <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-faint" aria-hidden="true" />
-        <Input type="search" placeholder="Search requests" value={query} onChange={e => setQuery(e.target.value)} className="pl-8" />
-      </label>
+      {query.trim() && more && <p className="text-xs text-faint" data-search-note>Search covers the rows loaded so far: Load older under Done to search further back.</p>}
       <div className={openItem ? 'inbox-split grid items-start gap-4' : 'grid gap-4'} data-split={openItem ? 'open' : 'closed'}
         data-panel-size={openItem ? (expanded ? 'full' : 'normal') : undefined}>
-        <div ref={list} className="@container grid min-w-0 gap-4" data-list>
-          <Section title="Needs you" count={needsWhy ? null : needs.length} empty={none(d.needsPartial ? 'Nothing else is known to need you.' : 'Nothing needs you.')}>
-            {needsWhy === 'loading' && <div className="card-b sub" data-loading="needs-you">Needs you loading from /v1/needs-you…</div>}
-            {needsWhy === 'failed' && <div className="card-b sub" data-read-unavailable="needs-you">Needs you unavailable: /v1/needs-you did not answer.</div>}
-            {d.needsPartial && <div className="card-b sub" data-needs-partial>Some rows are missing: the factory could not read all of them.</div>}
-            {rows(needs, 'p-warn')}
-            {d.needsNote && !needsWhy && <p className="sub border-0 border-t border-solid border-border px-4 py-2 text-xs" data-needs-note>{`In total: ${d.needsNote}`}</p>}
-          </Section>
-          <Section title="Working" count={working.length} empty={none('Nothing is in progress.')}>{rows(working, 'p-mute')}</Section>
-          <Section title="Live" count={live ? live.filter(l => !l.takenBackBy).length : null} empty={live?.length ? null : none('Nothing is live yet.')}>
-            {live ? rows(live, 'p-ok') : <div className="card-b sub" data-unavailable>Live unavailable: this factory does not list merged requests.</div>}
-          </Section>
+        <div ref={list} className="inbox-groups @container grid min-w-0 content-start gap-1" data-list>
+          {GROUPS.filter(([id]) => filter === 'all' || filter === id).flatMap(([id, label]) => [
+            group(id, label),
+            id === 'needs' && suggestions.length > 0 && <Suggestions key="suggestions" list={suggestions} showApp={!app} styleOf={styleOf} />,
+          ])}
         </div>
         {openItem && <ItemDetailPanel item={openItem} need={openNeed} detail={detail} explain={explain} paused={d.paused === true} now={now} onClose={onClose}
           expanded={expanded} onExpand={onExpand} />}

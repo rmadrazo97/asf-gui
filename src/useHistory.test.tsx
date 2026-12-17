@@ -1,0 +1,110 @@
+// @vitest-environment jsdom
+import { act, cleanup, renderHook } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { HistoryRow } from './api.ts'
+import { HISTORY_PAGE, HISTORY_ROWS } from './fixtures/v1-inbox.ts'
+import { REFRESH_MS } from './live.ts'
+import { fetchHistory, useHistory } from './useHistory.ts'
+
+afterEach(() => { cleanup(); vi.useRealTimers() })
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
+const NEXT = HISTORY_PAGE.next
+const NEXT2 = '1765000000000_0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'
+const older: HistoryRow = { ...HISTORY_ROWS.merged, key: 'SHOP-2', title: 'An older one', at: '2026-12-01T10:00:00.000Z' }
+const bodyOf = (init?: RequestInit) => JSON.parse(String(init?.body)) as Record<string, unknown>
+
+describe('fetchHistory', () => {
+  it('asks for one page of the Done states, for the app and after the cursor, in the schema\'s shape', async () => {
+    const f = vi.fn(async (_url: string, _init?: RequestInit) => json(HISTORY_PAGE))
+    expect(await fetchHistory(f, 'shop', NEXT)).toEqual({ state: 'ok', view: HISTORY_PAGE })
+    expect(f).toHaveBeenCalledWith('/v1/history', expect.objectContaining({ method: 'POST' }))
+    expect(bodyOf(f.mock.calls[0][1])).toEqual({ app: 'shop', states: ['merged', 'taken-back', 'cancelled', 'expired'], limit: 50, before: NEXT })
+    // No app and no page before: neither is sent; a malformed one is never sent.
+    await fetchHistory(f, null, null)
+    await fetchHistory(f, '../x', 'nope')
+    expect(bodyOf(f.mock.calls[1][1])).toEqual({ states: ['merged', 'taken-back', 'cancelled', 'expired'], limit: 50 })
+    expect(bodyOf(f.mock.calls[2][1])).toEqual({ states: ['merged', 'taken-back', 'cancelled', 'expired'], limit: 50 })
+  })
+
+  it('tells an older factory, an unknown app and a failed read apart', async () => {
+    const one = (r: Response) => fetchHistory(async () => r, 'shop', null)
+    // An older factory, or a console server without the route: a bare 404, or the door rule.
+    expect(await one(json({ error: 'not found' }, 404))).toEqual({ state: 'old' })
+    expect(await one(json({ error: { code: 'not-found', message: 'no such action' } }, 404))).toEqual({ state: 'old' })
+    expect(await one(json({ error: { code: 'forbidden', rule: 'door', message: 'not on this door' } }, 403))).toEqual({ state: 'old' })
+    // The factory does not know the app: its message, as sent.
+    expect(await one(json({ error: { code: 'not-found', rule: 'unknown-app', message: 'unknown app' } }, 404))).toEqual({ state: 'not-found', message: 'unknown app' })
+    expect(await one(json({ error: { code: 'unavailable', message: 'x' } }, 503))).toEqual({ state: 'failed' })
+    expect(await one(json({}))).toEqual({ state: 'failed' })
+    expect(await one(new Response('not json', { status: 200 }))).toEqual({ state: 'failed' })
+    expect(await fetchHistory(async () => { throw new Error('down') }, null, null)).toEqual({ state: 'failed' })
+  })
+
+  it('drops malformed rows and a malformed cursor', async () => {
+    const got = await fetchHistory(async () => json({ items: [HISTORY_ROWS.merged, { key: 5 }, null], next: 'nope' }), null, null)
+    expect(got).toEqual({ state: 'ok', view: { items: [HISTORY_ROWS.merged], next: null } })
+  })
+})
+
+describe('useHistory', () => {
+  it('reads nothing until enabled', async () => {
+    const f = vi.fn(async () => json(HISTORY_PAGE))
+    const { result, rerender } = renderHook(({ on }) => useHistory(null, on, f), { initialProps: { on: false } })
+    await act(async () => {})
+    expect([f.mock.calls.length, result.current.read.state]).toEqual([0, 'loading'])
+    rerender({ on: true })
+    await act(async () => {})
+    expect(result.current.read).toMatchObject({ state: 'ok', rows: HISTORY_PAGE.items, next: NEXT })
+  })
+
+  it('loads older pages, and the 15 s re-read of page 1 keeps them and their cursor', async () => {
+    vi.useFakeTimers()
+    let first = HISTORY_PAGE.items
+    const f = vi.fn(async (_url: string, init?: RequestInit) => bodyOf(init).before === NEXT ? json({ items: [older], next: NEXT2 }) : json({ items: first, next: NEXT }))
+    const { result } = renderHook(() => useHistory('shop', true, f))
+    await act(async () => {})
+    await act(async () => { result.current.loadOlder() })
+    expect(result.current.read).toMatchObject({ state: 'ok', next: NEXT2, more: false })
+    if (result.current.read.state !== 'ok') throw new Error('not ok')
+    expect(result.current.read.rows.map(r => r.key)).toEqual([...HISTORY_PAGE.items.map(r => r.key), 'SHOP-2'])
+    // A new request finished: page 1 changes; the older page and the cursor stay.
+    first = [{ ...HISTORY_ROWS.merged, key: 'SHOP-14' }, ...HISTORY_PAGE.items]
+    await act(async () => { await vi.advanceTimersByTimeAsync(REFRESH_MS) })
+    expect(result.current.read).toMatchObject({ state: 'ok', next: NEXT2 })
+    if (result.current.read.state !== 'ok') throw new Error('not ok')
+    expect(result.current.read.rows.map(r => r.key)).toEqual(['SHOP-14', ...HISTORY_PAGE.items.map(r => r.key), 'SHOP-2'])
+    // `reload` (after an action) reads page 1 at once.
+    const calls = f.mock.calls.length
+    await act(async () => { result.current.reload() })
+    expect(f.mock.calls.length).toBe(calls + 1)
+  })
+
+  it('a failed re-read keeps the rows, marked stale; a read in flight is not started again', async () => {
+    vi.useFakeTimers()
+    let answer: () => Promise<Response> = async () => json(HISTORY_PAGE)
+    const f = vi.fn(() => answer())
+    const { result } = renderHook(() => useHistory(null, true, f))
+    await act(async () => {})
+    answer = async () => json({}, 500)
+    await act(async () => { await vi.advanceTimersByTimeAsync(REFRESH_MS) })
+    expect(result.current.read).toMatchObject({ state: 'ok', rows: HISTORY_PAGE.items, stale: true })
+    answer = () => new Promise<Response>(() => {})
+    const calls = f.mock.calls.length
+    await act(async () => { await vi.advanceTimersByTimeAsync(REFRESH_MS) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(REFRESH_MS - 1) })
+    // Still in flight (no answer within 12 s fails it, and the next tick reads again).
+    expect(f.mock.calls.length).toBe(calls + 1)
+  })
+
+  it('shows "Load older" for a short or empty page while next is set, and starts over for another app', async () => {
+    const f = vi.fn(async (_url: string, init?: RequestInit) => json(bodyOf(init).app === 'shop' ? { items: [], next: NEXT } : { items: [older], next: null }))
+    const { result, rerender } = renderHook(({ app }) => useHistory(app, true, f), { initialProps: { app: 'shop' as string | null } })
+    await act(async () => {})
+    expect(result.current.read).toMatchObject({ state: 'ok', rows: [], next: NEXT })
+    rerender({ app: null })
+    expect(result.current.read.state).toBe('loading')
+    await act(async () => {})
+    expect(result.current.read).toMatchObject({ state: 'ok', rows: [older], next: null })
+  })
+})

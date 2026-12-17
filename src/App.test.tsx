@@ -17,7 +17,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); location.hash = '' })
 const item = { ...GH101.item, updatedAt: new Date().toISOString() }
 
 describe('the console is read-only', () => {
-  it('home and an opened panel only read: four POST reads, POST /v1/status with a key, GET explain.json, GET /_console/session', async () => {
+  it('home and an opened panel only read: the POST reads, POST /v1/status with a key, GET explain.json, GET /_console/session', async () => {
     const seen: string[] = []
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET'
@@ -39,8 +39,10 @@ describe('the console is read-only', () => {
     const v1 = [...new Set(seen.filter(s => s.includes(' /v1')))].sort()
     expect(v1).toEqual([
       'GET /v1/items/GH-101/explain.json',
-      'POST /v1/config {}', 'POST /v1/digest {}', 'POST /v1/needs-you {}',
-      'POST /v1/status {"key":"GH-101"}', 'POST /v1/status {}',
+      'POST /v1/config {}', 'POST /v1/digest {}',
+      // The Inbox's own reads: Done's finished requests and the suggestions.
+      'POST /v1/history {"states":["merged","taken-back","cancelled","expired"],"limit":50}', 'POST /v1/learn/suggestions {}',
+      'POST /v1/needs-you {}', 'POST /v1/status {"key":"GH-101"}', 'POST /v1/status {}',
     ])
     // The console asks its server once, at start, whether deciding here is possible; this one says nothing, so it stays read-only.
     expect(seen.filter(s => !s.includes(' /v1'))).toEqual(['GET /_console.json', 'GET /_console/session'])
@@ -213,19 +215,21 @@ describe('the sidebar and the Home addresses', () => {
     expect(location.hash).toBe(`#app/${item.app}/inbox/GH-101`)
   })
 
-  it('the count on the Inbox entry equals the rows under Needs you', () => {
+  it('the count on the Inbox entry equals the rows under Needs you, Failed and Blocked, budget lines left out', () => {
     // A request that waits on you counts too when needs-you has no row for it (here: it was refused a start).
     const extra = { ...SAMPLE.items[0], key: 'GH-99', plain: { text: 'Waiting: the factory is paused', who: 'owner' } }
     const badge = (d = SAMPLE) => {
       const { container } = render(<Console view="home" d={d} link="offline" ageMs={null} />)
       const badges = [...container.querySelectorAll('[data-needs-count]')]
       expect(badges.map(b => [b.closest('a')?.getAttribute('href'), b.getAttribute('title')])).toEqual([['#inbox', 'Needs you']])
-      expect(container.querySelectorAll('[data-group="Needs you"] [data-row]')).toHaveLength(Number(badges[0].textContent))
+      const counted = '[data-group="Needs you"] [data-row]:not([data-need="budget"]), [data-group="Failed"] [data-row], [data-group="Blocked"] [data-row]'
+      expect(container.querySelectorAll(counted)).toHaveLength(Number(badges[0].textContent))
       cleanup()
       return badges[0].textContent
     }
-    expect(badge()).toBe(String(SAMPLE.needs.length))
-    expect(badge({ ...SAMPLE, items: [...SAMPLE.items, extra] })).toBe(String(SAMPLE.needs.length + 1))
+    const rows = SAMPLE.needs.filter(n => n.kind !== 'budget').length
+    expect(badge()).toBe(String(rows))
+    expect(badge({ ...SAMPLE, items: [...SAMPLE.items, extra] })).toBe(String(rows + 1))
   })
 
   it('the Inbox entry has no badge and a plain name when nothing needs you, also when collapsed', () => {

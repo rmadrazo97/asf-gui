@@ -232,8 +232,8 @@ export const MODULES: Module[] = [
  */
 export interface ConsoleData {
   owner: string; app: string; pack: string; harness: string; dailyRuns: string; applied: string;
-  /** The factory is paused (status.paused). */
-  paused: boolean;
+  /** The factory is paused (status.paused), and why when it says (status.pauseReason). */
+  paused: boolean; pauseReason?: string;
   /** Control repo "owner/name" from /v1/config, or "—". */
   controlRepo: string;
   items: Item[]; needs: Need[];
