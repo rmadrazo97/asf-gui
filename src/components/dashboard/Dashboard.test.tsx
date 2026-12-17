@@ -80,7 +80,7 @@ describe('tabs and filters (AC 1)', () => {
   it('the app picker only changes the hash: all apps, then each app at #app/<id>/dashboard', async () => {
     const c = screen(all(), { app: 'shop' })
     const trigger = c.querySelector<HTMLElement>('[data-app-picker]')!
-    expect(trigger.textContent).toBe('App · shop')
+    expect(trigger.textContent).toBe('shop')
     expect(screen(all()).querySelector('[data-app-picker]')?.textContent).toBe('App · All')
     await act(async () => { fireEvent.click(trigger) })
     const entries = [...document.querySelectorAll<HTMLAnchorElement>('[data-app-menu] a')]
@@ -469,7 +469,7 @@ describe('reads (AC 11)', () => {
     act(() => { fireEvent.click(container.querySelector('[aria-label="Dashboard tab"] [data-filter="spend"]')!) })
     act(() => { location.hash = '#app/shop/dashboard'; window.dispatchEvent(new HashChangeEvent('hashchange')) })
     expect(container.querySelector('[data-view="dashboard"]')?.getAttribute('data-tab')).toBe('spend')
-    expect(container.querySelector('[data-app-picker]')?.textContent).toBe('App · shop')
+    expect(container.querySelector('[data-app-picker]')?.textContent).toBe('shop')
 
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
     expect(weeks.slice(12)).toContain(periodWeeks(12, NOW)[0])
