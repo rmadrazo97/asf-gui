@@ -8,7 +8,7 @@ import type { DigestResponse } from '../../api.ts'
 import { type Card, LIST_PRICE, MERGE_RATE_NOTE, NOT_REPORTED, type Period, type PeriodView, periodWeeks, TABS, toDashboard, type Tab } from '../../dashboard.ts'
 import { countsOnlyWeek, digestWeek, olderFactoryWeek, peopleHiddenWeek, quietWeek } from '../../fixtures/v1-digest.ts'
 import { LIVE_STATUS } from '../../fixtures/v1-live.ts'
-import type { Link } from '../../live.ts'
+import { DIGEST_REFRESH_MS, type Link, OFFLINE_FAILS, REFRESH_MS } from '../../live.ts'
 import { offlineRange, rangeReadsOn, type WeekResult } from '../../metrics.ts'
 import { isKpi, KPI_SLOTS, kpiDelta, kpiProps, PLANNED, TAB_LABELS } from './cards.ts'
 import { Dashboard } from './Dashboard.tsx'
@@ -42,6 +42,20 @@ describe('tabs and filters (AC 1)', () => {
       act(() => { fireEvent.click(tabs.querySelector(`[data-filter="${t}"]`)!) })
       expect(c.querySelector('[data-view="dashboard"]')?.getAttribute('data-tab')).toBe(t)
       expect(tabs.querySelector(`[data-filter="${t}"]`)?.getAttribute('aria-pressed')).toBe('true')
+    }
+  })
+
+  it('the pill buttons carry their own reset and the picked one\'s colour sits on the label, outside .inbox too', () => {
+    // jsdom applies no stylesheet, so this checks the classes: preflight is off and the unlayered
+    // `button { color: inherit }` in styles.css beats any colour utility on the button itself.
+    const c = screen(all())
+    for (const label of ['Dashboard tab', 'Period']) {
+      for (const b of c.querySelectorAll<HTMLElement>(`[aria-label="${label}"] button`)) {
+        expect(b.className.split(' '), label).toEqual(expect.arrayContaining(['border-0', 'bg-transparent']))
+        expect(b.className, label).not.toMatch(/\btext-(foreground|muted-foreground)\b/)
+        const picked = b.getAttribute('aria-pressed') === 'true'
+        expect(b.querySelector('[data-segment-label]')!.className.split(' ')).toContain(picked ? 'text-foreground' : 'text-muted-foreground')
+      }
     }
   })
 
@@ -125,6 +139,11 @@ describe('cards (AC 2, 5, 6, 7, 9)', () => {
       cleanup()
     }
     expect(m.tabs.overview.filter(x => x.kind === 'slot').every(x => !x.allApps)).toBe(true)
+    // The Observability card's runs and export have no app: with one picked it says "all apps" too.
+    const obsOf = (c: HTMLElement) => [...c.querySelectorAll('h2')].find(h => h.textContent === 'Observability')!.closest('section')!
+    expect(obsOf(screen(view, { app: 'shop' })).querySelector('[data-all-apps]')).not.toBeNull()
+    cleanup()
+    expect(obsOf(screen(view)).querySelector('[data-all-apps]')).toBeNull()
   })
 
   it('without the new digest fields the N cards say "not reported by this factory" and the rest still draws', () => {
@@ -160,6 +179,15 @@ describe('cards (AC 2, 5, 6, 7, 9)', () => {
     const counts = screen(all(countsOnlyWeek), { tab: 'speed' })
     expect(cardEl(counts, 'hoursToLive').querySelector('[data-kpi-reason]')?.textContent).toBe('too few merged changes')
     expect(cardEl(counts, 'hoursLine').querySelector('[data-chart-null]')?.textContent).toBe('— too few merged changes')
+  })
+
+  it('a time under an hour is written in minutes, never "0 h": the KPI and the line\'s tooltips', () => {
+    const fast = (w: string) => { const d = digestWeek(w); return { ...d, results: { ...d.results!, hoursToLive: 0.3 } } }
+    const c = screen(all(fast), { tab: 'speed' })
+    expect(cardEl(c, 'hoursToLive').querySelector('[data-kpi-value]')?.textContent).toBe('18 min')
+    const titles = [...cardEl(c, 'hoursLine').querySelectorAll('title')].map(t => t.textContent ?? '')
+    expect(titles.some(t => t.endsWith(': 18 min'))).toBe(true)
+    expect(titles.some(t => /: 0(\.0)? h$/.test(t))).toBe(false)
   })
 
   it('Autonomy says why instead of drawing two empty charts, and still names its sources', () => {
@@ -294,5 +322,36 @@ describe('reads (AC 11)', () => {
     const read = weeks.length
     await act(async () => { await vi.advanceTimersByTimeAsync(180_000) })
     expect(weeks).toHaveLength(read)
+  })
+
+  it('stops reading while the factory is offline and keeps the weeks already read, out of date', async () => {
+    vi.useFakeTimers({ now: NOW })
+    const weeks: string[] = []
+    let down = false
+    // Only /v1/status fails: the digest still answers, so the reads stop because the console is offline.
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const body = typeof init?.body === 'string' ? init.body : ''
+      if (url === '/v1/status') return down ? new Response('{}', { status: 503 }) : new Response(JSON.stringify(LIVE_STATUS), { status: 200 })
+      if (url === '/v1/digest' && body.includes('"week"')) {
+        const { week } = JSON.parse(body) as { week: string }
+        weeks.push(week)
+        return new Response(JSON.stringify(digestWeek(week)), { status: 200 })
+      }
+      return new Response('{}', { status: 200 })
+    })
+    location.hash = '#dashboard'
+    const { container } = render(<App />)
+    await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+    expect(weeks).toHaveLength(12)
+
+    down = true
+    await act(async () => { await vi.advanceTimersByTimeAsync(OFFLINE_FAILS * REFRESH_MS + 1_000) })
+    expect(container.querySelector('[data-out-of-date]')).not.toBeNull()
+    const read = weeks.length
+    await act(async () => { await vi.advanceTimersByTimeAsync(3 * DIGEST_REFRESH_MS) })
+    expect(weeks).toHaveLength(read)
+    expect(container.querySelector('[data-out-of-date]')).not.toBeNull()
+    expect(container.querySelector('[data-card="hoursToLive"] [data-kpi-value]')?.textContent).toBe('6.3 h')
+    expect(container.querySelector('[data-dash-unreachable]')).toBeNull()
   })
 })

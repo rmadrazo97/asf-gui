@@ -183,7 +183,7 @@ export function Dashboard({ view, status, app, apps, obs, link, onPeriod, tab: s
             ? <AutonomyWhy why={m.autonomyWhy} cards={charts} />
             : charts.length > 0 && <div className="grid gap-3 min-[1000px]:grid-cols-2" data-charts>{charts.map(c => <Chart key={c.id} c={c} />)}</div>}
         </div>}
-      {tab === 'overview' && <ObsCard o={obs} sample={false} />}
+      {tab === 'overview' && <ObsCard o={obs} sample={false} allApps={app !== null} />}
       <Planned />
     </div>
   )

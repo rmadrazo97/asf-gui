@@ -19,11 +19,14 @@ export const DASH = '—'
 
 const trim = (v: number, digits: number) => String(Number(v.toFixed(digits)))
 
-/** A value in its unit: "$3.10", "9.2 h", "21 min", "6%", "14". */
+/**
+ * A value in its unit: "$3.10", "9.2 h", "21 min", "6%", "14". Hours under one are written in minutes, so a time
+ * that is not 0 never reads "0 h" (PRD §4.3).
+ */
 export function formatValue(v: number, unit: Unit): string {
   switch (unit) {
     case 'usd': return Math.abs(v) >= 100 ? `$${Math.round(v)}` : `$${v.toFixed(2)}`
-    case 'hours': return `${trim(v, Math.abs(v) >= 10 ? 0 : 1)} h`
+    case 'hours': return v !== 0 && Math.abs(v) < 1 ? formatValue(v * 60, 'minutes') : `${trim(v, Math.abs(v) >= 10 ? 0 : 1)} h`
     case 'minutes': return `${trim(v, Math.abs(v) >= 10 ? 0 : 1)} min`
     case 'percent': return `${Math.round(v)}%`
     case 'ratio': return `${Math.round(v * 100)}%`

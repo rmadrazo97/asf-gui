@@ -1,28 +1,34 @@
 // The Observability (export) card, moved from the Results page unchanged (PRD §4.5): the Langfuse export health
-// check, the OTLP host (origin only) and the recent runs with a trace link only when the factory sends one.
+// check, the OTLP host (origin only) and the recent runs with a trace link only when the factory sends one. The runs
+// have no app, so with an app picked the card says "all apps" (AC 5).
 import type { ReactNode } from 'react'
 import type { Observability, Tone } from '../../data.ts'
 import { exportSummary } from '../../metrics.ts'
+import { AllAppsChip } from './chips.tsx'
 
 const TONE: Record<Tone, string> = { ok: 'p-ok', warn: 'p-warn', bad: 'p-bad', acc: 'p-acc', mute: 'p-mute' }
 
-function Card({ title, hint, children }: { title: string; hint?: ReactNode; children: ReactNode }) {
+function Card({ title, hint, allApps, children }: { title: string; hint?: ReactNode; allApps?: boolean; children: ReactNode }) {
   return (
     <section className="card">
-      <div className="card-h"><h2>{title}</h2>{hint && <span className="hint">{hint}</span>}</div>
+      <div className="card-h">
+        <span className="inline-flex items-center gap-2"><h2>{title}</h2>{allApps && <AllAppsChip />}</span>
+        {hint && <span className="hint">{hint}</span>}
+      </div>
       {children}
     </section>
   )
 }
 
-export function ObsCard({ o, sample }: { o: Observability | undefined; sample: boolean }) {
+/** `allApps`: one app is picked, and these runs and this export are the whole factory's. */
+export function ObsCard({ o, sample, allApps = false }: { o: Observability | undefined; sample: boolean; allApps?: boolean }) {
   if (sample) {
     return <Card title="Observability" hint="Langfuse · Sample data"><div className="card-b sub">export off · Langfuse not configured</div></Card>
   }
-  if (!o) return <Card title="Observability" hint="Langfuse"><div className="card-b sub">Observability unavailable: /v1/status did not answer.</div></Card>
+  if (!o) return <Card title="Observability" hint="Langfuse" allApps={allApps}><div className="card-b sub">Observability unavailable: /v1/status did not answer.</div></Card>
   const x = exportSummary(o)
   return (
-    <Card title="Observability" hint="Langfuse, via the export health check">
+    <Card title="Observability" hint="Langfuse, via the export health check" allApps={allApps}>
       <div className="hl"><span className="name">export</span><span className={`pill ${TONE[x.onTone]}`} data-export={x.value}>{x.value}</span>
         <span className="detail">
           {x.backlog ?? 'backlog not reported'}
