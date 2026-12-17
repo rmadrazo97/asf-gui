@@ -41,10 +41,12 @@ function Lead({ line, group }: { line: InboxLine; group: GroupId }) {
  * wait expires. The title is the one button that opens it; a click anywhere else on the row (not on a link) does too.
  * There is no action on the row.
  */
-export function InboxRow({ line, group, now, selected, onOpen, showApp, appStyle }: {
+export function InboxRow({ line, group, now, selected, onOpen, showApp, appStyle, app: scope = null }: {
   line: InboxLine; group: GroupId; now: number; selected: boolean; onOpen: () => void
   /** The app chip shows on the all-apps scope only; `appStyle` gives it the app's colour. */
   showApp: boolean; appStyle?: CSSProperties
+  /** The Inbox's app scope, if any: links on the row stay in it. */
+  app?: string | null
 }) {
   const { key, title, untitled, app, label, ask, sentence, back, percent, takenBackBy, need, item, history } = line
   const when = line.updatedAt ? ago(line.updatedAt, now) : line.updated
@@ -52,18 +54,19 @@ export function InboxRow({ line, group, now, selected, onOpen, showApp, appStyle
   const pr = history?.prUrl ? githubHref(history.prUrl) : null
   const click = (e: MouseEvent) => { if (!(e.target as Element).closest('a')) onOpen() }
   return (
-    // tabIndex -1: closing the panel hands focus back to the row that opened it (usePanelClose).
-    <TaskRow selected={selected} onClick={click} tabIndex={-1} data-row={key} data-row-app={app ?? undefined} data-need={need?.kind} data-done={history?.state} aria-current={selected ? 'true' : undefined}
+    // Closing the panel hands focus back to this row's title button (usePanelClose).
+    <TaskRow selected={selected} onClick={click} data-row={key} data-row-app={app ?? undefined} data-need={need?.kind} data-done={history?.state} aria-current={selected ? 'true' : undefined}
       className="grid cursor-pointer grid-cols-[1.5rem_minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3">
       <span className="pt-px" data-lead><Lead line={line} group={group} /></span>
       <span className="grid min-w-0 gap-0.5">
         <button type="button" data-title data-untitled={untitled || undefined} aria-label={untitled ? `Untitled ${key}` : undefined}
-          className={cn('w-fit max-w-full cursor-pointer text-left font-medium break-words [font:inherit]', untitled ? 'text-faint italic' : 'text-foreground')}>
-          {title}
+          className={cn('w-fit max-w-full cursor-pointer text-left break-words [font:inherit]', untitled ? 'text-faint italic' : 'text-foreground')}>
+          {/* The weight sits on a span: the unlayered `button { font: inherit }` beats a utility on the button. */}
+          <span className="font-medium">{title}</span>
         </button>
         <span className="text-[13px] text-muted-foreground break-words">
           <span className="font-medium text-foreground" data-label>{label}</span>
-          {sentence && <> · <span data-sentence>{takenBackBy ? <TakenBackText text={sentence} by={takenBackBy} /> : sentence}</span></>}
+          {sentence && <> · <span data-sentence>{takenBackBy ? <TakenBackText text={sentence} by={takenBackBy} app={scope} /> : sentence}</span></>}
           {!sentence && item && !history && <> · <span className="text-faint" data-unavailable>No sentence from the factory</span></>}
         </span>
         {ask && <span className="text-[13px] text-foreground break-words" data-ask>{ask}</span>}

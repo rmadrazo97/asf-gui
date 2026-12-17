@@ -20,11 +20,14 @@ describe('fetchHistory', () => {
     expect(await fetchHistory(f, 'shop', NEXT)).toEqual({ state: 'ok', view: HISTORY_PAGE })
     expect(f).toHaveBeenCalledWith('/v1/history', expect.objectContaining({ method: 'POST' }))
     expect(bodyOf(f.mock.calls[0][1])).toEqual({ app: 'shop', states: ['merged', 'taken-back', 'cancelled', 'expired'], limit: 50, before: NEXT })
-    // No app and no page before: neither is sent; a malformed one is never sent.
+    // No app and no page before: neither is sent; a malformed cursor is never sent.
     await fetchHistory(f, null, null)
-    await fetchHistory(f, '../x', 'nope')
+    await fetchHistory(f, 'shop', 'nope')
     expect(bodyOf(f.mock.calls[1][1])).toEqual({ states: ['merged', 'taken-back', 'cancelled', 'expired'], limit: 50 })
-    expect(bodyOf(f.mock.calls[2][1])).toEqual({ states: ['merged', 'taken-back', 'cancelled', 'expired'], limit: 50 })
+    expect(bodyOf(f.mock.calls[2][1])).toEqual({ app: 'shop', states: ['merged', 'taken-back', 'cancelled', 'expired'], limit: 50 })
+    // A malformed app fails without a read: dropping it would list every app's requests.
+    expect(await fetchHistory(f, '../x', null)).toEqual({ state: 'failed' })
+    expect(f).toHaveBeenCalledTimes(3)
   })
 
   it('tells an older factory, an unknown app and a failed read apart', async () => {
@@ -78,6 +81,39 @@ describe('useHistory', () => {
     const calls = f.mock.calls.length
     await act(async () => { result.current.reload() })
     expect(f.mock.calls.length).toBe(calls + 1)
+  })
+
+  it('a full page 1 that shifts after Load older keeps the rows pushed off it, between page 1 and the older pages', async () => {
+    vi.useFakeTimers()
+    // A full page of 50 rows in the schema's shape, newest first, then the page before it.
+    const done = (n: number): HistoryRow => ({ ...HISTORY_ROWS.merged, key: `SHOP-${n}`, at: new Date(Date.UTC(2026, 11, 1) + n * 60_000).toISOString() })
+    const keys = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, i) => from - i)
+    let first = keys(200, 151).map(done)
+    const page2 = keys(150, 101).map(done)
+    const f = vi.fn(async (_url: string, init?: RequestInit) => json(bodyOf(init).before === NEXT ? { items: page2, next: NEXT2 } : { items: first, next: NEXT }))
+    const { result } = renderHook(() => useHistory('shop', true, f))
+    await act(async () => {})
+    await act(async () => { result.current.loadOlder() })
+    // Two requests finish: page 1 now starts with them and ends two rows earlier.
+    first = [...keys(202, 201), ...keys(200, 153)].map(done)
+    await act(async () => { await vi.advanceTimersByTimeAsync(REFRESH_MS) })
+    if (result.current.read.state !== 'ok') throw new Error('not ok')
+    expect(result.current.read.rows.map(r => r.key)).toEqual(keys(202, 101).map(n => `SHOP-${n}`))
+    expect(result.current.read.next).toBe(NEXT2)
+  })
+
+  it('a failed Load older says so until the next try', async () => {
+    let fail = true
+    const f = vi.fn(async (_url: string, init?: RequestInit) => bodyOf(init).before === NEXT
+      ? (fail ? json({}, 503) : json({ items: [older], next: null })) : json(HISTORY_PAGE))
+    const { result } = renderHook(() => useHistory('shop', true, f))
+    await act(async () => {})
+    expect(result.current.read).toMatchObject({ state: 'ok', olderFailed: false })
+    await act(async () => { result.current.loadOlder() })
+    expect(result.current.read).toMatchObject({ state: 'ok', olderFailed: true, more: false, next: NEXT })
+    fail = false
+    await act(async () => { result.current.loadOlder() })
+    expect(result.current.read).toMatchObject({ state: 'ok', olderFailed: false, next: null })
   })
 
   it('a failed re-read keeps the rows, marked stale; a read in flight is not started again', async () => {

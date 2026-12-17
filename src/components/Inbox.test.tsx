@@ -9,7 +9,7 @@ import { DecideContext, type DecideApi } from '../decide.ts'
 import { GH102 } from '../fixtures.ts'
 import { BLOCKED, HISTORY_PAGE, HISTORY_ROWS, QUESTION } from '../fixtures/v1-inbox.ts'
 import { waitOf } from '../inbox.ts'
-import { toBudgetNeeds, toNeed } from '../live.ts'
+import { REFRESH_MS, toBudgetNeeds, toNeed } from '../live.ts'
 import { Home, Inbox } from './Inbox.tsx'
 
 afterEach(cleanup)
@@ -375,7 +375,10 @@ function serve({ history = HISTORY_PAGE, suggestions = null, status }: {
     calls.push({ url, body })
     if (url === '/v1/history') return history instanceof Response ? Promise.resolve(history.clone()) : json(body.before ? { items: [], next: null } : history)
     if (url === '/v1/learn/suggestions') return suggestions ? json(suggestions) : json({ error: { code: 'not-found', message: 'no such action' } }, 404)
-    if (url === '/v1/status' && status && typeof body.key === 'string') return json(status(body.key))
+    if (url === '/v1/status' && status && typeof body.key === 'string') {
+      const answer = status(body.key)
+      return answer instanceof Response ? Promise.resolve(answer.clone()) : json(answer)
+    }
     return never()
   }
   return { f, calls }
@@ -439,6 +442,38 @@ describe('Done (history)', () => {
     expect(calls.find(c => c.url === '/v1/history')?.body.states).not.toContain('failed')
   })
 
+  it('a failed re-read keeps Done and says it may be out of date; a failed Load older says so beside the button', async () => {
+    vi.useFakeTimers()
+    try {
+      let history: HistoryView | Response = HISTORY_PAGE
+      const calls: string[] = []
+      const f = (url: string, init?: RequestInit) => {
+        if (url !== '/v1/history') return never()
+        const before = !!JSON.parse(String(init?.body)).before
+        calls.push(before ? 'older' : 'first')
+        if (before) return json({}, 503)
+        return history instanceof Response ? Promise.resolve(history.clone()) : json(history)
+      }
+      const { container } = render(<Home d={d} now={NOW} fetcher={f} />)
+      await settle()
+      expect(container.querySelector('[data-history-stale]')).toBeNull()
+      await act(async () => { fireEvent.click(container.querySelector('[data-load-older]')!) })
+      expect(calls).toEqual(['first', 'older'])
+      expect(container.querySelector('[data-older-failed]')?.textContent).toBe('Older requests could not be read.')
+      history = new Response('{}', { status: 500 })
+      await act(async () => { await vi.advanceTimersByTimeAsync(REFRESH_MS) })
+      expect(container.querySelector('[data-history-stale]')?.textContent).toBe('Done may be out of date: /v1/history did not answer.')
+      expect(rows(container, 'Done')).toEqual(['SHOP-12', 'SHOP-11', 'SHOP-10', 'SHOP-9'])
+    } finally { vi.useRealTimers() }
+  })
+
+  it('in one app\'s Inbox, a taken-back row links to the request that took it back in that app', async () => {
+    const { f } = serve()
+    const { container } = render(<Home d={d} now={NOW} fetcher={f} app="shop" />)
+    await settle()
+    expect(row(container, 'SHOP-11').querySelector('[data-sentence] a')?.getAttribute('href')).toBe('#app/shop/inbox/SHOP-13')
+  })
+
   it('opens a Done row in the detail panel, with its key in the link', async () => {
     const { f } = serve()
     // The link goes back in as it does in App.
@@ -494,6 +529,21 @@ describe('filters, search and scope', () => {
     expect(container.querySelector('[data-app-filter]')).toBeNull()
     // One app's rows carry no app chip.
     expect(container.querySelector('[data-row] [data-app]')).toBeNull()
+  })
+})
+
+describe('the app filter', () => {
+  it('lets go once its app has no rows, so the list is never stuck on a filter with no control', async () => {
+    const { f } = serve({ history: { items: [], next: null } })
+    const two: ConsoleData = { ...d, merged: null, items: [...d.items, { ...d.items[1], key: 'SHOP-70', app: 'shop' }] }
+    const { container, rerender } = render(<Home d={two} now={NOW} fetcher={f} />)
+    await settle()
+    fireEvent.change(container.querySelector<HTMLSelectElement>('[data-app-filter]')!, { target: { value: 'shop' } })
+    expect(rows(container)).toEqual(['SHOP-70'])
+    // shop's last row finishes: one app is left, the select goes, and so does the filter.
+    rerender(<Home d={{ ...two, items: d.items }} now={NOW} fetcher={f} />)
+    expect(container.querySelector('[data-app-filter]')).toBeNull()
+    expect(rows(container, 'Working')).toEqual(['GH-21', 'GH-22'])
   })
 })
 
@@ -582,6 +632,31 @@ describe('loading, deep links and banners', () => {
     expect(calls.filter(c => c.url === '/v1/status' && c.body.key === 'GH-77').length).toBeGreaterThanOrEqual(1)
     expect(container.querySelector('[data-panel="GH-77"]')).toBeTruthy()
     expect(onLink).not.toHaveBeenCalled()
+  })
+
+  it('a key the factory does not know is asked for once, across ticks, and the link is dropped once', async () => {
+    vi.useFakeTimers()
+    try {
+      const onLink = vi.fn()
+      const { f, calls } = serve({ history: { items: [], next: null }, status: () => new Response(JSON.stringify({ error: { code: 'not-found', message: 'no such item' } }), { status: 404 }) })
+      const { container } = render(<Home d={d} now={NOW} fetcher={f} link="GH-77" onLink={onLink} />)
+      await settle()
+      await settle()
+      await act(async () => { await vi.advanceTimersByTimeAsync(REFRESH_MS) })
+      expect(calls.filter(c => c.url === '/v1/status' && c.body.key === 'GH-77')).toHaveLength(1)
+      expect(onLink.mock.calls).toEqual([[null]])
+      expect(container.querySelector('[data-panel]')).toBeNull()
+    } finally { vi.useRealTimers() }
+  })
+
+  it('one app\'s Inbox opens an old link only to a request of that app', async () => {
+    const onLink = vi.fn()
+    const { f } = serve({ history: { items: [], next: null }, status: key => ({ ...GH102, item: { ...GH102.item, key, app: 'other' } }) })
+    const { container } = render(<Home d={d} now={NOW} fetcher={f} app="shop" link="GH-77" onLink={onLink} />)
+    await settle()
+    await settle()
+    expect(container.querySelector('[data-panel]')).toBeNull()
+    expect(onLink).toHaveBeenCalledWith(null)
   })
 
   it('shows each banner for its state, the paused one with the factory\'s reason and the resume command', async () => {

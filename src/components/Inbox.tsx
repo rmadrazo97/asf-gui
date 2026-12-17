@@ -146,7 +146,8 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   const styleOf = useCallback((a: string): CSSProperties => colors.get(a) ?? colorVars({ color: 'slate' }), [colors])
   const apps = useMemo(() => [...new Set([...groups.needs, ...groups.failed, ...groups.blocked, ...groups.working, ...groups.done ?? []]
     .map(l => l.app).filter((a): a is string => !!a))].sort(), [groups])
-  const shownApp = app ? '' : appFilter
+  // The filter holds only while its app has rows: once it has none, the select may be gone, so nothing is filtered.
+  const shownApp = !app && apps.includes(appFilter) ? appFilter : ''
   const found = (lines: InboxLine[]) => lines.filter(l => (!shownApp || l.app === shownApp) && inboxMatches(l, query))
   const shown: Record<GroupId, InboxLine[]> = {
     needs: found(groups.needs), failed: found(groups.failed), blocked: found(groups.blocked), working: found(groups.working),
@@ -170,11 +171,12 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
     if (!unknown) return
     const ctl = new AbortController()
     void timed(s => fetchItem(unknown, fetcher ?? ((i, init) => fetch(i, init)), s), ctl.signal, null).then(r => {
-      // Only an answer about this very key opens it.
-      if (!ctl.signal.aborted) setProbe({ key: unknown, item: r?.item?.key === unknown ? itemForStatus(unknown, r, Date.now()) : null })
+      // Only an answer about this very key opens it, and in one app's Inbox only a request of that app.
+      const ours = r?.item?.key === unknown && (!app || r.item.app === app)
+      if (!ctl.signal.aborted) setProbe({ key: unknown, item: ours ? itemForStatus(unknown, r, Date.now()) : null })
     })
     return () => ctl.abort()
-  }, [unknown, fetcher])
+  }, [unknown, fetcher, app])
   const probed = probe && unknown && probe.key === unknown ? probe.item : null
   const dropped = !!unknown && probe?.key === unknown && probe.item === null
 
@@ -209,7 +211,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
     // Rows with the same identity are told apart by their position among each other.
     <TaskRows className="inbox-list">{lines.map((l, i) => (
       <InboxRow key={`${idOf(l)} ${lines.slice(0, i).filter(x => idOf(x) === idOf(l)).length}`} line={l} group={id} now={now} onOpen={() => open(l)}
-        selected={isOpen(l)} showApp={!app} appStyle={l.app ? styleOf(l.app) : undefined} />
+        selected={isOpen(l)} showApp={!app} app={app ?? null} appStyle={l.app ? styleOf(l.app) : undefined} />
     ))}</TaskRows>
   )
   const none = (id: GroupId) => (query.trim() || shownApp ? 'No requests match.' : id === 'needs' && d.needsPartial ? 'Nothing else is known to need you.' : EMPTY[id])
@@ -235,10 +237,12 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
         {read.state === 'loading' && <Skeleton rows={2} />}
         {read.state === 'failed' && <Muted data-history-unavailable>Done unavailable: /v1/history did not answer.</Muted>}
         {read.state === 'not-found' && <Muted data-history-not-found>{read.message}</Muted>}
+        {read.state === 'ok' && read.stale && <Muted data-history-stale>Done may be out of date: /v1/history did not answer.</Muted>}
         {read.state === 'old' && <Muted data-history-old>The last merged requests. Older history needs a newer factory.</Muted>}
         {(read.state === 'ok' || read.state === 'old') && <>{rows(id, shown.done)}{empty(id)}</>}
-        {more && <div className="flex justify-center pt-3">
+        {more && <div className="flex flex-col items-center gap-1 pt-3">
           <button type="button" className="btn" onClick={history.loadOlder} disabled={read.more} data-load-older>{read.more ? 'Loading older…' : 'Load older'}</button>
+          {read.olderFailed && !read.more && <span className="text-xs text-faint" data-older-failed>Older requests could not be read.</span>}
         </div>}
       </Group>
     }
@@ -277,7 +281,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
           <Input type="search" placeholder="Search requests" value={query} onChange={e => setQuery(e.target.value)} className="pl-8" />
         </label>
         {!app && apps.length > 1 && <label className="flex items-center gap-2 text-[13px] text-muted-foreground">App
-          <select value={appFilter} onChange={e => setAppFilter(e.target.value)} data-app-filter
+          <select value={shownApp} onChange={e => setAppFilter(e.target.value)} data-app-filter
             className="h-9 rounded-[var(--r)] border border-solid border-border bg-card px-2 text-foreground [font:inherit]">
             <option value="">All apps</option>
             {apps.map(a => <option key={a} value={a}>{a}</option>)}

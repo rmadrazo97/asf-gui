@@ -290,6 +290,16 @@ describe('toInboxGroups', () => {
     expect(all.find(l => l.need!.kind === 'blocked')?.sentence).toBe('Blocked (other)')
   })
 
+  it('a raised or session row about a listed request with no sentence of its own says the need text once', () => {
+    const raised = toNeed(FULL_ROWS.find(r => r.kind === 'raised') as unknown as NeedsYouRow)
+    const listed: Item = { ...SAMPLE.items[0], key: raised.key, app: 'shop', title: 'Pin the base image', plain: undefined }
+    const [line] = toInboxGroups({ items: [listed], needs: [raised], merged: null }, null).needs
+    expect([line.sentence, line.ask]).toEqual([raised.text, null])
+    // With its own sentence, the request keeps the need text as the ask beside it.
+    const said = toInboxGroups({ items: [{ ...listed, plain: { text: 'Building the change', who: 'factory' } }], needs: [raised], merged: null }, null).needs[0]
+    expect([said.sentence, said.ask]).toEqual(['Building the change', raised.text])
+  })
+
   it('carries a row\'s expiresAt', () => {
     const g = toInboxGroups(base, null)
     expect(g.blocked[0].expiresAt).toBe(FULL_ROWS.find(r => r.kind === 'blocked')!.expiresAt)

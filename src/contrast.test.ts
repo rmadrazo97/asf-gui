@@ -62,7 +62,11 @@ const ownPairs: [string, string][] = [
 ]
 // Menus and buttons on the page: rest, hover/open and focus, labels on the menu surface, checked item.
 const menuPairs: [string, string][] = [['muted', 'panel'], ['fg', 'sunk'], ['fg', 'panel'], ['accent', 'accent-soft']]
-const pairs: [string, string][] = [...menuPairs, ...rowTexts.flatMap((t) => rowBackgrounds.map((b): [string, string] => [t, b])), ...ownPairs]
+// The Inbox: group dividers and counts, empty lines, notes and the app filter's label sit on the page background.
+const inboxPairs: [string, string][] = [['fg', 'bg'], ['muted', 'bg'], ['faint', 'bg']]
+const pairs: [string, string][] = [
+  ...menuPairs, ...rowTexts.flatMap((t) => rowBackgrounds.map((b): [string, string] => [t, b])), ...ownPairs, ...inboxPairs,
+]
 
 // The sidebar (dark in both themes): entry labels at rest, hover and current; the scope menu and the This factory
 // panel on their raised surface; the badges, the CMS tag and the tooltips.

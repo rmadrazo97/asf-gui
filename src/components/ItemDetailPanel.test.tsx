@@ -231,7 +231,9 @@ describe('panel review follow-ups (GH-138)', () => {
         if (how === 'Escape') await act(async () => { fireEvent.keyDown(window, { key: 'Escape' }) })
         else await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Close' })) })
         expect(container.querySelector('[data-panel]')).toBeNull()
-        expect(document.activeElement).toBe(row(container, 'GH-102'))
+        // An Inbox row hands focus to its title button, which opens it again with Enter; other rows are the button.
+        const back = row(container, 'GH-102')
+        expect(document.activeElement).toBe(back.querySelector('[data-title]') ?? back)
       })
     }
 

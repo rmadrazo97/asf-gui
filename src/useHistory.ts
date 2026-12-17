@@ -2,13 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { HistoryRow, HistoryView } from './api.ts'
 import { DONE_STATES } from './inbox.ts'
 import { REFRESH_MS, timed } from './live.ts'
+import { APP_NAME } from './nav.ts'
 import type { Fetch } from './useItemDetail.ts'
 
 /** One `history` page holds at most this many rows here (the factory takes up to 100). */
 export const HISTORY_LIMIT = 50
 /** The factory's cursor (`next`, sent back as `before`), as the schema gives it. */
 const CURSOR = /^[0-9]{1,16}_[0-9a-f-]{36}$/
-const APP = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/
 
 /**
  * One `history` answer. `old`: this factory serves no history (404, or the `door` rule refuses it), so Done shows
@@ -30,10 +30,12 @@ function row(x: unknown): HistoryRow | null {
   }
 }
 
-/** POST /v1/history for one page of finished requests, the Done states only. Never throws. */
+/** POST /v1/history for one page of finished requests, the Done states only. Never throws; a malformed app is never read. */
 export async function fetchHistory(f: Fetch, app: string | null, before: string | null, signal?: AbortSignal): Promise<HistoryPage> {
+  // An app that is not a name fails here: dropping it would read every app's requests.
+  if (app && !APP_NAME.test(app)) return { state: 'failed' }
   const body = {
-    ...(app && APP.test(app) ? { app } : {}), states: [...DONE_STATES], limit: HISTORY_LIMIT, ...(before && CURSOR.test(before) ? { before } : {}),
+    ...(app ? { app } : {}), states: [...DONE_STATES], limit: HISTORY_LIMIT, ...(before && CURSOR.test(before) ? { before } : {}),
   }
   try {
     const res = await f('/v1/history', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal })
@@ -55,11 +57,12 @@ export async function fetchHistory(f: Fetch, app: string | null, before: string 
 
 /**
  * What Done shows. `ok`: the rows read so far (page 1 and the older pages loaded), `next` the cursor for Load older
- * (null on the last page), `more` while an older page is read, `stale` when the last re-read failed.
+ * (null on the last page), `more` while an older page is read, `stale` when the last re-read failed, `olderFailed` when the
+ * last Load older failed.
  */
 export type HistoryRead =
   | { state: 'loading' } | { state: 'old' } | { state: 'not-found'; message: string } | { state: 'failed' }
-  | { state: 'ok'; rows: HistoryRow[]; next: string | null; more: boolean; stale: boolean }
+  | { state: 'ok'; rows: HistoryRow[]; next: string | null; more: boolean; stale: boolean; olderFailed: boolean }
 
 export interface History { read: HistoryRead; loadOlder: () => void; reload: () => void }
 
@@ -73,13 +76,15 @@ interface Pages { first: HistoryView; older: HistoryRow[]; olderNext: string | n
 
 /**
  * Done's reads of `history` (app, the Done states, `before`, limit 50). Page 1 is read at once, again every 15 s and on
- * `reload` (after an action); the older pages loaded stay, and so does their cursor. A read is never started while the
+ * `reload` (after an action); the older pages loaded stay, and so does their cursor. Rows that a re-read pushes off page 1
+ * join the older rows, so none falls between page 1 and the older pages. A read is never started while the
  * same one is in flight; one with no answer in 12 s fails. A failed re-read keeps the rows, marked stale. A new app
  * starts over. Nothing is read while `enabled` is false.
  */
 export function useHistory(app: string | null, enabled: boolean, f?: Fetch): History {
   const [pages, setPages] = useState<{ app: string | null; v: Pages | Exclude<HistoryRead, { state: 'ok' }> }>({ app, v: { state: 'loading' } })
   const [more, setMore] = useState(false)
+  const [olderFailed, setOlderFailed] = useState(false)
   const [tick, setTick] = useState(0)
   const ctl = useRef<AbortController | null>(null)
   const go = useCallback<Fetch>((i, init) => (f ?? fetch)(i, init), [f])
@@ -97,7 +102,12 @@ export function useHistory(app: string | null, enabled: boolean, f?: Fetch): His
         if (c.signal.aborted) return
         setPages(prev => {
           const was = prev.app === app && 'first' in prev.v ? prev.v : null
-          if (p.state === 'ok') return { app, v: { first: p.view, older: was?.older ?? [], olderNext: was?.olderNext, stale: false } }
+          if (p.state === 'ok') {
+            // Rows of the old page 1 that the new one no longer holds (newer requests finished) come before the older pages.
+            const keys = new Set(p.view.items.map(r => r.key))
+            const fallen = was ? was.first.items.filter(r => !keys.has(r.key)) : []
+            return { app, v: { first: p.view, older: merge(fallen, was?.older ?? []), olderNext: was?.olderNext, stale: false } }
+          }
           if (p.state === 'failed' && was) return { app, v: { ...was, stale: true } }
           return { app, v: p }
         })
@@ -105,25 +115,26 @@ export function useHistory(app: string | null, enabled: boolean, f?: Fetch): His
     }
     load()
     const timer = setInterval(load, REFRESH_MS)
-    return () => { clearInterval(timer); c.abort(); setMore(false) }
+    return () => { clearInterval(timer); c.abort(); setMore(false); setOlderFailed(false) }
   }, [app, enabled, go, tick])
 
   const read = useMemo((): HistoryRead => {
     const v = pages.app === app ? pages.v : { state: 'loading' as const }
     return 'first' in v
-      ? { state: 'ok', rows: merge(v.first.items, v.older), next: v.olderNext === undefined ? v.first.next : v.olderNext, more, stale: v.stale }
+      ? { state: 'ok', rows: merge(v.first.items, v.older), next: v.olderNext === undefined ? v.first.next : v.olderNext, more, stale: v.stale, olderFailed }
       : v
-  }, [pages, app, more])
+  }, [pages, app, more, olderFailed])
   const before = read.state === 'ok' ? read.next : null
 
   const loadOlder = useCallback(() => {
     const c = ctl.current
     if (!before || more || !c || c.signal.aborted) return
     setMore(true)
+    setOlderFailed(false)
     void timed<HistoryPage>(s => fetchHistory(go, app, before, s), c.signal, { state: 'failed' }).then(p => {
       if (c.signal.aborted) return
       setMore(false)
-      if (p.state !== 'ok') return
+      if (p.state !== 'ok') { setOlderFailed(true); return }
       setPages(prev => prev.app === app && 'first' in prev.v
         ? { app, v: { ...prev.v, older: merge(prev.v.older, p.view.items), olderNext: p.view.next } }
         : prev)

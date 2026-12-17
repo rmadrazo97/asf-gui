@@ -213,9 +213,11 @@ function inboxLine(item: Item | null, need: Need | null): InboxLine {
   const info = need?.kind === 'budget'
   // The request's own title first: a session or a raised row about a listed request is still that request.
   const title = info ? need!.text : realTitle(item?.title) ?? realTitle(need?.title)
+  // With no sentence of its own, the row says the need's text once, as its sentence, not again as the ask.
+  const sentence = l.sentence ?? (need && !info ? need.text : null)
   return {
     ...l, title: title ?? 'Untitled', untitled: !title, info, history: null, expiresAt: need?.expiresAt ?? null,
-    sentence: l.sentence ?? (need && !info ? need.text : null),
+    sentence, ask: l.sentence ? l.ask : null,
   }
 }
 

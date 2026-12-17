@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 
-/** The list row that opened the panel, marked as the current one. */
+/** The list row that opened the panel, marked as the current one; its title button when it has one. */
 const OPEN_ROW = '[data-row][aria-current="true"]'
+const OPEN_TITLE = `${OPEN_ROW} [data-title]`
 
 /**
  * The detail panel's close handler, with a stable identity across renders (so the panel's Escape listener is
@@ -19,7 +20,7 @@ export function usePanelClose(list: RefObject<HTMLElement | null>, open: boolean
     if (el.isConnected) el.focus({ preventScroll: true })
   }, [open])
   return useCallback(() => {
-    back.current = list.current?.querySelector<HTMLElement>(OPEN_ROW) ?? null
+    back.current = list.current?.querySelector<HTMLElement>(OPEN_TITLE) ?? list.current?.querySelector<HTMLElement>(OPEN_ROW) ?? null
     latest.current()
   }, [list])
 }

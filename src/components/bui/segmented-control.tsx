@@ -29,7 +29,7 @@ export function SegmentedControl<T extends string>({ options, value, onChange, l
             'relative z-10 inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 py-1 text-[13px] font-medium whitespace-nowrap transition-colors duration-150 motion-reduce:transition-none',
             o.value === value ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
           )}>
-          {o.icon}{o.label}{o.count != null && <span className="num text-xs text-faint" data-filter-count>{o.count}</span>}
+          {o.icon}<span className="text-[13px] font-medium">{o.label}</span>{o.count != null && <span className="num text-xs text-faint" data-filter-count>{o.count}</span>}
         </button>
       ))}
     </div>
