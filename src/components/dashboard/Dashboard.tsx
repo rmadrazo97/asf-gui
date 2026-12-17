@@ -139,10 +139,11 @@ function Chart({ c, period }: { c: Card; period: number }) {
 
 /** The mock's filter button (`.dsel`): 10 px corners, a hairline border, 13 px medium text and a chevron. */
 const SELECT = 'inline-flex h-8 cursor-pointer items-center gap-1 rounded-[10px] border border-solid border-border bg-card px-3 text-[13px] font-medium text-foreground [font-family:inherit] hover:bg-muted'
-const MENU = 'grid min-w-44 gap-0.5 rounded-xl border border-solid border-border bg-card p-1 shadow-lg'
+// The menu sets the size its buttons inherit (`button { font: inherit }` in styles.css beats utilities on them).
+const MENU = 'grid min-w-44 gap-0.5 rounded-xl border border-solid border-border bg-card p-1 text-[13px] shadow-lg'
 const ENTRY = 'flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg border-0 bg-transparent px-2.5 py-1.5 text-left text-[13px] text-foreground no-underline [font-family:inherit] hover:bg-muted'
 
-/** The app picker ("App · All ⌄"): the existing Popover, whose entries only change the hash. */
+/** The app picker ("App · All ⌄", or the app picked): the existing Popover, whose entries only change the hash. */
 function AppPicker({ app, apps }: { app: string | null; apps: readonly string[] }) {
   const [open, setOpen] = useState(false)
   const list = app && !apps.includes(app) ? [app, ...apps] : apps
@@ -153,7 +154,7 @@ function AppPicker({ app, apps }: { app: string | null; apps: readonly string[] 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger data-app-picker aria-label={`App: ${app ?? 'all apps'}. Change`} className={SELECT}>
-        App · <span data-app-picked>{app ?? 'All'}</span>
+        {app ? <span data-app-picked>{app}</span> : <>App · <span data-app-picked>All</span></>}
         <ChevronDownIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
       </PopoverTrigger>
       <PopoverContent aria-label="Show the dashboard of" data-app-menu className={MENU}>
@@ -173,9 +174,9 @@ function PeriodPicker({ period, onPeriod }: { period: Period; onPeriod?: (p: Per
         Last {period} weeks<ChevronDownIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
       </PopoverTrigger>
       <PopoverContent align="end" role="group" aria-label="Period" data-period-menu className={MENU}>
-        {PERIODS.map(p => <button key={p} type="button" aria-pressed={p === period} data-period={p} className={cn(ENTRY, p === period && 'font-semibold')}
+        {PERIODS.map(p => <button key={p} type="button" aria-pressed={p === period} data-period={p} className={ENTRY}
           onClick={() => { setOpen(false); if (p !== period) onPeriod?.(p) }}>
-          Last {p} weeks{p === period && <CheckIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />}
+          <span className={p === period ? 'font-semibold' : undefined}>Last {p} weeks</span>{p === period && <CheckIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />}
         </button>)}
       </PopoverContent>
     </Popover>
@@ -186,11 +187,11 @@ function PeriodPicker({ period, onPeriod }: { period: Period; onPeriod?: (p: Per
 function Tabs({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
   return (
     <div role="group" aria-label="Dashboard tab" data-dash-tabs
-      className="ml-auto flex max-w-full gap-1 overflow-x-auto rounded-full border border-solid border-border bg-card p-1">
+      className="ml-auto flex max-w-full gap-1 overflow-x-auto rounded-full border border-solid border-border bg-card p-1 text-[13.5px] font-medium leading-4">
       {TABS.map(t => <button key={t} type="button" aria-pressed={t === tab} data-filter={t} onClick={() => onTab(t)}
-        className={cn('group shrink-0 cursor-pointer whitespace-nowrap rounded-full border-0 px-4 py-[7px]', t === tab ? 'bg-[var(--d-ink)]' : 'bg-transparent')}>
+        className={cn('group inline-flex shrink-0 cursor-pointer items-center whitespace-nowrap rounded-full border-0 px-4 py-[7px]', t === tab ? 'bg-[var(--d-ink)]' : 'bg-transparent')}>
         {/* The colour sits on the label: the unlayered `button { color: inherit }` in styles.css beats a utility on the button. */}
-        <span data-segment-label className={cn('text-[13.5px] font-medium leading-[19px]',
+        <span data-segment-label className={cn('leading-4',
           t === tab ? 'text-background' : 'text-muted-foreground group-hover:text-foreground')}>{TAB_LABELS[t]}</span>
       </button>)}
     </div>
@@ -259,14 +260,15 @@ export function Dashboard({ view, status, app, apps, obs, link, onPeriod, tab: s
   return (
     <div className="dashboard grid max-w-[1240px] gap-3.5" data-view="dashboard" data-tab={tab}>
       <div className="mt-1 mb-0.5 flex flex-wrap items-center gap-4">
-        <h1 className="text-[22px] font-[650] leading-7 tracking-[-.01em] text-foreground">Dashboard</h1>
+        <h1 className="leading-8 text-foreground">Dashboard</h1>
         <Tabs tab={tab} onTab={setTab} />
       </div>
-      <div className="mb-1 flex flex-wrap items-center gap-2" data-filters>
+      {/* The console's unlayered `button { font: inherit }` beats utilities: the filter buttons take the row's 13 px medium. */}
+      <div className="mb-1 flex flex-wrap items-center gap-2 text-[13px] font-medium" data-filters>
         <AppPicker app={app} apps={apps} />
         <span className="flex-1" />
         {(link === 'stale' || link === 'offline') && answered && <span className="stale" data-out-of-date>Out of date</span>}
-        {m.caption && <span className="text-[12.5px] text-muted-foreground" data-caption>{m.caption}</span>}
+        {m.caption && <span className="text-[12.5px] font-normal text-muted-foreground" data-caption>{m.caption}</span>}
         <PeriodPicker period={view.period} onPeriod={onPeriod} />
       </div>
       {app && <p className="-mt-2 text-[12.5px] text-muted-foreground" data-app-note>Cards marked <AllAppsChip /> have no per-app split in the factory.</p>}

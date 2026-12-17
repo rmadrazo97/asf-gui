@@ -41,6 +41,10 @@
   .dashboard ul { list-style: none; }
 }
 
+/* The console's unlayered h1 and h2 rules beat utilities: the page's own sizes are set here (the mock's .dhead h1, .dc h3). */
+.dashboard h1 { font-size: 22px; font-weight: 650; letter-spacing: -.01em; }
+.dashboard h2 { font-size: 15px; font-weight: 600; }
+
 /* "Waiting for a person": the mock's amber stripes. */
 .d-wait { background: repeating-linear-gradient(135deg, var(--d-wait-a) 0 8px, var(--d-wait-b) 8px 16px); color: var(--d-wait-fg); }
 .d-rest { background: var(--d-rest); color: var(--d-rest-fg); }
