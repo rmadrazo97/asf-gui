@@ -20,8 +20,8 @@ const WORDS: Record<RunAct, { button: string; ask: (n: number) => string; yes: (
  * time ("3 of 5 done"), and hands what happened to `onFinished`.
  */
 export function BulkBar({ rows, viewer, now, note, onClear, onFinished }: {
-  /** The selected rows, one per request key. */
-  rows: readonly InboxLine[]
+  /** The selected requests: each one's rows in the list (a request may have several). */
+  rows: readonly (readonly InboxLine[])[]
   viewer: Viewer; now: number
   /** How the last bulk action ended ("4 done, 1 refused"). */
   note: string | null
@@ -35,7 +35,7 @@ export function BulkBar({ rows, viewer, now, note, onClear, onFinished }: {
   const [reason, setReason] = useState<PersonReason | null>(null)
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const box = useRef<HTMLDivElement>(null)
-  const keys = rows.map(r => r.key)
+  const keys = rows.map(r => r[0].key)
   // The confirm takes focus when it opens.
   useEffect(() => { if (step) box.current?.focus() }, [step])
   // A step for an action the selection no longer takes goes.

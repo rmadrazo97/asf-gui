@@ -443,6 +443,11 @@ describe('bulkActions (PRD §4.2, AC 9)', () => {
     expect(bulkActions([failedRun], { kind: 'signed-out' }).why).toEqual({ text: 'Sign in to act', signIn: true })
     expect(bulkActions([failedRun], { kind: 'remote' }).why?.text).toBe('View only on the remote address')
   })
+  it('a request with several rows takes what any of them takes', () => {
+    const sessionPr = row({ ...FULL_ROWS[6], key: 'SHOP-8' })
+    expect(bulkActions([failedRun, sessionPr], OWNER).actions).toEqual([])
+    expect(bulkActions([[failedRun, sessionPr]], OWNER).actions).toEqual(['retry'])
+  })
   it('takes 20 rows at most', () => {
     expect(BULK_CAP).toBe(20)
     expect(bulkActions(Array(20).fill(failedRun), OWNER).actions).toEqual(['retry'])

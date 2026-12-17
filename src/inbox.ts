@@ -316,13 +316,20 @@ export function primaryAction(row: Pick<InboxLine, 'need' | 'item'>, drafted = f
   }
 }
 
-/** The run control one row takes in bulk: Retry a failed one, Close an agent-raised one, Stop one with a run. */
-function runControlOf(l: Pick<InboxLine, 'need' | 'item'>): ReadonlySet<RunAct> {
+type BulkRow = Pick<InboxLine, 'need' | 'item'>
+
+/**
+ * The run control one request takes in bulk: Retry a failed one, Close an agent-raised one, Stop one with a run. A
+ * request with several rows takes what any of them takes.
+ */
+function runControlOf(rows: BulkRow | readonly BulkRow[]): ReadonlySet<RunAct> {
   const out = new Set<RunAct>()
-  const kind = l.need?.kind
-  if (kind && FAILED_KINDS.has(kind)) out.add('retry')
-  if (kind === 'raised') out.add('close')
-  if ((kind && BLOCKED_KINDS.has(kind)) || (l.item?.run && ACTIVE_RUN.has(l.item.run) && l.item.state !== 'failed')) out.add('kill')
+  for (const l of Array.isArray(rows) ? rows : [rows as BulkRow]) {
+    const kind = l.need?.kind
+    if (kind && FAILED_KINDS.has(kind)) out.add('retry')
+    if (kind === 'raised') out.add('close')
+    if ((kind && BLOCKED_KINDS.has(kind)) || (l.item?.run && ACTIVE_RUN.has(l.item.run) && l.item.state !== 'failed')) out.add('kill')
+  }
   return out
 }
 
@@ -343,10 +350,10 @@ export interface BulkOffer {
 const BULK_ORDER: readonly RunAct[] = ['retry', 'close', 'kill']
 
 /**
- * The selection bar's actions for these rows (PRD §4.2): only retry, close and kill, never a decision; only those valid
+ * The selection bar's actions for these requests (each one row, or all its rows) (PRD §4.2): only retry, close and kill, never a decision; only those valid
  * for every row; none past the cap. Gated by `why` (sign-in, `canAct`, session, remote), never by level.
  */
-export function bulkActions(rows: readonly Pick<InboxLine, 'need' | 'item'>[], viewer: Viewer, now: number = Date.now()): BulkOffer {
+export function bulkActions(rows: readonly (BulkRow | readonly BulkRow[])[], viewer: Viewer, now: number = Date.now()): BulkOffer {
   if (!rows.length) return { actions: [], why: null }
   if (rows.length > BULK_CAP) return { actions: [], why: { text: `Select ${BULK_CAP} at most` } }
   const each = rows.map(runControlOf)

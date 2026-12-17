@@ -93,6 +93,11 @@ export function Deck({ ids, cards, env, fetcher, onSent, onOpen, onExit, paneOpe
   // A new card: no note from the last one, nothing dragged.
   const [shownId, setShownId] = useState(current)
   if (shownId !== current) { setShownId(current); setNote(null); setDx(0) }
+  // The card that held focus went (handled, or a jump): focus comes back to the deck, so its keys keep working.
+  useEffect(() => {
+    const el = document.activeElement
+    if (!el || el === document.body || !el.isConnected) root.current?.focus({ preventScroll: true })
+  }, [current])
   // The deck takes focus when it opens, so its keys work at once, and again when the pane beside it closes.
   useEffect(() => { if (!paneOpen) root.current?.focus({ preventScroll: true }) }, [paneOpen])
 

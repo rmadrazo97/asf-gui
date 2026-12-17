@@ -256,7 +256,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   const canSelect = !!decide && !['remote', 'signed-out', 'off', 'old-factory'].includes(viewer.kind)
   const liveLines = useMemo(() => [...groups.needs, ...groups.failed, ...groups.blocked, ...groups.working].filter(selectable), [groups])
   const chosen = canSelect ? selected.filter(k => liveLines.some(l => l.key === k)) : []
-  const chosenRows = chosen.map(k => liveLines.find(l => l.key === k)!)
+  const chosenRows = chosen.map(k => liveLines.filter(l => l.key === k))
   const toggle = (key: string) => {
     setSelected(sel => {
       const live = sel.filter(k => liveLines.some(l => l.key === k))
@@ -267,8 +267,9 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   }
   const clearSelection = () => { setSelected([]); setRefused({}); setBulkDone(null) }
   const onBulk = async (r: BulkResult) => {
-    // Rows that went through leave the selection; each refused one stays, with the factory's message.
-    setSelected(sel => sel.filter(k => k in r.refused))
+    // Rows that went through leave the selection; each refused one stays, with the factory's message, and so does any
+    // row not sent (the sign-in ended on the way).
+    setSelected(sel => sel.filter(k => !r.done.includes(k)))
     setRefused(r.refused)
     setBulkDone(bulkNote(r))
     await afterAction([...r.done, ...Object.keys(r.refused)])
@@ -346,7 +347,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
 
   const group = (id: GroupId, label: string): ReactNode => {
     switch (id) {
-      case 'needs': return <Group key={id} id={id} label={label} count={counts.needs} action={!remote && waiting > 0 && (
+      case 'needs': return <Group key={id} id={id} label={label} count={counts.needs} action={viewer.kind !== 'remote' && waiting > 0 && (
         <button type="button" onClick={startDeck} data-deck-start className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2 py-0.5 text-xs hover:bg-muted">
           <span className="inline-flex items-center gap-1.5 font-medium text-primary"><GalleryVerticalEndIcon className="size-3.5" aria-hidden="true" />Catch up <span className="num">{waiting}</span></span>
         </button>

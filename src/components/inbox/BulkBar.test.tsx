@@ -173,6 +173,20 @@ describe('the selection bar (PRD §4.2, AC 9)', () => {
   })
 })
 
+describe('the selection bar when the sign-in ends on the way', () => {
+  it('stops at the 401, and keeps the row it never sent selected', async () => {
+    const w = world({ act: async () => json({ error: { code: 'signed-out', message: 'Sign in again' } }, 401) })
+    const { container } = await mount(data(), w)
+    await pick(container, 'SHOP-8', 'SHOP-54')
+    await click(container.querySelector('[data-bulk-open="retry"]'))
+    await click(container.querySelector('[data-bulk-send="retry"]'))
+    await vi.waitFor(() => expect(container.querySelector('[data-bulk-note]')?.textContent).toBe('0 done, 1 refused'))
+    expect(w.acts()).toHaveLength(1)
+    expect(box(container, 'SHOP-8')?.checked).toBe(true)
+    expect(box(container, 'SHOP-54')?.checked).toBe(true)
+  })
+})
+
 describe('keyboard in the list (PRD §4.2, AC 10)', () => {
   const titles = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>('li[data-row] [data-title]')]
   const key = async (el: Element, k: string, extra: Record<string, boolean> = {}) => { await act(async () => { fireEvent.keyDown(el, { key: k, ...extra }) }) }

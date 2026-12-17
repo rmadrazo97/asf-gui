@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ItemStatusResponse, NeedsYouRow } from '../../api.ts'
 import { SAMPLE, type ConsoleData, type Item, type Need } from '../../data.ts'
@@ -111,6 +112,29 @@ describe('the Catch up deck (PRD §4.4, AC 7)', () => {
     expect(container.querySelector('[data-deck-end]')).toBeTruthy()
   })
 
+  it('a confirmed Retry goes through, the row leaves, and the deck keeps focus and its keys', async () => {
+    const w = world()
+    const acting = async (url: string, init?: RequestInit) => (url === '/_console/act' ? json({ key: 'SHOP-8', state: 'queued' }) : w.fetcher(url, init))
+    function Live() {
+      const [d, setD] = useState(data([FAILED, TRIAGE]))
+      // The re-read after the action: SHOP-8 left Failed.
+      const reread = async () => { setD(data([TRIAGE])) }
+      return <DecideContext value={{ ...w.api, fetcher: acting }}><Home d={d} now={NOW} fetcher={acting} reread={reread} /></DecideContext>
+    }
+    const { container } = render(<Live />)
+    await act(async () => {})
+    await start(container)
+    await vi.waitFor(() => expect(container.querySelector('[data-deck-current] [data-act-open="retry"]')).toBeTruthy())
+    await key(deckOf(container), 'ArrowRight')
+    await click(container.querySelector('[data-deck-current] [data-act-send="retry"]'))
+    await vi.waitFor(() => expect(currentId(container)).toBe('SHOP-54'))
+    expect(document.activeElement).toBe(deckOf(container))
+    await key(document.activeElement!, 'ArrowLeft')
+    expect(container.querySelector('[data-deck-counts]')?.textContent).toBe('1 handled · 1 left for later')
+    await key(document.activeElement!, 'Escape')
+    expect(container.querySelector('[data-deck]')).toBeNull()
+  })
+
   it('Up next lists the next three and a count, and a click jumps to one', async () => {
     const more = ['SHOP-101', 'SHOP-102', 'SHOP-103'].map(k => need({ ...FAILED_RUN_NO_CHANGE, key: k, id: `failed-run:${k}`, title: `Fix ${k}` }))
     const { container } = await mount(data([BRIEF_OK, FAILED, TRIAGE, ...more]))
@@ -118,8 +142,12 @@ describe('the Catch up deck (PRD §4.4, AC 7)', () => {
     expect([...container.querySelectorAll('[data-deck-jump]')].map(b => b.getAttribute('data-deck-jump'))).toEqual(['SHOP-8', 'SHOP-101', 'SHOP-102'])
     expect(container.querySelector('[data-deck-more]')?.textContent).toBe('and 2 more')
     expect(container.querySelector('[data-deck-left]')?.textContent).toBe('5')
-    await click(container.querySelector('[data-deck-jump="SHOP-102"]'))
+    const jumpTo = container.querySelector<HTMLElement>('[data-deck-jump="SHOP-102"]')!
+    jumpTo.focus()
+    await click(jumpTo)
     expect(currentId(container)).toBe('SHOP-102')
+    // The button that held focus went: the deck has it again.
+    expect(document.activeElement).toBe(deckOf(container))
   })
 
   it('→ on a failed card opens "Retry <KEY>?" and sends nothing until confirmed', async () => {
