@@ -278,6 +278,12 @@ describe('the N cards with the new digest fields (PRD 8.1)', () => {
     // An app with no spend: the stacked card says so instead of an empty chart.
     const none = screen(all(fieldsWeek), { tab: 'spend', app: 'docs' })
     expect(cardEl(none, 'spendByModel').querySelector('[data-chart-empty]')?.textContent).toBe('— no model spend in the period')
+
+    cleanup()
+    // Spend by app compares the apps: with one picked it still lists them all and says "all apps".
+    const shop = cardEl(screen(all(fieldsWeek), { tab: 'spend', app: 'shop' }), 'spendByApp')
+    expect(shop.querySelector('[data-all-apps]')).not.toBeNull()
+    expect(shop.querySelectorAll('[data-row]')).toHaveLength(2)
   })
 
   it('Speed: the build median in minutes and the steps table with a sparkline per kind', () => {

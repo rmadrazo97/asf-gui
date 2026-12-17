@@ -51,6 +51,7 @@ export function kpiProps(c: KpiCard | SlotCard): KpiCardProps {
 export const linePoints = (c: LineCard | WeekBarsCard): WeekPoint[] =>
   c.points.map(p => ({ label: p.label, value: p.value, quiet: p.quiet, ...(p.reason ? { reason: p.reason } : {}) }))
 
+// One tone per model band: the mapper draws at most MODEL_BANDS of them, so none repeats.
 const STACK_TONES: ChartTone[] = ['accent', 'info', 'ok', 'warn', 'bad']
 
 /** Spend by model as stacked bands: a tone per model in turn, the run-less band (triage and session reviews) muted. */

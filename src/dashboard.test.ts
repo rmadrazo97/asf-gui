@@ -5,12 +5,13 @@ import type { DigestResponse, StatusResponse } from './api.ts'
 import {
   type Card, DEFAULT_PERIOD, delta, gateMeasuredOn, type KpiCard, LIST_PRICE, type LineCard, loadPeriod, MERGE_RATE_NOTE, NOT_REPORTED, type Period,
   PERIODS, periodView, type PeriodView, periodWeeks, QUIET_TIP, TABS, toDashboard, valueText, type BarListCard, type SplitCard,
-  ENDINGS_NOTE, NO_MODEL, type StackCard, type StepTableCard, TAKEN_BACK_NOTE, type WeekBarsCard,
+  ENDINGS_NOTE, MIN_MERGES_FOR_RATIO, MODEL_BANDS, NO_MODEL, OTHER_MODELS, type StackCard, type StepTableCard, TAKEN_BACK_NOTE, type WeekBarsCard,
 } from './dashboard.ts'
 import {
   countsOnlyWeek, digestWeek, fieldsWeek, HEARTBEAT_WEEK, olderFactoryWeek, peopleHiddenWeek, quietWeek, withFields,
 } from './fixtures/v1-digest.ts'
 import { LIVE_STATUS } from './fixtures/v1-live.ts'
+import { stackProps } from './components/dashboard/cards.ts'
 import { createDigestCache, DIGEST_PARALLEL, DIGEST_REFRESH_MS } from './live.ts'
 import { offlineRange, weeksEnding, type WeekResult } from './metrics.ts'
 
@@ -371,6 +372,60 @@ describe('the N cards (PRD 4.2, 8.1)', () => {
     for (const t of TABS) for (const c of shop.tabs[t]) if (c.source.scope === 'app') expect(c.allApps, c.id).toBe(false)
   })
 
+  it('spend by app compares the apps, so with one picked it lists them all and says "all apps" (PRD 4.2 n/a, AC 5)', () => {
+    const picked = card<BarListCard>(shop, 'spend', 'spendByApp')
+    expect(picked).toMatchObject({ allApps: true, source: { chip: 'digest · spend', scope: 'factory' } })
+    expect(picked.rows).toEqual(card<BarListCard>(m, 'spend', 'spendByApp').rows)
+    expect(card<BarListCard>(m, 'spend', 'spendByApp').allApps).toBe(false)
+  })
+
+  describe('deltas colour by the metric\'s good direction (PRD 4.3, AC 8)', () => {
+    // Weeks 0..5 are the newer half of 12; each half answers `over` with the fields.
+    const halves = (newer: Parameters<typeof withFields>[1], older: Parameters<typeof withFields>[1]) =>
+      toDashboard(periodOf(12, (w, i) => ok(withFields(digestWeek(w), i < 6 ? newer : older))), STATUS, null)
+    const more = halves(
+      { mergedInWeek: 15, spend: [{ app: 'shop', model: 'model-large', stepKind: 'build', usd: 20 }], takenBack: [{ app: 'shop', count: 2 }],
+        failedRuns: { total: 5, byReason: [] }, steps: [{ app: null, kind: 'build', count: 4, medianMinutes: 30 }] },
+      { mergedInWeek: 10, spend: [{ app: 'shop', model: 'model-large', stepKind: 'build', usd: 10 }], takenBack: [{ app: 'shop', count: 1 }],
+        failedRuns: { total: 2, byReason: [] }, steps: [{ app: null, kind: 'build', count: 4, medianMinutes: 10 }] },
+    )
+    const ids: [string, string][] = [['overview', 'merged'], ['spend', 'spendPeriod'], ['spend', 'spendWeek'], ['speed', 'buildMedian'], ['quality', 'takenBack'], ['quality', 'failedRuns']]
+    const goodWhenUp = new Set(['merged'])
+
+    it('every N value going up: green for merges, red for spend, build time, taken back and failed runs', () => {
+      for (const [t, id] of ids) {
+        expect(card<KpiCard>(more, t as (typeof TABS)[number], id).delta, id).toMatchObject({ direction: 'up', good: goodWhenUp.has(id) })
+      }
+      expect(card<KpiCard>(more, 'overview', 'merged').delta).toMatchObject({ from: 60, to: 90 })
+      expect(card<KpiCard>(more, 'speed', 'buildMedian').delta).toMatchObject({ from: 10, to: 30 })
+    })
+
+    it('every N value going down: the reverse', () => {
+      const fewer = halves(
+        { mergedInWeek: 10, spend: [{ app: 'shop', model: 'model-large', stepKind: 'build', usd: 10 }], takenBack: [{ app: 'shop', count: 1 }],
+          failedRuns: { total: 2, byReason: [] }, steps: [{ app: null, kind: 'build', count: 4, medianMinutes: 10 }] },
+        { mergedInWeek: 15, spend: [{ app: 'shop', model: 'model-large', stepKind: 'build', usd: 20 }], takenBack: [{ app: 'shop', count: 2 }],
+          failedRuns: { total: 5, byReason: [] }, steps: [{ app: null, kind: 'build', count: 4, medianMinutes: 30 }] },
+      )
+      for (const [t, id] of ids) {
+        expect(card<KpiCard>(fewer, t as (typeof TABS)[number], id).delta, id).toMatchObject({ direction: 'down', good: !goodWhenUp.has(id) })
+      }
+    })
+
+    it('a sum over halves that reported different numbers of weeks hides its badge: a missing week is not a change', () => {
+      // The same 12 merges and $10.50 every week, the newest week failed: the newer half has 5 weeks, the older 6.
+      const oneFailed = toDashboard(periodOf(12, (w, i) => (i === 0 ? { state: 'failed' } : ok(fieldsWeek(w)))), STATUS, null)
+      for (const [t, id] of [['overview', 'merged'], ['spend', 'spendPeriod'], ['spend', 'spendWeek'], ['quality', 'takenBack'], ['quality', 'failedRuns']] as const) {
+        expect(card<KpiCard>(oneFailed, t, id).delta, id).toBeNull()
+      }
+      // Weeks 3 to 5 without the fields: 3 against 6 reported weeks, no badge either.
+      const older = toDashboard(periodOf(12, (w, i) => ok(i >= 3 && i <= 5 ? digestWeek(w) : fieldsWeek(w))), STATUS, null)
+      expect(card<KpiCard>(older, 'overview', 'merged')).toMatchObject({ when: '9 of 12 weeks reported', delta: null })
+      // A median compares means of the weekly values, so it keeps its badge.
+      expect(card<KpiCard>(oneFailed, 'speed', 'buildMedian').delta).toMatchObject({ direction: 'flat' })
+    })
+  })
+
   it('changes merged: the period\'s weeks of window.mergedInWeek; one app\'s from its `ended` merged rows', () => {
     expect(card<KpiCard>(m, 'overview', 'merged')).toMatchObject({
       kind: 'kpi', value: 144, text: '144', when: 'last 12 weeks', reason: null, source: { chip: 'digest · window.mergedInWeek', scope: 'app' },
@@ -442,6 +497,33 @@ describe('the N cards (PRD 4.2, 8.1)', () => {
     expect(rows.every(r => r.sub === undefined)).toBe(true)
   })
 
+  it('the $/merged change of spend by app starts at exactly 10 merges in the period', () => {
+    expect(MIN_MERGES_FOR_RATIO).toBe(10)
+    // One week carries shop's 10 and blog's 9 merges; the other weeks end nothing.
+    const edge = periodOf(4, (w, i) => ok(withFields(digestWeek(w), {
+      ended: i === 0 ? [{ app: 'shop', state: 'merged', count: 10 }, { app: 'blog', state: 'merged', count: 9 }] : [],
+    })))
+    expect(card<BarListCard>(toDashboard(edge, STATUS, null), 'spend', 'spendByApp').rows).toEqual([
+      { label: 'shop', value: 29, sub: '$2.90/change' }, { label: 'blog', value: 13 },
+    ])
+  })
+
+  it('spend per week by model: past five models the smallest share one band, so no two bands share a tone', () => {
+    expect(MODEL_BANDS).toBe(5)
+    // Seven made-up models, m0 the biggest, plus the run-less band.
+    const spend = [...Array.from({ length: 7 }, (_, k) => ({ app: 'shop', model: `m${k}`, stepKind: 'build' as const, usd: 7 - k })),
+      { app: 'shop', model: null, stepKind: 'triage' as const, usd: 0.5 }]
+    const many = toDashboard(periodOf(12, w => ok(withFields(digestWeek(w), { spend }))), STATUS, null)
+    const stack = card<StackCard>(many, 'spend', 'spendByModel')
+    expect(stack.series).toEqual(['m0', 'm1', 'm2', 'm3', OTHER_MODELS, NO_MODEL])
+    expect(stack.weeks[11].values).toEqual([7, 6, 5, 4, 3 + 2 + 1, 0.5])
+    const tones = stackProps(stack).series.filter(s => s.name !== NO_MODEL).map(s => s.tone)
+    expect(new Set(tones).size).toBe(tones.length)
+    // Five models fit: no "other models" band.
+    const five = toDashboard(periodOf(12, w => ok(withFields(digestWeek(w), { spend: spend.slice(2) }))), STATUS, null)
+    expect(card<StackCard>(five, 'spend', 'spendByModel').series).toEqual(['m2', 'm3', 'm4', 'm5', 'm6', NO_MODEL])
+  })
+
   it('spend by step kind, most first', () => {
     expect(card<BarListCard>(m, 'spend', 'spendByStep').rows).toEqual([
       { label: 'build', value: 90 }, { label: 'fix', value: 15 }, { label: 'verify', value: 12 }, { label: 'triage', value: 9 },
@@ -473,7 +555,7 @@ describe('the N cards (PRD 4.2, 8.1)', () => {
     expect(b.medians.every(x => x === null)).toBe(true)
   })
 
-  it('taken back, as of now; zero for an app with none, never "not reported"', () => {
+  it('taken back, past weeks as of page load; zero for an app with none, never "not reported"', () => {
     expect(card<KpiCard>(m, 'quality', 'takenBack')).toMatchObject({ value: 12, notes: [TAKEN_BACK_NOTE], reason: null })
     expect(card<KpiCard>(blog, 'quality', 'takenBack')).toMatchObject({ value: 0, text: '0', reason: null })
   })
@@ -493,6 +575,18 @@ describe('the N cards (PRD 4.2, 8.1)', () => {
     // A newest week without them: this week's KPIs say so instead of 0.
     const newestMissing = toDashboard(periodOf(12, (w, i) => ok(i === 0 ? digestWeek(w) : fieldsWeek(w))), STATUS, null)
     expect(card<KpiCard>(newestMissing, 'spend', 'spendWeek')).toMatchObject({ value: null, text: '—', reason: NOT_REPORTED })
+  })
+
+  it('a failed week: this week\'s KPIs say why, the period KPIs count the weeks reported, the charts leave a gap', () => {
+    const failedNewest = toDashboard(periodOf(12, (w, i) => (i === 0 ? { state: 'failed' } : ok(fieldsWeek(w)))), STATUS, null)
+    expect(card<KpiCard>(failedNewest, 'spend', 'spendWeek')).toMatchObject({ value: null, text: '—', reason: 'the factory did not answer for this week' })
+    expect(card<KpiCard>(failedNewest, 'spend', 'spendPeriod')).toMatchObject({ value: 115.5, when: '11 of 12 weeks reported' })
+    expect(card<KpiCard>(failedNewest, 'overview', 'merged')).toMatchObject({ value: 132, when: '11 of 12 weeks reported' })
+    expect(card<WeekBarsCard>(failedNewest, 'overview', 'mergedWeeks').points[11]).toMatchObject({ value: null, reason: 'the factory did not answer for this week' })
+    expect(card<StackCard>(failedNewest, 'spend', 'spendByModel').weeks[11]).toMatchObject({ values: null, reason: 'the factory did not answer for this week' })
+    expect(card<KpiCard>(failedNewest, 'speed', 'buildMedian')).toMatchObject({ value: null, reason: 'the factory did not answer for this week' })
+    const unreachable = toDashboard(periodOf(12, (w, i) => (i === 0 ? { state: 'unreachable' } : ok(fieldsWeek(w)))), STATUS, null)
+    expect(card<KpiCard>(unreachable, 'quality', 'takenBack')).toMatchObject({ value: 11, when: '11 of 12 weeks reported' })
   })
 
   it('nothing answered yet: the N cards are not slots, they wait like the rest', () => {

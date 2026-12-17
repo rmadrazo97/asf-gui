@@ -102,7 +102,8 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   first, read through `createDigestCache`), D and S cards, quiet-week points, the delta rule, null with a reason, the
   "all apps" flag, and the N cards from the digest's dashboard fields (`window.mergedInWeek`, `ended`, `takenBack`,
   `spend`, `steps`, `failedRuns`: the strict week, by app; all apps read the `app: null` steps rows). An N card whose
-  field no answered week carries is a slot that says "not reported by this factory".
+  field no answered week carries is a slot that says "not reported by this factory". An N sum hides its delta badge
+  when its two halves reported different numbers of weeks; spend by app compares the apps, so it says "all apps".
 - `src/components/dashboard/`: the Dashboard screen (`Dashboard.tsx`: pill tabs and the period on the Inbox's bui
   `segmented-control`, the app picker on the shared Popover, whose entries only change the hash; skeletons on
   `loading-state`; the Observability card at the bottom of Overview; the Planned strip), the hand-SVG charts, and

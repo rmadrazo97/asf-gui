@@ -271,7 +271,11 @@ export const MIN_MERGES_FOR_RATIO = 10
 /** The spend band of steps with no run, so no configured model (`model: null`). */
 export const NO_MODEL = 'triage and session reviews'
 export const ENDINGS_NOTE = 'endings, not distinct requests'
-export const TAKEN_BACK_NOTE = 'as of now: a later undo can change it'
+// Past weeks are read once and cached (only the current week is re-read), so a later undo shows after a reload.
+export const TAKEN_BACK_NOTE = 'past weeks as of page load: a later undo shows on reload'
+/** The most model bands the spend stack draws (one tone each); past it the smallest fold into OTHER_MODELS. */
+export const MODEL_BANDS = 5
+export const OTHER_MODELS = 'other models'
 export const ENDED_STATES = ['merged', 'cancelled', 'expired', 'failed'] as const
 /** The step kinds in the schema's order, for the steps table. */
 export const STEP_KINDS: readonly StepKind[] = ['triage', 'spec', 'build', 'fix', 'verify', 'onboard', 'ask', 'scan', 'context-review', 'undo']
@@ -403,6 +407,15 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
   /** Why a card over the period has nothing: the newest week's reason that is not "loading", else "loading". */
   const whyNone = (cs: readonly Cell[]) => cs.find(c => c.reason !== null && c.reason !== 'loading')?.reason ?? 'loading'
 
+  /**
+   * The delta of an N card. Sums of halves that reported different numbers of weeks would show a missing week as a
+   * change, so their badge hides (a narrowing of PRD 4.3, which compares the sums).
+   */
+  const nDelta = (cs: readonly Cell[], agg: 'sum' | 'mean', good: Good) => {
+    const strict = (xs: readonly Cell[]) => xs.filter(c => c.value !== null && !c.quiet).length
+    if (agg === 'sum' && strict(cs.slice(0, period / 2)) !== strict(cs.slice(period / 2, period))) return null
+    return delta(cs, period, agg, good)
+  }
   /** A period total (merges, dollars, counts): the sum of the weeks that reported it. */
   const sumKpi = (id: string, title: string, field: string, read: (dg: DigestResponse) => number | null, unit: Unit, good: Good | null, notes: string[] = []) =>
     orSlot(read, id, title, field, notes, (): KpiCard => {
@@ -412,7 +425,7 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
       return {
         ...base(id, title, N(field), notes), kind: 'kpi', unit, value, text: valueText(unit, value), reason: value === null ? whyNone(cs) : null,
         when: known.length === period ? `last ${period} weeks` : `${known.length} of ${period} weeks reported`,
-        delta: good === null ? null : delta(cs, period, 'sum', good),
+        delta: good === null ? null : nDelta(cs, 'sum', good),
       }
     })
   /** This week's value of an N field. */
@@ -422,7 +435,7 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
       const cs = nCells(read), now = cs[0] ?? missing('loading')
       return {
         ...base(id, title, N(field), notes), kind: 'kpi', unit, value: now.value, text: valueText(unit, now.value), reason: now.reason,
-        when: 'this week', delta: delta(cs, period, agg, good),
+        when: 'this week', delta: nDelta(cs, agg, good),
       }
     })
   /** A period's rows added up by `key` (endings by state, spend by step, failed runs by reason), most first. */
@@ -464,16 +477,25 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
     })
     const sums = new Map<string, number>()
     for (const p of per) for (const [m, usd] of p.by) sums.set(m, (sums.get(m) ?? 0) + usd)
-    // Biggest model first; the run-less band last.
-    const series = [...sums].sort((a, b) => Number(a[0] === NO_MODEL) - Number(b[0] === NO_MODEL) || b[1] - a[1] || a[0].localeCompare(b[0])).map(([m]) => m)
-    const points = per.map(p => ({ week: p.week, label: label(p.week), values: p.rows === null ? null : series.map(m => p.by.get(m) ?? 0), reason: p.reason })).reverse()
+    // Biggest model first; past MODEL_BANDS the smallest share one band, so no two bands share a tone; the run-less band last.
+    const named = [...sums].filter(([m]) => m !== NO_MODEL).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([m]) => m)
+    const kept = named.length > MODEL_BANDS ? named.slice(0, MODEL_BANDS - 1) : named
+    const series = [...kept, ...(kept.length < named.length ? [OTHER_MODELS] : []), ...(sums.has(NO_MODEL) ? [NO_MODEL] : [])]
+    const band = (m: string) => (m === NO_MODEL || kept.includes(m) ? m : OTHER_MODELS)
+    const valuesOf = (by: Map<string, number>) => {
+      const v = new Map<string, number>()
+      for (const [m, usd] of by) v.set(band(m), (v.get(band(m)) ?? 0) + usd)
+      return series.map(s => v.get(s) ?? 0)
+    }
+    const points = per.map(p => ({ week: p.week, label: label(p.week), values: p.rows === null ? null : valuesOf(p.by), reason: p.reason })).reverse()
     const reported = per.some(p => p.rows !== null)
     return { ...base('spendByModel', 'Spend per week by model', N('spend'), [LIST_PRICE]), kind: 'stack', unit: 'usd', series, weeks: points,
       reason: !reported ? (per.find(p => p.reason !== null && p.reason !== 'loading')?.reason ?? 'loading') : series.length === 0 ? 'no model spend in the period' : null }
   })
 
   // Every app's spend over the period; an app's spend per merged change only with 10+ of its merges, over the weeks that
-  // reported both spend and endings.
+  // reported both spend and endings. It compares the apps, so it does not follow the app picker (PRD 4.2 "n/a"): with an
+  // app picked it says "all apps".
   const spendByApp = () => orSlot(dg => objects(dg.spend), 'spendByApp', 'Spend by app', 'spend', [LIST_PRICE], (): BarListCard => {
     const usd = new Map<string, number>(), both = new Map<string, number>(), merges = new Map<string, number>()
     let reported = 0
@@ -497,7 +519,7 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
       return { label: a, value: n, ...(m >= MIN_MERGES_FOR_RATIO ? { sub: `${valueText('usd', (both.get(a) ?? 0) / m)}/change` } : {}) }
     }).sort((a, b) => b.value - a.value || a.label.localeCompare(b.label))
     const cs = weeks.map(w => nCell(v.results[w], dg => (objects(dg.spend) === null ? null : 0)))
-    return { ...base('spendByApp', 'Spend by app', N('spend'), [LIST_PRICE]), kind: 'bars', unit: 'usd', rows,
+    return { ...base('spendByApp', 'Spend by app', D('spend'), [LIST_PRICE]), kind: 'bars', unit: 'usd', rows,
       reason: reported === 0 ? whyNone(cs) : rows.length === 0 ? 'no model spend in the period' : null }
   })
 
