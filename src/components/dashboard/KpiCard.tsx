@@ -19,6 +19,8 @@ function DeltaBadge({ d }: { d: KpiDelta }) {
 }
 
 export function KpiCard({ label, value, unit, of, reason, delta, note, source, sourceDetail, allApps, newField, help }: KpiCardProps) {
+  // No badge for a null value, nor for a change from a half that summed to 0 (an infinite or undefined percent).
+  const shown = value !== null && delta && Number.isFinite(delta.percent) ? delta : null
   return (
     <section data-kpi={label} className="relative grid content-start gap-1.5 rounded-[18px] border border-border bg-card px-5 py-[18px]">
       <div className="flex flex-wrap items-center gap-1.5 text-[13px] text-muted-foreground">
@@ -34,8 +36,8 @@ export function KpiCard({ label, value, unit, of, reason, delta, note, source, s
           </div>}
       <div className="flex min-h-[18px] flex-wrap items-center gap-1.5 text-[12.5px] text-muted-foreground">
         {value === null && <span data-kpi-reason>{reason ?? NOT_REPORTED}</span>}
-        {value !== null && delta && <><DeltaBadge d={delta} /><span>{delta.versus}</span></>}
-        {value !== null && note && <span data-kpi-note>{delta ? `· ${note}` : note}</span>}
+        {shown && <><DeltaBadge d={shown} /><span>{shown.versus}</span></>}
+        {value !== null && note && <span data-kpi-note>{shown ? `· ${note}` : note}</span>}
       </div>
       <div className="mt-1"><SourceChip source={source} detail={sourceDetail} /></div>
     </section>

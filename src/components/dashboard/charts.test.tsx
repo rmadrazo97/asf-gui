@@ -258,6 +258,15 @@ describe('KpiCard', () => {
     expect(flat.getAttribute('data-delta')).toBe('flat')
   })
 
+  it('shows no badge for a change from a zero half (an infinite or undefined percent)', () => {
+    for (const percent of [Infinity, -Infinity, NaN]) {
+      const html = renderToStaticMarkup(<KpiCard label="Failed runs" value={3} unit="count" source="Factory digest" note="last 12 weeks"
+        delta={{ percent, good: false, versus: 'vs previous 6 weeks' }} />)
+      expect(html).not.toMatch(/NaN|Infinity|vs previous/)
+      expect(doc(html).querySelector('[data-kpi-note]')!.textContent).toBe('last 12 weeks')
+    }
+  })
+
   it('shows "all apps", "new field" and the cap after the value', () => {
     const b = doc(renderToStaticMarkup(<KpiCard label="Runs today" value={7} unit="count" of="/ 20 cap" source="Factory status" allApps newField />))
     expect(b.querySelector('[data-kpi-value]')!.textContent).toBe('7 / 20 cap')
