@@ -301,11 +301,25 @@ describe('accept', () => {
     expect(q<HTMLInputElement>(container, '[data-confirm="accept"]').value).toBe('GH-101')
   })
 
-  it("a 502 shows the proxy's error text", async () => {
+  it("a 502 shows the proxy's error text, with the command that does it in a terminal", async () => {
     const { container } = harness(DRAFT, () => new Response('{"error":"factory unreachable"}', { status: 502 }))
     type(q(container, '[data-confirm="accept"]'), 'GH-101')
     await click(q(container, '[data-send="accept"]'))
-    expect(q(container, '[data-error="accept"]').textContent).toBe('factory unreachable')
+    expect(q(container, '[data-error="accept"] [data-error-text]').textContent).toBe('factory unreachable')
+    expect(q(container, '[data-error="accept"] [data-error-command] code').textContent).toBe('factory accept GH-101')
+  })
+
+  it("the factory's unavailable (503) shows its message unchanged and the command; a refusal shows no command", async () => {
+    const { container } = harness(DRAFT, () => new Response(JSON.stringify({ error: { code: 'unavailable', message: 'GitHub could not be reached' } }), { status: 503 }))
+    type(q(container, '[data-confirm="accept"]'), 'GH-101')
+    await click(q(container, '[data-send="accept"]'))
+    expect(q(container, '[data-error="accept"] [data-error-text]').textContent).toBe('GitHub could not be reached')
+    expect(q(container, '[data-error="accept"] [data-error-command] code').textContent).toBe('factory accept GH-101')
+    const refused = harness(DRAFT, () => new Response(JSON.stringify({ error: { code: 'refused', message: 'Only the owner may accept GH-101.', rule: 'owner-only' } }), { status: 422 }))
+    type(q(refused.container, '[data-confirm="accept"]'), 'GH-101')
+    await click(q(refused.container, '[data-send="accept"]'))
+    expect(q(refused.container, '[data-error="accept"]').textContent).toBe('Only the owner may accept GH-101.')
+    expect(refused.container.querySelector('[data-error-command]')).toBeNull()
   })
 })
 

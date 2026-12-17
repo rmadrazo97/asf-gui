@@ -550,6 +550,8 @@ export interface RunQuestion {
 }
 
 export interface ItemRun {
+  /** The run's id: an answer names it with the questions it was made on. */
+  id?: string | null
   state?: string | null
   waitKind?: string | null
   reason?: string | null

@@ -422,3 +422,62 @@ export function validDoc(x: unknown): ExplainDoc | null {
   if (d.version !== 1 || !d.root || typeof d.root !== 'object') return null
   return d as ExplainDoc
 }
+
+/* ---------- the pane's event timeline ---------- */
+
+/** One line of the pane's timeline: when, what (the factory's event, in words when the console knows it), and who. */
+export interface EventRow { at: string | null; label: string; actor: string | null }
+
+/** The factory's event names the console puts in words; any other shows its name as sent. */
+const EVENT_LABEL: Record<string, string> = {
+  'item.created': 'Request created', 'brief.drafted': 'Brief drafted', 'brief.classified': 'Brief classified',
+  'brief.accepted': 'Brief accepted', 'run.created': 'Run created', 'run.claimed': 'Run claimed', 'tier.chosen': 'Review tier chosen',
+  'publish.done': 'Pull request published', 'verify.done': 'Verify done', 'checks.finished': 'Checks finished',
+  'review.received': 'Review received', 'review.agent': 'Agent review', 'automerge.report': 'Auto-merge checked',
+}
+const word = (x: unknown): string | null => (typeof x === 'string' && /^[a-z][a-z_-]{0,39}$/.test(x) ? x.replaceAll('_', ' ') : null)
+
+/** What an event did, from its name and the few `data` fields the console reads (step kind and state, from and to). */
+function eventLabel(e: ItemEvent): string | null {
+  const name = typeof e.event === 'string' && e.event.trim() ? e.event : null
+  if (!name) return null
+  const d = e.data && typeof e.data === 'object' ? e.data : {}
+  if (name === 'step.started' || name === 'step.ended') {
+    const kind = kindOf(d.kind)
+    if (!kind) return name
+    const state = name === 'step.ended' ? word(d.state) : null
+    return `${kindWords(kind)} ${name === 'step.started' ? 'started' : `ended${state ? ` · ${state}` : ''}`}`
+  }
+  if (name === 'item.transition' || name === 'run.transition') {
+    const to = word(d.to)
+    if (!to) return name
+    const from = word(d.from)
+    return `${name === 'item.transition' ? 'Request' : 'Run'}: ${from ? `${from} → ` : ''}${to}`
+  }
+  return EVENT_LABEL[name] ?? name
+}
+
+/**
+ * Who acted: `service` is the factory, `owner:<id>@<door>` the owner and `person:<id>@<door>` a person, each on that door.
+ * An id is never shown; anything else (a person with no door, an unknown actor) shows no actor.
+ */
+export function eventActor(actor: unknown): string | null {
+  if (actor === 'service') return 'factory'
+  if (typeof actor !== 'string') return null
+  const m = /^(owner|person):[^@\s]+@([a-z][a-z0-9-]{0,19})$/.exec(actor)
+  if (!m) return null
+  return `${m[1] === 'owner' ? 'owner' : 'a person'} · ${m[2]}`
+}
+
+/** The `status {key}` events as timeline rows, oldest first, as the factory lists them; rows with no event name are skipped. */
+export function toEventRows(events: readonly ItemEvent[] | null | undefined): EventRow[] {
+  if (!Array.isArray(events)) return []
+  const rows: EventRow[] = []
+  for (const e of events) {
+    if (!e || typeof e !== 'object') continue
+    const label = eventLabel(e)
+    if (!label) continue
+    rows.push({ at: typeof e.at === 'string' && !Number.isNaN(Date.parse(e.at)) ? e.at : null, label, actor: eventActor(e.actor) })
+  }
+  return rows
+}

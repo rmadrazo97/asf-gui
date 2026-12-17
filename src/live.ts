@@ -136,6 +136,8 @@ export function needFields(r: NeedsYouRow): Partial<Need> {
     ...(prUrl ? { prUrl } : {}),
     ...(branchUrl ? { branchUrl } : {}),
     ...(r.kind === 'run-pr' && o.needs === 'conflict' ? { conflict: true } : {}),
+    ...(r.kind === 'run-pr' && Array.isArray(o.tierReasons) && o.tierReasons.length
+      ? { tierReasons: o.tierReasons.filter((x): x is string => typeof x === 'string' && /^[a-z][a-z-]{0,39}$/.test(x)) } : {}),
     ...(noChange && typeof noChange.next === 'string' && NO_CHANGE_NEXT.includes(noChange.next) && (noChange.reason === null || typeof noChange.reason === 'string')
       ? { noChange: { reason: noChange.reason, next: noChange.next as NoChange['next'] } } : {}),
   }
@@ -617,23 +619,36 @@ export interface LiveState {
 const loading = <T>(): Slot<T> => ({ state: 'loading', data: null, at: null, fails: 0 })
 export const emptyLiveState = (): LiveState => ({ status: loading(), 'needs-you': loading(), config: loading(), digest: loading() })
 
+/** What `startLive` returns: call it to stop; `read` reads some actions again at once (after an action here). */
+export interface LiveHandle {
+  (): void
+  /**
+   * Reads these actions now and resolves once each answer (or failure) has been reported. A read already in flight may
+   * have started before the change, so another one follows it.
+   */
+  read: (actions?: readonly ReadAction[]) => Promise<void>
+}
+
 /**
  * Reads each action on its own timer and reports every change. An action is never requested
  * again while its previous request is in flight; a request with no answer within TIMEOUT_MS is
- * aborted and counts as failed. A failed read keeps the last good data. Returns a stop function.
+ * aborted and counts as failed. A failed read keeps the last good data. Returns a stop function,
+ * which also reads again at once (`read`).
  */
-export function startLive(onChange: (s: LiveState) => void, f: Fetch = fetch, clock: () => number = Date.now): () => void {
+export function startLive(onChange: (s: LiveState) => void, f: Fetch = fetch, clock: () => number = Date.now): LiveHandle {
   let state = emptyLiveState()
   let stopped = false
-  const inFlight = new Set<ReadAction>()
+  const inFlight = new Map<ReadAction, Promise<void>>()
+  const queued = new Map<ReadAction, Promise<void>>()
   const ctls = new Set<AbortController>()
   const set = (a: ReadAction, slot: Slot<unknown>) => {
     state = { ...state, [a]: slot }
     onChange(state)
   }
-  const load = (a: ReadAction) => {
-    if (stopped || inFlight.has(a)) return
-    inFlight.add(a)
+  const load = (a: ReadAction): Promise<void> => {
+    if (stopped) return Promise.resolve()
+    const running = inFlight.get(a)
+    if (running) return running
     const ctl = new AbortController()
     ctls.add(ctl)
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -641,7 +656,7 @@ export function startLive(onChange: (s: LiveState) => void, f: Fetch = fetch, cl
       timer = setTimeout(() => { ctl.abort(); reject(new Error(`/v1/${a}: no answer within ${TIMEOUT_MS[a]} ms`)) }, TIMEOUT_MS[a])
     })
     const done = () => { clearTimeout(timer); inFlight.delete(a); ctls.delete(ctl) }
-    Promise.race([call<unknown>(f, a, ctl.signal), timeout]).then(
+    const p = Promise.race([call<unknown>(f, a, ctl.signal), timeout]).then(
       data => { done(); if (!stopped) set(a, { state: 'ok', data, at: clock(), fails: 0 }) },
       () => {
         done()
@@ -649,13 +664,28 @@ export function startLive(onChange: (s: LiveState) => void, f: Fetch = fetch, cl
         if (!stopped) set(a, { state: 'failed', data: prev.data, at: prev.at, fails: (prev.fails ?? 0) + 1 })
       },
     )
+    inFlight.set(a, p)
+    return p
   }
-  const timers = ACTIONS.map(a => { load(a); return setInterval(() => load(a), INTERVAL_MS[a]) })
-  return () => {
+  const again = (a: ReadAction): Promise<void> => {
+    const running = inFlight.get(a)
+    if (!running) return load(a)
+    let next = queued.get(a)
+    if (!next) {
+      next = running.then(() => { queued.delete(a); return load(a) })
+      queued.set(a, next)
+    }
+    return next
+  }
+  const timers = ACTIONS.map(a => { void load(a); return setInterval(() => { void load(a) }, INTERVAL_MS[a]) })
+  const stop = () => {
     stopped = true
     timers.forEach(clearInterval)
     ctls.forEach(c => c.abort())
   }
+  return Object.assign(stop, {
+    read: (actions: readonly ReadAction[] = ['status', 'needs-you']) => Promise.all(actions.map(again)).then(() => undefined),
+  })
 }
 
 /**

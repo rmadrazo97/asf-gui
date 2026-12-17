@@ -46,3 +46,65 @@ export function itemCommand(key: string, wait: string | null | undefined): strin
   if (wait === 'answer') return `factory answer ${key}`
   return `factory status ${key}`
 }
+
+/* ---------- strict commands for the Inbox's action cards (PRD §9) ---------- */
+// Every command below is built only from values that match a strict pattern: the item key (the factory's own KEY
+// pattern), an app name, a reason from its enum, a GitHub pull request address, or a git ref. Anything else falls back
+// to `factory status <KEY>`, or to `factory status` when even the key does not match.
+
+/** The factory's item key (the schema's and the console server's KEY pattern). */
+export const CMD_KEY = /^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$/
+/** A git ref the console will put in a command: no leading `-`, nothing a shell reads. */
+export const CMD_REF = /^(?!-)[A-Za-z0-9._/-]+$/
+/** A pull request on GitHub, as the factory links it. */
+const PR_URL = /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/pull\/[1-9][0-9]*$/
+/** The reasons `factory close` and `factory cancel` take (PERSON_CLOSE_REASONS). */
+export const CLOSE_REASONS = ['wrong', 'not-worth-it', 'duplicate', 'later'] as const
+export type PersonReason = (typeof CLOSE_REASONS)[number]
+const isReason = (r: unknown): r is PersonReason => (CLOSE_REASONS as readonly unknown[]).includes(r)
+
+/** `factory status KEY`, or `factory status` for a key that does not match. */
+export function statusCommand(key: string | null | undefined): string {
+  return key && CMD_KEY.test(key) ? `factory status ${key}` : 'factory status'
+}
+
+const keyed = (verb: string, key: string, rest = '') => (CMD_KEY.test(key) ? `factory ${verb} ${key}${rest}` : statusCommand(key))
+
+/** `factory retry KEY`: a new run, or triage again after a failed triage. */
+export const retryCommand = (key: string): string => keyed('retry', key)
+/** `factory kill KEY`: one item's run only, never `--app` or `--all`. */
+export const killCommand = (key: string): string => keyed('kill', key)
+/** `factory close KEY --reason R`: the reason is required, so a command is built only once one is picked. */
+export const closeCommand = (key: string, reason: PersonReason): string => (isReason(reason) ? keyed('close', key, ` --reason ${reason}`) : statusCommand(key))
+/** `factory cancel KEY [--reason R]`: with no reason the CLI takes `not-worth-it`. */
+export const cancelCommand = (key: string, reason: PersonReason | null = null): string =>
+  reason === null ? keyed('cancel', key) : isReason(reason) ? keyed('cancel', key, ` --reason ${reason}`) : statusCommand(key)
+/** `factory resume`: the factory is paused. */
+export const RESUME_COMMAND = 'factory resume'
+
+/** The GitHub pull request address when it is exactly one, else null. */
+export function prAddress(url: string | null | undefined): string | null {
+  return typeof url === 'string' && PR_URL.test(url) ? url : null
+}
+
+/** `gh pr merge <url>`: merging is the person's, on GitHub. Null without a pull request address. */
+export function mergeCommand(prUrl: string | null | undefined): string | null {
+  const url = prAddress(prUrl)
+  return url ? `gh pr merge ${url}` : null
+}
+
+/**
+ * A needs-you row's own command, kept only when it has one of the shapes the console builds (`factory accept|answer|
+ * status|kill KEY`, `gh pr view N`, `git log --oneline <ref>`); anything else is `factory status <KEY>`.
+ */
+export function safeCommand(cmd: string | null | undefined, key: string | null | undefined): string {
+  if (typeof cmd === 'string') {
+    const f = /^factory (accept|answer|status|kill|retry) (\S+)$/.exec(cmd)
+    if (f && CMD_KEY.test(f[2])) return cmd
+    if (cmd === 'factory status') return statusCommand(key)
+    if (/^gh pr view [1-9][0-9]{0,9}$/.test(cmd)) return cmd
+    const g = /^git log --oneline (\S+)$/.exec(cmd)
+    if (g && CMD_REF.test(g[1])) return cmd
+  }
+  return statusCommand(key)
+}

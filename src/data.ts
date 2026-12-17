@@ -55,6 +55,8 @@ export interface Need { kind: string; key: string; text: string; cmd: string; se
   prUrl?: string; branchUrl?: string;
   /** A run pull request that conflicts with its base (`needs: "conflict"`). */
   conflict?: boolean;
+  /** Why a run pull request got its review tier (run-pr `tierReasons`), as sent. */
+  tierReasons?: string[];
   /** A failed run that made no change: why, and the way on. */
   noChange?: NoChange }
 export interface RunRow { id: string; key: string; agent: string; step: string; state: RunState; took: string; cost: string; isolation: string; egress: string }

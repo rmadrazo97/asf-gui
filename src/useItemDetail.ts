@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchExplain, fetchItem, REFRESH_MS, timed, type ExplainState, type ItemDetail } from './live.ts'
 
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>
@@ -9,31 +9,41 @@ export type Fetch = (input: string, init?: RequestInit) => Promise<Response>
  * Every request is aborted when the panel closes or another row opens, and a read with no answer within
  * READ_TIMEOUT_MS is aborted and counts as failed.
  */
-export function useItemDetail(key: string | null, f?: Fetch): { detail: ItemDetail; explain: ExplainState } {
+export function useItemDetail(key: string | null, f?: Fetch): { detail: ItemDetail; explain: ExplainState; reload: () => Promise<void> } {
   const [detail, setDetail] = useState<{ key: string | null; v: ItemDetail }>({ key: null, v: { state: 'loading' } })
   const [explain, setExplain] = useState<{ key: string | null; v: ExplainState }>({ key: null, v: { state: 'loading' } })
+  // Reads the open item again at once; the read in flight may predate the change, so one follows it.
+  const again = useRef<(() => Promise<void>) | null>(null)
   useEffect(() => {
     if (!key) return
     const go = f ?? ((i: string, init?: RequestInit) => fetch(i, init))
     const ctl = new AbortController()
-    let inFlight = false
-    const load = () => {
-      if (inFlight) return
-      inFlight = true
-      timed(signal => fetchItem(key, go, signal), ctl.signal, null).then(data => {
-        inFlight = false
+    let inFlight: Promise<void> | null = null
+    let queued: Promise<void> | null = null
+    const load = (): Promise<void> => {
+      if (inFlight) return inFlight
+      inFlight = timed(signal => fetchItem(key, go, signal), ctl.signal, null).then(data => {
+        inFlight = null
         if (ctl.signal.aborted) return
         // A failed read keeps the last good one for this item, marked out of date; never "unavailable" after a good read.
         if (data) setDetail({ key, v: { state: 'ok', data, at: Date.now() } })
         else setDetail(prev => prev.key === key && prev.v.state === 'ok' ? { key, v: { ...prev.v, stale: true } } : { key, v: { state: 'unavailable' } })
       })
+      return inFlight
     }
-    load()
-    const timer = setInterval(load, REFRESH_MS)
+    again.current = () => {
+      if (!inFlight) return load()
+      queued ??= inFlight.then(() => { queued = null; return load() })
+      return queued
+    }
+    void load()
+    const timer = setInterval(() => { void load() }, REFRESH_MS)
     timed<ExplainState>(signal => fetchExplain(key, go, signal), ctl.signal, { state: 'unavailable' }).then(v => { if (!ctl.signal.aborted) setExplain({ key, v }) })
-    return () => { clearInterval(timer); ctl.abort() }
+    return () => { clearInterval(timer); ctl.abort(); again.current = null }
   }, [key, f])
+  const reload = useCallback(() => again.current?.() ?? Promise.resolve(), [])
   return {
+    reload,
     detail: detail.key === key ? detail.v : { state: 'loading' },
     explain: explain.key === key ? explain.v : { state: 'loading' },
   }
