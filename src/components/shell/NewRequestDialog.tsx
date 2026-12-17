@@ -1,4 +1,4 @@
-import { XIcon } from 'lucide-react'
+import { FolderIcon, XIcon } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { REQUEST_EXAMPLES, REQUEST_STEPS, REQUEST_WAYS, requestText, type RequestWay } from '../../apps/request.ts'
 import type { AppCard } from '../../apps/model.ts'
@@ -39,7 +39,7 @@ export function NewRequestDialog({ open, onOpenChange, apps, app: scoped }: {
         onOpenAutoFocus={e => { e.preventDefault(); box.current?.focus() }}>
         <div className="flex items-center gap-2.5">
           {app && <AppSquare app={app} size={22} />}
-          <DialogTitle className="text-base">New request{app ? ` · ${app.id}` : ''}</DialogTitle>
+          <DialogTitle className="text-[17px] font-semibold">New request{app ? ` · ${app.id}` : ''}</DialogTitle>
           <DialogClose className="ml-auto grid size-[30px] cursor-pointer place-items-center rounded-[9px] bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Close">
             <XIcon className="size-4" aria-hidden="true" />
           </DialogClose>
@@ -49,13 +49,13 @@ export function NewRequestDialog({ open, onOpenChange, apps, app: scoped }: {
           {apps.map(a => (
             <button key={a.id} type="button" aria-pressed={a.id === picked} onClick={() => setPicked(a.id)} data-request-app={a.id}
               className="inline-flex cursor-pointer items-center gap-2 rounded-[10px] border border-solid border-border bg-card px-3 py-1.5 font-medium text-foreground hover:border-faint aria-pressed:border-foreground">
-              <AppSquare app={a} />{a.id}
+              <FolderIcon className="size-4 shrink-0" style={colorVars(a)} fill="var(--c2)" stroke="var(--c2)" aria-hidden="true" />{a.id}
             </button>
           ))}
           {!apps.length && <p className="m-0 text-[13px] text-muted-foreground">No apps on this factory yet.</p>}
         </div>}
         <textarea ref={box} rows={3} value={text} onChange={e => setText(e.target.value)} placeholder="What should change?" aria-label="What should change?"
-          className="mt-3.5 w-full resize-none rounded-xl border border-solid border-border bg-background px-3.5 py-3 [font:inherit] text-foreground outline-none focus:border-faint" data-request-text />
+          className="req-text mt-3.5 w-full resize-none rounded-xl border border-solid border-border bg-card px-3.5 py-3 [font:inherit] text-foreground outline-none focus:border-faint" data-request-text />
         <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Examples">
           {REQUEST_EXAMPLES.map(e => (
             <button key={e} type="button" onClick={() => { setText(e); box.current?.focus() }} data-request-example

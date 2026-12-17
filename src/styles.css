@@ -44,7 +44,8 @@ html, body { height: 100%; }
 body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font-ui); font-size: 14px; line-height: 1.5; }
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--panel); }
 #root { height: 100%; }
-button { font: inherit; color: inherit; }
+/* In the base layer, so a Tailwind font or colour utility on a button wins over it (the rest of this file is unlayered). */
+@layer base { button { font: inherit; color: inherit; } }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .mono { font-family: var(--font-mono); font-size: 12.5px; }
 .num { font-variant-numeric: tabular-nums; }
@@ -155,6 +156,7 @@ button { font: inherit; color: inherit; }
   .shell[data-rail="collapsed"] .sb-status { margin: 0; }
   .shell[data-rail="collapsed"] .sb-frow { flex-direction: column; }
   .shell[data-rail="collapsed"] .sb-me { justify-content: center; padding-inline: 0; }
+  .shell[data-rail="collapsed"] .sb-signin { flex: none; margin: -4px 0 -2px; }
 }
 @media (max-width: 1023px) {
   .shell { grid-template-columns: minmax(0, 1fr); }
@@ -392,6 +394,9 @@ pre.file .k { color: var(--accent); }
 
 /* ---------- All apps (src/components/AppsHome.tsx) ---------- */
 .btn-sync, .btn-dark { display: inline-flex; align-items: center; gap: 7px; }
+/* The New request text box: its border is the focus mark, as in the mock. */
+.req-text:focus-visible { outline: none; border-color: var(--muted); }
+[data-request-dialog] h2 { font-size: 17px; }
 .btn-sync { padding: 7px 12px; border-radius: 10px; font-size: 13px; }
 .btn-sync:disabled, .btn-dark:disabled { opacity: .6; cursor: default; }
 .btn-dark { align-self: flex-start; border: 1px solid var(--fg); background: var(--fg); color: var(--panel); border-radius: 10px; padding: 7px 12px; font-size: 13px; font-weight: 500; cursor: pointer; }
