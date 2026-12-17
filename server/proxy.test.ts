@@ -190,10 +190,11 @@ describe('allowlist', () => {
 })
 
 describe('upstream timeout', () => {
-  it('allows /v1/digest 30 s and keeps 10 s for the other actions', async () => {
+  it('allows /v1/digest and /v1/needs-you 30 s and keeps 10 s for the other actions', async () => {
     expect(DEFAULT_UPSTREAM_TIMEOUT_MS).toBe(10_000)
     expect(upstreamTimeoutMs('/v1/digest')).toBe(30_000)
-    for (const p of ['/v1/status', '/v1/needs-you', '/v1/config']) expect(upstreamTimeoutMs(p)).toBe(10_000)
+    expect(upstreamTimeoutMs('/v1/needs-you')).toBe(30_000)
+    for (const p of ['/v1/status', '/v1/config']) expect(upstreamTimeoutMs(p)).toBe(10_000)
 
     const spy = vi.spyOn(AbortSignal, 'timeout')
     try {
@@ -201,7 +202,7 @@ describe('upstream timeout', () => {
         for (const path of ['/v1/digest', '/v1/status', '/v1/needs-you', '/v1/config']) {
           spy.mockClear()
           expect((await call(port, 'POST', path, { body: '{}' })).status).toBe(200)
-          expect(spy.mock.calls).toEqual([[path === '/v1/digest' ? 30_000 : 10_000]])
+          expect(spy.mock.calls).toEqual([[path === '/v1/digest' || path === '/v1/needs-you' ? 30_000 : 10_000]])
         }
       })
     } finally {
