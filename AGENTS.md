@@ -120,7 +120,8 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   read-only). `src/components/SignIn.tsx` ("Sign in to decide here") and
   `src/components/DecisionPanel.tsx` (answer, accept, adjust, cancel; cancel needs a reason; an answer carries the
   questions' digest; a 409 shows "This changed while you looked") show inside `ItemDetailPanel` only when the
-  session says `signed-out` or `signed-in`.
+  session says `signed-out` or `signed-in`. On Runs and Agents the panel (no `inbox` prop) reads neither `decisions`
+  nor whoami, so with the console door closed its decisions are refused with 403; the Inbox's cards say why first.
 - Who can do what in the Inbox: `src/viewer.ts` (`toViewer` from the session, `/_console/whoami` and the remote flag;
   `why(action, viewer)` is the PRD §4.6 table, tested row by row) and `src/useWhoami.ts` (whoami on session change,
   after each action and every 60 s, never on the 15 s tick). A disallowed action is the reason line plus the command

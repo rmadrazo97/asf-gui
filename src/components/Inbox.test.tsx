@@ -721,6 +721,16 @@ describe('the pane: action cards, events and who can act (B2)', () => {
     await vi.waitFor(() => expect(row(container, 'SHOP-40').hasAttribute('data-pending')).toBe(false))
   })
 
+  it('the pane header names the app, and Back (shown below 1024 px) closes it', async () => {
+    const { fetcher, api } = world({ viewer: 'unknown' })
+    const { container } = render(<DecideContext value={api}><Home d={withBlocked} now={NOW} fetcher={fetcher} link="SHOP-40" /></DecideContext>)
+    await act(async () => {})
+    expect(container.querySelector('[data-pane-app]')?.textContent).toBe('asf-gui')
+    expect(container.querySelector('[data-pane-back]')?.classList.contains('inbox-back')).toBe(true)
+    await act(async () => { fireEvent.click(container.querySelector('[data-pane-back]')!) })
+    expect(container.querySelector('[data-panel]')).toBeNull()
+  })
+
   it('in one app\'s Inbox, Run details stays in the app', async () => {
     const { fetcher, api } = world({ viewer: 'unknown' })
     const { container } = render(<DecideContext value={api}><Home d={withBlocked} now={NOW} fetcher={fetcher} app="shop" link="SHOP-40" /></DecideContext>)

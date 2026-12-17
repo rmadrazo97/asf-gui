@@ -1,6 +1,6 @@
-import { ArrowUpRightIcon, ChevronDownIcon, Maximize2Icon, Minimize2Icon, XIcon } from 'lucide-react'
+import { ArrowLeftIcon, ArrowUpRightIcon, ChevronDownIcon, Maximize2Icon, Minimize2Icon, XIcon } from 'lucide-react'
 import { useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { acceptCommand, adjustAnswerCommand, adjustNoteCommand, answerAllCommand, itemCommand } from '../commands.ts'
+import { acceptCommand, adjustAnswerCommand, adjustNoteCommand, answerAllCommand, itemCommand, safeCommand } from '../commands.ts'
 import type { Item, Need, StepMark } from '../data.ts'
 import { briefAssumptions, briefQuestions, needLabel, waitText, needSentence, runQuestions, stateSentence, toTimeline, waitOf } from '../inbox.ts'
 import { ageText, ago, type ExplainState, type ItemDetail } from '../live.ts'
@@ -107,7 +107,7 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
   const staleAt = detail.state === 'ok' ? detail.at : undefined
   // The exact command for this row: the needs-you row's own, else the item's next step.
   const answerAll = asked.length ? answerAllCommand(item.key, asked.map(q => q.n)) : null
-  const command = need?.cmd ?? answerAll ?? itemCommand(item.key, wait)
+  const command = need ? safeCommand(need.cmd, need.key) : answerAll ?? itemCommand(item.key, wait)
   // Already on screen with a Copy button: the accept command, or the one command that answers every question.
   const acceptShown = wait === 'accept' && command === acceptCommand(item.key)
   const answerShown = answerAll !== null && command === answerAll
@@ -120,7 +120,13 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
     <aside ref={ref} id={id} tabIndex={-1} className="inbox-panel outline-none grid grid-cols-1 content-start gap-4 rounded-[var(--r)] border border-border bg-card p-4" aria-label={`${item.key} details`} data-panel={item.key} data-panel-need={need?.kind} data-expanded={onExpand ? String(expanded) : undefined}>
       <header className="grid gap-1.5">
         <div className="flex items-center gap-2">
+          {inbox && (
+            <Button variant="ghost" size="sm" className="inbox-back -ml-2" onClick={onClose} data-pane-back>
+              <ArrowLeftIcon aria-hidden="true" />Back
+            </Button>
+          )}
           <span className="tag">{item.key}</span>
+          {inbox && item.app && <span className="text-xs text-muted-foreground" data-pane-app>{item.app}</span>}
           <span className="text-xs text-muted-foreground">{item.takenBackBy && item.plain ? <TakenBackText text={item.plain.text} by={item.takenBackBy} /> : state ? stateSentence({ state, wait, pr }, paused) : need ? needSentence(need) : ''}</span>
           {inbox?.runHref && (
             <a href={inbox.runHref} className={`ml-auto inline-flex items-center gap-1 text-xs text-primary underline-offset-4 hover:underline`} data-run-details>

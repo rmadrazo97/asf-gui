@@ -4,7 +4,7 @@ import type { HistoryRow } from '../../api.ts'
 import { mergeCommand, safeCommand, statusCommand } from '../../commands.ts'
 import { DecideContext } from '../../decide.ts'
 import type { Item, Need } from '../../data.ts'
-import { expiryTag, needLabel, orderNeeds, runQuestions } from '../../inbox.ts'
+import { expiryTag, needIdentity, needLabel, orderNeeds, runQuestions } from '../../inbox.ts'
 import { cn } from '../../lib/utils.ts'
 import { EXTERNAL_REL, githubHref } from '../../links.ts'
 import type { ItemDetail } from '../../live.ts'
@@ -64,7 +64,9 @@ function Decide({ itemKey, env, action, cancel = true }: { itemKey: string; env:
   const w = why(action, env.viewer, env.now)
   const [was, setWas] = useState(!w)
   if (!w && !was) setWas(true)
-  const ended = !!w && was && (env.viewer.kind === 'signed-out' || env.viewer.kind === 'off')
+  // Once allowed, the panel stays (locked) whatever takes the right away (a sign-in that ended, a whoami that failed),
+  // so what was typed is never lost; the reason shows above it.
+  const ended = !!w && was
   if (w && !ended) return <WhyLine why={w} command={decideCommand(action, itemKey)} />
   if (env.detail.state === 'loading') {
     return <div className="grid gap-2" data-decide-loading aria-label="Loading"><ShimmerBar className="w-3/5" /><ShimmerBar className="h-8 w-24 rounded-md" /></div>
@@ -75,7 +77,7 @@ function Decide({ itemKey, env, action, cancel = true }: { itemKey: string; env:
   const d = decision(env.detail.data)
   return (
     <div className="grid gap-2">
-      {ended && <WhyLine why={w!} command={null} />}
+      {ended && <WhyLine why={w!} command={decideCommand(action, itemKey)} />}
       <DecisionPanel key={itemKey} itemKey={itemKey} title={d.title} state={d.state} wait={d.wait} brief={d.brief} asked={d.asked}
         adjustShown={d.adjustShown} fetcher={decide.fetcher} locked={ended} onSignedOut={decide.reload} run={d.run}
         onSent={env.onSent} onReload={env.onReload} cancelShown={cancel} />
@@ -94,7 +96,7 @@ function BriefCard({ need, env }: { need: Need; env: CardEnv }) {
   return (
     <ApprovalCard label={`${needLabel(need.kind)} ${need.key}`} heading={need.title ?? <span className="italic text-faint">Untitled</span>}
       aside={<Expiry at={need.expiresAt} now={env.now} />} strip={strip} data-card={need.kind}>
-      {raised && !drafted && env.detail.state !== 'loading'
+      {raised && env.detail.state === 'ok' && !drafted
         ? <p className="m-0 text-[13px] text-muted-foreground" data-not-drafted>Triage has not drafted a plan yet</p>
         : <Decide itemKey={need.key} env={env} action="accept" cancel={!raised} />}
       {raised && <RunControl action="close" itemKey={need.key} viewer={env.viewer} now={env.now} onSent={env.onSent} />}
@@ -123,7 +125,7 @@ function RunPrCard({ need, env }: { need: Need; env: CardEnv }) {
   return (
     <ApprovalCard label={`Pull request ${need.key}`} heading={need.title ?? <span className="italic text-faint">Untitled</span>}
       aside={<Expiry at={need.expiresAt} now={env.now} />} data-card="run-pr"
-      strip={need.conflict ? { tone: 'bad', label: 'Conflicts with its base', text: 'Resolve them on GitHub; the checks run again' } : null}
+      strip={need.conflict ? { tone: 'bad', label: 'Conflict', text: 'Merge the base branch and push' } : null}
       footer={<GitHubLink url={need.prUrl} data-open-pr="">Open pull request</GitHubLink>}>
       {need.handOver?.reason && <p className="m-0 text-[13px]" data-hand-over>Handed to you: {need.handOver.reason}</p>}
       {need.tier && (
@@ -259,7 +261,8 @@ export function ActionCards({ itemKey, needs, item, history, env }: {
   const decide = useContext(DecideContext)
   const ordered = orderNeeds(needs).filter(n => n.kind !== 'budget')
   let cards: ReactNode
-  if (ordered.length) cards = ordered.map((n, i) => <NeedCard key={`${n.id ?? n.kind}${i}`} need={n} env={env} />)
+  // Keyed by the row's identity, so a row that goes away never remounts (and empties) the cards after it.
+  if (ordered.length) cards = ordered.map(n => <NeedCard key={needIdentity(n)} need={n} env={env} />)
   else if (history) cards = <HistoryCard row={history} env={env} />
   else if (item && !['merged', 'cancelled', 'failed'].includes(item.state) && item.state) cards = <WorkingCard item={item} env={env} />
   else if (ITEM_KEY.test(itemKey)) cards = <UnknownCard need={null} itemKey={itemKey} />
@@ -273,6 +276,9 @@ export function ActionCards({ itemKey, needs, item, history, env }: {
         </div>
       )}
       {cards}
+      {env.viewer.kind !== 'remote' && decide?.session?.decide === 'signed-in' && (
+        <div data-signed-in-line><SignIn session={decide.session} fetcher={decide.fetcher} onChange={decide.reload} flow={decide.flow} /></div>
+      )}
     </div>
   )
 }

@@ -125,7 +125,8 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   const viewer: Viewer = decide ? toViewer(decide.session, who.whoami, remote) : remote ? { kind: 'remote' } : { kind: 'off', reason: 'Read-only here: copy the command' }
   // whoami found the sign-in gone (GitHub no longer takes the token): read the session again, so sign-in is offered.
   const gone = signedIn && who.whoami?.viewer === 'signed-out'
-  useEffect(() => { if (gone) void decide?.reload() }, [gone, decide])
+  const reloadSession = decide?.reload
+  useEffect(() => { if (gone) void reloadSession?.() }, [gone, reloadSession])
   // Requests with an action sent from here, until the reads after it land.
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set())
   const [query, setQuery] = useState('')

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { LoaderCircleIcon, RefreshCwIcon } from 'lucide-react'
 import type { ItemBrief, ItemRun } from '../api.ts'
-import { acceptCommand, adjustAnswerCommand, adjustNoteCommand, cancelCommand } from '../commands.ts'
+import { acceptCommand, adjustAnswerCommand, adjustNoteCommand, cancelCommand, CMD_KEY, statusCommand } from '../commands.ts'
 import {
   adjustParts, answerParts, answerProblem, CANCEL_REASONS, noteProblem, questionsDigest, seenOf, sendDecision, unavailable,
   type CancelReason, type DecideAction, type Outcome, type Seen,
@@ -216,6 +216,7 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked: read,
 
   /** The command that does the same in a terminal, shown when the factory could not do it now. */
   const commandOf = (id: string): string => {
+    if (!CMD_KEY.test(itemKey)) return statusCommand(itemKey)
     switch (id) {
       case 'accept': return acceptCommand(itemKey)
       case 'adjust': return adjustAnswerCommand(itemKey, inBrief.length)

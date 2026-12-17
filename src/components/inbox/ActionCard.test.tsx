@@ -123,7 +123,7 @@ describe('a card for every kind (AC 3)', () => {
     const { container } = harness({ needs: [need(RUN_PR_CONFLICT)] })
     expect(q(container, '[data-tier-reasons]').textContent).toBe('too-many-lines')
     expect(q(container, '[data-hand-over]').textContent).toContain('The branch conflicts with main.')
-    expect(q(container, '[data-strip="bad"]').textContent).toContain('Conflicts')
+    expect(q(container, '[data-strip="bad"]').textContent).toContain('Merge the base branch and push')
     expect(q<HTMLAnchorElement>(container, '[data-open-pr]').rel).toBe('noopener noreferrer')
     expect(codes(container)).toEqual(['gh pr merge https://github.com/example/shop/pull/42'])
   })
@@ -141,6 +141,43 @@ describe('a card for every kind (AC 3)', () => {
     const { container } = harness({ needs: [n], detail: ok({ ...draftOf(n.key), brief: null }) })
     expect(q(container, '[data-not-drafted]').textContent).toBe('Triage has not drafted a plan yet')
     expect(q(container, '[data-act-open="close"]')).toBeTruthy()
+  })
+})
+
+describe('the raised card', () => {
+  it('with a draft brief: the decision panel (accept, adjust) without Cancel, and Close beside it', () => {
+    const n = need(RAISED)
+    const { container } = harness({ needs: [n], detail: ok(draftOf(n.key)) })
+    expect(q(container, '[data-decide="accept"]')).toBeTruthy()
+    expect(container.querySelector('[data-decide="cancel"]')).toBeNull()
+    expect(q(container, '[data-act-open="close"]')).toBeTruthy()
+  })
+
+  it('a failed read never claims there is no draft: it says the request could not be read, with the command', () => {
+    const n = need(RAISED)
+    const { container } = harness({ needs: [n], detail: { state: 'unavailable' } })
+    expect(container.querySelector('[data-not-drafted]')).toBeNull()
+    expect(q(container, '[data-why-text]').textContent).toBe('Could not read this request now')
+    expect(codes(container)[0]).toBe('factory accept SHOP-30')
+  })
+})
+
+describe('the access changes while a person types', () => {
+  it('the decision panel stays, locked, with the reason above it, and keeps the note', () => {
+    const props = { needs: [need(BRIEF)], detail: ok(draftOf('SHOP-25')) }
+    const h = harness(props)
+    fireEvent.change(q(h.container, '[data-note]'), { target: { value: 'Split it in two.' } })
+    const api: DecideApi = { session: ON, fetcher: async () => json({}), load: () => {}, reload: async () => {} }
+    const env: CardEnv = { viewer: toViewer(ON, { viewer: 'unknown' }, false), now: NOW, detail: props.detail, onSent: async () => {}, onReload: async () => {} }
+    h.rerender(<DecideContext value={api}><ActionCards itemKey="SHOP-25" needs={props.needs} item={null} history={null} env={env} /></DecideContext>)
+    expect(q(h.container, '[data-why-text]').textContent).toBe('Could not check your access')
+    expect(q<HTMLTextAreaElement>(h.container, '[data-note]').value).toBe('Split it in two.')
+    expect(q(h.container, '[data-decision-panel]').hasAttribute('data-locked')).toBe(true)
+  })
+
+  it('signed in, the cards end with the sign-in line (its Sign out)', () => {
+    const { container } = harness({ needs: [need(BLOCKED)] })
+    expect(q(container, '[data-signed-in-line]').textContent).toContain('Signed in')
   })
 })
 
