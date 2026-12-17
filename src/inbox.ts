@@ -198,8 +198,13 @@ const DONE_LABEL: Record<string, string> = { merged: 'Merged', 'taken-back': 'Ta
 
 /** One Inbox row: a request line, plus what the Inbox shows beyond the Requests page. */
 export interface InboxLine extends RequestLine {
-  /** The factory sent no title for this row: it shows "Untitled", never a guess. */
+  /**
+   * The factory sent no title for this row. It is then named by a field it does send, never a guess: a session's
+   * branch, else the request's key (`keyTitle`); "Untitled" only when it has neither.
+   */
   untitled: boolean
+  /** The title shown is the request's key (no title, no branch): the key chip is left out, so it shows once. */
+  keyTitle?: boolean
   /** When the wait ends by itself (the needs-you row's `expiresAt`). */
   expiresAt: string | null
   /** A budget line: an info row with no key, never selected. */
@@ -210,6 +215,22 @@ export interface InboxLine extends RequestLine {
 
 const realTitle = (t: string | null | undefined): string | null => (t && t.trim() && t !== '(no title)' ? t : null)
 
+/** Session kinds, whose rows name a branch. */
+const SESSION_KINDS: ReadonlySet<string> = new Set(['session-pr', 'session-review', 'session-branch'])
+
+/**
+ * What names a row the factory sent no title for, from its own fields: a session row's branch (its key when it has no
+ * request key, or its `branch` fact), else the request's key; null when it has neither.
+ */
+export function standInTitle(key: string, need: Pick<Need, 'kind' | 'facts'> | null): { title: string; keyTitle: boolean } | null {
+  if (need && SESSION_KINDS.has(need.kind)) {
+    const fact = need.facts?.find(f => f.startsWith('branch '))?.slice(7)
+    const branch = fact || (key !== '—' && !CMD_KEY.test(key) ? key : null)
+    if (branch) return { title: branch, keyTitle: !fact }
+  }
+  return key !== '—' && CMD_KEY.test(key) ? { title: key, keyTitle: true } : null
+}
+
 function inboxLine(item: Item | null, need: Need | null): InboxLine {
   const l = toLine(item, need)
   const info = need?.kind === 'budget'
@@ -217,8 +238,9 @@ function inboxLine(item: Item | null, need: Need | null): InboxLine {
   const title = info ? need!.text : realTitle(item?.title) ?? realTitle(need?.title)
   // With no sentence of its own, the row says the need's text once, as its sentence, not again as the ask.
   const sentence = l.sentence ?? (need && !info ? need.text : null)
+  const named = title ? null : standInTitle(l.key, need)
   return {
-    ...l, title: title ?? 'Untitled', untitled: !title, info, history: null, expiresAt: need?.expiresAt ?? null,
+    ...l, title: title ?? named?.title ?? 'Untitled', untitled: !title, ...(named?.keyTitle ? { keyTitle: true } : {}), info, history: null, expiresAt: need?.expiresAt ?? null,
     sentence, ask: l.sentence ? l.ask : null,
   }
 }
@@ -226,8 +248,9 @@ function inboxLine(item: Item | null, need: Need | null): InboxLine {
 /** A Done row from `history`: the state in words, and the reason of a cancelled one or "expired", as sent. */
 export function historyLine(h: HistoryRow): InboxLine {
   const title = realTitle(h.title)
+  const named = title ? null : standInTitle(h.key, null)
   return {
-    key: h.key, title: title ?? 'Untitled', untitled: !title, app: h.app, label: DONE_LABEL[h.state] ?? h.state, ask: null,
+    key: h.key, title: title ?? named?.title ?? 'Untitled', untitled: !title, ...(named?.keyTitle ? { keyTitle: true } : {}), app: h.app, label: DONE_LABEL[h.state] ?? h.state, ask: null,
     sentence: h.state === 'cancelled' ? h.reason : h.state === 'expired' ? 'expired' : h.state === 'taken-back' && h.takenBackBy ? `Taken back by ${h.takenBackBy}` : null,
     back: null, percent: null, takenBackBy: h.state === 'taken-back' ? h.takenBackBy ?? null : null,
     updatedAt: h.at, updated: null, item: null, need: null, info: false, expiresAt: null, history: h,
@@ -281,6 +304,9 @@ export function expiryTag(expiresAt: string | null | undefined, now: number): { 
   if (left < 2 * 86_400_000) return { text: `expires in ${Math.floor(left / 3_600_000)} h`, soon }
   return { text: `expires in ${Math.floor(left / 86_400_000)} days`, soon }
 }
+
+/** The expiry chip's short words ("8 days", "3 h", "now"); the full sentence stays in `expiryTag(...).text`. */
+export const expiryShort = (text: string): string => text.replace(/^expires (in )?/, '')
 
 /** Search on an Inbox row: what `lineMatches` checks, and a Done row's state and reason. */
 export function inboxMatches(l: InboxLine, query: string): boolean {

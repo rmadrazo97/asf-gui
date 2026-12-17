@@ -72,10 +72,12 @@ async function start(c: HTMLElement) {
 describe('the Catch up deck (PRD §4.4, AC 7)', () => {
   it('is a toggle on Needs you that counts the waiting rows (Needs you and Failed, never Blocked); hidden for remote viewers', async () => {
     const { container, unmount } = await mount(data())
-    expect(container.querySelector('[data-group="Needs you"] [data-deck-start]')?.textContent).toBe('Catch up 3')
+    expect(container.querySelector('[data-group="Needs you"] [data-deck-start]')?.textContent).toBe('Catch up')
+    // The header strip's Catch up carries the count.
+    expect(container.querySelector('[data-deck-head]')?.textContent).toBe('Catch up3')
     unmount()
     const remote = await mount(data(), world(), { remote: true })
-    expect(remote.container.querySelector('[data-deck-start]')).toBeNull()
+    expect(remote.container.querySelector('[data-deck-start], [data-deck-head]')).toBeNull()
   })
 
   it('steps through the snapshot: Later moves on, Undo brings it back, and it ends with "All caught up" and the counts', async () => {

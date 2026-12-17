@@ -9,6 +9,7 @@ import { Cmd } from './CopyCommand.tsx'
 import { DecisionPanel } from './DecisionPanel.tsx'
 import { DiagramView } from './DiagramView.tsx'
 import { EventTimeline } from './inbox/EventTimeline.tsx'
+import { markOf } from './inbox/look.ts'
 import { BriefQuestionCard, QuestionCard } from './QuestionCard.tsx'
 import { SignIn } from './SignIn.tsx'
 import { StepTimeline } from './StepTimeline.tsx'
@@ -116,39 +117,79 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
   const commandShown = readOnly && (acceptShown || answerShown)
   const runState = s(run?.state) ?? item.run
 
+  const header = (
+        <header className="grid gap-1.5">
+          <div className="flex items-center gap-2">
+            {inbox && (
+              <Button variant="ghost" size="sm" className="inbox-back -ml-2" onClick={onClose} data-pane-back>
+                <ArrowLeftIcon aria-hidden="true" />Back
+              </Button>
+            )}
+            <span className="tag">{item.key}</span>
+            {inbox && item.app && <span className="text-xs text-muted-foreground" data-pane-app>{item.app}</span>}
+            <span className="text-xs text-muted-foreground">{item.takenBackBy && item.plain ? <TakenBackText text={item.plain.text} by={item.takenBackBy} /> : state ? stateSentence({ state, wait, pr }, paused) : need ? needSentence(need) : ''}</span>
+            {inbox?.runHref && (
+              <a href={inbox.runHref} className={`ml-auto inline-flex items-center gap-1 text-xs text-primary underline-offset-4 hover:underline`} data-run-details>
+                Run details<ArrowUpRightIcon className="size-3" aria-hidden="true" />
+              </a>
+            )}
+            {onExpand && (
+              <Button variant="ghost" size="icon" className={inbox?.runHref ? undefined : 'ml-auto'} onClick={onExpand} aria-label={expanded ? 'Collapse panel' : 'Expand panel'}
+                aria-expanded={expanded} aria-controls={id} title={expanded ? 'Collapse panel' : 'Expand panel'} data-panel-expand>
+                {expanded ? <Minimize2Icon aria-hidden="true" /> : <Maximize2Icon aria-hidden="true" />}
+              </Button>
+            )}
+            <Button variant="ghost" size="icon" className={onExpand || inbox?.runHref ? undefined : 'ml-auto'} onClick={onClose} aria-label="Close"><XIcon /></Button>
+          </div>
+          <h2 className="text-base font-semibold leading-snug">{title}</h2>
+          {stale && <p className="text-xs text-muted-foreground" data-detail-stale>
+            <span className="stale">{`Out of date${staleAt === undefined ? '' : ` · Last updated ${ageText(Math.max(0, now - staleAt))} ago`}`}</span>
+          </p>}
+          <p className="line-clamp-2 text-[13px] text-muted-foreground" data-description>
+            {pending ? 'Loading…' : intent ?? 'Description unavailable'}
+          </p>
+        </header>
+  )
+
   return (
     <aside ref={ref} id={id} tabIndex={-1} className="inbox-panel outline-none grid grid-cols-1 content-start gap-4 rounded-[var(--r)] border border-border bg-card p-4" aria-label={`${item.key} details`} data-panel={item.key} data-panel-need={need?.kind} data-expanded={onExpand ? String(expanded) : undefined}>
-      <header className="grid gap-1.5">
-        <div className="flex items-center gap-2">
-          {inbox && (
+      {inbox ? (
+        // The Inbox's pane (the mock): a bar with the title, what it is, Run details and close; then the key, app and state.
+        <header className="ix-ph grid gap-1.5" data-pane-head>
+          <div className="flex min-w-0 items-center gap-2.5">
             <Button variant="ghost" size="sm" className="inbox-back -ml-2" onClick={onClose} data-pane-back>
               <ArrowLeftIcon aria-hidden="true" />Back
             </Button>
-          )}
-          <span className="tag">{item.key}</span>
-          {inbox && item.app && <span className="text-xs text-muted-foreground" data-pane-app>{item.app}</span>}
-          <span className="text-xs text-muted-foreground">{item.takenBackBy && item.plain ? <TakenBackText text={item.plain.text} by={item.takenBackBy} /> : state ? stateSentence({ state, wait, pr }, paused) : need ? needSentence(need) : ''}</span>
-          {inbox?.runHref && (
-            <a href={inbox.runHref} className={`ml-auto inline-flex items-center gap-1 text-xs text-primary underline-offset-4 hover:underline`} data-run-details>
-              Run details<ArrowUpRightIcon className="size-3" aria-hidden="true" />
-            </a>
-          )}
-          {onExpand && (
-            <Button variant="ghost" size="icon" className={inbox?.runHref ? undefined : 'ml-auto'} onClick={onExpand} aria-label={expanded ? 'Collapse panel' : 'Expand panel'}
-              aria-expanded={expanded} aria-controls={id} title={expanded ? 'Collapse panel' : 'Expand panel'} data-panel-expand>
-              {expanded ? <Minimize2Icon aria-hidden="true" /> : <Maximize2Icon aria-hidden="true" />}
-            </Button>
-          )}
-          <Button variant="ghost" size="icon" className={onExpand || inbox?.runHref ? undefined : 'ml-auto'} onClick={onClose} aria-label="Close"><XIcon /></Button>
+            <span className="ix-sq" aria-hidden="true" />
+            <h2 className="min-w-0 truncate text-[15px] font-semibold leading-snug" title={title}>{title}</h2>
+            {need && <span className="ix-kd shrink-0" data-tone={markOf({ need, item: null, history: null }, 'needs').tone} data-pane-kind>{needLabel(need.kind)}</span>}
+            <span className="flex-1" />
+            {inbox.runHref && (
+              <a href={inbox.runHref} className="ix-btn ix-btn-sm" data-run-details>Run details<ArrowUpRightIcon aria-hidden="true" /></a>
+            )}
+            {onExpand && (
+              <Button variant="ghost" size="icon" onClick={onExpand} aria-label={expanded ? 'Collapse panel' : 'Expand panel'}
+                aria-expanded={expanded} aria-controls={id} title={expanded ? 'Collapse panel' : 'Expand panel'} data-panel-expand>
+                {expanded ? <Minimize2Icon aria-hidden="true" /> : <Maximize2Icon aria-hidden="true" />}
+              </Button>
+            )}
+            <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close"><XIcon /></Button>
+          </div>
+        </header>
+      ) : header}
+      {inbox && (
+        <div className="ix-pask grid gap-1.5">
+          <div className="ix-ask-bubble"><p className="m-0 line-clamp-4 text-[14px]" data-description>{pending ? 'Loading…' : intent ?? 'Description unavailable'}</p></div>
+          <p className="ix-asktime text-xs text-faint" data-pane-line>
+            <span className="mono">{item.key}</span>
+            {item.app && <> · <span data-pane-app>{item.app}</span></>}
+            {' · '}{item.takenBackBy && item.plain ? <TakenBackText text={item.plain.text} by={item.takenBackBy} /> : state ? stateSentence({ state, wait, pr }, paused) : need ? needSentence(need) : ''}
+          </p>
+          {stale && <p className="text-xs text-muted-foreground" data-detail-stale>
+            <span className="stale">{`Out of date${staleAt === undefined ? '' : ` · Last updated ${ageText(Math.max(0, now - staleAt))} ago`}`}</span>
+          </p>}
         </div>
-        <h2 className="text-base font-semibold leading-snug">{title}</h2>
-        {stale && <p className="text-xs text-muted-foreground" data-detail-stale>
-          <span className="stale">{`Out of date${staleAt === undefined ? '' : ` · Last updated ${ageText(Math.max(0, now - staleAt))} ago`}`}</span>
-        </p>}
-        <p className="line-clamp-2 text-[13px] text-muted-foreground" data-description>
-          {pending ? 'Loading…' : intent ?? 'Description unavailable'}
-        </p>
-      </header>
+      )}
 
       <Collapsible>
         <CollapsibleTrigger asChild>

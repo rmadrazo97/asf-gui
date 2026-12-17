@@ -1,0 +1,300 @@
+/* The Inbox screen's own look (the approved mock, Inbox v12): a header strip across the page, a centred column with
+   pill filters and a large search, groups under small dividers, borderless rows with a tinted icon square, the
+   selection bar, the Catch up deck and the pane beside the list.
+   Unlayered, like styles.css, so it beats the Tailwind utilities; every rule is scoped under `.ix`. Neutrals come from
+   the shell's tokens (styles.css); only the mock's tints are set here, for light and for dark. */
+
+.ix {
+  --ix-hover: color-mix(in srgb, var(--fg) 5%, transparent);
+  --ix-sel: color-mix(in srgb, var(--fg) 8%, transparent);
+  --ix-chip: var(--panel);
+  --ix-chip-on: color-mix(in srgb, var(--fg) 8%, var(--panel));
+  --ix-chip-on-line: color-mix(in srgb, var(--fg) 16%, var(--panel));
+  --ix-tag: var(--panel);
+  --ix-tag-fg: color-mix(in srgb, var(--fg) 78%, var(--panel));
+  --ix-ci: color-mix(in srgb, var(--fg) 5%, var(--panel));
+  --ix-blue: #3b82f6; --ix-blue-soft: #e8f0ff;
+  --ix-violet: #a855f7; --ix-violet-soft: #f3e8ff;
+  --ix-green: #16a34a; --ix-green-soft: #dcfce7;
+  --ix-amber: #d97706; --ix-amber-soft: #fef3c7;
+  --ix-red: #ef4444; --ix-red-soft: #fee2e2;
+  --ix-grey: #555555; --ix-grey-soft: #f0f0ee;
+  --ix-warm: #fffbeb; --ix-warm-line: #fde68a; --ix-warm-fg: #92400e;
+  --ix-catch-a: #eef2ff; --ix-catch-b: #fdf2f8; --ix-catch-line: #e0e7ff; --ix-catch-fg: #3730a3; --ix-catch-n: #4f46e5;
+  --ix-link: #2563eb;
+  /* Badge text on the tints: darker than the icon tints, 4.5:1 or more at 11.5px (the mock's .kd colours). */
+  --ix-violet-ink: #7c3aed; --ix-blue-ink: #2563eb; --ix-red-ink: #b91c1c; --ix-green-ink: #15803d;
+  --ix-ban-view: #f1f5f9; --ix-ban-view-line: #e2e8f0; --ix-ban-view-fg: #334155;
+  --ix-ban-sign: #eff6ff; --ix-ban-sign-line: #bfdbfe; --ix-ban-sign-fg: #1e3a8a;
+  --ix-ban-err: #fef2f2; --ix-ban-err-line: #fecaca; --ix-ban-err-fg: #991b1b;
+  --ix-bulk: #141414; --ix-bulk-btn: #2a2a2f; --ix-bulk-line: #3a3a40;
+}
+:root[data-theme="dark"] .ix {
+  --ix-blue: #6ea2ff; --ix-blue-soft: #172036;
+  --ix-violet: #c084fc; --ix-violet-soft: #241a33;
+  --ix-green: #4ade80; --ix-green-soft: #12291d;
+  --ix-amber: #fbbf24; --ix-amber-soft: #2a2310;
+  --ix-red: #f87171; --ix-red-soft: #2a1414;
+  --ix-grey: #c9c9d0; --ix-grey-soft: #1f1f24;
+  --ix-warm: #2a2310; --ix-warm-line: #4a3d12; --ix-warm-fg: #fde68a;
+  --ix-catch-a: #1b1f3a; --ix-catch-b: #2a1726; --ix-catch-line: #2f3566; --ix-catch-fg: #c7d2fe; --ix-catch-n: #6366f1;
+  --ix-link: #6b9cff;
+  --ix-violet-ink: #c084fc; --ix-blue-ink: #6ea2ff; --ix-red-ink: #f87171; --ix-green-ink: #4ade80;
+  --ix-ban-view: #1e2530; --ix-ban-view-line: #334155; --ix-ban-view-fg: #cbd5e1;
+  --ix-ban-sign: #172036; --ix-ban-sign-line: #1e3a8a; --ix-ban-sign-fg: #bfdbfe;
+  --ix-ban-err: #2a1414; --ix-ban-err-line: #4a1d1d; --ix-ban-err-fg: #fecaca;
+  --ix-bulk: #26262c; --ix-bulk-btn: #33333a; --ix-bulk-line: #44444c;
+}
+
+/* The page wrapper gives the Inbox its whole width: the strip runs edge to edge, the column centres itself. */
+.page:has(> .ix), .page:has(> * > .ix) { padding: 0; max-width: none; gap: 0; }
+/* Anything beside it on the page (an unknown app, the not-loaded card) keeps the page's inset. */
+.page:has(> .ix) > :not(.ix), .page:has(> * > .ix) > :not(:has(> .ix)) { margin: 16px 24px 0; }
+
+/* ---------- header strip ---------- */
+.ix-top { display: flex; align-items: center; gap: 10px; min-height: 64px; padding: 12px 24px; border-bottom: 1px solid var(--line); background: var(--bg); }
+.ix-top h1 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: 700; letter-spacing: 0; }
+.ix-top .ix-sp { flex: 1; }
+.ix-top .ix-count { color: var(--faint); font-size: 14px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.ix-btn { display: inline-flex; align-items: center; gap: 7px; height: 34px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); border-radius: 10px; padding: 0 12px; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.ix-btn:hover { background: color-mix(in srgb, var(--fg) 3%, var(--panel)); }
+.ix-btn:disabled { opacity: .45; cursor: not-allowed; }
+.ix-btn.ghost { border-color: transparent; background: transparent; color: var(--muted); }
+.ix-btn svg { width: 14px; height: 14px; flex: none; }
+.ix-catch { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 12px; border-radius: 10px; font: inherit; font-weight: 600; font-size: 14px; cursor: pointer;
+  background: linear-gradient(135deg, var(--ix-catch-a), var(--ix-catch-b)); border: 1px solid var(--ix-catch-line); color: var(--ix-catch-fg); }
+.ix-catch:hover:not(:disabled) { box-shadow: 0 4px 14px -6px color-mix(in srgb, var(--ix-catch-n) 55%, transparent); }
+.ix-catch:disabled { opacity: .5; cursor: not-allowed; }
+.ix-catch svg { width: 15px; height: 15px; }
+.ix-catch .ix-n { background: var(--ix-catch-n); color: #fff; border-radius: 99px; font-size: 11px; line-height: 16px; padding: 0 7px; font-variant-numeric: tabular-nums; }
+
+/* ---------- the centred column ---------- */
+.ix-body { width: 100%; max-width: 900px; margin: 0 auto; padding: 26px 24px 60px; display: flex; flex-direction: column; }
+.ix-split .ix-body { max-width: none; padding: 26px 24px 60px; }
+
+/* banners */
+.ix-bans { display: grid; gap: 12px; margin-bottom: 12px; }
+.ix-ban { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; border-radius: 12px; padding: 9px 12px; font-size: 13.5px; border: 1px solid; }
+.ix-ban > svg { width: 15px; height: 15px; flex: none; }
+.ix-ban b { font-weight: 600; }
+.ix-ban .ix-ban-text { flex: 1; min-width: 0; }
+.ix-ban[data-banner="remote"], .ix-ban[data-banner="decisions-off"] { background: var(--ix-ban-view); border-color: var(--ix-ban-view-line); color: var(--ix-ban-view-fg); }
+.ix-ban[data-banner="signed-out"] { background: var(--ix-ban-sign); border-color: var(--ix-ban-sign-line); color: var(--ix-ban-sign-fg); }
+.ix-ban[data-banner="paused"] { background: var(--ix-warm); border-color: var(--ix-warm-line); color: var(--ix-warm-fg); }
+.ix-ban[data-banner="github-partial"] { background: var(--ix-ban-err); border-color: var(--ix-ban-err-line); color: var(--ix-ban-err-fg); }
+.ix-ban button { font-size: 12.5px; }
+
+/* filter chips */
+.ix-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-bottom: 16px; }
+.ix-chip { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px 7px 8px; border-radius: 99px; border: 1px solid var(--line); background: var(--ix-chip); color: var(--fg); font: inherit; font-weight: 600; font-size: 14px; cursor: pointer; }
+.ix-chip:hover { border-color: var(--ix-chip-on-line); }
+.ix-chip[aria-pressed="true"] { background: var(--ix-chip-on); border-color: var(--ix-chip-on-line); }
+.ix-chip .ix-n { font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ix-ci { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; background: var(--ix-ci); flex: none; }
+.ix-ci svg { width: 15px; height: 15px; }
+.ix-chip.all { padding-left: 14px; }
+
+/* search, and the app filter beside it */
+.ix-find { display: flex; gap: 10px; align-items: stretch; margin: 6px 0 18px; }
+.ix-search { flex: 1; display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); background: var(--panel); border-radius: 12px; padding: 0 16px; min-height: 50px; color: var(--faint); }
+.ix-search:focus-within { border-color: color-mix(in srgb, var(--ix-blue) 60%, var(--line)); outline: 2px solid var(--accent); outline-offset: 2px; }
+.ix-search svg { width: 18px; height: 18px; flex: none; }
+.ix-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: 15px; padding: 12px 0; }
+.ix-search input::placeholder { color: var(--faint); }
+.ix-search input::-webkit-search-cancel-button { cursor: pointer; }
+.ix-appf { position: relative; display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--panel); border-radius: 12px; padding: 0 12px; color: var(--fg); font-weight: 500; }
+.ix-appf svg { width: 16px; height: 16px; flex: none; color: var(--muted); }
+.ix-appf select { appearance: none; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 500; padding: 0 18px 0 0; cursor: pointer; outline: none; min-height: 48px; }
+.ix-appf .ix-caret { position: absolute; right: 10px; pointer-events: none; width: 14px; height: 14px; }
+.ix-appf:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ix-note { margin: -8px 4px 12px; font-size: 12px; color: var(--faint); }
+
+/* group dividers */
+.ix-div { display: flex; align-items: center; gap: 8px; margin: 22px 0 6px; padding: 0 4px; }
+.ix-groups > section:first-child .ix-div { margin-top: 4px; }
+.ix-div h2 { margin: 0; font-size: 13px; font-weight: 700; }
+.ix-div .ix-n { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.ix-div > i { flex: 1; height: 1px; background: var(--line); }
+.ix-div > svg { width: 15px; height: 15px; flex: none; }
+.ix-div .ix-go { display: inline-flex; align-items: center; gap: 3px; border: 0; background: none; padding: 0; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--ix-link); cursor: pointer; }
+.ix-div .ix-go:disabled { opacity: .5; cursor: not-allowed; }
+.ix-div .ix-go svg { width: 13px; height: 13px; }
+.ix-muted { margin: 0; padding: 8px 18px; font-size: 13px; color: var(--faint); }
+
+/* rows */
+.ix-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ix-row { position: relative; display: flex; gap: 12px; padding: 12px 14px; border-radius: 12px; cursor: pointer; }
+.ix-row:hover { background: var(--ix-hover); }
+.ix-row[aria-current="true"] { background: var(--ix-sel); }
+.ix-row[data-pending] { opacity: .7; }
+.ix-row.static { cursor: default; }
+.ix-row.static:hover { background: transparent; }
+.ix-lead { position: relative; width: 26px; flex: none; padding-top: 1px; }
+.ix-lead input { position: absolute; inset: 4px 0 0 3px; width: 18px; height: 18px; margin: 0; opacity: 0; cursor: pointer; accent-color: var(--fg); }
+.ix-row:hover .ix-lead.can .ix-ri, .ix-row:focus-within .ix-lead.can .ix-ri, .ix-row[data-checked] .ix-lead .ix-ri { opacity: 0; }
+.ix-row:hover .ix-lead input, .ix-row:focus-within .ix-lead input, .ix-row[data-checked] .ix-lead input, .ix-lead input:focus-visible { opacity: 1; }
+.ix-ri { width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; background: var(--ix-grey-soft); color: var(--ix-grey); }
+.ix-ri svg { width: 15px; height: 15px; }
+.ix-ri[data-tone="q"] { background: var(--ix-blue-soft); color: var(--ix-blue); }
+.ix-ri[data-tone="a"] { background: var(--ix-violet-soft); color: var(--ix-violet); }
+.ix-ri[data-tone="f"] { background: var(--ix-red-soft); color: var(--ix-red); }
+.ix-ri[data-tone="d"] { background: var(--ix-green-soft); color: var(--ix-green); }
+.ix-ri[data-tone="b"] { background: var(--ix-amber-soft); color: var(--ix-amber); }
+.ix-ri[data-tone="n"] { background: transparent; color: var(--faint); }
+.ix-m { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ix-tt { display: flex; gap: 10px; align-items: baseline; }
+.ix-tt [data-title] { min-width: 0; border: 0; background: none; padding: 0; margin: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; overflow: hidden; }
+.ix-t { display: block; font-weight: 600; font-size: 15px; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ix-row[data-untitled-row] .ix-t { font-weight: 600; }
+.ix-t.none { color: var(--faint); font-style: italic; font-weight: 500; }
+.ix-w { margin-left: auto; color: var(--faint); font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; display: inline-flex; gap: 8px; align-items: baseline; }
+.ix-d { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.ix-d .ix-label { color: var(--muted); }
+.ix-ask, .ix-back { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.ix-ask { color: var(--fg); }
+.ix-refused { color: var(--bad); font-size: 13px; }
+.ix-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+.ix-tag { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; line-height: 18px; background: var(--ix-tag); border: 1px solid var(--line); border-radius: 7px; padding: 1px 8px; color: var(--ix-tag-fg); white-space: nowrap; }
+.ix-tag.mono { font-family: var(--font-mono); font-size: 11.5px; }
+.ix-tag svg { width: 11px; height: 11px; flex: none; }
+.ix-tag.warm { background: var(--ix-warm); border-color: var(--ix-warm-line); color: var(--ix-warm-fg); }
+.ix-tag.soon { background: var(--ix-ban-err); border-color: var(--ix-ban-err-line); color: var(--ix-ban-err-fg); }
+.ix-tag.bot { background: var(--ix-amber-soft); border-color: var(--ix-warm-line); color: var(--ix-warm-fg); }
+.ix-tag.end { background: var(--ix-grey-soft); color: var(--muted); }
+.ix-tag a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+a.ix-tag { text-decoration: none; }
+a.ix-tag:hover { border-color: var(--ix-chip-on-line); }
+/* The app's folder mark, in the app's colour (--c2, src/apps/view.ts). */
+.ix-folder { position: relative; width: 13px; height: 10px; border-radius: 2px 2px 3px 3px; background: var(--c2, var(--faint)); flex: none; }
+.ix-folder::before { content: ""; position: absolute; left: 0; top: -2px; width: 6px; height: 3px; border-radius: 2px 2px 0 0; background: inherit; filter: brightness(.85); }
+.ix-top .ix-folder { width: 18px; height: 14px; border-radius: 3px 3px 4px 4px; }
+.ix-top .ix-folder::before { top: -3px; width: 8px; height: 5px; }
+.ix-cmdc { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; }
+.ix-cmdc .ix-snip { flex: 1; min-width: 0; }
+.ix-snip { margin: 0; font: 12px var(--font-mono); background: var(--ix-ci); border-radius: 7px; padding: 4px 8px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg); }
+.ix-more { display: block; margin: 12px auto; border: 1px solid var(--line); border-radius: 10px; padding: 7px 14px; background: var(--panel); color: var(--fg); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+.ix-more:disabled { opacity: .5; cursor: default; }
+
+/* skeleton rows */
+.ix-skel { display: flex; gap: 12px; padding: 12px 14px; }
+
+/* ---------- the selection bar ---------- */
+/* Sticky under the shell's strip, opaque, so the why line and the confirm never print over the rows behind them. */
+.ix-bulk { position: sticky; top: var(--strip-h, 57px); z-index: 3; margin: 0 -4px 10px; padding: 8px 4px; background: var(--bg); }
+.ix-bulk [data-bulk-bar] { width: 100%; background: var(--ix-bulk); color: #fff; border-radius: 12px; padding: 6px 8px 6px 6px; box-shadow: none; gap: 8px; }
+.ix-bulk [data-bulk-bar] [data-selection-lead] { font-size: 14px; font-weight: 700; color: #fff; margin-right: auto; }
+.ix-bulk [data-bulk-bar] > span[aria-hidden="true"] { display: none; }
+.ix-bulk [data-bulk-bar] button { height: 32px; border-radius: 10px; background: var(--ix-bulk-btn); border: 1px solid var(--ix-bulk-line); padding: 0 12px; }
+.ix-bulk [data-bulk-bar] button span { color: #fff; font-size: 13px; font-weight: 500; }
+.ix-bulk [data-bulk-bar] [data-selection-clear] { background: transparent; border-color: transparent; }
+.ix-bulk [data-bulk-bar] [data-selection-clear] span { color: #aaaaaa; }
+.ix-bulk [data-bulk-bar] [data-bulk-note], .ix-bulk [data-bulk-bar] [data-selection-busy] { color: #cfcfd4; }
+.ix-bulk [data-bulk-bar] [data-selection-busy] .bui-shimmer { color: #cfcfd4; background: none; -webkit-background-clip: border-box; background-clip: border-box; animation: none; }
+
+/* ---------- split: the list and the pane ---------- */
+.ix-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+.ix-split > [data-list], .ix-split > .ix-listcol { min-width: 0; }
+.ix-split > .inbox-panel { position: sticky; top: var(--strip-h, 57px); max-height: calc(100vh - var(--strip-h, 57px)); overflow: auto; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: var(--panel); box-shadow: none; animation: ix-slide .3s cubic-bezier(.2, .8, .2, 1); }
+.ix-split[data-panel-size="full"] { grid-template-columns: minmax(0, 1fr); }
+.ix-split[data-panel-size="full"] > .ix-listcol, .ix-split[data-panel-size="full"] > [data-deck] { display: none; }
+.ix-split[data-panel-size="full"] > .inbox-panel { border-left: 0; }
+@keyframes ix-slide { from { opacity: 0; transform: translateX(24px); } }
+@media (prefers-reduced-motion: reduce) { .ix-split > .inbox-panel { animation: none; } }
+@media (max-width: 1100px) {
+  .ix-split { grid-template-columns: minmax(0, 1fr); }
+  .ix-split > [data-list], .ix-split > .ix-listcol, .ix-split > [data-deck] { display: none; }
+  .ix-split > .inbox-panel { position: static; max-height: none; border-left: 0; }
+  .ix .inbox-back { display: inline-flex; }
+}
+
+/* ---------- the Catch up deck ---------- */
+.ix-deckw { display: grid; grid-template-columns: minmax(0, 1fr) 340px; min-height: calc(100vh - var(--strip-h, 57px)); }
+.ix-deckmain { display: flex; flex-direction: column; min-width: 0; background: radial-gradient(1200px 500px at 50% 30%, var(--panel), var(--bg)); }
+.ix-deckmain .ix-top { position: static; }
+.ix-stage { width: min(640px, 100%); margin: 0 auto; padding: 24px 20px 40px; display: grid; gap: 12px; }
+.ix-card3 { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 24px; padding: 22px 26px 0; box-shadow: 0 30px 60px -30px rgb(0 0 0 / .27), 0 2px 6px rgb(0 0 0 / .06); touch-action: pan-y; animation: deck-in .35s cubic-bezier(.2, .9, .3, 1.2); }
+.ix-card3[data-swipe="right"] { box-shadow: 0 30px 60px -30px #16a34a88, 0 0 0 2px #16a34a55; }
+.ix-card3[data-swipe="left"] { box-shadow: 0 30px 60px -30px rgb(0 0 0 / .27), 0 0 0 2px #64748b55; }
+@media (prefers-reduced-motion: reduce) { .ix-card3 { animation: none; transform: none !important; } }
+.ix-c3h { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
+.ix-c3h b { color: var(--fg); font-weight: 600; }
+.ix-c3h .ix-dot { width: 8px; height: 8px; border-radius: 99px; background: var(--ix-blue); }
+.ix-c3h .ix-dot.bad { background: var(--ix-red); }
+.ix-c3k { margin-top: 16px; font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.ix-kd { display: inline-flex; align-items: center; font-size: 11.5px; font-weight: 600; border-radius: 6px; padding: 1px 7px; background: var(--ix-violet-soft); color: var(--ix-violet-ink); }
+.ix-kd[data-tone="q"] { background: var(--ix-blue-soft); color: var(--ix-blue-ink); }
+.ix-kd[data-tone="f"] { background: var(--ix-red-soft); color: var(--ix-red-ink); }
+.ix-kd[data-tone="d"] { background: var(--ix-green-soft); color: var(--ix-green-ink); }
+.ix-kd[data-tone="b"] { background: var(--ix-amber-soft); color: var(--ix-warm-fg); }
+.ix-kd[data-tone="r"] { background: var(--ix-grey-soft); color: var(--ix-grey); }
+.ix-c3t { font-size: 26px; font-weight: 600; letter-spacing: -.025em; line-height: 1.2; margin: 6px 0 14px; }
+.ix-c3b { min-height: 120px; }
+.ix-c3f { display: flex; align-items: center; gap: 16px; border-top: 1px solid var(--line); margin: 18px -26px 0; padding: 14px 26px; background: color-mix(in srgb, var(--fg) 2%, var(--panel)); border-radius: 0 0 24px 24px; }
+.ix-c3f .ix-sp { flex: 1; }
+.ix-c3f .ix-open { border: 0; background: none; padding: 0; font: inherit; color: var(--muted); font-weight: 500; cursor: pointer; }
+.ix-c3f .ix-open:hover { color: var(--fg); text-decoration: underline; }
+.ix-c3f .ix-later { height: 42px; padding: 0 16px; font-size: 15px; border-radius: 12px; }
+.ix-kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; border: 1px solid var(--line); border-radius: 5px; font: 11px var(--font-mono); color: var(--muted); padding: 0 3px; }
+.ix-hint2 { text-align: center; font-size: 12.5px; color: var(--faint); margin: 4px 0 0; }
+.ix-caught { display: grid; justify-items: center; gap: 8px; text-align: center; padding: 48px 20px; }
+.ix-caught svg { width: 44px; height: 44px; color: var(--ix-green); }
+.ix-caught h3 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.02em; }
+.ix-caught p { margin: 0; color: var(--muted); }
+.ix-upnext { border-left: 1px solid var(--line); background: var(--panel); padding: 16px 0; display: flex; flex-direction: column; gap: 2px; }
+.ix-unh { display: flex; align-items: center; justify-content: space-between; padding: 6px 18px 8px; font-size: 15px; }
+.ix-unh b { font-weight: 600; }
+.ix-unh span { color: var(--faint); font-size: 13px; font-variant-numeric: tabular-nums; }
+.ix-un { display: flex; gap: 10px; align-items: flex-start; width: 100%; padding: 9px 18px; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.ix-un:hover { background: var(--ix-hover); }
+.ix-un .ix-ri { flex: none; }
+.ix-un > span:nth-child(2) { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.ix-un b { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
+.ix-un b.none { color: var(--faint); font-style: italic; font-weight: 500; }
+.ix-un em { font-style: normal; display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--faint); }
+.ix-un .ix-sub { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ix-un i { font-style: normal; color: var(--faint); font-size: 12px; white-space: nowrap; }
+.ix-upnext .ix-muted { padding: 4px 18px; }
+@media (max-width: 1100px) { .ix-deckw { grid-template-columns: minmax(0, 1fr); } .ix-upnext { border-left: 0; border-top: 1px solid var(--line); } }
+.ix-split .ix-deckw { grid-template-columns: minmax(0, 1fr); }
+.ix-split .ix-upnext { display: none; }
+
+@media (max-width: 760px) {
+  .ix-top { padding: 10px 16px; flex-wrap: wrap; }
+  .ix-body { padding: 18px 16px 48px; }
+  .ix-find { flex-wrap: wrap; }
+  .ix-appf { width: 100%; }
+}
+
+/* The banner's sign-in: the mock's small dark button. */
+.ix-ban [data-sign-in-button] { height: 30px; border-radius: 8px; background: #141414; border-color: #141414; color: #fff; font-size: 12.5px; font-weight: 500; padding: 0 12px; }
+.ix-ban [data-sign-in-button]:hover:not(:disabled) { background: #2a2a2f; }
+:root[data-theme="dark"] .ix-ban [data-sign-in-button] { background: #ececf0; border-color: #ececf0; color: #141414; }
+
+/* ---------- the pane (ItemDetailPanel with the Inbox's cards) ---------- */
+.ix .inbox-panel { padding: 0 0 24px; gap: 16px; border-radius: 0; border: 0; border-left: 1px solid var(--line); background: var(--panel); }
+.ix .inbox-panel:focus-visible { outline: none; }
+.ix .inbox-panel > [data-slot="separator"], .ix .inbox-panel > hr { width: auto; }
+.ix .inbox-panel > * { margin-inline: 26px; }
+.ix .inbox-panel > .ix-ph { margin: 0; padding: 12px 14px 12px 18px; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; background: var(--panel); }
+.ix-sq { width: 14px; height: 14px; border-radius: 4px; flex: none; background: linear-gradient(150deg, var(--c1, var(--faint)), var(--c2, var(--faint))); }
+.ix-btn.ix-btn-sm { height: 30px; padding: 0 10px; font-size: 12.5px; text-decoration: none; }
+.ix-btn.ix-btn-sm svg { width: 13px; height: 13px; }
+.ix-pask { margin-top: 4px; }
+.ix-ask-bubble { margin: 0 0 0 12%; overflow: hidden; background: var(--ix-ci); border-radius: 16px; padding: 12px 16px; color: var(--fg); }
+.ix-asktime { margin: 0; text-align: right; }
+.ix .inbox-panel h3 { letter-spacing: .05em; }
+@media (max-width: 1100px) { .ix .inbox-panel { border-left: 0; } }
+
+/* ---------- action cards (ActionCard on ApprovalCard): the mock's softer card, and borderless inside the deck card ---------- */
+.ix [data-cards] > div > section, .ix [data-cards] > section { border-radius: 14px; box-shadow: 0 6px 20px -14px rgb(0 0 0 / .2); }
+.ix [data-card-expires] { display: inline-flex; align-items: center; gap: 4px; background: transparent; padding: 0; font-size: 12px; color: var(--ix-warm-fg); }
+.ix [data-card-expires="soon"] { color: var(--bad); }
+.ix-c3b [data-cards] > div > section, .ix-c3b [data-cards] > section { border: 0; box-shadow: none; background: transparent; }
+.ix-c3b [data-cards] section > div { padding-left: 0; padding-right: 0; }
+.ix-c3b [data-cards] section > div:first-child { padding-top: 0; }
+.ix-c3b [data-cards] section > div:last-child { padding-bottom: 0; }
+/* The card's kind line already names the request: the action card's own title goes (its expiry stays, right-aligned),
+   and the decision boxes inside lose their border, as in the mock. */
+.ix-c3b [data-cards] section > div:first-child > h3 { display: none; }
+.ix-c3b [data-cards] section > div:first-child:has(> h3):not(:has(> span)) { display: none; }
+.ix-c3b [data-decide] { border: 0; border-radius: 0; padding: 0; }

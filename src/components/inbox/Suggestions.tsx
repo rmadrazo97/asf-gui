@@ -1,35 +1,44 @@
 import { SparklesIcon } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import { Copy } from '../CopyCommand.tsx'
-import { EntityChip } from '../bui/entity-chip.tsx'
-import { TaskRow, TaskRows } from '../bui/task-rows.tsx'
+import { AppTag, RowIcon } from './InboxRow.tsx'
+import type { Mark } from './look.ts'
 import type { Suggestion } from './useSuggestions.ts'
 
+const SPARKLE: Mark = { tone: 'a', Icon: SparklesIcon }
+
 /**
- * The factory's suggestions, under Needs you: read-only rows with the app, the route, how many briefs were accepted
- * unchanged and in how many days, and the snippet to copy. Not counted, never selected.
+ * The factory's suggestions, under Needs you, drawn like the rows (the mock's Suggestions group): a violet sparkle
+ * square, the route as the title, how many briefs were accepted unchanged and in how many days, the app chip, and the
+ * snippet to copy. Read-only: not counted, never selected, nothing opens.
  */
 export function Suggestions({ list, showApp, styleOf }: { list: readonly Suggestion[]; showApp: boolean; styleOf: (app: string) => CSSProperties }) {
   return (
     <section aria-label="Suggestions" data-group="Suggestions">
-      <div className="inbox-divider">
-        <SparklesIcon className="size-3.5 text-info" aria-hidden="true" /><h2>Suggestions</h2><span className="num text-xs text-faint">{list.length}</span><i />
+      <div className="ix-div">
+        <span style={{ color: 'var(--ix-violet)', display: 'inline-flex' }} aria-hidden="true"><SparklesIcon size={15} /></span><h2>Suggestions</h2>
+        <span className="ix-n">{list.length}</span><i />
       </div>
-      <TaskRows className="inbox-list">
+      <ul className="ix-rows">
         {list.map((s, i) => (
-          <TaskRow key={`${s.app} ${s.route} ${i}`} className="grid gap-1.5 px-4 py-3 hover:bg-transparent" data-suggestion>
-            <span className="flex flex-wrap items-center gap-1.5 text-[13px] text-muted-foreground">
-              {showApp && s.app && <EntityChip name={s.app} style={styleOf(s.app)} />}
-              {s.route && <span>route <span className="mono text-foreground">{s.route}</span></span>}
-              {s.accepted !== null && <span>· {s.accepted} {s.accepted === 1 ? 'brief' : 'briefs'} accepted unchanged{s.days !== null ? ` in ${s.days} days` : ''}</span>}
+          <li key={`${s.app} ${s.route} ${i}`} className="ix-row static" data-suggestion>
+            <span className="ix-lead"><RowIcon mark={SPARKLE} /></span>
+            <span className="ix-m">
+              <span className="ix-tt">
+                <span className="ix-t">{s.route ? <>Route <span className="mono">{s.route}</span></> : 'Suggestion'}</span>
+              </span>
+              {s.accepted !== null && (
+                <span className="ix-d">{s.accepted} {s.accepted === 1 ? 'brief' : 'briefs'} accepted unchanged{s.days !== null ? ` in ${s.days} days` : ''}</span>
+              )}
+              {showApp && s.app && <span className="ix-tags"><AppTag app={s.app} style={styleOf(s.app)} /></span>}
+              <span className="ix-cmdc">
+                <pre className="ix-snip" data-snippet>{s.snippet}</pre>
+                <Copy text={s.snippet ?? ''} />
+              </span>
             </span>
-            <span className="flex min-w-0 items-start gap-2">
-              <pre className="mono m-0 min-w-0 flex-1 overflow-x-auto rounded-md bg-muted px-2 py-1.5 text-xs text-foreground" data-snippet>{s.snippet}</pre>
-              <Copy text={s.snippet ?? ''} />
-            </span>
-          </TaskRow>
+          </li>
         ))}
-      </TaskRows>
+      </ul>
     </section>
   )
 }

@@ -62,7 +62,7 @@ describe('Requests', () => {
     const back = { ...d.items[1], progress: { percent: 33, step: 'build', back: 'Back to Build: the tests failed' } }
     const { container } = render(<Inbox d={{ ...d, items: [silent, back] }} now={NOW} fetcher={never} />)
     const r = row(container, 'GH-22')
-    expect([text(r, 'label'), text(r, 'sentence'), text(r, 'percent'), text(r, 'unavailable')]).toEqual(['in review', undefined, '', 'No sentence from the factory'])
+    expect([text(r, 'label'), text(r, 'sentence'), text(r, 'percent'), text(r, 'unavailable')]).toEqual(['in review', undefined, undefined, 'No sentence from the factory'])
     expect(text(row(container, 'GH-21'), 'back')).toBe('Back to Build: the tests failed')
   })
 
@@ -109,8 +109,8 @@ describe('Requests', () => {
     const panel = container.querySelector('[data-panel="GH-22"]')!
     expect(panel).toBeTruthy()
     const split = container.querySelector('[data-split="open"]')!
-    expect(split.className).toContain('inbox-split')
-    expect([...split.children].map(c => c.hasAttribute('data-list') ? 'list' : c.hasAttribute('data-panel') ? 'panel' : '?')).toEqual(['list', 'panel'])
+    expect(split.className).toContain('ix-split')
+    expect([...split.children].map(c => c.hasAttribute('data-list') || c.querySelector('[data-list]') ? 'list' : c.hasAttribute('data-panel') ? 'panel' : '?')).toEqual(['list', 'panel'])
     expect(panel.textContent).toContain('Waiting for CI on PR #31')
     // Opening moves focus into the panel, so Escape works right after the click.
     expect(panel.contains(document.activeElement)).toBe(true)
@@ -185,6 +185,15 @@ const dn: ConsoleData = { ...d, needs: NEEDS }
 const needRows = (c: HTMLElement) => [...c.querySelectorAll('[data-need]')].map(r => [r.getAttribute('data-need'), r.getAttribute('data-row')])
 
 describe('needs-you rows', () => {
+  it('an agent-raised row says so once, on its amber chip, not again before its sentence', () => {
+    const { container } = render(<Home d={dn} now={NOW} fetcher={never} />)
+    const r = row(container, 'GH-30')
+    expect([...r.querySelectorAll('[data-label]')].map(e => e.textContent)).toEqual(['Agent-raised'])
+    expect(r.querySelector('[data-raised]')?.hasAttribute('data-label')).toBe(true)
+    // The line under the title is the factory's sentence alone.
+    expect(r.querySelector('.ix-d')?.textContent).toBe('Agent-raised by security:scanner · evidence checked')
+  })
+
   it('every needs-you kind is one row in its group, run PRs grouped by review tier, and its request is not listed again', () => {
     const { container } = render(<Home d={dn} now={NOW} fetcher={never} />)
     // Budget lines are info rows at the top of Needs you; a failed run is under Failed.
@@ -342,7 +351,7 @@ describe('a request that was taken back, on an older factory (status.merged)', (
 
   it('says "Taken back", with no percentage and the factory\'s sentence, and a link to the request that did it', async () => {
     const c = await page(), r = row(c, 'GH-3')
-    expect([text(r, 'label'), text(r, 'sentence'), text(r, 'percent')]).toEqual(['Taken back', 'Taken back by GH-5', ''])
+    expect([text(r, 'label'), text(r, 'sentence'), text(r, 'percent')]).toEqual(['Taken back', 'Taken back by GH-5', undefined])
     const a = r.querySelector('[data-sentence] a')!
     expect([a.textContent, a.getAttribute('href'), a.closest('button')]).toEqual(['GH-5', '#inbox/GH-5', null])
     // One that is live stays as it is.
@@ -355,7 +364,7 @@ describe('a request that was taken back, on an older factory (status.merged)', (
     await act(async () => { fireEvent.click(row(c, 'GH-3').querySelector('[data-sentence] a')!) })
     expect(c.querySelector('[data-panel]')).toBeNull()
     await act(async () => { fireEvent.click(row(c, 'GH-3')) })
-    const header = c.querySelector('[data-panel="GH-3"] header')!
+    const header = c.querySelector('[data-panel="GH-3"] [data-pane-line]')!
     expect(header.textContent).toContain('Taken back by GH-5')
     expect(header.textContent).not.toContain('Merged')
     expect(header.querySelector('a')?.getAttribute('href')).toBe('#inbox/GH-5')
@@ -396,10 +405,12 @@ describe('Done (history)', () => {
     expect(group(container, 'Done')?.querySelector('[data-count]')?.textContent).toBe('4+')
     const line = (k: string) => { const r = row(container, k); return [text(r, 'title'), text(r, 'label'), text(r, 'sentence')] }
     expect(line('SHOP-12')).toEqual(['Add a sitemap', 'Merged', undefined])
-    expect(line('SHOP-10')).toEqual(['Untitled', 'Cancelled', 'killed'])
+    // No title: named by its key, which then shows once.
+    expect(line('SHOP-10')).toEqual(['SHOP-10', 'Cancelled', 'killed'])
     expect(line('SHOP-9')).toEqual(['Old idea', 'Expired', 'expired'])
     expect(line('SHOP-11')).toEqual(['Inline the fonts', 'Taken back', 'Taken back by SHOP-13'])
-    expect(row(container, 'SHOP-10').querySelector('[data-untitled] span')?.className).toContain('text-faint italic')
+    expect(row(container, 'SHOP-10').querySelector('[data-untitled]')).toBeTruthy()
+    expect(row(container, 'SHOP-10').querySelector('[data-request-key]')).toBeNull()
     expect(row(container, 'SHOP-11').querySelector('[data-sentence] a')?.getAttribute('href')).toBe('#inbox/SHOP-13')
     // The pull request links out to GitHub only.
     const pr = row(container, 'SHOP-12').querySelector('[data-pr-link]')!
@@ -554,12 +565,13 @@ describe('rows', () => {
   it('show the expiry tag, in red under 24 h, and none without expiresAt', () => {
     const soon = { ...blocked, expiresAt: new Date(NOW + 3 * 3_600_000).toISOString() }
     const { container } = render(<Home d={{ ...d, items: [], needs: [soon, question, ...toBudgetNeeds(['Daily runs 9/10 used'])] }} now={NOW} fetcher={never} />)
-    const tag = (k: string) => { const e = row(container, k).querySelector('[data-expires]'); return e && [e.textContent, e.getAttribute('data-expires')] }
-    expect(tag('SHOP-40')).toEqual(['expires in 3 h', 'soon'])
-    expect(tag('SHOP-20')).toEqual(['expires in 30 h', 'later'])
+    const tag = (k: string) => { const e = row(container, k).querySelector('[data-expires]'); return e && [e.textContent, e.getAttribute('data-expires'), e.querySelector('.sr-only')?.textContent] }
+    // The chip shows the short words; the start of the sentence is read out with them.
+    expect(tag('SHOP-40')).toEqual(['expires in 3 h', 'soon', 'expires in '])
+    expect(tag('SHOP-20')).toEqual(['expires in 30 h', 'later', 'expires in '])
     expect(container.querySelector('[data-need="budget"] [data-expires]')).toBeNull()
-    // The question has no title: "Untitled", never its text.
-    expect(text(row(container, 'SHOP-20'), 'title')).toBe('Untitled')
+    // The question has no title: named by its key, never its text.
+    expect(text(row(container, 'SHOP-20'), 'title')).toBe('SHOP-20')
   })
 
   it('are list items whose one button is the title', () => {
@@ -599,6 +611,9 @@ describe('suggestions', () => {
     expect(shown[0].textContent).toContain('4 briefs accepted unchanged in 30 days')
     expect(shown[0].querySelector('button')?.getAttribute('aria-label')).toBe('Copy: autoAccept:\n  routes: [direct]')
     expect(container.querySelectorAll('[data-suggestion][data-row]')).toHaveLength(0)
+    // Drawn like the rows: a static list item with the violet mark, and the app chip on the all-apps scope.
+    expect(shown.every(s => s.matches('ul.ix-rows > li.ix-row.static') && s.querySelector('.ix-ri[data-tone="a"]'))).toBe(true)
+    expect(shown.map(s => s.querySelector('[data-app]')?.textContent)).toEqual(['shop', 'asf-gui'])
   })
 
   it('show only the app\'s own in one app\'s Inbox, and hide when the read fails', async () => {

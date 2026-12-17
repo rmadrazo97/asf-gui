@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { SAMPLE, type ConsoleData, type Item, type Need } from '../data.ts'
 import { requestCommand } from '../live.ts'
+import { requestText } from '../apps/request.ts'
 import { Home } from './Inbox.tsx'
 
 afterEach(cleanup)
@@ -56,7 +57,9 @@ const counts = (c: HTMLElement) => [...c.querySelectorAll('[data-group]')].map(g
 
 /** Where Home shows each old field, and the check that it does. */
 const WHERE: Record<OldField, [place: string, check: () => Promise<void>]> = {
-  'work.request command': ['Home header', async () => { expect(home().querySelector('.head code')?.textContent).toBe(requestCommand('asf-gui')) }],
+  // The Inbox has no command box any more (the mock): the header's New request dialog gives the same command to copy
+  // (its CLI tab is checked in src/sidebar.test.tsx); here, that it is the same command.
+  'work.request command': ['New request dialog', async () => { expect(requestText('cli', 'asf-gui', 'Fix it')).toBe(requestCommand('asf-gui').replace('""', '"Fix it"')) }],
   'work.item count': ['count of each section', async () => { expect(counts(home())).toEqual([['Needs you', '2'], ['Failed', '0'], ['Blocked', '0'], ['Working', '1'], ['Done', undefined]]) }],
   'work.items per state': ['row step, or what a needs-you row is', async () => { const c = home(); expect(['GH-11', 'GH-9'].map(k => row(c, k).querySelector('[data-label]')?.textContent)).toEqual(['Pull request to review', 'Build']) }],
   'work.key': ['row key and panel Key', async () => { const c = home(); expect(row(c, 'GH-11')).toBeTruthy(); expect(field(await open(c, '[data-row="GH-11"]'), 'Key')).toContain('GH-11') }],
@@ -78,7 +81,7 @@ const WHERE: Record<OldField, [place: string, check: () => Promise<void>]> = {
   'work.updated': ['row time and panel Updated', async () => {
     const c = home(); expect(row(c, 'GH-11').querySelector('[data-time]')?.textContent).toBe('1 h ago'); expect(field(await open(c, '[data-row="GH-11"]'), 'Updated')).toContain('1 h ago')
   }],
-  'drawer.key': ['panel tag', async () => { expect((await open(home(), '[data-row="GH-11"]')).querySelector('header .tag')?.textContent).toBe('GH-11') }],
+  'drawer.key': ['panel key line', async () => { expect((await open(home(), '[data-row="GH-11"]')).querySelector('[data-pane-line] .mono')?.textContent).toBe('GH-11') }],
   'drawer.app': ['row app and panel App', async () => {
     const c = home(); expect(row(c, 'GH-11').querySelector('[data-app]')?.textContent).toBe('asf-gui'); expect(field(await open(c, '[data-row="GH-11"]'), 'App')).toContain('asf-gui')
   }],
@@ -112,7 +115,8 @@ const WHERE: Record<OldField, [place: string, check: () => Promise<void>]> = {
     const c = home(); expect(needRow(c, 'raised').textContent).toContain(RAISED.text); expect((await open(c, '[data-need="run-pr"]')).querySelector('[data-need-detail]')?.textContent).toContain(PR.text)
   }],
   'needs.key': ['row key and panel', async () => {
-    const c = home(); expect(needRow(c, 'raised').querySelector('[data-request-key]')?.textContent).toBe('GH-15'); expect((await open(c, '[data-need="raised"]')).getAttribute('data-panel')).toBe('GH-15')
+    // A raised row with no title is named by its key, once (no key chip beside it).
+    const c = home(); expect(needRow(c, 'raised').querySelector('[data-title]')?.textContent).toBe('GH-15'); expect(needRow(c, 'raised').querySelector('[data-request-key]')).toBeNull(); expect((await open(c, '[data-need="raised"]')).getAttribute('data-panel')).toBe('GH-15')
   }],
   'needs.kind': ['row label, and panel', async () => {
     const c = home(); expect(['raised', 'run-pr'].map(k => needRow(c, k).querySelector('[data-label]')?.textContent)).toEqual(['Agent-raised', 'Pull request to review'])

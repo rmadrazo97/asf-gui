@@ -1,14 +1,15 @@
-import { ArrowLeftIcon, CircleCheckIcon, ListIcon, PanelRightOpenIcon, Undo2Icon } from 'lucide-react'
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
+import { CircleCheckIcon, ListIcon, Undo2Icon } from 'lucide-react'
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { prefersReducedMotion } from '../../apps/view.ts'
 import type { Item, Need } from '../../data.ts'
-import { FAILED_KINDS, primaryAction, type InboxLine } from '../../inbox.ts'
+import { FAILED_KINDS, needLabel, primaryAction, type InboxLine } from '../../inbox.ts'
+import { ago } from '../../live.ts'
 import { ITEM_KEY } from '../../nav.ts'
 import { useItemDetail, type Fetch } from '../../useItemDetail.ts'
-import { EntityChip } from '../bui/entity-chip.tsx'
-import { Button } from '../ui/button.tsx'
 import { ActionCards, type CardEnv } from './ActionCard.tsx'
 import { cardNeeds } from './cards.ts'
+import { AppTag, RowIcon } from './InboxRow.tsx'
+import { deckAsk, markOf } from './look.ts'
 
 /** One deck entry as it stands now: its rows in the live groups, and what its card shows. */
 export interface DeckCard {
@@ -55,7 +56,7 @@ function DeckSlot({ card, current, env, fetcher, onSent, slot }: {
  * the card's own confirm step and never send; ← and a left swipe are Later. Rows that leave those groups drop out
  * (handled). Up next lists the next three; the end card counts what was handled and left for later.
  */
-export function Deck({ ids, cards, env, fetcher, onSent, onOpen, onExit, paneOpen, onClosePane, showApp, styleOf }: {
+export function Deck({ ids, cards, env, fetcher, onSent, onOpen, onExit, paneOpen, onClosePane, showApp, styleOf, app = null, now, banners }: {
   /** The snapshot: deck entry ids in the order taken. */
   ids: readonly string[]
   /** The entries still waiting now, by id; an id missing here has left the groups. */
@@ -71,6 +72,11 @@ export function Deck({ ids, cards, env, fetcher, onSent, onOpen, onExit, paneOpe
   onClosePane: () => void
   showApp: boolean
   styleOf: (app: string) => CSSProperties
+  /** The Inbox's app scope: the header names it. */
+  app?: string | null
+  now: number
+  /** The page's banners, shown above the card. */
+  banners?: ReactNode
 }) {
   const [later, setLater] = useState<string[]>([])
   const [front, setFront] = useState<string[]>([])
@@ -193,71 +199,83 @@ export function Deck({ ids, cards, env, fetcher, onSent, onOpen, onExit, paneOpe
   const more = Math.max(0, left.length - 4)
   const dragStyle: CSSProperties | undefined = dx && !reduce ? { transform: `translateX(${dx}px) rotate(${dx / 24}deg)` } : undefined
 
+  const age = (l: InboxLine) => (l.updatedAt ? ago(l.updatedAt, now) : l.updated)
+
   return (
-    <section ref={root} tabIndex={-1} aria-label="Catch up" onKeyDown={keys} className="inbox-deck grid min-w-0 gap-4 outline-none" data-deck data-motion={reduce ? 'reduce' : undefined}>
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-[15px] font-semibold">Catch up</h2>
-        <span className="num text-[13px] text-faint" data-deck-position>{card ? `${at} / ${ids.length}` : `${ids.length} / ${ids.length}`}</span>
-        <span className="flex-1" />
-        <Button variant="ghost" size="sm" onClick={undo} disabled={laterCount === 0} data-deck-undo><Undo2Icon aria-hidden="true" />Undo later</Button>
-        <Button variant="outline" size="sm" onClick={onExit} data-deck-exit><ListIcon aria-hidden="true" />List</Button>
+    <section ref={root} tabIndex={-1} aria-label="Catch up" onKeyDown={keys} className="ix-deckw outline-none" data-deck data-motion={reduce ? 'reduce' : undefined}>
+      <div className="ix-deckmain">
+        <header className="ix-top">
+          <h1>Catch up{app ? ` · ${app}` : ''}</h1>
+          <span className="num text-[14px] text-faint" data-deck-position>{card ? `${at} / ${ids.length}` : `${ids.length} / ${ids.length}`}</span>
+          <span className="ix-sp" />
+          <button type="button" className="ix-btn ghost" onClick={undo} disabled={laterCount === 0} data-deck-undo><Undo2Icon aria-hidden="true" />Undo later</button>
+          <button type="button" className="ix-btn" onClick={onExit} data-deck-exit><ListIcon aria-hidden="true" />List</button>
+        </header>
+        {/* Each card change and the end are read out: focus stays on the deck, so nothing else says the card changed. */}
+        <p className="sr-only" aria-live="polite" data-deck-live>{card && lead
+          ? `${at} of ${ids.length}: ${lead.label}, ${lead.title}${card.itemKey === '—' ? '' : ` ${card.itemKey}`}`
+          : `All caught up: ${handled} handled, ${laterCount} left for later`}</p>
+        <div className="ix-stage">
+          {banners}
+          {card && lead ? (
+            <>
+              <article aria-label={`${lead.title} ${card.itemKey === '—' ? '' : card.itemKey}`.trim()} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onClickCapture={clicked}
+                className="ix-card3" style={dragStyle} data-deck-card={card.id} data-swipe={dx > SWIPE_PX ? 'right' : dx < -SWIPE_PX ? 'left' : undefined}>
+                <div className="ix-c3h">
+                  <span aria-hidden="true" className={failed ? 'ix-dot bad' : 'ix-dot'} />
+                  <b data-deck-state>{failed ? 'Failed' : 'Waiting on you'}</b>
+                  {(card.itemKey !== '—' || age(lead)) && <span>·{card.itemKey !== '—' && <> <span className="mono text-xs">{card.itemKey}</span></>}{age(lead) && <>{card.itemKey !== '—' ? ' ·' : ''} {age(lead)}</>}</span>}
+                  <span className="flex-1" />
+                  {showApp && lead.app && <AppTag app={lead.app} style={styleOf(lead.app)} />}
+                </div>
+                <p className="ix-c3k"><span className="ix-kd" data-tone={markOf(lead, failed ? 'failed' : 'needs').tone}>{lead.need ? needLabel(lead.need.kind) : lead.label}</span>
+                  <span className={lead.untitled && !lead.keyTitle && lead.title === 'Untitled' ? 'italic text-faint' : undefined}>{lead.title}</span></p>
+                <h3 className="ix-c3t" data-deck-ask>{deckAsk(lead, failed)}</h3>
+                <div className="ix-c3b">
+                  {[card, ...(nextId ? [cards.get(nextId)!] : [])].map(c => (
+                    <DeckSlot key={c.id} card={c} current={c.id === card.id} env={env} fetcher={fetcher} onSent={onSent} slot={el => { slotEl.current = el }} />
+                  ))}
+                  {note && <p role="status" className="text-[13px] text-muted-foreground" data-deck-note>{note}</p>}
+                </div>
+                <div className="ix-c3f">
+                  <button type="button" className="ix-open" onClick={() => onOpen(lead)} data-deck-open>Open in the inbox</button>
+                  <span className="ix-sp" />
+                  <button type="button" className="ix-btn ix-later" onClick={() => skip()} data-deck-later>Later <kbd className="ix-kbd" aria-hidden="true">←</kbd></button>
+                </div>
+              </article>
+              <p className="ix-hint2" data-deck-hint>Drag right or <kbd className="ix-kbd">→</kbd> to open the card&apos;s step: nothing is sent until you confirm · left or <kbd className="ix-kbd">←</kbd> for later</p>
+            </>
+          ) : (
+            <div className="ix-caught" data-deck-end>
+              <CircleCheckIcon aria-hidden="true" />
+              <h3>All caught up</h3>
+              <p data-deck-counts>{handled} handled · {laterCount} left for later</p>
+              <button type="button" className="ix-btn" onClick={onExit} data-deck-back>Back to the list</button>
+            </div>
+          )}
+        </div>
       </div>
-      {/* Each card change and the end are read out: focus stays on the deck, so nothing else says the card changed. */}
-      <p className="sr-only" aria-live="polite" data-deck-live>{card && lead
-        ? `${at} of ${ids.length}: ${lead.label}, ${lead.title}${card.itemKey === '—' ? '' : ` ${card.itemKey}`}`
-        : `All caught up: ${handled} handled, ${laterCount} left for later`}</p>
-      <div className="inbox-deck-body grid items-start gap-4">
-        {card && lead ? (
-          <div className="grid min-w-0 gap-2">
-            <article aria-label={`${lead.title} ${card.itemKey === '—' ? '' : card.itemKey}`.trim()} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onClickCapture={clicked}
-              className="inbox-deck-card grid gap-3 rounded-[calc(var(--r)*2)] border border-solid border-border bg-card p-4" style={dragStyle}
-              data-deck-card={card.id} data-swipe={dx > SWIPE_PX ? 'right' : dx < -SWIPE_PX ? 'left' : undefined}>
-              <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
-                <span aria-hidden="true" className={`size-2 rounded-sm ${failed ? 'bg-bad' : 'bg-info'}`} />
-                <span className="font-medium text-foreground" data-deck-state>{failed ? 'Failed' : 'Waiting on you'}</span>
-                {card.itemKey !== '—' && <span className="mono text-xs">{card.itemKey}</span>}
-                <span className="flex-1" />
-                {showApp && lead.app && <EntityChip name={lead.app} style={styleOf(lead.app)} />}
-              </div>
-              <p className="text-[13px] text-muted-foreground"><span className="font-medium text-foreground">{lead.label}</span>
-                {' · '}<span className={lead.untitled ? 'italic text-faint' : undefined}>{lead.title}</span></p>
-              {[card, ...(nextId ? [cards.get(nextId)!] : [])].map(c => (
-                <DeckSlot key={c.id} card={c} current={c.id === card.id} env={env} fetcher={fetcher} onSent={onSent} slot={el => { slotEl.current = el }} />
-              ))}
-              {note && <p role="status" className="text-[13px] text-muted-foreground" data-deck-note>{note}</p>}
-              <div className="-mx-4 -mb-4 flex flex-wrap items-center gap-2 rounded-b-[calc(var(--r)*2)] border-0 border-t border-solid border-border bg-muted px-4 py-2.5">
-                <Button variant="ghost" size="sm" onClick={() => onOpen(lead)} data-deck-open><PanelRightOpenIcon aria-hidden="true" />Open</Button>
-                <span className="flex-1" />
-                <Button variant="outline" size="sm" onClick={() => skip()} data-deck-later><ArrowLeftIcon aria-hidden="true" />Later</Button>
-              </div>
-            </article>
-            <p className="text-xs text-faint" data-deck-hint>→ or drag right opens the card&apos;s step: nothing is sent until you confirm. ← or drag left: Later.</p>
-          </div>
-        ) : (
-          <div className="grid justify-items-center gap-2 rounded-[calc(var(--r)*2)] border border-solid border-border bg-card p-8 text-center" data-deck-end>
-            <CircleCheckIcon className="size-10 text-ok" aria-hidden="true" />
-            <h3 className="text-[18px] font-semibold">All caught up</h3>
-            <p className="text-[13px] text-muted-foreground" data-deck-counts>{handled} handled · {laterCount} left for later</p>
-            <Button variant="outline" size="sm" onClick={onExit} data-deck-back>Back to the list</Button>
-          </div>
-        )}
-        <aside aria-label="Up next" className="inbox-deck-next grid content-start gap-1" data-deck-next>
-          <div className="flex items-center justify-between px-1 text-[13px]"><span className="font-semibold">Up next</span><span className="num text-faint" data-deck-left>{Math.max(left.length - 1, 0)}</span></div>
-          {upNext.map(id => {
-            const c = cards.get(id)!
-            const l = c.lines[0]
-            return (
-              <button key={id} type="button" onClick={() => jump(id)} data-deck-jump={id}
-                className="grid w-full cursor-pointer gap-0.5 rounded-md px-2 py-1.5 text-left hover:bg-muted">
-                <span className={l.untitled ? 'truncate text-[13px] italic text-faint' : 'truncate text-[13px] font-medium text-foreground'}>{l.title}</span>
-                <span className="truncate text-xs text-muted-foreground">{l.label}{c.itemKey !== '—' ? ` · ${c.itemKey}` : ''}</span>
-              </button>
-            )
-          })}
-          {more > 0 && <p className="px-2 text-xs text-faint" data-deck-more>{`and ${more} more`}</p>}
-          {!upNext.length && <p className="px-2 text-xs text-faint">Nothing after this one.</p>}
-        </aside>
-      </div>
+      <aside aria-label="Up next" className="ix-upnext" data-deck-next>
+        <div className="ix-unh"><b>Up next</b><span data-deck-left>{Math.max(left.length - 1, 0)}</span></div>
+        {upNext.map(id => {
+          const c = cards.get(id)!
+          const l = c.lines[0]
+          const bad = l.need ? FAILED_KINDS.has(l.need.kind) : l.item?.state === 'failed'
+          return (
+            <button key={id} type="button" onClick={() => jump(id)} data-deck-jump={id} className="ix-un">
+              <RowIcon mark={markOf(l, bad ? 'failed' : 'needs')} />
+              <span>
+                <b className={l.untitled && !l.keyTitle && l.title === 'Untitled' ? 'none' : undefined}>{l.title}</b>
+                <span className="ix-sub">{l.label}{l.sentence ? ` · ${l.sentence}` : ''}</span>
+                {showApp && l.app && <em style={styleOf(l.app)}><span className="ix-folder" aria-hidden="true" />{l.app}</em>}
+              </span>
+              {age(l) && <i>{age(l)}</i>}
+            </button>
+          )
+        })}
+        {more > 0 && <p className="ix-muted" data-deck-more>{`and ${more} more`}</p>}
+        {!upNext.length && <p className="ix-muted">Nothing after this one.</p>}
+      </aside>
     </section>
   )
 }
