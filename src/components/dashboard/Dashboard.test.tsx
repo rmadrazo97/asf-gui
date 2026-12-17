@@ -227,7 +227,11 @@ describe('cards (AC 2, 5, 6, 7, 9)', () => {
       expect(cardEl(spend, id).querySelector('[data-card-note]')?.textContent?.toLowerCase(), id).toContain(LIST_PRICE)
     }
     for (const id of ['spendPeriod', 'spendWeek']) expect(cardEl(spend, id).querySelector('[data-help]')?.getAttribute('title'), id).toContain(LIST_PRICE)
+    // Spend this week keeps "list price" on its visible line, not only behind the '?'.
     expect(cardEl(spend, 'runsToday').querySelector('[data-kpi-value]')?.textContent).toBe('4 / 20 cap')
+    cleanup()
+    const week = screen(all(fieldsWeek), { tab: 'spend' })
+    expect(cardEl(week, 'spendWeek').querySelector('[data-kpi-note]')?.textContent).toBe('list price, incl. failed runs')
   })
 
   it('a quiet week is a hollow dashed point titled "4-week window", and the KPI says "last 4 weeks"', () => {
@@ -305,7 +309,7 @@ describe('the N cards with the new digest fields (PRD 8.1)', () => {
     expect(cardEl(c, 'buildMedian').querySelector('[data-kpi-value]')?.textContent).toBe('15 min')
     expect(cardEl(c, 'stepsRun').querySelector('[data-kpi-value]')?.textContent).toBe('288')
     const table = cardEl(c, 'stepTable').querySelector('[data-chart="step-table"]')!
-    expect([...table.querySelectorAll('tbody [data-row]')].map(r => r.getAttribute('data-row'))).toEqual(['triage', 'build', 'verify'])
+    expect([...table.querySelectorAll('tbody [data-row]')].map(r => r.getAttribute('data-row'))).toEqual(['build', 'verify', 'triage'])
     expect(table.querySelectorAll('[data-chart="spark"]')).toHaveLength(3)
     cleanup()
     const blog = screen(all(fieldsWeek), { tab: 'speed', app: 'blog' })
@@ -331,7 +335,7 @@ describe('the mock\'s look (specs/dashboard: the approved mock)', () => {
     const c = screen(all(fieldsWeek))
     const head = cardEl(c, 'mergedWeeks').querySelector('header')!
     expect(head.querySelector('h2')?.textContent).toBe('Merged changes per week')
-    expect(head.querySelector('[data-card-note]')?.textContent).toBe('Merges inside each week. This week is the dark bar.')
+    expect(head.querySelector('[data-card-note]')?.textContent).toBe('Merges inside each week. This week is the filled bar.')
     expect(head.querySelector('[data-source]')?.textContent).toBe('Factory digest')
     expect(cardEl(c, 'endings').querySelector('[data-card-note]')?.textContent).toBe('Last 12 weeks · endings, not distinct requests')
     // No lede paragraph under the title; the period is a dropdown on the right of the filter row.
@@ -387,8 +391,11 @@ describe('the mock\'s look (specs/dashboard: the approved mock)', () => {
     const table = cardEl(c, 'stepTable').querySelector('table')!
     expect(table.className).toBe('d-steps')
     expect([...table.querySelectorAll('th')].map(th => th.textContent)).toEqual(['Step', 'Median', '12-week trend'])
-    expect(table.querySelector('[data-row="build"] td')?.textContent).toBe('Build')
-    expect(table.querySelector('[data-row="build"] td')?.getAttribute('title')).toMatch(/^build: \d+ steps run in the period$/)
+    const build = table.querySelector('[data-row="build"] td')!
+    expect(build.childNodes[1].textContent).toBe('Build')
+    expect(build.getAttribute('title')).toMatch(/^build: \d+ steps run in the period$/)
+    // The count is in the cell's text for screen readers too, not only its tooltip.
+    expect(build.querySelector('.sr-only')?.textContent).toMatch(/^, \d+ steps run in the period$/)
   })
 
   it('the Planned card and the export card are the mock\'s cards', () => {
@@ -431,8 +438,13 @@ describe('states (PRD 4.4)', () => {
   it('the Planned strip lists what is not drawn and why', () => {
     const c = screen(all(), { tab: 'quality' })
     const items = [...c.querySelectorAll('[data-planned] [data-planned-item]')].map(li => li.textContent)
-    expect(items).toEqual(PLANNED.map(p => `${p.what} (${p.why})`))
+    // The pill shows what, as the mock's; why is its tooltip and its screen-reader text.
+    expect(items).toEqual(PLANNED.map(p => `${p.what}: ${p.why}`))
+    const li = [...c.querySelectorAll('[data-planned] [data-planned-item]')]
+    expect(li.map(l => l.getAttribute('title'))).toEqual(PLANNED.map(p => p.why))
+    expect(li.map(l => l.querySelector('.sr-only')?.textContent)).toEqual(PLANNED.map(p => `: ${p.why}`))
     expect(items.join(' ')).toContain('inv-74')
+    expect(items.join(' ')).not.toContain('((')
   })
 })
 

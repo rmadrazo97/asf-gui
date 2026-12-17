@@ -44,7 +44,7 @@ export function BarWeeks({ title, points, unit, current }: BarWeeksProps) {
             ? <rect x={r1(cx - bw / 2)} y={r1(H - bh)} width={r1(bw)} height={bh} rx={r1(Math.min(14, bw / 2))}
                 fill="var(--panel)" stroke="var(--muted)" strokeWidth={1.5} strokeDasharray="4 3" />
             : <rect x={r1(cx - bw / 2)} y={r1(H - bh)} width={r1(bw)} height={bh} rx={r1(Math.min(14, bw / 2))}
-                fill={now ? INK : pills ? 'var(--sunk)' : `var(--${BAR_FILL_UNLABELLED})`} />}
+                fill={now ? INK : pills ? 'var(--d-bar)' : `var(--${BAR_FILL_UNLABELLED})`} />}
           {pills && <g data-pill>
             <rect x={r1(cx - pw / 2)} y={r1(H - bh - 28)} width={r1(pw)} height={22} rx={11} fill="var(--panel)"
               stroke={now ? INK : 'var(--line)'} strokeWidth={now ? 1.5 : 1} />

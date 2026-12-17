@@ -12,6 +12,8 @@
   --d-rest: var(--fg); --d-rest-fg: var(--panel);
   --d-ink: var(--fg);
   --d-track: var(--sunk);
+  /* The weekly bars other than this week's: the mock's light grey; in dark a grey that reaches 3:1 on the panel. */
+  --d-bar: var(--sunk);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .dashboard {
@@ -22,6 +24,7 @@
     --d-up: #4ade80; --d-up-bg: #12291d;
     --d-down: #f87171; --d-down-bg: #2f1615;
     --d-wait-a: #854d0e; --d-wait-b: #713f12; --d-wait-fg: #fef3c7;
+    --d-bar: #646b7b;
   }
 }
 :root[data-theme="dark"] .dashboard {
@@ -32,6 +35,7 @@
   --d-up: #4ade80; --d-up-bg: #12291d;
   --d-down: #f87171; --d-down-bg: #2f1615;
   --d-wait-a: #854d0e; --d-wait-b: #713f12; --d-wait-fg: #fef3c7;
+  --d-bar: #646b7b;
 }
 
 /* No preflight: the page's own headings and lists reset here, in the base layer so Tailwind's margins win. */

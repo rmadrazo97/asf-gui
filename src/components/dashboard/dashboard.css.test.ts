@@ -65,6 +65,11 @@ describe('Dashboard colours (dashboard.css)', () => {
     })
   }
 
+  // In light the other weeks are the mock's light grey and carry value pills; in dark the bar itself must show.
+  it('dark: --d-bar on --panel reaches 3:1', () => {
+    expect(contrast(hex('d-bar', pageDark, shellDark), hex('panel', pageDark, shellDark))).toBeGreaterThanOrEqual(3)
+  })
+
   it('the system dark theme sets the same colours as the dark choice', () => {
     expect(pageMedia).toEqual(tokens(block(':root[data-theme="dark"] .dashboard', page)))
   })
