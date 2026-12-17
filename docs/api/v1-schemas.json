@@ -1,5 +1,5 @@
 {
- "$comment": "Generated from @asf/api (core/packages/api) at factory commit 61a28735: `actions` holds the input and output JSON Schema of every read-only factory action the console may call, plus explain.json; `decisions` those of the owner's four decisions on the console door; `runControl` those of retry, close and kill on the console door. The source of truth for /v1 shapes. Regenerate with docs/api/README.md.",
+ "$comment": "Generated from @asf/api (core/packages/api) at factory commit 61a28735, with the digest's dashboard fields (`window.mergedInWeek`, `ended`, `takenBack`, `spend`, `steps`, `failedRuns`) from factory commit 381b38a4: `actions` holds the input and output JSON Schema of every read-only factory action the console may call, plus explain.json; `decisions` those of the owner's four decisions on the console door; `runControl` those of retry, close and kill on the console door. The source of truth for /v1 shapes. Regenerate with docs/api/README.md.",
  "actions": {
   "/v1/needs-you": {
    "action": "needsYou",
@@ -6567,6 +6567,11 @@
        },
        "early": {
         "type": "boolean"
+       },
+       "mergedInWeek": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
        }
       },
       "required": [
@@ -7669,6 +7674,234 @@
        "timesNeeded",
        "hoursToLive",
        "waitingShare"
+      ],
+      "additionalProperties": false
+     },
+     "ended": {
+      "maxItems": 2000,
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "app": {
+         "type": "string",
+         "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"
+        },
+        "state": {
+         "type": "string",
+         "enum": [
+          "merged",
+          "cancelled",
+          "expired",
+          "failed"
+         ]
+        },
+        "count": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 9007199254740991
+        }
+       },
+       "required": [
+        "app",
+        "state",
+        "count"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "takenBack": {
+      "maxItems": 2000,
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "app": {
+         "type": "string",
+         "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"
+        },
+        "count": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 9007199254740991
+        }
+       },
+       "required": [
+        "app",
+        "count"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "spend": {
+      "maxItems": 2000,
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "app": {
+         "type": "string",
+         "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"
+        },
+        "model": {
+         "anyOf": [
+          {
+           "type": "string",
+           "maxLength": 128,
+           "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "stepKind": {
+         "type": "string",
+         "enum": [
+          "triage",
+          "build",
+          "fix",
+          "verify",
+          "spec",
+          "onboard",
+          "ask",
+          "scan",
+          "context-review",
+          "undo"
+         ]
+        },
+        "usd": {
+         "type": "number",
+         "minimum": 0
+        }
+       },
+       "required": [
+        "app",
+        "model",
+        "stepKind",
+        "usd"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "steps": {
+      "maxItems": 2000,
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "app": {
+         "anyOf": [
+          {
+           "type": "string",
+           "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "triage",
+          "build",
+          "fix",
+          "verify",
+          "spec",
+          "onboard",
+          "ask",
+          "scan",
+          "context-review",
+          "undo"
+         ]
+        },
+        "count": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 9007199254740991
+        },
+        "medianMinutes": {
+         "anyOf": [
+          {
+           "type": "number",
+           "minimum": 0
+          },
+          {
+           "type": "null"
+          }
+         ]
+        }
+       },
+       "required": [
+        "app",
+        "kind",
+        "count",
+        "medianMinutes"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "failedRuns": {
+      "type": "object",
+      "properties": {
+       "total": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+       },
+       "byReason": {
+        "maxItems": 2000,
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "app": {
+           "type": "string",
+           "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"
+          },
+          "reason": {
+           "type": "string",
+           "enum": [
+            "limit",
+            "preflight",
+            "checks",
+            "harness",
+            "forbidden-path",
+            "hidden-text",
+            "interrupted",
+            "ci-check",
+            "sandbox",
+            "expired",
+            "killed",
+            "closed",
+            "isolation-unavailable",
+            "proxy-lost",
+            "budget",
+            "route-changed",
+            "review",
+            "no-change",
+            "blocked-prerequisite"
+           ]
+          },
+          "count": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 9007199254740991
+          }
+         },
+         "required": [
+          "app",
+          "reason",
+          "count"
+         ],
+         "additionalProperties": false
+        }
+       }
+      },
+      "required": [
+       "total",
+       "byReason"
       ],
       "additionalProperties": false
      },

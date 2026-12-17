@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '../../App.tsx'
 import type { DigestResponse } from '../../api.ts'
 import { type Card, LIST_PRICE, MERGE_RATE_NOTE, NOT_REPORTED, type Period, type PeriodView, periodWeeks, TABS, toDashboard, type Tab } from '../../dashboard.ts'
-import { countsOnlyWeek, digestWeek, olderFactoryWeek, peopleHiddenWeek, quietWeek } from '../../fixtures/v1-digest.ts'
+import { countsOnlyWeek, digestWeek, fieldsWeek, olderFactoryWeek, peopleHiddenWeek, quietWeek } from '../../fixtures/v1-digest.ts'
 import { LIVE_STATUS } from '../../fixtures/v1-live.ts'
 import { DIGEST_REFRESH_MS, type Link, OFFLINE_FAILS, REFRESH_MS } from '../../live.ts'
 import { offlineRange, rangeReadsOn, type WeekResult } from '../../metrics.ts'
@@ -238,6 +238,64 @@ describe('cards (AC 2, 5, 6, 7, 9)', () => {
     const m = toDashboard(periodOf(12, (w, i) => ok(digestWeek(w, { results: { merged: 12, timesNeeded: i < 6 ? 1 : 2, hoursToLive: 5, waitingShare: 0.4 } }))), DAILY, null)
     const p = kpiProps(m.tabs.overview.find(x => x.id === 'timesNeeded') as Parameters<typeof kpiProps>[0])
     expect(p.delta).toEqual({ percent: -50, good: true, versus: 'vs previous 6 weeks' })
+  })
+})
+
+describe('the N cards with the new digest fields (PRD 8.1)', () => {
+  it('every N card draws: no "new field" chip and no "not reported by this factory" left', () => {
+    for (const t of TABS) {
+      const c = screen(all(fieldsWeek), { tab: t })
+      expect(c.querySelectorAll('[data-new-field]'), t).toHaveLength(0)
+      expect(c.querySelector('[data-tab-body]')!.textContent, t).not.toContain(NOT_REPORTED)
+      expect(c.querySelectorAll('[data-tab-body] p[data-slot]'), t).toHaveLength(0)
+      cleanup()
+    }
+  })
+
+  it('Overview: changes merged, merged per week as bars with the current week dark, and how requests ended', () => {
+    const c = screen(all(fieldsWeek))
+    expect(cardEl(c, 'merged').querySelector('[data-kpi-value]')?.textContent).toBe('144')
+    expect(cardEl(c, 'merged').querySelector('[data-kpi-note]')?.textContent).toContain('last 12 weeks')
+    const bars = cardEl(c, 'mergedWeeks').querySelector('[data-chart="bars"]')!
+    expect(bars.querySelectorAll('[data-week]')).toHaveLength(12)
+    expect(bars.querySelectorAll('[data-quiet]')).toHaveLength(0)
+    expect(bars.querySelector('[data-current]')).not.toBeNull()
+    const endings = cardEl(c, 'endings')
+    expect([...endings.querySelectorAll('[data-row]')].map(r => r.getAttribute('data-row'))).toEqual(['merged', 'cancelled', 'expired', 'failed'])
+    expect(endings.querySelector('[data-card-note]')?.textContent).toContain('endings, not distinct requests')
+  })
+
+  it('Spend: the stacked spend by model, spend by app with $/merged change, spend by step', () => {
+    const c = screen(all(fieldsWeek), { tab: 'spend' })
+    expect(cardEl(c, 'spendPeriod').querySelector('[data-kpi-value]')?.textContent).toBe('$126')
+    expect(cardEl(c, 'spendWeek').querySelector('[data-kpi-value]')?.textContent).toBe('$10.50')
+    const stack = cardEl(c, 'spendByModel')
+    expect(stack.querySelector('[data-chart]')).not.toBeNull()
+    expect(stack.querySelector('[data-legend]')?.textContent).toBe('model-largemodel-smalltriage and session reviews')
+    expect(cardEl(c, 'spendByApp').querySelector('[data-row="shop"]')?.textContent).toContain('$0.81/change')
+    expect(cardEl(c, 'spendByStep').querySelectorAll('[data-row]')).toHaveLength(4)
+  })
+
+  it('Speed: the build median in minutes and the steps table with a sparkline per kind', () => {
+    const c = screen(all(fieldsWeek), { tab: 'speed' })
+    expect(cardEl(c, 'buildMedian').querySelector('[data-kpi-value]')?.textContent).toBe('15 min')
+    expect(cardEl(c, 'stepsRun').querySelector('[data-kpi-value]')?.textContent).toBe('288')
+    const table = cardEl(c, 'stepTable').querySelector('[data-chart="step-table"]')!
+    expect([...table.querySelectorAll('tbody [data-row]')].map(r => r.getAttribute('data-row'))).toEqual(['triage', 'build', 'verify'])
+    expect(table.querySelectorAll('[data-chart="spark"]')).toHaveLength(3)
+    cleanup()
+    const blog = screen(all(fieldsWeek), { tab: 'speed', app: 'blog' })
+    const verify = cardEl(blog, 'stepTable').querySelector('[data-row="verify"] [data-median]')!
+    expect(verify.textContent).toBe('—')
+    expect(verify.querySelector('[title]')?.getAttribute('title')).toBe('no verify step ended ok this week')
+  })
+
+  it('Quality: taken back, failed runs and why runs failed follow the app picked', () => {
+    const c = screen(all(fieldsWeek), { tab: 'quality', app: 'shop' })
+    expect(cardEl(c, 'takenBack').querySelector('[data-kpi-value]')?.textContent).toBe('12')
+    expect(cardEl(c, 'failedRuns').querySelector('[data-kpi-value]')?.textContent).toBe('24')
+    expect([...cardEl(c, 'failReasons').querySelectorAll('[data-row]')].map(r => r.getAttribute('data-row'))).toEqual(['checks'])
+    for (const id of ['takenBack', 'failedRuns', 'failReasons']) expect(cardEl(c, id).querySelector('[data-all-apps]'), id).toBeNull()
   })
 })
 

@@ -499,8 +499,43 @@ export interface AppHeartbeat {
   miss: { n: 3 | 4; lever: 'maxOpenPRs' | 'mergeTiers.autoMerge' }[]
 }
 
+/** The kind of a step (`spend[].stepKind`, `steps[].kind`), as the vendored schema lists it. */
+export type StepKind = 'triage' | 'build' | 'fix' | 'verify' | 'spec' | 'onboard' | 'ask' | 'scan' | 'context-review' | 'undo'
+
+/**
+ * The digest's `window`, by the vendored schema. `DigestResponse.window` stays `unknown` (read with checks); this type
+ * names its fields. `mergedInWeek`: merges in the strict week whatever `weeks` says; absent from an older factory.
+ */
+export interface DigestWindow {
+  week: string
+  start: string
+  end: string
+  weeks: 1 | 4
+  countsOnly: boolean
+  early: boolean
+  mergedInWeek?: number
+}
+
+/*
+ * The Dashboard's digest fields (PRD 8.1). Each is optional: absent means "not reported by this factory" (an older
+ * factory, or that part failed in the factory), never 0. They are raw counts and sums of the strict ISO week, also on a
+ * 4-week answer and under `countsOnly`, and never per person.
+ */
+
+/** Items that ended in the week, one per item, by app and how it ended. Summed over weeks they are endings, not requests. */
+export interface EndedRow { app: string; state: 'merged' | 'cancelled' | 'expired' | 'failed'; count: number }
+/** Merged items of the week that are taken back as of now (it can change later). */
+export interface TakenBackRow { app: string; count: number }
+/** Harness-reported model cost in the week (list price, not a bill). `model` is null for run-less steps (triage, session reviews). */
+export interface SpendRow { app: string; model: string | null; stepKind: StepKind; usd: number }
+/** Steps that ended in the week: the count over every end state, the median over those that ended ok (null when none).
+ *  `app: null` rows are every app's steps of that kind, computed from the raw values (medians do not combine). */
+export interface StepsRow { app: string | null; kind: StepKind; count: number; medianMinutes: number | null }
+/** Runs that failed in the week (each retry counts again; triage failures and cancelled runs are not runs that failed). */
+export interface FailedRuns { total: number; byReason: { app: string; reason: RunEndReason; count: number }[] }
+
 export interface DigestResponse {
-  /** {week, start, end, weeks, countsOnly, early} from the live factory. */
+  /** {week, start, end, weeks, countsOnly, early, mergedInWeek?}: see `DigestWindow`. */
   window: unknown
   heartbeat: HeartbeatRow[]
   localMode: unknown
@@ -510,6 +545,11 @@ export interface DigestResponse {
   results?: DigestResults
   /** Per app; optional in the schema. The Dashboard reads only row 8's `state` (which apps measure health-gate trips). */
   heartbeats?: AppHeartbeat[]
+  ended?: EndedRow[]
+  takenBack?: TakenBackRow[]
+  spend?: SpendRow[]
+  steps?: StepsRow[]
+  failedRuns?: FailedRuns
   [field: string]: unknown
 }
 

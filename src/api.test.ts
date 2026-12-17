@@ -3,14 +3,17 @@ import { describe, expect, expectTypeOf, it } from 'vitest'
 import schemas from '../docs/api/v1-schemas.json'
 import { NEED_KINDS } from './inbox.ts'
 import type {
-  AppHeartbeat, AppHeartbeatRow, BlockedRow, BriefRow, CloseReason, DigestResponse, DigestResults, FailedRunRow, HandOver, HistoryInput, HistoryState, KillInput, Level, LevelWaitRow, NoChange, NeedsYouResponse, Plain, Progress,
-  QuestionRow, RaisedRow, RunEndReason, RunPrRow, SessionPrRow, WhoamiView, StatusItem, StatusResponse,
+  AppHeartbeat, AppHeartbeatRow, BlockedRow, BriefRow, CloseReason, DigestResponse, DigestResults, DigestWindow, EndedRow, FailedRunRow, FailedRuns, HandOver, HistoryInput, HistoryState, KillInput, Level, LevelWaitRow, NoChange, NeedsYouResponse, Plain, Progress,
+  QuestionRow, RaisedRow, RunEndReason, RunPrRow, SessionPrRow, SpendRow, StepKind, StepsRow, TakenBackRow, WhoamiView, StatusItem, StatusResponse,
 } from './api.ts'
 import {
   BARE_ROWS, BLOCKED, CLOSE_IN, CLOSE_OUT, FAILED_RUN_NO_CHANGE, FAILED_TRIAGE, FULL_ROWS, HISTORY_PAGE, HISTORY_ROWS, KILL_IN, KILL_OUT, LEVEL_WAIT,
   RETRY_IN, RETRY_OUT, RETRY_TRIAGE_OUT, RUN_PR_CONFLICT, SESSION_BRANCH, WHOAMI_OWNER, WHOAMI_SIGNED_OUT,
 } from './fixtures/v1-inbox.ts'
-import { countsOnlyWeek, digestWeek, olderFactoryWeek, peopleHiddenWeek, quietWeek } from './fixtures/v1-digest.ts'
+import {
+  countsOnlyWeek, digestWeek, digestWindow, ENDED_WEEK, FAILED_RUNS_WEEK, fieldsWeek, olderFactoryWeek, peopleHiddenWeek, quietWeek, SPEND_WEEK, STEPS_WEEK,
+  TAKEN_BACK_WEEK, withFields,
+} from './fixtures/v1-digest.ts'
 
 /** The parts of a JSON Schema these tests read. */
 interface Schema { properties: Record<string, Schema>; items: Schema; oneOf: Schema[]; required: string[]; enum?: string[]; const?: string; maxItems?: number }
@@ -300,5 +303,78 @@ describe('the Dashboard\'s digest types are the schema, field for field', () => 
   it('the checker refuses a percent rate typed as text and a row 8 state the schema lacks', () => {
     expect(misfits(appRow(), { ...APP_ROW, value: '60%' })).not.toEqual([])
     expect(misfits(appRow(), { ...APP_ROW, state: 'measured' })).not.toEqual([])
+  })
+})
+
+/* ---------- the Dashboard's new digest fields (PRD 8.1) ---------- */
+
+const WINDOW = { ...digestWindow('2026-W49'), mergedInWeek: 12 } satisfies Required<DigestWindow>
+const ENDED = ENDED_WEEK[0] satisfies Required<EndedRow>
+const TAKEN = TAKEN_BACK_WEEK[0] satisfies Required<TakenBackRow>
+const SPEND = SPEND_WEEK[0] satisfies Required<SpendRow>
+const STEP = STEPS_WEEK[0] satisfies Required<StepsRow>
+const FAILED = FAILED_RUNS_WEEK satisfies Required<FailedRuns>
+const ENDED_STATES = { merged: 1, cancelled: 1, expired: 1, failed: 1 } satisfies Record<EndedRow['state'], 1>
+const STEP_KINDS = {
+  triage: 1, build: 1, fix: 1, verify: 1, spec: 1, onboard: 1, ask: 1, scan: 1, 'context-review': 1, undo: 1,
+} satisfies Record<StepKind, 1>
+
+describe('the Dashboard\'s new digest fields are the schema, field for field, all optional', () => {
+  const digest = () => part('actions', '/v1/digest').output
+  const prop = (k: string) => digest().properties![k]
+  const NEW = ['ended', 'takenBack', 'spend', 'steps', 'failedRuns'] as const
+
+  it('the window names mergedInWeek, optional; the five lists are optional too', () => {
+    const w = prop('window')
+    expect(sorted(Object.keys(WINDOW))).toEqual(sorted(Object.keys(w.properties!)))
+    expect(w.required).not.toContain('mergedInWeek')
+    expect(w.properties!.mergedInWeek).toMatchObject({ type: 'integer', minimum: 0 })
+    for (const k of NEW) expect(digest().required, k).not.toContain(k)
+    expectTypeOf<DigestWindow['mergedInWeek']>().toEqualTypeOf<number | undefined>()
+    expectTypeOf<DigestResponse['ended']>().toEqualTypeOf<EndedRow[] | undefined>()
+    expectTypeOf<DigestResponse['takenBack']>().toEqualTypeOf<TakenBackRow[] | undefined>()
+    expectTypeOf<DigestResponse['spend']>().toEqualTypeOf<SpendRow[] | undefined>()
+    expectTypeOf<DigestResponse['steps']>().toEqualTypeOf<StepsRow[] | undefined>()
+    expectTypeOf<DigestResponse['failedRuns']>().toEqualTypeOf<FailedRuns | undefined>()
+  })
+
+  it.each([
+    ['ended', prop('ended')?.items, ENDED], ['takenBack', prop('takenBack')?.items, TAKEN], ['spend', prop('spend')?.items, SPEND],
+    ['steps', prop('steps')?.items, STEP], ['failedRuns', prop('failedRuns'), FAILED], ['failedRuns.byReason', prop('failedRuns')?.properties!.byReason.items, FAILED.byReason[0]],
+  ] as const)('%s: every field the schema lists is typed, all required, and the fixture fits', (_, schema, row) => {
+    expect(sorted(Object.keys(row))).toEqual(sorted(Object.keys(schema!.properties!)))
+    expect(sorted(schema!.required!)).toEqual(sorted(Object.keys(row)))
+    expect(misfits(schema!, row)).toEqual([])
+  })
+
+  it('model and an app-wide steps row may be null, and so may a median; the lists are bounded', () => {
+    expectTypeOf<SpendRow['model']>().toEqualTypeOf<string | null>()
+    expectTypeOf<StepsRow['app']>().toEqualTypeOf<string | null>()
+    expectTypeOf<StepsRow['medianMinutes']>().toEqualTypeOf<number | null>()
+    for (const k of ['ended', 'takenBack', 'spend', 'steps'] as const) expect(prop(k).maxItems, k).toBeGreaterThan(0)
+    expect(prop('failedRuns').properties!.byReason.maxItems).toBeGreaterThan(0)
+  })
+
+  it('every enum of the new fields is the schema\'s, value for value', () => {
+    const pairs: [Json, Record<string, 1>][] = [
+      [prop('ended').items!.properties!.state, ENDED_STATES], [prop('spend').items!.properties!.stepKind, STEP_KINDS],
+      [prop('steps').items!.properties!.kind, STEP_KINDS], [prop('failedRuns').properties!.byReason.items!.properties!.reason, REASONS],
+    ]
+    for (const [schema, union] of pairs) expect(values(schema)).toEqual(Object.keys(union))
+  })
+
+  it.each([
+    ['a strict week', fieldsWeek('2026-W49')], ['a quiet week', withFields(quietWeek('2026-W49'), { mergedInWeek: 3 })],
+    ['a counts-only week', withFields(countsOnlyWeek('2026-W49'), { mergedInWeek: 1 })],
+    ['a week where nothing ended', withFields(digestWeek('2026-W49'), { mergedInWeek: 0, ended: [], takenBack: [], spend: [], steps: [], failedRuns: { total: 0, byReason: [] } })],
+  ])('%s with the new fields fits the digest schema', (_, answer) => {
+    expect(misfits(digest(), answer)).toEqual([])
+  })
+
+  it('the checker refuses a state, a step kind and a reason the schema lacks, and a negative spend', () => {
+    expect(misfits(prop('ended').items!, { ...ENDED, state: 'taken-back' })).not.toEqual([])
+    expect(misfits(prop('spend').items!, { ...SPEND, stepKind: 'merge' })).not.toEqual([])
+    expect(misfits(prop('spend').items!, { ...SPEND, usd: -1 })).not.toEqual([])
+    expect(misfits(prop('failedRuns'), { total: 1, byReason: [{ app: 'shop', reason: 'cancelled', count: 1 }] })).not.toEqual([])
   })
 })

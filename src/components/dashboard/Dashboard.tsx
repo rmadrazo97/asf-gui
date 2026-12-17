@@ -4,8 +4,8 @@
 import { ChevronDownIcon, LayoutGridIcon } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 import {
-  type BarListCard, type Card, type DailyRuns, type LineCard, type Period, type PeriodView, PERIODS, type SlotCard, type SplitCard, type Tab, TABS,
-  toDashboard,
+  type BarListCard, type Card, type DailyRuns, type LineCard, type Period, type PeriodView, PERIODS, type SlotCard, type SplitCard, type StackCard,
+  type StepTableCard, type Tab, TABS, toDashboard, type WeekBarsCard,
 } from '../../dashboard.ts'
 import type { Observability } from '../../data.ts'
 import type { Link } from '../../live.ts'
@@ -15,12 +15,15 @@ import { SegmentedControl } from '../bui/segmented-control.tsx'
 import { ShimmerBar } from '../bui/shimmer.tsx'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover.tsx'
 import { BarList } from './BarList.tsx'
-import { isKpi, kpiProps, linePoints, PLANNED, sourceOf, splitRows, TAB_LABELS, UNIT } from './cards.ts'
+import { BarWeeks } from './BarWeeks.tsx'
+import { isKpi, kpiProps, linePoints, PLANNED, sourceOf, splitRows, stackProps, TAB_LABELS, UNIT } from './cards.ts'
 import { DASH } from './chart.ts'
 import { AllAppsChip, NewFieldChip, SourceChip } from './chips.tsx'
 import { KpiCard } from './KpiCard.tsx'
 import { LineWeeks } from './LineWeeks.tsx'
 import { ObsCard } from './Observability.tsx'
+import { StackWeeks } from './StackWeeks.tsx'
+import { StepTable } from './StepTable.tsx'
 import type { ChartTone } from './types.ts'
 
 const LINE_TONE: Record<string, ChartTone> = { costLine: 'warn', hoursLine: 'info', waitingLine: 'warn', failRateLine: 'bad' }
@@ -61,6 +64,18 @@ function Chart({ c }: { c: Card }) {
     case 'bars': {
       const b = c as BarListCard
       return <ChartCard c={c}><BarList title={c.title} rows={b.rows} unit={UNIT[b.unit]} empty={b.reason ?? undefined} /></ChartCard>
+    }
+    case 'weekBars': {
+      const b = c as WeekBarsCard
+      return <ChartCard c={c} wide><BarWeeks title={c.title} points={linePoints(b)} unit={UNIT[b.unit]} /></ChartCard>
+    }
+    case 'stack':
+      return <ChartCard c={c} wide><StackWeeks {...stackProps(c as StackCard)} /></ChartCard>
+    case 'steps': {
+      const t = c as StepTableCard
+      return <ChartCard c={c} wide>
+        <StepTable title={c.title} rows={t.rows} empty={t.reason ?? undefined} />
+      </ChartCard>
     }
     case 'slot':
       return <ChartCard c={c} wide={c.id === 'mergedWeeks' || c.id === 'spendByModel' || c.id === 'stepTable'}><Slot c={c} /></ChartCard>

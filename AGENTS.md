@@ -96,10 +96,13 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   `StatusChip`, the detail is `ItemDetailPanel`); `src/runs.ts` maps /v1 data onto them.
 - `src/fixtures/v1-live.ts`: live `/v1` captures (status, config, needs-you), typed with `satisfies`; tests
   build on them, never on invented shapes. `src/fixtures.ts`: item-status and explain fixtures for the Inbox.
-  `src/fixtures/v1-digest.ts`: weekly digest answers (made-up values, the schema's shapes; `api.test.ts` checks them).
+  `src/fixtures/v1-digest.ts`: weekly digest answers (made-up values, the schema's shapes; `api.test.ts` checks them);
+  `digestWeek` has none of the dashboard fields, `withFields`/`fieldsWeek` add them.
 - `src/dashboard.ts`: the Dashboard's pure card models (`specs/dashboard/prd.md`): the weeks period (4, 12 or 26, newest
   first, read through `createDigestCache`), D and S cards, quiet-week points, the delta rule, null with a reason, the
-  "all apps" flag, and slots that say "not reported by this factory" for digest fields the factory does not serve yet.
+  "all apps" flag, and the N cards from the digest's dashboard fields (`window.mergedInWeek`, `ended`, `takenBack`,
+  `spend`, `steps`, `failedRuns`: the strict week, by app; all apps read the `app: null` steps rows). An N card whose
+  field no answered week carries is a slot that says "not reported by this factory".
 - `src/components/dashboard/`: the Dashboard screen (`Dashboard.tsx`: pill tabs and the period on the Inbox's bui
   `segmented-control`, the app picker on the shared Popover, whose entries only change the hash; skeletons on
   `loading-state`; the Observability card at the bottom of Overview; the Planned strip), the hand-SVG charts, and
