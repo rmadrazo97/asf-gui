@@ -1,10 +1,13 @@
-// Decisions from the console on this computer: a GitHub device sign-in, the four owner decisions
-// (answer, accept, adjust, cancel) and Sync (the factory reads its control repo now). The console server holds every secret: the read key, the console
+// Decisions and run control from the console on this computer: a GitHub device sign-in, who the
+// signed-in person is (whoami), the four owner decisions (answer, accept, adjust, cancel), run control
+// (retry, close, kill one item) and Sync (the factory reads its control repo now). The console server holds every secret: the read key, the console
 // key, the GitHub token of each signed-in person and the pending device codes. The browser only ever
 // gets a random id in an HttpOnly cookie. Sessions live in memory only, so a restart signs everyone out.
-// Remote requests (the Cloudflare address, or anything carrying a Cloudflare header) never decide.
+// Remote requests (the Cloudflare address, or anything carrying a Cloudflare header) never decide or act.
+// Two gates: the sign-in gate (local, the console key, the factory's consoleSignIn) lets a person sign
+// in, ask whoami and act; the decision gate adds the console in the factory's decisionDoors.
 // See docs/security.md.
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
 export const SESSION_COOKIE = 'asf_console'
@@ -17,9 +20,14 @@ export const GITHUB_TOKEN_URL = 'https://github.com/login/oauth/access_token'
 export const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
 export const REMOTE_REFUSED = 'decisions are only possible on this computer'
 export const SYNC_REMOTE_REFUSED = 'sync is only possible on this computer'
+export const ACT_REMOTE_REFUSED = 'run control is only possible on this computer'
+/** How long a whoami answer is reused for the same session. */
+export const WHOAMI_CACHE_MS = 15_000
 /** The header that carries the signed-in person's GitHub token to the factory (USER_TOKEN_HEADER in @asf/api). */
 export const USER_TOKEN_HEADER = 'x-asf-user-token'
 export const DECIDE_ACTIONS: readonly string[] = ['answer', 'accept', 'adjust', 'cancel']
+/** Run control the console sends for one item (runControl in docs/api/v1-schemas.json). */
+export const ACT_ACTIONS: readonly string[] = ['retry', 'kill', 'close']
 const UPSTREAM_TIMEOUT_MS = 10_000
 
 /** Why the console cannot decide here; `no-console-key` is the only one the panel names. */
@@ -40,7 +48,7 @@ export interface DecideOptions {
 
 interface Pending { clientId: string; deviceCode: string; interval: number; nextPollAt: number; expiresAt: number }
 interface Session { githubToken: string; signedInAt: number; expiresAt: number }
-type Gate = { ok: true; clientId: string } | { ok: false; code: OffCode; reason: string }
+type Gate = { ok: true; clientId: string; decisions: 'on' | 'off' } | { ok: false; code: OffCode; reason: string }
 
 /** Replaces every occurrence of each secret with [redacted]. Empty and null entries are skipped. */
 export function redactSecrets(text: string, secrets: readonly (string | null | undefined)[]): string {
@@ -68,11 +76,16 @@ const SHA256 = /^[0-9a-f]{64}$/
 const NONCE = /^[A-Za-z0-9_-]{43}$/
 const CLIENT_ID = /^[A-Za-z0-9._-]{1,64}$/
 const CANCEL_REASONS = new Set(['wrong', 'not-worth-it', 'duplicate', 'later'])
+const RUN_ID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
+const LEVELS = new Set(['ship', 'build', 'propose'])
+const DOORS = new Set(['cli', 'console', 'mcp', 'chat'])
+const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/
 
 const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x)
 const isKey = (x: unknown): x is string => typeof x === 'string' && KEY.test(x)
 const isVersion = (x: unknown): x is number => typeof x === 'number' && Number.isSafeInteger(x) && x > 0
 const isSha = (x: unknown): x is string => typeof x === 'string' && SHA256.test(x)
+const isRunId = (x: unknown): x is string => typeof x === 'string' && RUN_ID.test(x)
 const isText = (x: unknown, max: number): x is string => typeof x === 'string' && x.length >= 1 && x.length <= max
 const onlyFields = (o: Record<string, unknown>, allowed: readonly string[]) => Object.keys(o).every(k => allowed.includes(k))
 
@@ -118,6 +131,71 @@ export function decisionInput(action: string, input: unknown): Record<string, un
   }
 }
 
+/**
+ * Checks a run control input against runControl in docs/api/v1-schemas.json: exactly `retry {key}`,
+ * `kill {key}` (never `{app}` or `{all}`) and `close {key, reason}` with the reason required. Returns
+ * the input with only those fields, or null for any other action, field or value.
+ */
+export function actInput(action: string, input: unknown): Record<string, unknown> | null {
+  if (!isObj(input) || !isKey(input.key)) return null
+  switch (action) {
+    case 'retry':
+    case 'kill':
+      return onlyFields(input, ['key']) ? { key: input.key } : null
+    case 'close':
+      return onlyFields(input, ['key', 'reason']) && typeof input.reason === 'string' && CANCEL_REASONS.has(input.reason)
+        ? { key: input.key, reason: input.reason } : null
+    default:
+      return null
+  }
+}
+
+/**
+ * The sha256 (hex) of a run's questions as the person read them: the JSON array of their texts, in
+ * order. The browser's `questionsDigest` (src/decide.ts) computes the same value.
+ */
+export function questionsSha256(questions: readonly unknown[]): string {
+  const texts = questions.map(q => (isObj(q) && typeof q.text === 'string' ? q.text : ''))
+  return createHash('sha256').update(JSON.stringify(texts), 'utf8').digest('hex')
+}
+
+/** What a decision was made on: the plan's version and sha256, and for `answer` the run's questions. */
+export interface Seen { version?: number; sha256?: string; runId?: string; questionsSha256?: string }
+
+/**
+ * Checks `seen`: null, or the plan's `{version, sha256}`, and for `answer` also (or only)
+ * `{runId, questionsSha256}`. Each pair comes whole. Returns undefined when it is malformed.
+ */
+export function seenInput(action: string, seen: unknown): Seen | null | undefined {
+  if (seen === null) return null
+  if (!isObj(seen) || !onlyFields(seen, ['version', 'sha256', 'runId', 'questionsSha256'])) return undefined
+  const plan = 'version' in seen || 'sha256' in seen
+  const asked = 'runId' in seen || 'questionsSha256' in seen
+  if (!plan && !asked) return undefined
+  if (plan && !(isVersion(seen.version) && isSha(seen.sha256))) return undefined
+  if (asked && (action !== 'answer' || !isRunId(seen.runId) || !isSha(seen.questionsSha256))) return undefined
+  return {
+    ...(plan ? { version: seen.version as number, sha256: seen.sha256 as string } : {}),
+    ...(asked ? { runId: seen.runId as string, questionsSha256: seen.questionsSha256 as string } : {}),
+  }
+}
+
+/** The WhoamiView fields (docs/api/v1-schemas.json, whoami output), copied one by one; null when one is malformed. */
+export function whoamiView(b: unknown): Record<string, unknown> | null {
+  if (!isObj(b)) return null
+  const login = b.login === null || (typeof b.login === 'string' && b.login.length >= 1 && b.login.length <= 100) ? b.login : undefined
+  const level = b.level === null || (typeof b.level === 'string' && LEVELS.has(b.level)) ? b.level : undefined
+  if (login === undefined || level === undefined) return null
+  if (typeof b.owner !== 'boolean' || typeof b.canDecide !== 'boolean' || typeof b.canAct !== 'boolean') return null
+  if (!Array.isArray(b.decisionDoors) || !b.decisionDoors.every(d => typeof d === 'string' && DOORS.has(d))) return null
+  if (b.signInFreshUntil !== undefined && !(typeof b.signInFreshUntil === 'string' && DATE_TIME.test(b.signInFreshUntil))) return null
+  return {
+    login, level, owner: b.owner, canDecide: b.canDecide, canAct: b.canAct,
+    ...(b.signInFreshUntil !== undefined ? { signInFreshUntil: b.signInFreshUntil } : {}),
+    decisionDoors: [...b.decisionDoors],
+  }
+}
+
 function json(res: ServerResponse, status: number, body: unknown, cookie?: string): number {
   const headers: Record<string, string> = { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }
   if (cookie) headers['set-cookie'] = cookie
@@ -156,6 +234,14 @@ export function createDecide(opts: DecideOptions): Decide {
   const retired = new Map<string, number>()
   const retire = (value: string, until: number) => retired.set(value, Math.max(until, retired.get(value) ?? 0))
   let config: { at: number; value: Promise<unknown> } | null = null
+  // whoami answers by session id ('' with no session), each reused for WHOAMI_CACHE_MS.
+  const whoamiCache = new Map<string, { at: number; body: unknown }>()
+  // Dropped after every act or decide, refused or not, as the person's access may have changed.
+  const dropWhoami = (req: IncomingMessage) => {
+    const id = cookieId(req)
+    if (id) whoamiCache.delete(id)
+    whoamiCache.delete('')
+  }
 
   const prune = (now: number) => {
     for (const [id, p] of pending) if (now >= p.expiresAt) { retire(p.deviceCode, now + SESSION_MS); pending.delete(id) }
@@ -178,9 +264,9 @@ export function createDecide(opts: DecideOptions): Decide {
     return id ? sessions.get(id) ?? null : null
   }
 
-  const factory = (path: string, key: string, body: unknown) => opts.fetch(`${opts.upstream}${path}`, {
+  const factory = (path: string, key: string, body: unknown, extra: Record<string, string> = {}) => opts.fetch(`${opts.upstream}${path}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${key}` },
+    headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${key}`, ...extra },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     redirect: 'error',
@@ -198,6 +284,10 @@ export function createDecide(opts: DecideOptions): Decide {
     return value
   }
 
+  /**
+   * The sign-in gate: local, the console key and the factory's consoleSignIn. `decisions` says whether
+   * the decision gate opens too (the console in decisionDoors); sign-in, whoami and act need only this one.
+   */
   const gate = async (local: boolean, fresh = false): Promise<Gate> => {
     if (!local) return { ok: false, code: 'remote', reason: REMOTE_REFUSED }
     if (!opts.consoleToken) {
@@ -213,8 +303,14 @@ export function createDecide(opts: DecideOptions): Decide {
       return { ok: false, code: 'no-sign-in', reason: 'the factory has no console sign-in set up' }
     }
     const doors = isObj(cfg.decisionDoors) && Array.isArray(cfg.decisionDoors.doors) ? cfg.decisionDoors.doors : []
-    if (!doors.includes('console')) return { ok: false, code: 'door-closed', reason: 'the factory takes no decisions from the console' }
-    return { ok: true, clientId: signIn.clientId }
+    return { ok: true, clientId: signIn.clientId, decisions: doors.includes('console') ? 'on' : 'off' }
+  }
+
+  /** The decision gate: the sign-in gate and the console in the factory's decisionDoors. */
+  const decisionGate = async (local: boolean, fresh = false): Promise<Gate> => {
+    const g = await gate(local, fresh)
+    if (g.ok && g.decisions === 'off') return { ok: false, code: 'door-closed', reason: 'the factory takes no decisions from the console' }
+    return g
   }
 
   const github = (url: string, params: Record<string, string>) => opts.fetch(url, {
@@ -229,18 +325,19 @@ export function createDecide(opts: DecideOptions): Decide {
 
   async function session(req: IncomingMessage, res: ServerResponse, local: boolean): Promise<number> {
     const g = await gate(local)
-    if (!g.ok) return json(res, 200, { decide: 'off', code: g.code, reason: g.reason })
+    if (!g.ok) return json(res, 200, { decide: 'off', decisions: 'off', code: g.code, reason: g.reason })
     const s = liveSession(req)
     return s
-      ? json(res, 200, { decide: 'signed-in', expiresAt: new Date(s.expiresAt).toISOString() })
-      : json(res, 200, { decide: 'signed-out' })
+      ? json(res, 200, { decide: 'signed-in', decisions: g.decisions, expiresAt: new Date(s.expiresAt).toISOString() })
+      : json(res, 200, { decide: 'signed-out', decisions: g.decisions })
   }
 
   async function start(req: IncomingMessage, res: ServerResponse, local: boolean): Promise<number> {
     const g = await gate(local)
     if (!g.ok) return json(res, 403, { error: g.reason })
     const old = cookieId(req)
-    if (old) { endFlow(old); sessions.delete(old) }
+    if (old) { endFlow(old); sessions.delete(old); whoamiCache.delete(old) }
+    whoamiCache.delete('')
     let r: Response
     try {
       r = await github(GITHUB_DEVICE_CODE_URL, { client_id: g.clientId })
@@ -285,6 +382,7 @@ export function createDecide(opts: DecideOptions): Decide {
       const expiresAt = Math.min(at + SESSION_MS, ghExpiry)
       const sid = newId()
       sessions.set(sid, { githubToken: b.access_token, signedInAt: at, expiresAt })
+      whoamiCache.clear()
       return json(res, 200, { state: 'signed-in', expiresAt: new Date(expiresAt).toISOString() }, opts.cookie(req, sid, (expiresAt - at) / 1000))
     }
     const error = isObj(b) && typeof b.error === 'string' ? b.error : null
@@ -307,7 +405,8 @@ export function createDecide(opts: DecideOptions): Decide {
   function signout(req: IncomingMessage, res: ServerResponse, local: boolean): number {
     if (!local) return json(res, 403, { error: REMOTE_REFUSED })
     const id = cookieId(req)
-    if (id) { sessions.delete(id); endFlow(id) }
+    if (id) { sessions.delete(id); endFlow(id); whoamiCache.delete(id) }
+    whoamiCache.delete('')
     return json(res, 200, { decide: 'signed-out' }, clearCookie(req))
   }
 
@@ -321,15 +420,16 @@ export function createDecide(opts: DecideOptions): Decide {
     const action = body.action
     const input = decisionInput(action, body.input)
     if (!input) return json(res, 400, { error: `malformed ${action} input` })
-    const seen = body.seen
-    if (seen !== null && !(isObj(seen) && isVersion(seen.version) && isSha(seen.sha256))) return json(res, 400, { error: 'malformed seen plan' })
+    const seen = seenInput(action, body.seen)
+    if (seen === undefined) return json(res, 400, { error: 'malformed seen plan' })
     const consoleToken = opts.consoleToken
     if (!consoleToken) return json(res, 403, { error: `no console API key at ${opts.consoleTokenFile ?? 'the console token file'}` })
     // Sign-in being possible once is not enough: the factory may have dropped consoleSignIn or closed
     // the console door since. Check again, from a fresh /v1/config, before every decision.
-    const g = await gate(local, true)
+    const g = await decisionGate(local, true)
     if (!g.ok) return json(res, 403, { error: g.reason })
     const key = input.key as string
+    dropWhoami(req)
 
     // The nonce and the live plan, read with the console key just before the decision.
     let status: Response
@@ -350,12 +450,23 @@ export function createDecide(opts: DecideOptions): Decide {
     if (nonce) retire(nonce, Date.now() + SESSION_MS)
     if (!nonce) return json(res, 403, { error: `the factory takes no decision from the console on ${key} now` })
     const brief = isObj(item) && isObj(item.brief) ? item.brief : null
+    const seenPlan = seen && seen.version !== undefined ? seen : null
     const changed = brief
-      ? !isObj(seen) || seen.version !== brief.version || seen.sha256 !== brief.sha256
-      : seen !== null
+      ? !seenPlan || seenPlan.version !== brief.version || seenPlan.sha256 !== brief.sha256
+      : seenPlan !== null
     if (changed) {
       const clean = JSON.parse(redactSecrets(JSON.stringify({ error: 'plan changed', brief }), [...secrets(), nonce])) as unknown
       return json(res, 409, clean)
+    }
+    // An answer made on questions the person read: the run and its questions must be the live ones.
+    if (seen?.runId !== undefined) {
+      const run = isObj(item) && isObj(item.run) ? item.run : null
+      const questions = run && Array.isArray(run.questions) ? run.questions : []
+      const runId = run && typeof run.id === 'string' ? run.id : null
+      if (runId !== seen.runId || questionsSha256(questions) !== seen.questionsSha256) {
+        const clean = JSON.parse(redactSecrets(JSON.stringify({ error: 'questions changed', runId, questions }), [...secrets(), nonce])) as unknown
+        return json(res, 409, clean)
+      }
     }
 
     let r: Response
@@ -365,8 +476,95 @@ export function createDecide(opts: DecideOptions): Decide {
       })
     } catch {
       return json(res, 502, { error: 'factory unreachable' })
+    } finally {
+      dropWhoami(req)
     }
     const text = redactSecrets(stripNonce(await r.text()), [...secrets(), nonce])
+    res.writeHead(r.status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
+    res.end(text)
+    return r.status
+  }
+
+  /**
+   * Who the person here is, from the factory's /v1/whoami with the console key, their GitHub token in
+   * the header and `signedInAt` (only when signed in). Remote viewers get `{viewer: "remote"}` without a
+   * call. The answer carries only WhoamiView fields, and is reused for the same session for 15 s.
+   */
+  async function whoami(req: IncomingMessage, res: ServerResponse, local: boolean, raw: Buffer | null): Promise<number> {
+    if (!local) return json(res, 200, { viewer: 'remote' })
+    let body: unknown = null
+    try { body = raw?.length ? JSON.parse(raw.toString('utf8')) : {} } catch { body = null }
+    if (!isObj(body) || Object.keys(body).length > 0) return json(res, 400, { error: 'whoami takes {}' })
+    const g = await gate(local)
+    if (!g.ok) return g.code === 'unavailable' ? json(res, 200, { viewer: 'unknown' }) : json(res, 403, { error: g.reason })
+    const consoleToken = opts.consoleToken as string
+    const s = liveSession(req)
+    const id = s ? cookieId(req) ?? '' : ''
+    const now = Date.now()
+    const hit = whoamiCache.get(id)
+    if (hit && now - hit.at < WHOAMI_CACHE_MS) return json(res, 200, hit.body)
+    let r: Response
+    try {
+      r = await factory('/v1/whoami', consoleToken, s ? { signedInAt: new Date(s.signedInAt).toISOString() } : {},
+        s ? { [USER_TOKEN_HEADER]: s.githubToken } : {})
+    } catch {
+      return json(res, 200, { viewer: 'unknown' })
+    }
+    const b = await readJson(r)
+    const err = isObj(b) && isObj(b.error) ? b.error : null
+    if (r.ok) {
+      const view = whoamiView(b)
+      if (!view) return json(res, 200, { viewer: 'unknown' })
+      const clean = JSON.parse(redactSecrets(JSON.stringify({ viewer: s ? 'signed-in' : 'signed-out', whoami: view }), secrets())) as unknown
+      whoamiCache.set(id, { at: now, body: clean })
+      return json(res, 200, clean)
+    }
+    if (r.status === 401 && s && err?.rule === 'user-token') {
+      // GitHub no longer takes this person's token: the sign-in is over.
+      sessions.delete(id)
+      whoamiCache.delete(id)
+      return json(res, 200, { viewer: 'signed-out' }, clearCookie(req))
+    }
+    if (r.status === 422 && err?.code === 'refused') {
+      const message = typeof err.message === 'string' ? redactSecrets(err.message, secrets()) : ''
+      return json(res, 200, { viewer: 'no-access', message })
+    }
+    if (r.status === 404 || (r.status === 403 && err?.rule === 'door')) return json(res, 200, { viewer: 'old-factory' })
+    return json(res, 200, { viewer: 'unknown' })
+  }
+
+  /**
+   * Run control for one item: retry, kill or close, on this computer only, for a live session, with the
+   * console key and the person's GitHub token in the header (never the body). The factory checks the
+   * person's level; its answer is passed on redacted. Checks, in order: remote 403, session 401, input
+   * 400, console key 403, a fresh sign-in gate 403; nothing is forwarded before all of them pass.
+   */
+  async function act(req: IncomingMessage, res: ServerResponse, local: boolean, raw: Buffer | null): Promise<number> {
+    if (!local) return json(res, 403, { error: ACT_REMOTE_REFUSED })
+    const s = liveSession(req)
+    if (!s) return json(res, 401, { error: 'sign in again' })
+    let body: unknown = null
+    try { body = raw?.length ? JSON.parse(raw.toString('utf8')) : null } catch { body = null }
+    if (!isObj(body) || !onlyFields(body, ['action', 'input']) || typeof body.action !== 'string' || !ACT_ACTIONS.includes(body.action)) {
+      return json(res, 400, { error: 'unknown action' })
+    }
+    const action = body.action
+    const input = actInput(action, body.input)
+    if (!input) return json(res, 400, { error: `malformed ${action} input` })
+    const consoleToken = opts.consoleToken
+    if (!consoleToken) return json(res, 403, { error: `no console API key at ${opts.consoleTokenFile ?? 'the console token file'}` })
+    const g = await gate(local, true)
+    if (!g.ok) return json(res, 403, { error: g.reason })
+    dropWhoami(req)
+    let r: Response
+    try {
+      r = await factory(`/v1/${action}`, consoleToken, input, { [USER_TOKEN_HEADER]: s.githubToken })
+    } catch {
+      return json(res, 502, { error: 'factory unreachable' })
+    } finally {
+      dropWhoami(req)
+    }
+    const text = redactSecrets(await r.text(), secrets())
     res.writeHead(r.status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
     res.end(text)
     return r.status
@@ -414,6 +612,8 @@ export function createDecide(opts: DecideOptions): Decide {
       if (pathname === '/_console/signin/poll') return poll(req, res, local)
       if (pathname === '/_console/signout') return Promise.resolve(signout(req, res, local))
       if (pathname === '/_console/decide') return decide(req, res, local, body)
+      if (pathname === '/_console/whoami') return whoami(req, res, local, body)
+      if (pathname === '/_console/act') return act(req, res, local, body)
       if (pathname === '/_console/sync') return sync(req, res, local)
       return null
     },
