@@ -248,8 +248,12 @@ export function gateMeasuredOn(w: WeekResult | undefined): string {
   return `measured on ${k} of ${apps.length} app${apps.length === 1 ? '' : 's'}`
 }
 
-/** Builds every card of every tab. `app`: the app picked, or null for all apps. */
-export function toDashboard(v: PeriodView, status: StatusResponse | null, app: string | null): DashboardModel {
+/** What the Runs today card reads of /v1/status: `dailyRuns`, which an answer may lack. */
+export type DailyRuns = { dailyRuns?: Partial<StatusResponse['dailyRuns']> | null }
+
+/** Builds every card of every tab. `status`: the last /v1/status answer's `dailyRuns`, or null when none answered.
+ *  `app`: the app picked, or null for all apps. */
+export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string | null): DashboardModel {
   const { period, weeks } = v
   const newest = v.results[weeks[0]]
   const cells = (m: Metric) => weeks.map(w => cellOf(v.results[w], m.pick))

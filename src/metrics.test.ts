@@ -96,7 +96,9 @@ const ok = (data: DigestResponse): WeekResult => ({ state: 'ok', data })
 const liveView = (s: StatusResponse = status(), n: NeedsYouResponse | null = needs): LiveView =>
   ({ d: toConsoleData({ status: s, needs: n, digest: null, config: null }, NOW), link: 'live', ageMs: 0, loaded: true })
 
-const render = (v: LiveView, range?: RangeView) => renderToStaticMarkup(createElement(Console, { view: 'metrics', ...v, range }))
+/** The Results page (the Console shows the Dashboard in its place now; this view goes in C2c). */
+const render = (v: LiveView, range?: RangeView) =>
+  renderToStaticMarkup(createElement(Metrics, { d: v.d, sample: false, range: range ?? { days: 7, weeks: [], results: {} } }))
 /** The Metrics view in its sample mode (the console itself never shows it in place of live data). */
 const renderSample = (range?: RangeView) => renderToStaticMarkup(createElement(Metrics, {
   d: SAMPLE, sample: true, range: sampleRange(range ?? { days: 7, weeks: rangeWeeks(7, SAMPLE_NOW) }),
@@ -717,9 +719,7 @@ describe('theme', () => {
 
   it('every fill and stroke in the Metrics markup is a token or none', () => {
     const r = rangeOf(30, (w, i) => ok(weekDigest(w, i === 0 ? { heartbeat: [...HEARTBEAT, cost(2)] } : {})))
-    // The page's own markup: the sidebar's icons and logo are not part of the Metrics view.
-    const page = (html: string) => /<main class="page">([\s\S]*)<\/main>/.exec(html)?.[1] ?? ''
-    for (const out of [page(render(liveView(), r)), renderSample()]) {
+    for (const out of [render(liveView(), r), renderSample()]) {
       const attrs = out.match(/\b(fill|stroke)="[^"]*"/g) ?? []
       expect(attrs.length).toBeGreaterThan(4)
       for (const a of attrs) expect(a).toMatch(/^(fill|stroke)="(var\(--[a-z-]+\)|none)"$/)

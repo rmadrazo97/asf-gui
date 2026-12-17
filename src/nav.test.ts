@@ -118,12 +118,12 @@ describe('sidebar', () => {
     expect(appsRoute('home/add').add).toBe(false)
   })
 
-  it('opens the former Metrics view at #dashboard and at its #metrics alias', () => {
+  it('opens the Dashboard at #dashboard and at its #metrics alias', () => {
     expect(resolveView('dashboard')).toBe('dashboard')
     expect(resolveView('metrics')).toBe('dashboard')
     for (const v of ['dashboard', 'metrics'] as const) {
       const out = page(v, SAMPLE)
-      expect(out).toContain('<h1>Results</h1>')
+      expect(out).toContain('<h1>Dashboard</h1>')
       expect(out).toContain('<a href="#dashboard" class="sb-item" aria-current="page" data-nav="dashboard">')
     }
   })
@@ -444,7 +444,7 @@ describe('app scope: #app/<name>/<section>', () => {
     expect(apps.length).toBeGreaterThan(0)
     expect(new Set(apps)).toEqual(new Set(['asf-gui']))
     expect(scopedPage('asf-gui', 'runs', d)).toContain('<h1>Runs</h1>')
-    expect(scopedPage('asf-gui', 'dashboard', d)).toContain('data-factory-wide="true"')
+    expect(scopedPage('asf-gui', 'dashboard', d)).toMatch(/data-view="dashboard"[\s\S]*data-app-picker[^>]*>.*asf-gui/)
     expect(scopedPage('asf-gui', 'context', d)).toContain('<h1>Context</h1>')
     expect(scopedPage('asf-gui', 'machines', d)).toContain('<h1>Machines</h1>')
     const pipeline = scopedPage('asf-gui', 'pipeline', d)

@@ -12,7 +12,7 @@ import { AppSquare, NewRequestDialog } from './components/shell/NewRequestDialog
 import { Sidebar } from './components/shell/Sidebar.tsx'
 import type { ConsoleData, Unavailable as Why } from './data.ts'
 import { ageText, createDigestCache, fetchConsoleInfo, DIGEST_REFRESH_MS, emptyLiveState, OFFLINE_FAILS, OFFLINE_MS, REFRESH_MS, startLive, toLiveView, type ConsoleInfo, type Link, type LiveHandle, type LiveState, type LiveView } from './live.ts'
-import { Metrics } from './MetricsView.tsx'
+import { Dashboard } from './components/dashboard/Dashboard.tsx'
 import { inboxCount, toInboxGroups } from './inbox.ts'
 import { useRail } from './rail.ts'
 import { toApps, type AppCard } from './apps/model.ts'
@@ -21,7 +21,8 @@ import { useSync, type SyncState } from './apps/useSync.ts'
 import { appHash, appsRoute, canonicalHash, itemHash, parseAppHash, parseHash, resolveView, SECTION_VIEW, SETTINGS, type Section, type View, type ViewAlias } from './nav.ts'
 import { useNow } from './useNow.ts'
 export type { View } from './nav.ts'
-import { offlineRange, rangeReadsOn, rangeWeeks, type RangeDays, type RangeView } from './metrics.ts'
+import { offlineRange, rangeReadsOn } from './metrics.ts'
+import { type DailyRuns, DEFAULT_PERIOD, loadPeriod, periodView, periodWeeks, type Period, type PeriodView, type Tab as DashboardTab } from './dashboard.ts'
 
 /* ---------- small parts ---------- */
 /** Shown wherever the live API gives no data, instead of sample data. */
@@ -43,7 +44,7 @@ function Head({ title, lede, aside }: { title: string; lede: ReactNode; aside?: 
 
 /** The views that show factory data; before any good read they show NotLoaded under their own title. */
 const DATA_TITLES: Partial<Record<View, string>> = {
-  dashboard: 'Results', agents: 'Agents', runs: 'Runs', config: 'Configuration', health: 'Health',
+  dashboard: 'Dashboard', agents: 'Agents', runs: 'Runs', config: 'Configuration', health: 'Health',
 }
 
 /** Shown in place of a data view while no read has ever answered: never sample data. */
@@ -199,12 +200,12 @@ function useConsoleInfo(): ConsoleInfo {
 }
 
 /**
- * Weekly digests for the Metrics range, read only while the view is shown and the factory is live or
+ * Weekly digests for the Dashboard period, read only while the view is shown and the factory is live or
  * only out of date (aborted when either stops; offline reads nothing and keeps the weeks already read).
- * Changing the range reads only the weeks not yet cached; the current week is re-read every 60 s.
+ * Changing the period reads only the weeks not yet cached, newest first; the current week is re-read every 60 s.
  */
-function useRangeDigests(active: boolean): [RangeView, (days: RangeDays) => void] {
-  const [days, setDays] = useState<RangeDays>(7)
+function usePeriodDigests(active: boolean): [PeriodView, (period: Period) => void] {
+  const [period, setPeriod] = useState<Period>(DEFAULT_PERIOD)
   const [now, setNow] = useState(() => Date.now())
   const [cache] = useState(() => createDigestCache())
   const ctlRef = useRef<AbortController | null>(null)
@@ -220,14 +221,13 @@ function useRangeDigests(active: boolean): [RangeView, (days: RangeDays) => void
     const run = () => {
       const t = Date.now()
       setNow(t)
-      void cache.load(rangeWeeks(days, t), ctl.signal, () => setNow(Date.now()))
+      void loadPeriod(cache, period, t, ctl.signal, () => setNow(Date.now()))
     }
     run()
     const id = setInterval(run, DIGEST_REFRESH_MS)
     return () => clearInterval(id)
-  }, [active, days, cache])
-  const weeks = rangeWeeks(days, now)
-  return [{ days, weeks, results: Object.fromEntries(weeks.map(w => [w, cache.get(w)])) }, setDays]
+  }, [active, period, cache])
+  return [periodView(cache, period, now), setPeriod]
 }
 
 import { LOADING, useScreenReads } from './useScreenReads.ts'
@@ -237,7 +237,9 @@ export default function App() {
   const { view, item, scope, link } = useHashRoute()
   const live = useConsoleData()
   const { apiPort, email } = useConsoleInfo()
-  const [range, setRange] = useRangeDigests(rangeReadsOn(view, live.link))
+  const [range, setRange] = usePeriodDigests(rangeReadsOn(view, live.link))
+  // The Dashboard tab outlives the hash change of the app picker (the all-apps and one-app screens are two mounts).
+  const [dashTab, setDashTab] = useState<DashboardTab>('overview')
   // In an app's scope, the Context screen checks only that app's items.
   const items = useMemo(() => scope ? live.d.items.filter(i => i.app === scope.app) : live.d.items, [live.d.items, scope])
   const screens = useScreenReads(view, live.link, items)
@@ -249,7 +251,7 @@ export default function App() {
     if (open) location.hash = '#apps/add'
     else if (appsRoute(location.hash.slice(1)).add) link(null)
   }, [link])
-  return <DecideContext value={decide}><Console view={view} item={item} onItem={link} scope={scope} {...live} apiPort={apiPort} remoteEmail={email} range={range} onRange={setRange} screens={screens}
+  return <DecideContext value={decide}><Console view={view} item={item} onItem={link} scope={scope} {...live} apiPort={apiPort} remoteEmail={email} range={range} onRange={setRange} dashTab={dashTab} onDashTab={setDashTab} screens={screens}
     apps={apps} onAdd={onAdd} sync={sync} /></DecideContext>
 }
 
@@ -274,7 +276,7 @@ const bareApp = (id: string): AppCard => ({
 })
 
 /** The whole console for one view and one live reading; pure so tests can render it. */
-export function Console({ view: asked, item = null, onItem, scope = null, d, link, ageMs, loaded = true, apiPort = null, host = consoleHost(), remoteEmail = null, now, range, onRange, screens = NO_SCREEN_READS, apps: appsHash, onAdd, sync: shared, reread }: {
+export function Console({ view: asked, item = null, onItem, scope = null, d, link, ageMs, loaded = true, apiPort = null, host = consoleHost(), remoteEmail = null, now, range, onRange, dashTab, onDashTab, screens = NO_SCREEN_READS, apps: appsHash, onAdd, sync: shared, reread }: {
   view: View | ViewAlias; apiPort?: number | null
   /** One app's section (`#app/<name>/<section>`); null: the all-apps scope. */
   scope?: { app: string; section: Section } | null
@@ -292,8 +294,10 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
   now?: number
   /** Reads of the Machines and Context screens. */
   screens?: { machines: MachinesReads; context: ContextReads }
-  /** Weekly digests for the Metrics view. */
-  range?: RangeView; onRange?: (days: RangeDays) => void
+  /** Weekly digests of the Dashboard period, and its picker. */
+  range?: PeriodView; onRange?: (period: Period) => void
+  /** The Dashboard tab; the Dashboard's own when not given. */
+  dashTab?: DashboardTab; onDashTab?: (tab: DashboardTab) => void
   /** The console's sync (the header's Sync button and the add-an-app dialog's); its own when not given. */
   sync?: SyncState
   /** Reads status and needs-you again at once (after an action in the Inbox); resolves when they land. */
@@ -362,7 +366,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
   const scoped = useMemo(() => scope ? scopeTo(d, scope.app) : d, [d, scope])
 
   // The Inbox shows its own skeleton rows before any read; the other data views say they are connecting.
-  const notLoaded = loaded ? undefined : scope ? (scope.section === 'runs' ? 'Runs' : scope.section === 'dashboard' ? 'Results' : undefined) : DATA_TITLES[view]
+  const notLoaded = loaded ? undefined : scope ? (scope.section === 'runs' ? 'Runs' : scope.section === 'dashboard' ? 'Dashboard' : undefined) : DATA_TITLES[view]
 
   /** How many rows need the person (Needs you, Failed and Blocked, without budget lines); null, with no badge, while that is not known. */
   const needs = !d.unavailable?.['needs-you'] ? inboxCount(toInboxGroups(d, null)) : null
@@ -372,6 +376,10 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
   const slots = screens.machines.slots.state === 'ok' && Array.isArray(screens.machines.slots.data.slots) ? screens.machines.slots.data.slots.length : null
   const configWhy = d.unavailable?.config === 'loading' || d.unavailable?.config === 'failed' ? d.unavailable.config : undefined
   const screenLive = loaded && link !== 'connecting'
+  const period = range ?? { period: DEFAULT_PERIOD, weeks: periodWeeks(DEFAULT_PERIOD, appNow), results: {} }
+  /** The Dashboard of all apps (null) or of one app; offline, the weeks not read say the factory can't be reached. */
+  const dashboard = (one: string | null) => <Dashboard view={offline ? offlineRange(period) : period} status={d.raw ? { dailyRuns: d.raw.dailyRuns as DailyRuns['dailyRuns'] } : null}
+    app={one} apps={cards.map(a => a.id)} obs={d.metrics?.obs} link={link} onPeriod={onRange} tab={dashTab} onTab={onDashTab} />
 
   return <>
     <div className="shell" data-rail={collapsed ? 'collapsed' : 'expanded'}>
@@ -425,10 +433,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
             {loaded && !known && <div className="card card-b sub" data-no-app={scope.app}>No app named <span className="mono">{scope.app}</span> on this factory. <a href="#apps">See all apps</a>.</div>}
             {scope.section === 'inbox' && <Home d={scoped} now={now} link={item} onLink={onItem} loaded={loaded} app={scope.app} remote={!!remoteEmail} offline={offline} reread={reread} />}
             {loaded && scope.section === 'runs' && <Runs d={scoped} now={now} link={item} onLink={onItem} loaded />}
-            {loaded && scope.section === 'dashboard' && <>
-              <p className="note" data-factory-wide>Results are for the whole factory: /v1/digest has no numbers per app yet.</p>
-              <Metrics d={d} sample={false} onRange={onRange} range={link === 'offline' ? offlineRange(range ?? { days: 7, weeks: [], results: {} }) : range ?? { days: 7, weeks: [], results: {} }} />
-            </>}
+            {loaded && scope.section === 'dashboard' && dashboard(scope.app)}
             {scope.section === 'context' && <Context config={configFor(d.raw?.config ?? null, scope.app)} items={scoped.items} reads={contextFor(screens.context, scope.app)} now={now} live={screenLive} />}
             {scope.section === 'machines' && <Machines health={d.raw?.health} reads={machinesFor(screens.machines, scope.app)} now={now} live={screenLive} />}
             {scope.section === 'pipeline' && <Pipeline app={scope.app} />}
@@ -445,7 +450,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
             {loaded && view === 'config' && <Config d={d} />}
             {loaded && view === 'health' && <Health d={d} />}
             {view === 'settings' && <Settings />}
-            {loaded && view === 'dashboard' && <Metrics d={d} sample={false} onRange={onRange} range={link === 'offline' ? offlineRange(range ?? { days: 7, weeks: [], results: {} }) : range ?? { days: 7, weeks: [], results: {} }} />}
+            {loaded && view === 'dashboard' && dashboard(null)}
           </>}
         </main>
       </div>

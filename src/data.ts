@@ -259,9 +259,10 @@ export interface ConsoleData {
   agentCards?: AgentCard[] | null;
   /**
    * The live status.health block and /v1/config answer, for the Machines and Context screens, and status.liveStep
-   * for the All apps screen. Absent with sample data: those screens then show every field as not reported.
+   * for the All apps screen, and status.dailyRuns for the Dashboard. Absent with sample data: those screens then show
+   * every field as not reported.
    */
-  raw?: { health: unknown; config: ConfigResponse | null; liveStep?: LiveStep | null };
+  raw?: { health: unknown; config: ConfigResponse | null; liveStep?: LiveStep | null; dailyRuns?: unknown };
 }
 
 export type Unavailable = Partial<Record<'needs-you' | 'digest' | 'config', 'loading' | 'failed'>>;
