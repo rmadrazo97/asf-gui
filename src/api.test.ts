@@ -1,9 +1,10 @@
 // The fields of src/api.ts that the Requests, Results and Inbox pages read, checked against the vendored schemas.
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import schemas from '../docs/api/v1-schemas.json'
+import { NEED_KINDS } from './inbox.ts'
 import type {
-  BlockedRow, BriefRow, DigestResponse, DigestResults, FailedRunRow, HandOver, HistoryInput, KillInput, LevelWaitRow, NeedsYouResponse, Plain, Progress,
-  QuestionRow, RaisedRow, RunPrRow, StatusItem, StatusResponse,
+  BlockedRow, BriefRow, CloseReason, DigestResponse, DigestResults, FailedRunRow, HandOver, HistoryInput, HistoryState, KillInput, Level, LevelWaitRow, NoChange, NeedsYouResponse, Plain, Progress,
+  QuestionRow, RaisedRow, RunEndReason, RunPrRow, SessionPrRow, WhoamiView, StatusItem, StatusResponse,
 } from './api.ts'
 import {
   BARE_ROWS, BLOCKED, CLOSE_IN, CLOSE_OUT, FAILED_RUN_NO_CHANGE, FAILED_TRIAGE, FULL_ROWS, HISTORY_PAGE, HISTORY_ROWS, KILL_IN, KILL_OUT, LEVEL_WAIT,
@@ -122,6 +123,24 @@ function misfits(s: Json, value: unknown, at = '$'): string[] {
 const part = (name: 'actions' | 'runControl', path: string) => (schemas as unknown as Record<string, Record<string, { input: Json; output: Json }>>)[name][path]
 const rowSchema = (kind: string) => (part('actions', '/v1/needs-you').output.properties!.rows.items!.oneOf!).find(r => r.properties!.kind.const === kind)!
 const sorted = (xs: Iterable<string>) => [...xs].sort()
+const enumOf = (s: Json) => (s as { enum?: string[]; items?: { enum?: string[] }; anyOf?: { enum?: string[] }[] })
+const values = (s: Json): string[] => { const e = enumOf(s); return e.enum ?? e.items?.enum ?? e.anyOf?.find(x => x.enum)?.enum ?? [] }
+
+// Each union of src/api.ts as a record: the type-check fails when a value is missing or extra, the test when the schema differs.
+const REASONS = {
+  limit: 1, preflight: 1, checks: 1, harness: 1, 'forbidden-path': 1, 'hidden-text': 1, interrupted: 1, 'ci-check': 1, sandbox: 1, expired: 1, killed: 1,
+  closed: 1, 'isolation-unavailable': 1, 'proxy-lost': 1, budget: 1, 'route-changed': 1, review: 1, 'no-change': 1, 'blocked-prerequisite': 1,
+} satisfies Record<RunEndReason, 1>
+const HISTORY_STATES = { merged: 1, 'taken-back': 1, cancelled: 1, expired: 1, failed: 1 } satisfies Record<HistoryState, 1>
+const CLOSE_REASONS = { wrong: 1, 'not-worth-it': 1, duplicate: 1, later: 1 } satisfies Record<CloseReason, 1>
+const LEVELS = { ship: 1, build: 1, propose: 1 } satisfies Record<Level, 1>
+const BLOCKER_KINDS = { 'rule-conflict': 1, 'missing-access': 1, other: 1 } satisfies Record<BlockedRow['blocker']['kind'], 1>
+const NO_CHANGE_NEXT = { 'retry-later': 1, answer: 1, close: 1 } satisfies Record<NoChange['next'], 1>
+const ROUTES = { direct: 1, brief: 1, spec: 1, program: 1, onboard: 1 } satisfies Record<BriefRow['route'], 1>
+const SESSION_STATES = {
+  draft: 1, in_review: 1, changes_requested: 1, checks_red: 1, base_conflict: 1, approved: 1, waiting_slot: 1,
+} satisfies Record<SessionPrRow['states'][number], 1>
+const DOORS = { cli: 1, console: 1, mcp: 1, chat: 1 } satisfies Record<WhoamiView['decisionDoors'][number], 1>
 
 describe('the Inbox types are the schema, field for field', () => {
   it('the generator wrote the run control as its own part, with the console door\'s inputs', () => {
@@ -161,6 +180,29 @@ describe('the Inbox types are the schema, field for field', () => {
     expectTypeOf<RunPrRow['expiresAt']>().toEqualTypeOf<string | undefined>()
   })
 
+  it('every enum the Inbox types name is the schema\'s, value for value', () => {
+    const history = part('actions', '/v1/history')
+    const pairs: [Json, Record<string, 1>][] = [
+      [rowSchema('failed-run').properties!.reason, REASONS], [rowSchema('failed-triage').properties!.reason, REASONS],
+      [history.output.properties!.items.items!.properties!.reason, REASONS],
+      [history.output.properties!.items.items!.properties!.state, HISTORY_STATES], [history.input.properties!.states, HISTORY_STATES],
+      [part('runControl', '/v1/close').input.properties!.reason, CLOSE_REASONS],
+      [rowSchema('level-wait').properties!.levelNeeded, LEVELS], [part('actions', '/v1/whoami').output.properties!.level, LEVELS],
+      [rowSchema('blocked').properties!.blocker.properties!.kind, BLOCKER_KINDS],
+      [rowSchema('failed-run').properties!.noChange.properties!.next, NO_CHANGE_NEXT],
+      [rowSchema('brief').properties!.route, ROUTES],
+      [rowSchema('session-pr').properties!.states, SESSION_STATES],
+      [part('actions', '/v1/whoami').output.properties!.decisionDoors, DOORS],
+    ]
+    for (const [schema, union] of pairs) expect(values(schema)).toEqual(Object.keys(union))
+  })
+
+  it('the Requests page names every needs-you kind the schema lists, and budget lines last', () => {
+    const kinds = part('actions', '/v1/needs-you').output.properties!.rows.items!.oneOf!.map(r => r.properties!.kind.const as string)
+    expect(sorted(NEED_KINDS.map(([k]) => k).filter(k => k !== 'budget'))).toEqual(sorted(kinds))
+    expect(NEED_KINDS.at(-1)?.[0]).toBe('budget')
+  })
+
   it('needs-you always says whether GitHub could be read', () => {
     expect(part('actions', '/v1/needs-you').output.required).toContain('forgeUnavailable')
     expectTypeOf<NeedsYouResponse['forgeUnavailable']>().toEqualTypeOf<boolean>()
@@ -180,7 +222,7 @@ describe('the Inbox types are the schema, field for field', () => {
     const row = output.properties!.items.items!
     expect(sorted(Object.keys(HISTORY_ROWS.takenBack))).toEqual(sorted(Object.keys(row.properties!)))
     expect(sorted(Object.keys(HISTORY_ROWS.merged))).toEqual(sorted(row.required!))
-    const asked = { app: 'shop', states: ['merged', 'taken-back', 'cancelled', 'expired'], before: HISTORY_PAGE.next, limit: 50 } satisfies Required<HistoryInput>
+    const asked = { app: 'shop', states: ['merged', 'taken-back', 'cancelled', 'expired', 'failed'], before: HISTORY_PAGE.next, limit: 50 } satisfies Required<HistoryInput>
     expect(misfits(input, asked)).toEqual([])
     expect(sorted(Object.keys(asked))).toEqual(sorted(Object.keys(input.properties!)))
   })

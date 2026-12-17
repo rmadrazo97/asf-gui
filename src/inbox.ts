@@ -68,7 +68,7 @@ export function needIdentity(n: Need): string {
 /** Needs-you kinds in the order the Requests page lists them; kinds the console does not know come last. */
 export const NEED_KINDS: readonly (readonly [string, string])[] = [
   ['brief', 'Brief to accept'], ['question', 'Questions'], ['run-pr', 'Pull request to review'],
-  ['failed-run', 'Failed run'], ['failed-triage', 'Failed triage'],
+  ['failed-run', 'Failed run'], ['failed-triage', 'Failed triage'], ['blocked', 'Blocked'], ['level-wait', 'Waiting for a level'],
   ['session-pr', 'Session'], ['session-review', 'Session'], ['session-branch', 'Session'],
   ['raised', 'Agent-raised'], ['budget', 'Budget'],
 ]

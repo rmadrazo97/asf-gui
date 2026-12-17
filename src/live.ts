@@ -105,6 +105,12 @@ const TITLED = new Set(['brief', 'question', 'raised', 'blocked', 'level-wait', 
 const BLOCKER_KINDS: readonly string[] = ['rule-conflict', 'missing-access', 'other'] satisfies BlockedRow['blocker']['kind'][]
 const LEVELS: readonly string[] = ['ship', 'build', 'propose'] satisfies Level[]
 const NO_CHANGE_NEXT: readonly string[] = ['retry-later', 'answer', 'close'] satisfies NoChange['next'][]
+/** A GitHub link as PRD §9 allows one: an https://github.com/ URL, else nothing. */
+const githubUrl = (x: unknown): string | null => {
+  const v = str(x)
+  if (!v) return null
+  try { const u = new URL(v); return u.protocol === 'https:' && u.hostname === 'github.com' ? v : null } catch { return null }
+}
 const record = (x: unknown): Record<string, unknown> | null => (x && typeof x === 'object' && !Array.isArray(x) ? x as Record<string, unknown> : null)
 
 /**
@@ -114,7 +120,7 @@ const record = (x: unknown): Record<string, unknown> | null => (x && typeof x ==
 export function needFields(r: NeedsYouRow): Partial<Need> {
   if (!KNOWN_KINDS.has(r.kind)) return {}
   const o = r as Record<string, unknown>
-  const id = str(o.id), title = str(o.title), runId = str(o.runId), prUrl = str(o.prUrl), branchUrl = str(o.branchUrl)
+  const id = str(o.id), title = str(o.title), runId = str(o.runId), prUrl = githubUrl(o.prUrl), branchUrl = githubUrl(o.branchUrl)
   const expiresAt = str(o.expiresAt) && ms(o.expiresAt as string) !== null ? o.expiresAt as string : null
   const blocker = r.kind === 'blocked' ? record(o.blocker) : null
   const noChange = r.kind === 'failed-run' ? record(o.noChange) : null
@@ -220,7 +226,7 @@ export function toNeed(r: NeedsYouRow): Need {
         ...typed, kind: r.kind, key, sev: 'bad', app,
         facts: list(app, str(o.runId) && `run ${o.runId}`, typed.expiresAt && `expires ${typed.expiresAt}`),
         text: `Blocked${b ? ` (${b.kind})${b.reason ? `: ${b.reason}` : ''}` : ''}`,
-        cmd: key !== '—' ? `factory kill ${key}` : 'factory status',
+        cmd: LINK_KEY.test(key) ? `factory kill ${key}` : 'factory status',
       }
     }
     case 'level-wait': return {

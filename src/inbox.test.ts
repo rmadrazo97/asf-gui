@@ -3,10 +3,23 @@ import { SAMPLE, type Item, type Need } from './data.ts'
 import { GH100, GH101, GH102, GH103, GH98 } from './fixtures.ts'
 import type { NeedsYouRow } from './api.ts'
 import { FULL_ROWS, RUN_PR_CONFLICT } from './fixtures/v1-inbox.ts'
-import { briefAssumptions, briefQuestions, lineMatches, needHeading, parseBriefQuestion, runQuestions, stateSentence, toRequests, toTimeline, validDoc, waitOf } from './inbox.ts'
+import { briefAssumptions, briefQuestions, lineMatches, needHeading, needLabel, orderNeeds, parseBriefQuestion, runQuestions, stateSentence, toRequests, toTimeline, validDoc, waitOf } from './inbox.ts'
 import { toNeed } from './live.ts'
 
 const row = (state: string, wait: string | null = null, pr: number | null = null) => ({ state, wait, pr })
+
+describe('needLabel and orderNeeds', () => {
+  it('name every kind the factory serves, and list blocked and level-wait after the failed ones and before budget', () => {
+    const served = FULL_ROWS.map(r => r.kind)
+    for (const kind of served) expect(needLabel(kind)).not.toBe(kind)
+    expect(needLabel('blocked')).toBe('Blocked')
+    expect(needLabel('level-wait')).toBe('Waiting for a level')
+    expect(needLabel('something-new')).toBe('something-new')
+    const kinds = ['budget', 'level-wait', 'something-new', 'blocked', 'failed-triage', 'brief']
+    const needs = kinds.map(kind => ({ kind, key: '—', sev: 'warn', text: kind, cmd: 'factory status', facts: [] }) as unknown as Need)
+    expect(orderNeeds(needs).map(n => n.kind)).toEqual(['brief', 'failed-triage', 'blocked', 'level-wait', 'budget', 'something-new'])
+  })
+})
 
 describe('stateSentence', () => {
   it('says where the item stands in one plain line', () => {

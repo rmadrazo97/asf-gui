@@ -297,6 +297,15 @@ describe('response mapping', () => {
     expect(failed).not.toHaveProperty('prUrl')
   })
 
+  it('keeps a link only when it is an https://github.com/ URL, and builds the kill command only from a request key', () => {
+    for (const bad of ['javascript:alert(1)', 'http://github.com/example/shop/pull/42', 'https://github.com.evil.test/x', 'not a url']) {
+      expect(toNeed({ ...RUN_PR_CONFLICT, prUrl: bad } as NeedsYouRow)).not.toHaveProperty('prUrl')
+      expect(toNeed({ ...FAILED_RUN_NO_CHANGE, branchUrl: bad } as NeedsYouRow)).not.toHaveProperty('branchUrl')
+    }
+    expect(toNeed({ ...BLOCKED, key: 'SHOP-40; rm -rf ~' } as NeedsYouRow).cmd).toBe('factory status')
+    expect(toNeed({ ...BLOCKED, key: '--all' } as NeedsYouRow).cmd).toBe('factory status')
+  })
+
   it('keys a session branch with no request by its branch, with its id and link', () => {
     expect(toNeed(SESSION_BRANCH)).toEqual({
       kind: 'session-branch', key: 'session/try-it', app: 'shop', sev: 'warn', id: SESSION_BRANCH.id, branchUrl: SESSION_BRANCH.branchUrl,
