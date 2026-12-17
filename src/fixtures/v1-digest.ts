@@ -26,7 +26,7 @@ export function digestWindow(week: string, over: { weeks?: 1 | 4; countsOnly?: b
 /** The factory-wide heartbeat of a week with enough merges (rates 0..1; rows 4 and 7 dropped for a single owner). */
 export const HEARTBEAT_WEEK: HeartbeatRow[] = [
   { n: 1, label: 'changes released', value: 12, count: 12, note: 'merged, not released' },
-  { n: 2, label: 'lead time, median', value: 5.5, count: 12 },
+  { n: 2, label: 'lead time, median', value: 5.5, count: 12, note: 'merged, not released' },
   { n: 3, label: 'change fail rate', value: 0.1, count: 12, note: 'reverts only' },
   { n: 5, label: 'merge rate', value: 0.6, count: 20 },
   { n: 6, label: 'model cost per accepted change', value: 3.25, count: 12, note: 'harness-reported, at list price, not a bill' },
@@ -80,15 +80,15 @@ export function digestWeek(week: string, over: Partial<DigestResponse> = {}): Di
 export const quietWeek = (week: string, over: Partial<DigestResponse> = {}): DigestResponse =>
   digestWeek(week, { window: digestWindow(week, { weeks: 4 }), ...over })
 
-/** Under 10 merges in 4 weeks: counts only, the ratios and the three results are null. */
+/** Under 10 merges in 4 weeks: counts only, the ratios and the three results are null. The factory keeps its row notes. */
 export const countsOnlyWeek = (week: string): DigestResponse => digestWeek(week, {
   window: digestWindow(week, { weeks: 4, countsOnly: true }),
   heartbeat: [
     { n: 1, label: 'changes released', value: 4, count: 4, note: 'merged, not released' },
-    { n: 2, label: 'lead time, median', value: null, count: 4 },
-    { n: 3, label: 'change fail rate', value: null, count: 4 },
+    { n: 2, label: 'lead time, median', value: null, count: 4, note: 'merged, not released' },
+    { n: 3, label: 'change fail rate', value: null, count: 4, note: 'reverts only' },
     { n: 5, label: 'merge rate', value: null, count: 7 },
-    { n: 6, label: 'model cost per accepted change', value: null, count: 4 },
+    { n: 6, label: 'model cost per accepted change', value: null, count: 4, note: 'harness-reported, at list price, not a bill' },
     { n: 8, label: 'health-gate trips', value: null, count: 0, note: 'not measured' },
   ],
   results: { merged: 4, timesNeeded: null, hoursToLive: null, waitingShare: null },

@@ -199,6 +199,22 @@ describe('null is "not reported", with the reason, never 0 (PRD 4.4, AC 7)', () 
     expect(toDashboard(all(), STATUS, null).caption).toBe('')
   })
 
+  it('a row note is a label, not a reason: only "not measured" says why', () => {
+    // The factory sends "reverts only" and the list-price note on rows 3 and 6 whatever their value.
+    const m = toDashboard(periodOf(4, w => ok(countsOnlyWeek(w))), STATUS, null)
+    expect(card<LineCard>(m, 'spend', 'costLine').points.every(p => p.tip === 'too few merged changes')).toBe(true)
+    // A strict week with no merge: rows 3 and 6 are null with count 0; row 5 with no pull request opened.
+    const noMerge = HEARTBEAT_WEEK.map(r => (r.n === 3 || r.n === 6 || r.n === 5 ? { ...r, value: null, count: 0 } : r))
+    const z = toDashboard(periodOf(4, w => ok(digestWeek(w, { heartbeat: noMerge }))), STATUS, null)
+    expect(card<KpiCard>(z, 'overview', 'costPerMerged')).toMatchObject({ value: null, text: '—', reason: 'no change was merged this week' })
+    expect(card<KpiCard>(z, 'quality', 'failRate')).toMatchObject({ value: null, reason: 'no change was merged this week' })
+    expect(card<KpiCard>(z, 'speed', 'mergeRate')).toMatchObject({ value: null, reason: 'no pull request was opened this week' })
+    // Merges, but the mirror could not be read: row 3 null with its label note.
+    const unread = HEARTBEAT_WEEK.map(r => (r.n === 3 ? { ...r, value: null } : r))
+    const u = toDashboard(periodOf(4, w => ok(digestWeek(w, { heartbeat: unread }))), STATUS, null)
+    expect(card<KpiCard>(u, 'quality', 'failRate')).toMatchObject({ value: null, reason: 'not measured this week' })
+  })
+
   it('a value of 0 is a number, not a gap', () => {
     const m = toDashboard(periodOf(4, w => ok(withRow(w, 3, 0))), STATUS, null)
     expect(card<KpiCard>(m, 'quality', 'failRate')).toMatchObject({ value: 0, text: '0%', reason: null })
@@ -252,6 +268,11 @@ describe('deltas (PRD 4.3)', () => {
     expect(delta([c(3), c(3), c(3), c(1), c(1), c(1)].concat([c(1), c(1)]), 12, 'sum', 'up')).toBeNull()
     expect(delta([c(3), c(3), c(3), c(3), c(3), c(3), c(1), c(1), c(1), c(null), c(5, true), c(1)], 12, 'sum', 'up'))
       .toEqual({ label: 'vs previous 6 weeks', from: 4, to: 18, direction: 'up', good: true })
+    // Equal weekly values over halves of different sizes are flat, not a float-noise change.
+    for (const x of [0.1, 0.7]) {
+      const cells = Array.from({ length: 12 }, (_, i) => c(x, i < 3))
+      expect(delta(cells, 12, 'mean', 'down')).toMatchObject({ direction: 'flat', good: null })
+    }
   })
 })
 
@@ -274,6 +295,11 @@ describe('health-gate trips are measured on k of m apps (heartbeats[] row 8)', (
     expect(gateMeasuredOn(ok(one))).toBe('measured on 1 of 1 app')
     const noRow8 = { ...dg, heartbeats: dg.heartbeats!.map(h => ({ ...h, rows: h.rows.filter(r => r.n !== 8) })) }
     expect(gateMeasuredOn(ok(noRow8))).toBe('measured on 0 of 2 apps')
-    expect(gateMeasuredOn({ state: 'failed' })).toBe(`apps measured: ${NOT_REPORTED}`)
+    // The week did not answer: say so, not that the factory lacks the field.
+    expect(gateMeasuredOn({ state: 'failed' })).toBe('apps measured: the factory did not answer for this week')
+    expect(gateMeasuredOn({ state: 'loading' })).toBe('apps measured: loading')
+    expect(gateMeasuredOn(undefined)).toBe('apps measured: loading')
+    expect(gateMeasuredOn({ state: 'unreachable' })).toBe("apps measured: the factory can't be reached")
+    expect(gateMeasuredOn(ok(olderFactoryWeek('2026-W49')))).toBe(`apps measured: ${NOT_REPORTED}`)
   })
 })

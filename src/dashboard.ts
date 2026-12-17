@@ -56,10 +56,14 @@ const missing = (reason: string, quiet = false): Cell => ({ value: null, quiet, 
 /** How one digest field is read; a 4-week answer marks the value quiet. */
 interface Reader { read: (dg: DigestResponse) => Cell }
 
+/** Why a week that did not answer has no values. */
+function weekReason(w: Exclude<WeekResult, { state: 'ok' }> | undefined): string {
+  if (!w || w.state === 'loading') return 'loading'
+  return w.state === 'failed' ? 'the factory did not answer for this week' : "the factory can't be reached"
+}
+
 function cellOf(w: WeekResult | undefined, pick: Reader): Cell {
-  if (!w || w.state === 'loading') return missing('loading')
-  if (w.state === 'failed') return missing('the factory did not answer for this week')
-  if (w.state === 'unreachable') return missing("the factory can't be reached")
+  if (w?.state !== 'ok') return missing(weekReason(w))
   const c = pick.read(w.data)
   return { ...c, quiet: fourWeekWindow(w.data) } as Cell
 }
@@ -87,14 +91,23 @@ const fromResults = (field: ResultField): Reader => ({
   },
 })
 
-/** The factory-wide heartbeat row `n` (rates 0..1). */
+/** The only heartbeat note that says why a row is null; the others ("reverts only", the list-price note) are labels. */
+const NOT_MEASURED_NOTE = 'not measured'
+
+/**
+ * The factory-wide heartbeat row `n` (rates 0..1). Rows 3 and 6 count merged changes and row 5 opened pull requests,
+ * so a count of 0 is why they are null.
+ */
 const fromHeartbeat = (n: number): Reader => ({
   read(dg) {
     const row = heartbeatRow(dg, n, false)
     if (!row) return missing('not reported by /v1/digest')
     const v = num(row.value)
     if (v !== null) return { value: v, quiet: false, reason: null }
-    return missing(str(row.note) ?? (countsOnly(dg) ? 'too few merged changes' : 'not measured this week'))
+    if (str(row.note) === NOT_MEASURED_NOTE) return missing(NOT_MEASURED_NOTE)
+    if (num(row.count) === 0 && (n === 3 || n === 6)) return missing(`no change was merged${inPeriod(dg)}`)
+    if (num(row.count) === 0 && n === 5) return missing(`no pull request was opened${inPeriod(dg)}`)
+    return missing(countsOnly(dg) ? 'too few merged changes' : 'not measured this week')
   },
 })
 
@@ -126,7 +139,9 @@ export function delta(cells: readonly Cell[], period: Period, agg: 'sum' | 'mean
   const total = (xs: number[]) => xs.reduce((a, b) => a + b, 0)
   const of = (xs: number[]) => (agg === 'sum' ? total(xs) : total(xs) / xs.length)
   const from = of(older), to = of(newer)
-  const direction = to > from ? 'up' : to < from ? 'down' : 'flat'
+  // Means of different numbers of weeks differ in the last bits (0.1 against 0.10000000000000002): that is flat.
+  const same = Math.abs(to - from) <= 1e-9 * Math.max(1, Math.abs(from), Math.abs(to))
+  const direction = same ? 'flat' : to > from ? 'up' : 'down'
   return { label: `vs previous ${half} weeks`, from, to, direction, good: direction === 'flat' ? null : direction === good }
 }
 
@@ -226,8 +241,8 @@ const GATE_TRIPS: Metric = { pick: fromHeartbeat(8), unit: 'count', good: 'down'
 
 /** Which apps measure health-gate trips: those whose `heartbeats[]` row 8 is not `not-measured` (they have a health job). */
 export function gateMeasuredOn(w: WeekResult | undefined): string {
-  const dg = w?.state === 'ok' ? w.data : null
-  const apps = dg && Array.isArray(dg.heartbeats) ? dg.heartbeats.filter(h => h && typeof h === 'object') : null
+  if (w?.state !== 'ok') return `apps measured: ${weekReason(w)}`
+  const apps = Array.isArray(w.data.heartbeats) ? w.data.heartbeats.filter(h => h && typeof h === 'object') : null
   if (!apps) return `apps measured: ${NOT_REPORTED}`
   const k = apps.filter(h => (Array.isArray(h.rows) ? h.rows : []).some(r => r?.n === 8 && r.state !== 'not-measured')).length
   return `measured on ${k} of ${apps.length} app${apps.length === 1 ? '' : 's'}`
