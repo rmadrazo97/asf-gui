@@ -1,6 +1,6 @@
 // Stacked areas per ISO week with a legend (PRD §4.2, Spend by model). The bands stack in `series` order. A week
 // that was not reported is a gap in every band, with a "—" and its reason; a lone reported week is a stacked bar.
-import { axisShown, axisTicks, DASH, formatValue, NOT_REPORTED, r1, runs, TONE_VAR, xAt } from './chart.ts'
+import { axisLabels, axisShown, axisTicks, DASH, formatValue, NOT_REPORTED, r1, runs, TONE_VAR, xAt } from './chart.ts'
 import type { StackWeeksProps } from './types.ts'
 
 const W = 900
@@ -31,6 +31,7 @@ export function StackWeeks({ title, series, weeks, unit }: StackWeeksProps) {
     return <>{legend}<p className="m-0 text-[13px] text-muted-foreground" data-chart-null>{DASH} {reason}</p></>
   }
   const { ticks, top } = axisTicks(totals, unit)
+  const labels = axisLabels(ticks, unit)
   const x = (i: number) => r1(xAt(i, n, LEFT, RIGHT))
   const y = (v: number) => r1(TOP + H - 20 - (v / top) * (H - 20))
   const base = y(0)
@@ -40,9 +41,9 @@ export function StackWeeks({ title, series, weeks, unit }: StackWeeksProps) {
   return <>
     {legend}
     <svg viewBox={`0 0 ${W} ${H + 22}`} role="img" aria-label={title} className="block h-auto w-full" data-chart="stack">
-      {ticks.map((v, i) => <g key={i} data-tick={formatValue(v, unit)}>
+      {ticks.map((v, i) => <g key={i} data-tick={labels[i]}>
         <line x1={LEFT} x2={RIGHT} y1={y(v)} y2={y(v)} stroke="var(--line)" />
-        <text x={LEFT - 8} y={y(v) + 4} textAnchor="end" fontSize={11.5} fill="var(--faint)">{formatValue(v, unit)}</text>
+        <text x={LEFT - 8} y={y(v) + 4} textAnchor="end" fontSize={11.5} fill="var(--faint)">{labels[i]}</text>
       </g>)}
       {bands.map(r => series.map((s, j) => {
         const color = TONE_VAR[s.tone]

@@ -260,7 +260,7 @@ export function Dashboard({ view, status, app, apps, obs, link, onPeriod, tab: s
   return (
     <div className="dashboard grid max-w-[1240px] gap-3.5" data-view="dashboard" data-tab={tab}>
       <div className="mt-1 mb-0.5 flex flex-wrap items-center gap-4">
-        <h1 className="leading-8 text-foreground">Dashboard</h1>
+        <h1>Dashboard</h1>
         <Tabs tab={tab} onTab={setTab} />
       </div>
       {/* The console's unlayered `button { font: inherit }` beats utilities: the filter buttons take the row's 13 px medium. */}

@@ -449,13 +449,20 @@ describe('the N cards (PRD 4.2, 8.1)', () => {
     expect(card<KpiCard>(quiet, 'overview', 'merged').delta).toMatchObject({ from: 48, to: 48 })
   })
 
-  it('how requests ended: the four endings in a fixed order, summed over the weeks, with the note that they are endings', () => {
+  it('how requests ended: the four endings in a fixed order, summed over the weeks, with the note that they are endings, then taken back', () => {
     const endings = card<BarListCard>(m, 'overview', 'endings')
     expect(endings).toMatchObject({ kind: 'bars', reason: null, notes: [ENDINGS_NOTE] })
-    expect(endings.rows).toEqual([{ label: 'merged', value: 144 }, { label: 'cancelled', value: 12 }, { label: 'expired', value: 12 }, { label: 'failed', value: 24 }])
+    expect(endings.rows).toEqual([
+      { label: 'merged', value: 144 }, { label: 'cancelled', value: 12 }, { label: 'expired', value: 12 }, { label: 'failed', value: 24 },
+      { label: 'taken back', value: 12 },
+    ])
     expect(card<BarListCard>(blog, 'overview', 'endings').rows).toEqual([
       { label: 'merged', value: 36 }, { label: 'cancelled', value: 0 }, { label: 'expired', value: 0 }, { label: 'failed', value: 24 },
+      { label: 'taken back', value: 0 },
     ])
+    // A factory that does not send takenBack has no such row, never a 0.
+    const noBack = toDashboard(periodOf(12, w => ok({ ...withFields(digestWeek(w)), takenBack: undefined })), STATUS, null)
+    expect(card<BarListCard>(noBack, 'overview', 'endings').rows.map(r => r.label)).toEqual(['merged', 'cancelled', 'expired', 'failed'])
     const quietPeriod = toDashboard(periodOf(12, w => ok(withFields(digestWeek(w), { ended: [] }))), STATUS, null)
     expect(card<BarListCard>(quietPeriod, 'overview', 'endings')).toMatchObject({ rows: [], reason: 'nothing ended in the period' })
   })

@@ -73,6 +73,27 @@ export function axisTicks(values: readonly number[], unit: Unit): { ticks: numbe
   return { ticks, top: ticks[ticks.length - 1] }
 }
 
+const decimals = (step: number) => { const t = String(Number(step.toPrecision(12))); return t.includes('.') ? t.split('.')[1].length : 0 }
+
+/**
+ * The y-axis labels of `ticks` (from axisTicks): compact and alike, as the mock writes them ("$0 … $300", "0h … 36h",
+ * "0% … 30%"), with as many decimals as the step needs and no more. Under an hour the time axis is in minutes ("0m …
+ * 18m"), so no label mixes units. Values and tooltips keep formatValue.
+ */
+export function axisLabels(ticks: readonly number[], unit: Unit): string[] {
+  const step = ticks.length > 1 ? ticks[1] - ticks[0] : 1
+  const top = ticks[ticks.length - 1] ?? 0
+  const fix = (v: number, by: number) => String(Number(v.toFixed(decimals(step * by))))
+  switch (unit) {
+    case 'usd': return ticks.map(v => '$' + fix(v, 1))
+    case 'hours': return top > 0 && top < 1 ? ticks.map(v => fix(v * 60, 60) + 'm') : ticks.map(v => fix(v, 1) + 'h')
+    case 'minutes': return ticks.map(v => fix(v, 1) + 'm')
+    case 'percent': return ticks.map(v => fix(v, 1) + '%')
+    case 'ratio': return ticks.map(v => fix(v * 100, 100) + '%')
+    case 'count': return ticks.map(v => fix(v, 1))
+  }
+}
+
 /** The x of point i of n between left and right; a single point sits in the middle. */
 export function xAt(i: number, n: number, left: number, right: number): number {
   return n <= 1 ? (left + right) / 2 : left + (i * (right - left)) / (n - 1)

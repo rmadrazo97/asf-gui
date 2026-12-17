@@ -1,7 +1,7 @@
 // A line per ISO week (PRD §4.2, §4.3). A quiet week (the factory answered with a rolling 4-week window) is a
 // hollow dashed point titled "4-week window", and the line to and from it is dashed: it is not a gap and not a
 // weekly value. A null week is a gap with a "—" and its reason.
-import { axisShown, axisTicks, DASH, formatValue, pointTitle, r1, runs, TONE_VAR, xAt } from './chart.ts'
+import { axisLabels, axisShown, axisTicks, DASH, pointTitle, r1, runs, TONE_VAR, xAt } from './chart.ts'
 import type { LineWeeksProps } from './types.ts'
 
 const W = 900
@@ -20,6 +20,7 @@ export function LineWeeks({ title, points, unit, tone = 'violet', area = false }
   }
   const color = TONE_VAR[tone]
   const { ticks, top } = axisTicks(values, unit)
+  const labels = axisLabels(ticks, unit)
   const x = (i: number) => r1(xAt(i, n, LEFT, RIGHT))
   const y = (v: number) => r1(TOP + H - 20 - (Math.max(0, v) / top) * (H - 20))
   const base = y(0)
@@ -30,9 +31,9 @@ export function LineWeeks({ title, points, unit, tone = 'violet', area = false }
   })
   return (
     <svg viewBox={`0 0 ${W} ${H + 22}`} role="img" aria-label={title} className="block h-auto w-full" data-chart="line">
-      {ticks.map((v, i) => <g key={i} data-tick={formatValue(v, unit)}>
+      {ticks.map((v, i) => <g key={i} data-tick={labels[i]}>
         <line x1={LEFT} x2={RIGHT} y1={y(v)} y2={y(v)} stroke="var(--line)" />
-        <text x={LEFT - 8} y={y(v) + 4} textAnchor="end" fontSize={11.5} fill="var(--faint)">{formatValue(v, unit)}</text>
+        <text x={LEFT - 8} y={y(v) + 4} textAnchor="end" fontSize={11.5} fill="var(--faint)">{labels[i]}</text>
       </g>)}
       {area && runs(points, p => p.value !== null).filter(r => r.length > 1).map(r => (
         <path key={r[0]} data-area fill={color} fillOpacity={0.12}

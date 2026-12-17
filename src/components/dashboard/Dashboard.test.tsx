@@ -275,7 +275,7 @@ describe('the N cards with the new digest fields (PRD 8.1)', () => {
     expect(bars.querySelectorAll('[data-quiet]')).toHaveLength(0)
     expect(bars.querySelector('[data-current]')).not.toBeNull()
     const endings = cardEl(c, 'endings')
-    expect([...endings.querySelectorAll('[data-row]')].map(r => r.getAttribute('data-row'))).toEqual(['merged', 'cancelled', 'expired', 'failed'])
+    expect([...endings.querySelectorAll('[data-row]')].map(r => r.getAttribute('data-row'))).toEqual(['merged', 'cancelled', 'expired', 'failed', 'taken back'])
     expect(endings.querySelector('[data-card-note]')?.textContent).toContain('endings, not distinct requests')
   })
 
@@ -367,7 +367,7 @@ describe('the mock\'s look (specs/dashboard: the approved mock)', () => {
   it('bar lists take the mock\'s colours: endings by state, refusals red first', () => {
     const c = screen(all(fieldsWeek))
     const fills = (id: string) => [...cardEl(c, id).querySelectorAll<HTMLElement>('[data-bar]')].map(b => b.style.background)
-    expect(fills('endings')).toEqual(['var(--d-green)', 'var(--d-grey)', 'var(--d-silver)', 'var(--d-red)'].slice(0, fills('endings').length))
+    expect(fills('endings')).toEqual(['var(--d-green)', 'var(--d-grey)', 'var(--d-silver)', 'var(--d-red)', 'var(--d-slate)'])
     cleanup()
     const q = screen(all(fieldsWeek), { tab: 'quality' })
     expect((q.querySelector('[data-card="refusals"] [data-bar]') as HTMLElement).style.background).toBe('var(--d-red)')
