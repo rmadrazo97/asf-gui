@@ -54,6 +54,10 @@ interface World {
   status: unknown
   whoami: { status: number; body: unknown } | 'throw'
   act: { status: number; body: unknown } | 'throw'
+  /** The factory no longer takes the console key: its reads answer 401. */
+  consoleKeyRefused?: boolean
+  /** Runs while the factory answers /v1/whoami, before the answer comes back. */
+  duringWhoami?: () => Promise<void>
 }
 let calls: Call[] = []
 let world: World
@@ -68,9 +72,17 @@ const stub: typeof fetch = async (input, init) => {
   }
   if (url === GITHUB_TOKEN_URL) return reply({ access_token: GH_TOKEN, token_type: 'bearer', scope: '' })
   if (url === `${UPSTREAM}/v1/config`) return reply(world.config)
+  if (world.consoleKeyRefused && headers.authorization === `Bearer ${CONSOLE_KEY}` && url.startsWith(UPSTREAM)) {
+    return reply({ error: { code: 'unauthorized', message: 'missing or bad API token' } }, 401)
+  }
   if (url === `${UPSTREAM}/v1/status`) return reply(world.status)
   if (url === `${UPSTREAM}/v1/needs-you`) return reply({ items: [], echo: [READ_KEY, CONSOLE_KEY] })
   if (url === `${UPSTREAM}/v1/history`) return reply(HISTORY)
+  if (url === `${UPSTREAM}/v1/whoami` && world.duringWhoami) {
+    const during = world.duringWhoami
+    world.duringWhoami = undefined
+    await during()
+  }
   const answer = url === `${UPSTREAM}/v1/whoami` ? world.whoami : world.act
   if (answer === 'throw') throw new DOMException('The operation timed out.', 'TimeoutError')
   return reply(answer.body, answer.status)
@@ -208,6 +220,22 @@ describe('reads', () => {
       } finally { await stop(p) }
     })
 
+  it('a console key the factory refuses falls back to the read key for local reads', async () => {
+    fresh({ consoleKeyRefused: true })
+    const p = await start()
+    try {
+      for (const path of ['/v1/needs-you', '/v1/history', '/v1/status']) {
+        expect((await go(p, 'POST', path, { body: {} })).status).toBe(200)
+      }
+      expect(calls.map(c => [c.url.replace(UPSTREAM, ''), c.auth])).toEqual([
+        ['/v1/needs-you', `Bearer ${CONSOLE_KEY}`], ['/v1/needs-you', `Bearer ${READ_KEY}`],
+        ['/v1/history', `Bearer ${CONSOLE_KEY}`], ['/v1/history', `Bearer ${READ_KEY}`],
+        ['/v1/status', `Bearer ${CONSOLE_KEY}`], ['/v1/status', `Bearer ${READ_KEY}`],
+      ])
+      expect(p.logs).toEqual(['POST /v1/needs-you 200', 'POST /v1/history 200', 'POST /v1/status 200'])
+    } finally { await stop(p) }
+  })
+
   it('without a console key, local reads use the read key', async () => {
     fresh()
     const p = await start({ consoleToken: null })
@@ -318,6 +346,63 @@ describe('POST /_console/whoami', () => {
     } finally { await stop(p) }
   })
 
+  it('a signed-out answer is dropped by a sign-out and by a sign-in start', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    fresh()
+    const p = await start()
+    const asked = () => calls.filter(c => c.url === `${UPSTREAM}/v1/whoami`).length
+    try {
+      await whoami(p)
+      await whoami(p)
+      expect(asked()).toBe(1)
+      await go(p, 'POST', '/_console/signout', { body: {} })
+      await whoami(p)
+      expect(asked()).toBe(2)
+      await go(p, 'POST', '/_console/signin/start', { body: {} })
+      await whoami(p)
+      expect(asked()).toBe(3)
+    } finally { await stop(p) }
+  })
+
+  it.each([
+    ['accepted', { status: 200, body: { key: KEY, state: 'queued' } }],
+    ['refused by the factory', { status: 422, body: { error: { code: 'refused', message: 'only the owner decides', rule: 'not-owner' } } }],
+  ] as const)('a decision %s drops the answer', async (_name, answer) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    fresh({ act: answer })
+    const p = await start()
+    const asked = () => calls.filter(c => c.url === `${UPSTREAM}/v1/whoami`).length
+    try {
+      const cookie = await signIn(p)
+      await whoami(p, { cookie })
+      await whoami(p, { cookie })
+      expect(asked()).toBe(1)
+      const d = await go(p, 'POST', '/_console/decide', { body: { action: 'cancel', input: { key: KEY }, seen: PLAN }, headers: { cookie } })
+      expect(d.status).toBe(answer.status)
+      await whoami(p, { cookie })
+      expect(asked()).toBe(2)
+    } finally { await stop(p) }
+  })
+
+  it('an answer still in flight across an act or a sign-out is not cached', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    fresh()
+    const p = await start()
+    const asked = () => calls.filter(c => c.url === `${UPSTREAM}/v1/whoami`).length
+    try {
+      const cookie = await signIn(p)
+      world.duringWhoami = async () => { await go(p, 'POST', '/_console/act', { body: { action: 'retry', input: { key: KEY } }, headers: { cookie } }) }
+      await whoami(p, { cookie })
+      await whoami(p, { cookie })
+      expect(asked()).toBe(2)
+      // A signed-out answer in flight across a sign-out.
+      world.duringWhoami = async () => { await go(p, 'POST', '/_console/signout', { body: {} }) }
+      await whoami(p)
+      await whoami(p)
+      expect(asked()).toBe(4)
+    } finally { await stop(p) }
+  })
+
   it('a refused user token ends the session: the cookie is cleared and the answer is signed-out', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     fresh({ whoami: { status: 401, body: { error: { code: 'unauthorized', message: 'the user token was refused; sign in again', rule: 'user-token' } } } })
@@ -360,6 +445,26 @@ describe('POST /_console/whoami', () => {
     const p = await start()
     try {
       expect(JSON.parse((await whoami(p)).body)).toEqual({ viewer: 'unknown' })
+    } finally { await stop(p) }
+  })
+
+  it('an unreadable factory config is unknown, and the factory is not asked', async () => {
+    fresh({ config: null })
+    const p = await start()
+    try {
+      const r = await whoami(p)
+      expect(r.status).toBe(200)
+      expect(JSON.parse(r.body)).toEqual({ viewer: 'unknown' })
+      expect(factoryCalls().filter(u => u === '/v1/whoami')).toEqual([])
+    } finally { await stop(p) }
+  })
+
+  it('a factory with no console sign-in is 403, and the factory is not asked', async () => {
+    fresh({ config: LIVE_CONFIG })
+    const p = await start()
+    try {
+      expect((await whoami(p)).status).toBe(403)
+      expect(factoryCalls().filter(u => u === '/v1/whoami')).toEqual([])
     } finally { await stop(p) }
   })
 

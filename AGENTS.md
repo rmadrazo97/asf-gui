@@ -119,7 +119,8 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   questions an answer was made on) and `DecideContext` (the session, read when `App` starts; without it the panel is
   read-only). `src/components/SignIn.tsx` ("Sign in to decide here") and
   `src/components/DecisionPanel.tsx` (answer, accept, adjust, cancel) show inside `ItemDetailPanel` only when the
-  session says `signed-out` or `signed-in`.
+  session says `signed-out` or `signed-in`. The panel does not read `decisions` yet (Inbox B2), so with the console
+  door closed its decisions are refused with 403.
 - `src/styles.css`: design tokens (light and dark, plus the sidebar's `--sb-*`, the same in both) and all styles. Reuse the tokens.
 - `vite.config.ts`: dev server on `127.0.0.1:5174` only.
 

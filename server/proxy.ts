@@ -159,8 +159,11 @@ export function redact(text: string, token: string | null | readonly (string | n
   return redactSecrets(text, Array.isArray(token) ? token : [token as string | null])
 }
 
-/** Forwards one allowed action with `token`. A POST's body was already read and checked by the POST guard. */
-async function forward(res: ServerResponse, path: string, opts: ProxyOptions, token: string | null, secrets: readonly string[], method: 'POST' | 'GET' = 'POST', body: Buffer | null = null): Promise<number> {
+/**
+ * Forwards one allowed action with `token`. A POST's body was already read and checked by the POST guard.
+ * A 401 to `token` is asked once more with `fallback` when there is one (a console key the factory no longer takes).
+ */
+async function forward(res: ServerResponse, path: string, opts: ProxyOptions, token: string | null, secrets: readonly string[], method: 'POST' | 'GET' = 'POST', body: Buffer | null = null, fallback: string | null = null): Promise<number> {
   if (!token) {
     send(res, 503, JSON.stringify({ error: 'no factory API token on this machine' }))
     return 503
@@ -186,6 +189,10 @@ async function forward(res: ServerResponse, path: string, opts: ProxyOptions, to
   } catch {
     send(res, 502, JSON.stringify({ error: 'factory unreachable' }))
     return 502
+  }
+  if (upstream.status === 401 && fallback && fallback !== token) {
+    await upstream.body?.cancel()
+    return forward(res, path, opts, fallback, secrets, method, body)
   }
   // The decision nonce stays on the server: the console's own decide route reads it with the console key.
   const raw = await upstream.text()
@@ -276,8 +283,11 @@ export function createProxyServer(opts: ProxyOptions): Server {
           return 403
         }
         if (method === 'POST' && ALLOWED_ACTIONS.has(pathname)) {
-          const key = local && CONSOLE_KEY_READS.has(pathname) && opts.consoleToken ? opts.consoleToken : opts.token
-          return forward(res, pathname, opts, key, decide.secrets(), 'POST', body)
+          const withConsoleKey = local && CONSOLE_KEY_READS.has(pathname) && !!opts.consoleToken
+          // A console key the factory refuses must not take the local reads down: they fall back to the read key.
+          return withConsoleKey
+            ? forward(res, pathname, opts, opts.consoleToken ?? null, decide.secrets(), 'POST', body, opts.token)
+            : forward(res, pathname, opts, opts.token, decide.secrets(), 'POST', body)
         }
         if (method === 'GET' && EXPLAIN_PATH.test(pathname)) return forward(res, pathname, opts, opts.token, decide.secrets(), 'GET')
         notFound(res)

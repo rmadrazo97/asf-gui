@@ -236,16 +236,21 @@ export function createDecide(opts: DecideOptions): Decide {
   let config: { at: number; value: Promise<unknown> } | null = null
   // whoami answers by session id ('' with no session), each reused for WHOAMI_CACHE_MS.
   const whoamiCache = new Map<string, { at: number; body: unknown }>()
+  // Bumped on every drop, so a whoami call in flight across one does not write its older answer back.
+  let whoamiGen = 0
+  const forgetWhoami = (id: string | null) => {
+    whoamiGen++
+    if (id) whoamiCache.delete(id)
+  }
   // Dropped after every act or decide, refused or not, as the person's access may have changed.
   const dropWhoami = (req: IncomingMessage) => {
-    const id = cookieId(req)
-    if (id) whoamiCache.delete(id)
+    forgetWhoami(cookieId(req))
     whoamiCache.delete('')
   }
 
   const prune = (now: number) => {
     for (const [id, p] of pending) if (now >= p.expiresAt) { retire(p.deviceCode, now + SESSION_MS); pending.delete(id) }
-    for (const [id, s] of sessions) if (now >= s.expiresAt) { sessions.delete(id); whoamiCache.delete(id) }
+    for (const [id, s] of sessions) if (now >= s.expiresAt) { sessions.delete(id); forgetWhoami(id) }
     for (const [v, until] of retired) if (now >= until) retired.delete(v)
   }
   const endFlow = (id: string) => {
@@ -336,7 +341,8 @@ export function createDecide(opts: DecideOptions): Decide {
     const g = await gate(local)
     if (!g.ok) return json(res, 403, { error: g.reason })
     const old = cookieId(req)
-    if (old) { endFlow(old); sessions.delete(old); whoamiCache.delete(old) }
+    if (old) { endFlow(old); sessions.delete(old) }
+    forgetWhoami(old)
     whoamiCache.delete('')
     let r: Response
     try {
@@ -383,6 +389,7 @@ export function createDecide(opts: DecideOptions): Decide {
       const sid = newId()
       sessions.set(sid, { githubToken: b.access_token, signedInAt: at, expiresAt })
       whoamiCache.clear()
+      whoamiGen++
       return json(res, 200, { state: 'signed-in', expiresAt: new Date(expiresAt).toISOString() }, opts.cookie(req, sid, (expiresAt - at) / 1000))
     }
     const error = isObj(b) && typeof b.error === 'string' ? b.error : null
@@ -405,7 +412,8 @@ export function createDecide(opts: DecideOptions): Decide {
   function signout(req: IncomingMessage, res: ServerResponse, local: boolean): number {
     if (!local) return json(res, 403, { error: REMOTE_REFUSED })
     const id = cookieId(req)
-    if (id) { sessions.delete(id); endFlow(id); whoamiCache.delete(id) }
+    if (id) { sessions.delete(id); endFlow(id) }
+    forgetWhoami(id)
     whoamiCache.delete('')
     return json(res, 200, { decide: 'signed-out' }, clearCookie(req))
   }
@@ -503,6 +511,7 @@ export function createDecide(opts: DecideOptions): Decide {
     const now = Date.now()
     const hit = whoamiCache.get(id)
     if (hit && now - hit.at < WHOAMI_CACHE_MS) return json(res, 200, hit.body)
+    const gen = whoamiGen
     let r: Response
     try {
       r = await factory('/v1/whoami', consoleToken, s ? { signedInAt: new Date(s.signedInAt).toISOString() } : {},
@@ -516,13 +525,14 @@ export function createDecide(opts: DecideOptions): Decide {
       const view = whoamiView(b)
       if (!view) return json(res, 200, { viewer: 'unknown' })
       const clean = JSON.parse(redactSecrets(JSON.stringify({ viewer: s ? 'signed-in' : 'signed-out', whoami: view }), secrets())) as unknown
-      whoamiCache.set(id, { at: now, body: clean })
+      // Not when a drop came while the factory was asked, or the session ended meanwhile.
+      if (gen === whoamiGen && (id === '' || sessions.has(id))) whoamiCache.set(id, { at: now, body: clean })
       return json(res, 200, clean)
     }
     if (r.status === 401 && s && err?.rule === 'user-token') {
       // GitHub no longer takes this person's token: the sign-in is over.
       sessions.delete(id)
-      whoamiCache.delete(id)
+      forgetWhoami(id)
       return json(res, 200, { viewer: 'signed-out' }, clearCookie(req))
     }
     if (r.status === 422 && err?.code === 'refused') {
