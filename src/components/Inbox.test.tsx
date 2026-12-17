@@ -634,6 +634,15 @@ describe('loading, deep links and banners', () => {
     expect(onLink).not.toHaveBeenCalled()
   })
 
+  it('an old Done link to a merged request opened by status {key} shows its outcome card, not the unknown one', async () => {
+    const { f } = serve({ history: { items: [], next: null }, status: key => ({ ...GH102, item: { ...GH102.item, key, state: 'merged' } }) })
+    const { container } = render(<Home d={d} now={NOW} fetcher={f} link="GH-77" />)
+    await settle()
+    await settle()
+    expect(container.querySelector('[data-panel="GH-77"] [data-card="ended"] [data-lapse="merged"]')).toBeTruthy()
+    expect(container.querySelector('[data-card="unknown"]')).toBeNull()
+  })
+
   it('a key the factory does not know is asked for once, across ticks, and the link is dropped once', async () => {
     vi.useFakeTimers()
     try {

@@ -124,7 +124,7 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   nor whoami, so with the console door closed its decisions are refused with 403; the Inbox's cards say why first.
 - Who can do what in the Inbox: `src/viewer.ts` (`toViewer` from the session, `/_console/whoami` and the remote flag;
   `why(action, viewer)` is the PRD §4.6 table, tested row by row) and `src/useWhoami.ts` (whoami on session change,
-  after each action and every 60 s, never on the 15 s tick; 5 s after an answer that could not be read). A disallowed action is the reason line plus the command
+  after each action and every 60 s, never on the 15 s tick; 5 s after an answer that could not be read, three times at most). A disallowed action is the reason line plus the command
   to copy, never a disabled button with no word.
 - The Inbox pane (`ItemDetailPanel` with its `inbox` prop): the action cards after the steps, then
   `src/components/inbox/EventTimeline.tsx` (`toEventRows` in `src/inbox.ts`). One card per needs-you row, by kind, in

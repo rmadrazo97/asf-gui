@@ -391,6 +391,21 @@ describe('decisions in the cards (AC 4, AC 5)', () => {
     expect(onReload).toHaveBeenCalled()
   })
 
+  it('questions changed by the regular re-read: the card says so and sends nothing until "I read them"', async () => {
+    const sent: unknown[] = []
+    const api: DecideApi = { session: ON, fetcher: async (_u, init) => { sent.push(init?.body); return json({ key: 'SHOP-20', state: 'queued' }) }, load: () => {}, reload: async () => {} }
+    const n = need(QUESTION)
+    const env = (data: ItemStatusResponse): CardEnv => ({ viewer: OWNER, now: NOW, detail: ok(data), onSent: async () => {}, onReload: async () => {} })
+    const view = (data: ItemStatusResponse) => <DecideContext value={api}><ActionCards itemKey={n.key} needs={[n]} item={null} history={null} env={env(data)} /></DecideContext>
+    const { container, rerender } = render(view(parkedOf('SHOP-20')))
+    rerender(view(parkedOf('SHOP-20', [QUESTIONS[0], { n: 2, text: 'Keep #home as an alias?', recommended: 'No' }])))
+    expect(q(container, '[data-plan-changed="questions-refresh"]').textContent).toContain('This changed while you looked')
+    expect(q<HTMLButtonElement>(container, '[data-send="answer"]').disabled).toBe(true)
+    await click(q(container, '[data-questions-read]'))
+    await click(q(container, '[data-send="answer"]'))
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+  })
+
   it('a changed plan (409 plan changed) says the same, and nothing is sent', async () => {
     const changed = { ...GH101.brief, version: GH101.brief.version + 1, sha256: 'f'.repeat(64) }
     const { container, sent } = harness({ needs: [need(BRIEF)], detail: ok(draftOf('SHOP-25')), answer: () => json({ error: 'plan changed', brief: changed }, 409) })

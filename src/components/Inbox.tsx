@@ -341,7 +341,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
           expanded={expanded} onExpand={onExpand} inbox={{
             runHref, deciding: decidesHere(cardNeeds(openItem, openNeeds, detail), viewer, now),
             cards: <ActionCards key={openItem.key} itemKey={openItem.key} needs={cardNeeds(openItem, openNeeds, detail)}
-              item={listed.find(i => i.key === openItem.key) ?? null} history={openHistory} env={env} />,
+              item={listed.find(i => i.key === openItem.key) ?? (probed?.key === openItem.key ? probed : null)} history={openHistory} env={env} />,
           }} />}
       </div>
     </div>
