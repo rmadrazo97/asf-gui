@@ -9,10 +9,10 @@ const dir = new URL('./', import.meta.url)
 const files = fs.readdirSync(dir).filter(f => f.endsWith('.tsx'))
 
 describe('src/components/bui', () => {
-  it('holds the B1 and B2 items', () => {
+  it('holds the B1, B2 and B3 items', () => {
     expect(files.sort()).toEqual([
       'agent-ask.tsx', 'approval-card.tsx', 'approval-expired.tsx', 'chat-composer.tsx', 'entity-chip.tsx', 'loading-state.tsx',
-      'segmented-control.tsx', 'shimmer.tsx', 'task-rows.tsx', 'thinking-state.tsx',
+      'segmented-control.tsx', 'selection-actions.tsx', 'shimmer.tsx', 'task-rows.tsx', 'thinking-state.tsx',
     ])
   })
 

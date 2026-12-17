@@ -41,8 +41,12 @@ function Lead({ line, group }: { line: InboxLine; group: GroupId }) {
  * wait expires. The title is the one button that opens it; a click anywhere else on the row (not on a link) does too.
  * There is no action on the row.
  */
-export function InboxRow({ line, group, now, selected, onOpen, showApp, appStyle, app: scope = null, pending = false }: {
+export function InboxRow({ line, group, now, selected, onOpen, showApp, appStyle, app: scope = null, pending = false, check, refused }: {
   line: InboxLine; group: GroupId; now: number; selected: boolean; onOpen: () => void
+  /** The bulk checkbox, beside the title (never for remote or signed-out viewers); `disabled` once the cap is reached. */
+  check?: { checked: boolean; disabled: boolean; onToggle: () => void }
+  /** The factory's message when a bulk action refused this row. */
+  refused?: string | null
   /** An action on it was sent from here and the reads after it have not landed yet. */
   pending?: boolean
   /** The app chip shows on the all-apps scope only; `appStyle` gives it the app's colour. */
@@ -54,13 +58,17 @@ export function InboxRow({ line, group, now, selected, onOpen, showApp, appStyle
   const when = line.updatedAt ? ago(line.updatedAt, now) : line.updated
   const expiry = expiryTag(line.expiresAt, now)
   const pr = history?.prUrl ? githubHref(history.prUrl) : null
-  const click = (e: MouseEvent) => { if (!(e.target as Element).closest('a')) onOpen() }
+  const click = (e: MouseEvent) => { if (!(e.target as Element).closest('a, input')) onOpen() }
   return (
     // Closing the panel hands focus back to this row's title button (usePanelClose).
     <TaskRow selected={selected} onClick={click} data-row={key} data-row-app={app ?? undefined} data-need={need?.kind} data-done={history?.state} aria-current={selected ? 'true' : undefined}
-      data-pending={pending || undefined} aria-busy={pending || undefined}
+      data-pending={pending || undefined} aria-busy={pending || undefined} data-checked={check?.checked || undefined}
       className="grid cursor-pointer grid-cols-[1.5rem_minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3">
-      <span className="pt-px" data-lead><Lead line={line} group={group} /></span>
+      <span className="flex flex-col items-center gap-1.5 pt-px" data-lead>
+        <Lead line={line} group={group} />
+        {check && <input type="checkbox" className="size-4 cursor-pointer accent-[var(--accent)]" checked={check.checked} disabled={check.disabled && !check.checked}
+          onChange={check.onToggle} aria-label={`Select ${key}`} data-select={key} />}
+      </span>
       <span className="grid min-w-0 gap-0.5">
         <button type="button" data-title data-untitled={untitled || undefined} aria-label={untitled ? `Untitled ${key}` : undefined}
           className="w-fit max-w-full cursor-pointer text-left break-words [font:inherit]">
@@ -74,6 +82,7 @@ export function InboxRow({ line, group, now, selected, onOpen, showApp, appStyle
         </span>
         {ask && <span className="text-[13px] text-foreground break-words" data-ask>{ask}</span>}
         {back && <span className="text-[13px] text-muted-foreground" data-back>{back}</span>}
+        {refused && <span role="alert" className="text-[13px] text-bad break-words" data-row-refused>{refused}</span>}
         <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
           {showApp && app && <span data-app><EntityChip name={app} style={appStyle} /></span>}
           {key !== '—' && <span className="mono rounded-md bg-muted px-1.5 py-px text-muted-foreground" data-request-key>{key}</span>}

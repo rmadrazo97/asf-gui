@@ -3,7 +3,8 @@ import { SAMPLE, type Item, type Need } from './data.ts'
 import { GH100, GH101, GH102, GH103, GH98 } from './fixtures.ts'
 import type { NeedsYouRow } from './api.ts'
 import { BARE_ROWS, FAILED_RUN_NO_CHANGE, FULL_ROWS, HISTORY_ROWS, RUN_PR_CONFLICT, SESSION_BRANCH } from './fixtures/v1-inbox.ts'
-import { eventActor, expiryTag, historyLine, inboxCount, inboxMatches, toEventRows, toInboxGroups } from './inbox.ts'
+import { BULK_CAP, bulkActions, bulkNote, deckEntries, eventActor, expiryTag, historyLine, inboxCount, inboxMatches, primaryAction, selectable, toEventRows, toInboxGroups } from './inbox.ts'
+import { toViewer } from './viewer.ts'
 import { briefAssumptions, briefQuestions, lineMatches, needHeading, needLabel, orderNeeds, parseBriefQuestion, runQuestions, stateSentence, toRequests, toTimeline, validDoc, waitOf } from './inbox.ts'
 import { toNeed } from './live.ts'
 
@@ -387,5 +388,97 @@ describe('toEventRows', () => {
     expect(rows.every(r => r.label.length > 0)).toBe(true)
     expect(toEventRows(null)).toEqual([])
     expect(toEventRows(undefined)).toEqual([])
+  })
+})
+
+/* ---------- B3: primary action, bulk run control and the deck ---------- */
+
+describe('primaryAction (PRD §4.5)', () => {
+  const lineOf = (row: unknown, item: Item | null = null) => ({ need: toNeed(row as NeedsYouRow), item })
+  it.each([
+    ['brief, acceptable', BARE_ROWS[0], 'accept'], ['brief the factory cannot accept', FULL_ROWS[0], null], ['question', FULL_ROWS[1], 'answer'],
+    ['raised, no draft yet', FULL_ROWS[2], 'close'], ['blocked', FULL_ROWS[3], 'kill'], ['level-wait', FULL_ROWS[4], null],
+    ['failed-triage', FULL_ROWS[5], 'retry'], ['session-pr', FULL_ROWS[6], 'open-pr'], ['session-review', FULL_ROWS[7], 'open-pr'],
+    ['run-pr', RUN_PR_CONFLICT, 'open-pr'], ['failed-run', FAILED_RUN_NO_CHANGE, 'retry'], ['session-branch', SESSION_BRANCH, null],
+  ])('%s', (_, row, want) => {
+    expect(primaryAction(lineOf(row))).toBe(want)
+  })
+  it('a raised item with a drafted plan leads with Accept; an unknown kind has none', () => {
+    expect(primaryAction(lineOf(FULL_ROWS[2]), true)).toBe('accept')
+    expect(primaryAction({ need: { kind: 'new-kind', key: 'SHOP-1', text: 'x', cmd: 'factory status SHOP-1', sev: 'warn' }, item: null })).toBeNull()
+  })
+  it('a request with no row: Stop while its run is active, else nothing', () => {
+    expect(primaryAction({ need: null, item: { ...SAMPLE.items[0], run: 'running' } })).toBe('kill')
+    expect(primaryAction({ need: null, item: { ...SAMPLE.items[0], run: null } })).toBeNull()
+  })
+})
+
+describe('bulkActions (PRD §4.2, AC 9)', () => {
+  const ON = { decide: 'signed-in', decisions: 'on', expiresAt: '2026-12-17T20:00:00.000Z' } as const
+  const as = (w: Record<string, unknown>) => toViewer(ON, { viewer: 'signed-in', whoami: { login: 'example-owner', level: 'ship', owner: true, canDecide: true, canAct: true, decisionDoors: ['console'], ...w } as never }, false)
+  const OWNER = as({})
+  const PROPOSE = as({ login: 'example-proposer', level: 'propose', owner: false, canDecide: false, canAct: false })
+  const row = (r: unknown) => ({ need: toNeed(r as NeedsYouRow), item: null })
+  const failedRun = row(FAILED_RUN_NO_CHANGE)
+  const failedTriage = row(FULL_ROWS[5])
+  const raised = row(FULL_ROWS[2])
+  const blocked = row(FULL_ROWS[3])
+  const levelWait = row(FULL_ROWS[4])
+  const brief = row(BARE_ROWS[0])
+  const running = { need: null, item: { ...SAMPLE.items[0], key: 'SHOP-70', run: 'running', state: 'running' } }
+
+  it('offers Retry for failed rows, Close for raised ones, Stop for rows with a run', () => {
+    expect(bulkActions([failedRun, failedTriage], OWNER).actions).toEqual(['retry'])
+    expect(bulkActions([raised], OWNER).actions).toEqual(['close'])
+    expect(bulkActions([blocked, levelWait, running], OWNER).actions).toEqual(['kill'])
+  })
+  it('never offers a decision, and a mixed selection gets one line saying why', () => {
+    expect(bulkActions([brief], OWNER)).toEqual({ actions: [], why: expect.objectContaining({ text: expect.stringContaining('No one action fits') }) })
+    const mixed = bulkActions([failedRun, blocked], OWNER)
+    expect(mixed.actions).toEqual([])
+    expect(mixed.why?.text).toMatch(/Retry is for failed rows, Close for agent-raised ones, Stop for rows with a run/)
+  })
+  it('is gated by why(), not by level: a Propose person is told so, a signed-out one to sign in', () => {
+    expect(bulkActions([failedRun], PROPOSE)).toEqual({ actions: [], why: { text: 'Needs Build level' } })
+    expect(bulkActions([failedRun], { kind: 'signed-out' }).why).toEqual({ text: 'Sign in to act', signIn: true })
+    expect(bulkActions([failedRun], { kind: 'remote' }).why?.text).toBe('View only on the remote address')
+  })
+  it('a request with several rows takes what any of them takes', () => {
+    const sessionPr = row({ ...FULL_ROWS[6], key: 'SHOP-8' })
+    expect(bulkActions([failedRun, sessionPr], OWNER).actions).toEqual([])
+    expect(bulkActions([[failedRun, sessionPr]], OWNER).actions).toEqual(['retry'])
+  })
+  it('takes 20 rows at most', () => {
+    expect(BULK_CAP).toBe(20)
+    expect(bulkActions(Array(20).fill(failedRun), OWNER).actions).toEqual(['retry'])
+    expect(bulkActions(Array(21).fill(failedRun), OWNER)).toEqual({ actions: [], why: { text: 'Select 20 at most' } })
+    expect(bulkActions([], OWNER)).toEqual({ actions: [], why: null })
+  })
+  it('says how it ended: "4 done, 1 refused", or "5 done"', () => {
+    expect(bulkNote({ done: ['A-1', 'A-2', 'A-3', 'A-4'], refused: { 'A-5': 'no' } })).toBe('4 done, 1 refused')
+    expect(bulkNote({ done: ['A-1', 'A-2', 'A-3', 'A-4', 'A-5'], refused: {} })).toBe('5 done')
+  })
+})
+
+describe('selectable and deckEntries', () => {
+  const needs = [toNeed(BARE_ROWS[0] as NeedsYouRow), toNeed(FAILED_RUN_NO_CHANGE as NeedsYouRow), toNeed(FULL_ROWS[3] as NeedsYouRow),
+    toNeed(SESSION_BRANCH as NeedsYouRow), { kind: 'budget', key: '—', text: 'Budget: 80% of the daily runs used', cmd: 'factory status', sev: 'warn' } satisfies Need]
+  const g = toInboxGroups({ items: [], needs, merged: null }, [HISTORY_ROWS.merged])
+  it('a row with a request key in a live group can be selected; budget lines, keyless rows and Done rows cannot', () => {
+    expect([...g.needs, ...g.failed, ...g.blocked].filter(selectable).map(l => l.key)).toEqual(['SHOP-26', 'SHOP-8', 'SHOP-40'])
+    expect(g.done!.filter(selectable)).toEqual([])
+  })
+  it('the deck takes Needs you (no budget line) and Failed, never Blocked; a keyless row by its own identity', () => {
+    const ids = deckEntries(g)
+    expect(ids).toHaveLength(3)
+    expect(ids).toContain('SHOP-26')
+    expect(ids).toContain('SHOP-8')
+    expect(ids).not.toContain('SHOP-40')
+    expect(ids.find(i => i.startsWith('need '))).toContain('session-branch')
+  })
+  it('one entry per request, however many rows it has', () => {
+    const two = toInboxGroups({ items: [], needs: [toNeed(FULL_ROWS[1] as NeedsYouRow), { ...toNeed(FULL_ROWS[1] as NeedsYouRow), cmd: 'factory answer SHOP-20 --other' }], merged: null }, null)
+    expect(two.needs).toHaveLength(2)
+    expect(deckEntries(two)).toEqual(['SHOP-20'])
   })
 })

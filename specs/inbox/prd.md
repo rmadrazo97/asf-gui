@@ -363,7 +363,7 @@ Agent output is shown as text, never as HTML (4.7). Links and commands are guard
    UI shows "This changed while you looked" and nothing is sent.
 6. The viewer × action table in 4.6 is unit-tested row by row.
 7. Deck: it steps through the snapshot; Later and Undo work; → on blocked, failed or brief sends nothing until
-   confirmed; Esc follows the order in 4.2; it ends with "All caught up" and the counts.
+   confirmed (a blocked row is in the deck only beside a brief or failed row of the same request: 4.4 keeps Blocked out); Esc follows the order in 4.2; it ends with "All caught up" and the counts.
 8. Done pages `history` with Load older while `next` is set; failed items are not repeated; missing titles show
    "Untitled".
 9. The selection bar offers only run control valid for every row, and is capped at 20. A mixed selection and a
