@@ -69,8 +69,12 @@ function Chart({ c }: { c: Card }) {
       const b = c as WeekBarsCard
       return <ChartCard c={c} wide><BarWeeks title={c.title} points={linePoints(b)} unit={UNIT[b.unit]} /></ChartCard>
     }
-    case 'stack':
-      return <ChartCard c={c} wide><StackWeeks {...stackProps(c as StackCard)} /></ChartCard>
+    case 'stack': {
+      const st = c as StackCard
+      return <ChartCard c={c} wide>{st.series.length === 0
+        ? <p className="m-0 text-[13px] text-muted-foreground" data-chart-empty>{DASH} {st.reason ?? 'no model spend in the period'}</p>
+        : <StackWeeks {...stackProps(st)} />}</ChartCard>
+    }
     case 'steps': {
       const t = c as StepTableCard
       return <ChartCard c={c} wide>

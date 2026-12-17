@@ -201,7 +201,8 @@ export interface WeekBarsCard extends CardBase { kind: 'weekBars'; unit: Unit; p
 /** One week of a stacked chart: one value per series, in `series` order; null (with the reason) when not reported. */
 export interface StackPoint { week: string; label: string; values: number[] | null; reason: string | null }
 /** Stacked weekly values, oldest first (spend by model). */
-export interface StackCard extends CardBase { kind: 'stack'; unit: Unit; series: string[]; weeks: StackPoint[] }
+/** `reason`: why there are no bands (no spend in the period, or not read yet), else null. */
+export interface StackCard extends CardBase { kind: 'stack'; unit: Unit; series: string[]; weeks: StackPoint[]; reason: string | null }
 
 /** One step kind: steps run in the period, this week's median minutes (or why not) and the weekly medians, oldest first. */
 export interface StepRow { kind: StepKind; count: number; median: number | null; reason: string | null; medians: (number | null)[] }
@@ -466,7 +467,9 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
     // Biggest model first; the run-less band last.
     const series = [...sums].sort((a, b) => Number(a[0] === NO_MODEL) - Number(b[0] === NO_MODEL) || b[1] - a[1] || a[0].localeCompare(b[0])).map(([m]) => m)
     const points = per.map(p => ({ week: p.week, label: label(p.week), values: p.rows === null ? null : series.map(m => p.by.get(m) ?? 0), reason: p.reason })).reverse()
-    return { ...base('spendByModel', 'Spend per week by model', N('spend'), [LIST_PRICE]), kind: 'stack', unit: 'usd', series, weeks: points }
+    const reported = per.some(p => p.rows !== null)
+    return { ...base('spendByModel', 'Spend per week by model', N('spend'), [LIST_PRICE]), kind: 'stack', unit: 'usd', series, weeks: points,
+      reason: !reported ? (per.find(p => p.reason !== null && p.reason !== 'loading')?.reason ?? 'loading') : series.length === 0 ? 'no model spend in the period' : null }
   })
 
   // Every app's spend over the period; an app's spend per merged change only with 10+ of its merges, over the weeks that

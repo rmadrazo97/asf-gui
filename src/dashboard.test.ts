@@ -418,6 +418,11 @@ describe('the N cards (PRD 4.2, 8.1)', () => {
     // A week without `spend` is a gap with its reason, not a week of zeros.
     const gap = toDashboard(periodOf(12, (w, i) => ok(i === 0 ? digestWeek(w) : fieldsWeek(w))), STATUS, null)
     expect(card<StackCard>(gap, 'spend', 'spendByModel').weeks[11]).toMatchObject({ values: null, reason: NOT_REPORTED })
+    // No spend at all, or none for the app picked: no bands, and it says so.
+    const empty = toDashboard(periodOf(12, w => ok(withFields(digestWeek(w), { spend: [] }))), STATUS, null)
+    expect(card<StackCard>(empty, 'spend', 'spendByModel')).toMatchObject({ series: [], reason: 'no model spend in the period' })
+    expect(card<StackCard>(toDashboard(fields(), STATUS, 'docs'), 'spend', 'spendByModel')).toMatchObject({ series: [], reason: 'no model spend in the period' })
+    expect(card<StackCard>(m, 'spend', 'spendByModel').reason).toBeNull()
   })
 
   it('spend by app: every app, with $/merged change only from 10 merges in the period', () => {
