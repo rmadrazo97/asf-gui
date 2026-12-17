@@ -253,7 +253,7 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
           <SignIn session={session} fetcher={decide.fetcher} onChange={decide.reload} flow={decide.flow} />
           {(signedIn || ended) && data && (
             <DecisionPanel key={item.key} itemKey={item.key} title={title} state={state} wait={wait} brief={brief} asked={asked}
-              adjustShown={adjustShown} fetcher={decide.fetcher} locked={ended} onSignedOut={decide.reload} />
+              adjustShown={adjustShown} fetcher={decide.fetcher} locked={ended} onSignedOut={decide.reload} run={run} />
           )}
         </Section>
       )}

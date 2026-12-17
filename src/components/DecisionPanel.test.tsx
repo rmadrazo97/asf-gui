@@ -112,13 +112,16 @@ describe('answer the questions', () => {
     expect(container.querySelectorAll('[data-send="answer"]')).toHaveLength(1)
     type(boxes[1], 'No, drop it')
     await click(q(container, '[data-send="answer"]'))
+    // The questions' digest is Web Crypto: the answer goes out a moment after the click.
+    await vi.waitFor(() => expect(container.querySelector('[data-done="answer"]')).toBeTruthy())
     expect(sent).toHaveLength(1)
     expect(sent[0].url).toBe('/_console/decide')
     const { action, input, seen } = sent[0].body
     expect(action).toBe('answer')
     expect(input).toEqual({ key: 'GH-98', answers: [{ n: 1, recommended: true }, { n: 2, text: 'No, drop it' }] })
     expect(valid(decisions['/v1/answer'].input, input)).toBe(true)
-    expect(seen).toEqual({ version: GH98.brief.version, sha256: GH98.brief.sha256 })
+    // The plan, and the run and the questions as shown (server/decide.ts compares both).
+    expect(seen).toEqual({ version: GH98.brief.version, sha256: GH98.brief.sha256, runId: GH98.run.id, questionsSha256: expect.stringMatching(/^[0-9a-f]{64}$/) })
     expect(q(container, '[data-done="answer"]').textContent).toContain('queued')
     for (const v of PLANTED) for (const b of raw) expect(b).not.toContain(v)
   })
@@ -265,7 +268,7 @@ describe('accept', () => {
     const { container } = harness(PARKED, () => new Response(JSON.stringify({ error: 'plan changed', brief: newer }), { status: 409 }))
     type(container.querySelectorAll<HTMLTextAreaElement>('[data-decide="answer"] textarea')[0], '8080')
     await click(q(container, '[data-send="answer"]'))
-    expect(q(container, '[data-error="answer"]').textContent).toBe('plan changed')
+    await vi.waitFor(() => expect(q(container, '[data-error="answer"]').textContent).toBe('plan changed'))
     expect(container.querySelectorAll<HTMLTextAreaElement>('[data-decide="answer"] textarea')[0].value).toBe('8080')
   })
 

@@ -36,7 +36,6 @@ export interface CardEnv {
   app?: string | null
 }
 
-
 /** A GitHub link, or the same words as text when the address is not GitHub's (PRD §9). */
 function GitHubLink({ url, children, ...data }: { url: string | null | undefined; children: ReactNode } & Record<`data-${string}`, string>) {
   const href = githubHref(url)

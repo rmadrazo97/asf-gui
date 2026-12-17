@@ -677,3 +677,63 @@ describe('loading, deep links and banners', () => {
     expect(banners({ ...d, needsPartial: true }).out).toEqual(['github-partial'])
   })
 })
+
+describe('the pane: action cards, events and who can act (B2)', () => {
+  const blocked = toNeed(BLOCKED as NeedsYouRow)
+  const withBlocked: ConsoleData = { ...d, needs: [blocked], items: [...d.items, it_('SHOP-40', 'Move the checkout to the new API', 'running', null, at(0, 1), null, 'Blocked', 'owner', 'build', 50)] }
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
+  const item = { ...GH102, item: { ...GH102.item, key: 'SHOP-40' } }
+
+  function world(viewer: unknown, act_: (body: unknown) => Response = () => json({ cancelled: [{ key: 'SHOP-40', runId: 'r' }], paused: false, killedLiveStep: true })) {
+    const calls: string[] = []
+    const fetcher = async (url: string, init?: RequestInit) => {
+      calls.push(`${url} ${String(init?.body ?? '')}`)
+      if (url === '/_console/whoami') return json(viewer)
+      if (url === '/_console/act') return act_(JSON.parse(String(init?.body)))
+      if (url === '/v1/status') return json(item)
+      if (url === '/v1/history') return json(HISTORY_PAGE)
+      return never()
+    }
+    const api: DecideApi = { session: { decide: 'signed-in', decisions: 'on', expiresAt: '2026-12-11T23:00:00Z' }, fetcher, load: () => {}, reload: async () => {} }
+    return { fetcher, api, calls }
+  }
+
+  it('a blocked row opens the pane with its card, the Run details link, the events, and Stop; a Stop re-reads at once and marks the row pending until it lands', async () => {
+    const { fetcher, api, calls } = world({ viewer: 'signed-in', whoami: { login: 'example-owner', level: 'ship', owner: true, canDecide: true, canAct: true, decisionDoors: ['console'] } })
+    let land!: () => void
+    const reread = vi.fn(() => new Promise<void>(r => { land = r }))
+    const { container } = render(<DecideContext value={api}><Home d={withBlocked} now={NOW} fetcher={fetcher} reread={reread} /></DecideContext>)
+    await act(async () => {})
+    fireEvent.click(row(container, 'SHOP-40').querySelector('[data-title]')!)
+    await vi.waitFor(() => expect(container.querySelector('[data-events] [data-event]')).toBeTruthy())
+    const pane = container.querySelector<HTMLElement>('[data-panel="SHOP-40"]')!
+    expect(pane.querySelector('[data-card="blocked"]')).toBeTruthy()
+    expect(pane.querySelector('[data-run-details]')?.getAttribute('href')).toBe('#runs/SHOP-40')
+    await vi.waitFor(() => expect(pane.querySelector('[data-act-open="kill"]')).toBeTruthy())
+    await act(async () => { fireEvent.click(pane.querySelector('[data-act-open="kill"]')!) })
+    await act(async () => { fireEvent.click(pane.querySelector('[data-act-send="kill"]')!) })
+    expect(calls).toContain('/_console/act {"action":"kill","input":{"key":"SHOP-40"}}')
+    await vi.waitFor(() => expect(reread).toHaveBeenCalledTimes(1))
+    expect(row(container, 'SHOP-40').getAttribute('data-pending')).toBe('true')
+    // Whoami and Done's page 1 are read again too.
+    expect(calls.filter(c => c.startsWith('/_console/whoami')).length).toBeGreaterThanOrEqual(2)
+    await act(async () => { land() })
+    await vi.waitFor(() => expect(row(container, 'SHOP-40').hasAttribute('data-pending')).toBe(false))
+  })
+
+  it('in one app\'s Inbox, Run details stays in the app', async () => {
+    const { fetcher, api } = world({ viewer: 'unknown' })
+    const { container } = render(<DecideContext value={api}><Home d={withBlocked} now={NOW} fetcher={fetcher} app="shop" link="SHOP-40" /></DecideContext>)
+    await act(async () => {})
+    expect(container.querySelector('[data-run-details]')?.getAttribute('href')).toBe('#app/shop/runs/SHOP-40')
+    // whoami could not be read: the card says so, with the command.
+    await vi.waitFor(() => expect(container.querySelector('[data-why-text]')?.textContent).toBe('Could not check your access'))
+    expect(container.querySelector('[data-why-command] code')?.textContent).toBe('factory kill SHOP-40')
+  })
+
+  it('with no console server (no provider) every action is a command to copy', async () => {
+    const { container } = render(<Home d={withBlocked} now={NOW} fetcher={oldFactory} link="SHOP-40" />)
+    await act(async () => {})
+    expect(container.querySelector('[data-card="blocked"] [data-why-text]')?.textContent).toBe('Read-only here: copy the command')
+  })
+})

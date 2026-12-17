@@ -63,7 +63,8 @@ const ownPairs: [string, string][] = [
 // Menus and buttons on the page: rest, hover/open and focus, labels on the menu surface, checked item.
 const menuPairs: [string, string][] = [['muted', 'panel'], ['fg', 'sunk'], ['fg', 'panel'], ['accent', 'accent-soft']]
 // The Inbox: group dividers and counts, empty lines, notes and the app filter's label sit on the page background.
-const inboxPairs: [string, string][] = [['fg', 'bg'], ['muted', 'bg'], ['faint', 'bg']]
+// The pane's cards (B2): the "changed while you looked" notice's text on its warn tint, the composer's send button.
+const inboxPairs: [string, string][] = [['fg', 'bg'], ['muted', 'bg'], ['faint', 'bg'], ['fg', 'warn-soft'], ['bg', 'fg']]
 const pairs: [string, string][] = [
   ...menuPairs, ...rowTexts.flatMap((t) => rowBackgrounds.map((b): [string, string] => [t, b])), ...ownPairs, ...inboxPairs,
 ]

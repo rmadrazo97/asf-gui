@@ -530,3 +530,42 @@ describe('Requests', () => {
     expect(html).not.toContain(SAMPLE.merged![0].title)
   })
 })
+
+describe('reading again at once (after an action in the Inbox)', () => {
+  it('read() reads status and needs-you now and resolves once both landed; a read in flight is followed by a new one', async () => {
+    const answers: Record<string, (() => void)[]> = {}
+    const calls: string[] = []
+    const f = async (url: string) => {
+      calls.push(url)
+      await new Promise<void>(r => { (answers[url] ??= []).push(r) })
+      return new Response(url === '/v1/status' ? '{"kind":"status","paused":false,"items":[]}' : '{}', { status: 200 })
+    }
+    let state = emptyLiveState()
+    const live = startLive(s => { state = s }, f, () => NOW)
+    // The first reads of status and needs-you are still in flight: read() waits for them, then reads again.
+    let done = false
+    const p = live.read().then(() => { done = true })
+    expect(calls.filter(c => c === '/v1/status')).toHaveLength(1)
+    answers['/v1/status'].shift()!()
+    answers['/v1/needs-you'].shift()!()
+    await vi.waitFor(() => expect(calls.filter(c => c === '/v1/status')).toHaveLength(2))
+    expect(calls.filter(c => c === '/v1/needs-you')).toHaveLength(2)
+    expect(done).toBe(false)
+    answers['/v1/status'].shift()!()
+    answers['/v1/needs-you'].shift()!()
+    await p
+    expect(done).toBe(true)
+    expect(state.status.state).toBe('ok')
+    // Two more asked for at once: the first reads now, the second (and any third) waits for it and then reads once.
+    void live.read(['status'])
+    void live.read(['status'])
+    void live.read(['status'])
+    await vi.waitFor(() => expect(calls.filter(c => c === '/v1/status')).toHaveLength(3))
+    answers['/v1/status'].shift()!()
+    await vi.waitFor(() => expect(calls.filter(c => c === '/v1/status')).toHaveLength(4))
+    answers['/v1/status'].shift()!()
+    await new Promise(r => setTimeout(r, 10))
+    expect(calls.filter(c => c === '/v1/status')).toHaveLength(4)
+    live()
+  })
+})

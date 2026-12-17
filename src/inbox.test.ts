@@ -3,7 +3,7 @@ import { SAMPLE, type Item, type Need } from './data.ts'
 import { GH100, GH101, GH102, GH103, GH98 } from './fixtures.ts'
 import type { NeedsYouRow } from './api.ts'
 import { BARE_ROWS, FAILED_RUN_NO_CHANGE, FULL_ROWS, HISTORY_ROWS, RUN_PR_CONFLICT, SESSION_BRANCH } from './fixtures/v1-inbox.ts'
-import { expiryTag, historyLine, inboxCount, inboxMatches, toInboxGroups } from './inbox.ts'
+import { eventActor, expiryTag, historyLine, inboxCount, inboxMatches, toEventRows, toInboxGroups } from './inbox.ts'
 import { briefAssumptions, briefQuestions, lineMatches, needHeading, needLabel, orderNeeds, parseBriefQuestion, runQuestions, stateSentence, toRequests, toTimeline, validDoc, waitOf } from './inbox.ts'
 import { toNeed } from './live.ts'
 
@@ -348,5 +348,44 @@ describe('expiryTag', () => {
   })
   it('is absent with no expiresAt', () => {
     for (const x of [null, undefined, '', 'soon']) expect(expiryTag(x, NOW)).toBeNull()
+  })
+})
+
+describe('toEventRows', () => {
+  it('names who acted: the factory, the owner or a person on a door, never an id; anything else has no actor', () => {
+    expect(eventActor('service')).toBe('factory')
+    expect(eventActor('owner:1@console')).toBe('owner · console')
+    expect(eventActor('person:b3028737-6315-4206-8624-dd7f694d70b3@cli')).toBe('a person · cli')
+    // A person with no door: shown as no actor, and the id never appears.
+    expect(eventActor('person:662f7c3b-2235-4a4e-80a7-5bb1f4d5f440')).toBeNull()
+    for (const x of ['owner:1@', 'robot:1@cli', '', null, 3]) expect(eventActor(x)).toBeNull()
+  })
+
+  it('puts the events the console knows in words, and shows any other by its name as sent', () => {
+    const rows = toEventRows([
+      { at: '2026-12-16T10:00:00.000Z', event: 'item.created', actor: 'person:b3028737-6315-4206-8624-dd7f694d70b3@cli' },
+      { at: '2026-12-16T10:01:00.000Z', event: 'item.transition', actor: 'service', data: { from: 'created', to: 'triaged' } },
+      { at: '2026-12-16T10:02:00.000Z', event: 'step.started', actor: 'service', data: { kind: 'build' } },
+      { at: '2026-12-16T10:03:00.000Z', event: 'step.ended', actor: 'service', data: { kind: 'build', state: 'ok', wallMs: 1 } },
+      { at: '2026-12-16T10:04:00.000Z', event: 'something.new', actor: 'owner:1@console' },
+      { at: 'not a time', event: 'run.transition', data: { to: 'waiting' } },
+      { event: null }, { at: '2026-12-16T10:05:00.000Z' },
+    ])
+    expect(rows).toEqual([
+      { at: '2026-12-16T10:00:00.000Z', label: 'Request created', actor: 'a person · cli' },
+      { at: '2026-12-16T10:01:00.000Z', label: 'Request: created → triaged', actor: 'factory' },
+      { at: '2026-12-16T10:02:00.000Z', label: 'Build started', actor: 'factory' },
+      { at: '2026-12-16T10:03:00.000Z', label: 'Build ended · ok', actor: 'factory' },
+      { at: '2026-12-16T10:04:00.000Z', label: 'something.new', actor: 'owner · console' },
+      { at: null, label: 'Run: waiting', actor: null },
+    ])
+  })
+
+  it('reads the live events fixture without a narration line, and a missing log is no rows', () => {
+    const rows = toEventRows(GH100.events)
+    expect(rows.length).toBe(GH100.events!.filter(e => typeof e.event === 'string').length)
+    expect(rows.every(r => r.label.length > 0)).toBe(true)
+    expect(toEventRows(null)).toEqual([])
+    expect(toEventRows(undefined)).toEqual([])
   })
 })
