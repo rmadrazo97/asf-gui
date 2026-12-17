@@ -86,6 +86,26 @@ export interface BarListProps {
   empty?: string
 }
 
+/** One step kind of the steps table. */
+export interface StepTableRow {
+  kind: string
+  /** Steps run in the period. */
+  count: number
+  /** This week's median minutes; null with the reason when not known. */
+  median: number | null
+  reason?: string | null
+  /** The weekly medians, oldest first, for the sparkline. */
+  medians: readonly (number | null)[]
+}
+
+/** Median minutes per step kind with a sparkline each. */
+export interface StepTableProps {
+  title: string
+  rows: readonly StepTableRow[]
+  /** Shown when there are no rows. */
+  empty?: string
+}
+
 /** The change against the previous half of the period (PRD §4.3); C2b leaves it out when the rule hides it. */
 export interface KpiDelta {
   /** Signed percent change, e.g. -12 for 12% down. */

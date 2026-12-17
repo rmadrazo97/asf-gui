@@ -1,8 +1,9 @@
 // Pure card models for the Dashboard (specs/dashboard/prd.md §4, §5, §7): one /v1/digest answer per ISO week of the
 // period, plus /v1/status. Components render these models only; nothing here renders a response generically.
-// D cards read the digest fields the vendored schema has; S cards read status. N cards (PRD 8.1: digest fields the
-// factory does not serve yet) are slots that say "not reported by this factory": their fields are neither typed nor read.
-import type { DigestResponse, StatusResponse } from './api.ts'
+// D cards read the digest fields the vendored schema has; S cards read status. N cards read the digest's dashboard fields
+// (PRD 8.1: `window.mergedInWeek`, `ended`, `takenBack`, `spend`, `steps`, `failedRuns`), which are the strict week and
+// split by app; a factory that sends none of them in any week answered gets a slot that says "not reported by this factory".
+import type { DigestResponse, StatusResponse, StepKind } from './api.ts'
 import type { DigestCache } from './live.ts'
 import { fourWeekWindow, heartbeatRow, weeksEnding, type WeekResult } from './metrics.ts'
 
@@ -34,13 +35,13 @@ export function periodView(cache: DigestCache, period: Period, now: number): Per
 
 /* ---------- one value of one week ---------- */
 
-export type Unit = 'count' | 'hours' | 'ratio' | 'usd' | 'times'
+export type Unit = 'count' | 'hours' | 'minutes' | 'ratio' | 'usd' | 'times'
 /** Which way is better for a metric; it colours its delta. */
 export type Good = 'up' | 'down'
 
 /** The tooltip of a point (or the "when" of a KPI) whose answer covers the last 4 weeks, not that week alone. */
 export const QUIET_TIP = '4-week window'
-/** What an N card says until the factory serves its field (PRD 8.1). */
+/** What an N card says when the factory does not send its field (PRD 8.1): an older factory, or that part failed. */
 export const NOT_REPORTED = 'not reported by this factory'
 export const LIST_PRICE = 'list price, not a bill'
 export const MERGE_RATE_NOTE = 'recent weeks read low until 30 days pass'
@@ -190,13 +191,27 @@ export interface LineCard extends CardBase { kind: 'line'; unit: Unit; good: Goo
 /** Waiting for a person against everything else, this week. */
 export interface SplitCard extends CardBase { kind: 'split'; waiting: number | null; rest: number | null; reason: string | null; when: string }
 
-export interface BarRow { label: string; value: number }
+/** `sub`: a second value after the main one, e.g. "$3.10/change". */
+export interface BarRow { label: string; value: number; sub?: string }
 export interface BarListCard extends CardBase { kind: 'bars'; unit: Unit; rows: BarRow[]; reason: string | null }
 
-/** An N card (PRD 8.1): its field is not served yet, so it says "not reported by this factory". */
+/** Bars per week, oldest first (merged per week). N values are the strict week, so no point is quiet. */
+export interface WeekBarsCard extends CardBase { kind: 'weekBars'; unit: Unit; points: Point[] }
+
+/** One week of a stacked chart: one value per series, in `series` order; null (with the reason) when not reported. */
+export interface StackPoint { week: string; label: string; values: number[] | null; reason: string | null }
+/** Stacked weekly values, oldest first (spend by model). */
+/** `reason`: why there are no bands (no spend in the period, or not read yet), else null. */
+export interface StackCard extends CardBase { kind: 'stack'; unit: Unit; series: string[]; weeks: StackPoint[]; reason: string | null }
+
+/** One step kind: steps run in the period, this week's median minutes (or why not) and the weekly medians, oldest first. */
+export interface StepRow { kind: StepKind; count: number; median: number | null; reason: string | null; medians: (number | null)[] }
+export interface StepTableCard extends CardBase { kind: 'steps'; rows: StepRow[]; reason: string | null; when: string }
+
+/** An N card (PRD 8.1) whose field no answered week carries: it says "not reported by this factory". */
 export interface SlotCard extends CardBase { kind: 'slot'; reason: typeof NOT_REPORTED }
 
-export type Card = KpiCard | LineCard | SplitCard | BarListCard | SlotCard
+export type Card = KpiCard | LineCard | SplitCard | BarListCard | WeekBarsCard | StackCard | StepTableCard | SlotCard
 
 export interface DashboardModel {
   period: Period
@@ -217,6 +232,7 @@ export function valueText(unit: Unit, v: number | null): string {
   switch (unit) {
     case 'count': return String(Math.round(v))
     case 'hours': return v < 1 ? `${Math.round(v * 60)} min` : `${Math.round(v * 10) / 10} h`
+    case 'minutes': return `${Math.round(v * 10) / 10} min`
     case 'ratio': return `${Math.round(v * 100)}%`
     case 'usd': return `$${v.toFixed(2)}`
     case 'times': return String(Math.round(v * 10) / 10)
@@ -246,6 +262,72 @@ export function gateMeasuredOn(w: WeekResult | undefined): string {
   if (!apps) return `apps measured: ${NOT_REPORTED}`
   const k = apps.filter(h => (Array.isArray(h.rows) ? h.rows : []).some(r => r?.n === 8 && r.state !== 'not-measured')).length
   return `measured on ${k} of ${apps.length} app${apps.length === 1 ? '' : 's'}`
+}
+
+/* ---------- N fields (PRD 8.1): the strict week, by app ---------- */
+
+/** Below this many merges of one app in the period, its spend per merged change is not shown (PRD 8.1). */
+export const MIN_MERGES_FOR_RATIO = 10
+/** The spend band of steps with no run, so no configured model (`model: null`). */
+export const NO_MODEL = 'triage and session reviews'
+export const ENDINGS_NOTE = 'endings, not distinct requests'
+// Past weeks are read once and cached (only the current week is re-read), so a later undo shows after a reload.
+export const TAKEN_BACK_NOTE = 'past weeks as of page load: a later undo shows on reload'
+/** The most model bands the spend stack draws (one tone each); past it the smallest fold into OTHER_MODELS. */
+export const MODEL_BANDS = 5
+export const OTHER_MODELS = 'other models'
+export const ENDED_STATES = ['merged', 'cancelled', 'expired', 'failed'] as const
+/** The step kinds in the schema's order, for the steps table. */
+export const STEP_KINDS: readonly StepKind[] = ['triage', 'spec', 'build', 'fix', 'verify', 'onboard', 'ask', 'scan', 'context-review', 'undo']
+
+const objects = (x: unknown): Record<string, unknown>[] | null =>
+  Array.isArray(x) ? x.filter((r): r is Record<string, unknown> => !!r && typeof r === 'object') : null
+const total = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0)
+
+/** `window.mergedInWeek`, when the answer has it. */
+export const mergedInWeek = (dg: DigestResponse): number | null =>
+  dg.window && typeof dg.window === 'object' ? num((dg.window as { mergedInWeek?: unknown }).mergedInWeek) : null
+
+/** The N fields one app picker value reads: `app` null is every app. Each returns null when the answer lacks the field. */
+export function nFields(app: string | null) {
+  const mine = (r: Record<string, unknown>) => app === null || r.app === app
+  const sumOf = (rows: Record<string, unknown>[] | null, key: string, keep: (r: Record<string, unknown>) => boolean = () => true) =>
+    rows === null ? null : total(rows.filter(r => mine(r) && keep(r)).map(r => num(r[key]) ?? 0))
+  const failed = (dg: DigestResponse) => (dg.failedRuns && typeof dg.failedRuns === 'object' ? dg.failedRuns : null)
+  return {
+    /** Merges in the week: `window.mergedInWeek` for all apps; one app's `ended` merged rows. */
+    merged: (dg: DigestResponse) => (app === null ? mergedInWeek(dg) : sumOf(objects(dg.ended), 'count', r => r.state === 'merged')),
+    /** `ended` rows of the picked app (every app's for all apps). */
+    ended: (dg: DigestResponse) => objects(dg.ended)?.filter(mine) ?? null,
+    takenBack: (dg: DigestResponse) => sumOf(objects(dg.takenBack), 'count'),
+    spendRows: (dg: DigestResponse) => objects(dg.spend)?.filter(mine) ?? null,
+    spend: (dg: DigestResponse) => sumOf(objects(dg.spend), 'usd'),
+    /** `steps` rows of the picked app; for all apps only the `app: null` rows (medians do not combine, counts would double). */
+    steps: (dg: DigestResponse) => objects(dg.steps)?.filter(r => (app === null ? r.app === null : r.app === app)) ?? null,
+    /** Failed runs: `failedRuns.total` for all apps; one app's `byReason` rows. */
+    failedRuns: (dg: DigestResponse) => {
+      const f = failed(dg)
+      if (!f) return null
+      return app === null ? num(f.total) : sumOf(objects(f.byReason), 'count')
+    },
+    failReasons: (dg: DigestResponse) => objects(failed(dg)?.byReason)?.filter(mine) ?? null,
+  }
+}
+
+/** One week of an N field: never quiet (the strict week even on a 4-week answer); a missing field is not reported. */
+function nCell(w: WeekResult | undefined, read: (dg: DigestResponse) => number | null | { reason: string }): Cell {
+  if (w?.state !== 'ok') return missing(weekReason(w))
+  const v = read(w.data)
+  if (v === null) return missing(NOT_REPORTED)
+  return typeof v === 'number' ? { value: v, quiet: false, reason: null } : missing(v.reason)
+}
+
+/** One app's (or every app's) median minutes of a step kind in the week, or why there is none. */
+function stepMedian(rows: Record<string, unknown>[] | null, kind: StepKind): number | null | { reason: string } {
+  if (rows === null) return null
+  const row = rows.find(r => r.kind === kind)
+  if (!row || num(row.count) === 0) return { reason: `no ${kind} step ended this week` }
+  return num(row.medianMinutes) ?? { reason: `no ${kind} step ended ok this week` }
 }
 
 /** What the Runs today card reads of /v1/status: `dailyRuns`, which an answer may lack. */
@@ -314,33 +396,175 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
 
   const gateTrips = (): KpiCard => ({ ...kpi('gateTrips', 'Health-gate trips', GATE_TRIPS), measuredOn: gateMeasuredOn(newest) })
 
+  /* N cards (PRD 8.1). A field that no answered week carries makes the card a slot; a week without it is null. */
+  const nf = nFields(app)
+  const answered = weeks.flatMap(w => { const x = v.results[w]; return x?.state === 'ok' ? [x.data] : [] })
+  const label = (w: string) => w.slice(5)
+  /** The card, or its slot when no answered week has the field `has` looks for. */
+  const orSlot = <C extends Card>(has: (dg: DigestResponse) => unknown, id: string, title: string, field: string, notes: string[], make: () => C): C | SlotCard =>
+    answered.length > 0 && answered.every(dg => has(dg) === null) ? slot(id, title, field, notes) : make()
+  const nCells = (read: (dg: DigestResponse) => number | null | { reason: string }) => weeks.map(w => nCell(v.results[w], read))
+  /** Why a card over the period has nothing: the newest week's reason that is not "loading", else "loading". */
+  const whyNone = (cs: readonly Cell[]) => cs.find(c => c.reason !== null && c.reason !== 'loading')?.reason ?? 'loading'
+
+  /**
+   * The delta of an N card. Sums of halves that reported different numbers of weeks would show a missing week as a
+   * change, so their badge hides (a narrowing of PRD 4.3, which compares the sums).
+   */
+  const nDelta = (cs: readonly Cell[], agg: 'sum' | 'mean', good: Good) => {
+    const strict = (xs: readonly Cell[]) => xs.filter(c => c.value !== null && !c.quiet).length
+    if (agg === 'sum' && strict(cs.slice(0, period / 2)) !== strict(cs.slice(period / 2, period))) return null
+    return delta(cs, period, agg, good)
+  }
+  /** A period total (merges, dollars, counts): the sum of the weeks that reported it. */
+  const sumKpi = (id: string, title: string, field: string, read: (dg: DigestResponse) => number | null, unit: Unit, good: Good | null, notes: string[] = []) =>
+    orSlot(read, id, title, field, notes, (): KpiCard => {
+      const cs = nCells(read)
+      const known = cs.flatMap(c => (c.value === null ? [] : [c.value]))
+      const value = known.length ? total(known) : null
+      return {
+        ...base(id, title, N(field), notes), kind: 'kpi', unit, value, text: valueText(unit, value), reason: value === null ? whyNone(cs) : null,
+        when: known.length === period ? `last ${period} weeks` : `${known.length} of ${period} weeks reported`,
+        delta: good === null ? null : nDelta(cs, 'sum', good),
+      }
+    })
+  /** This week's value of an N field. */
+  const weekKpi = (id: string, title: string, field: string, read: (dg: DigestResponse) => number | null | { reason: string },
+    has: (dg: DigestResponse) => unknown, unit: Unit, agg: 'sum' | 'mean', good: Good, notes: string[] = []) =>
+    orSlot(has, id, title, field, notes, (): KpiCard => {
+      const cs = nCells(read), now = cs[0] ?? missing('loading')
+      return {
+        ...base(id, title, N(field), notes), kind: 'kpi', unit, value: now.value, text: valueText(unit, now.value), reason: now.reason,
+        when: 'this week', delta: nDelta(cs, agg, good),
+      }
+    })
+  /** A period's rows added up by `key` (endings by state, spend by step, failed runs by reason), most first. */
+  const sumBy = (id: string, title: string, field: string, rowsOf: (dg: DigestResponse) => Record<string, unknown>[] | null,
+    key: string, value: string, unit: Unit, empty: string, notes: string[] = [], order?: readonly string[]) =>
+    orSlot(rowsOf, id, title, field, notes, (): BarListCard => {
+      const by = new Map<string, number>((order ?? []).map(k => [k, 0]))
+      const cs = weeks.map(w => nCell(v.results[w], dg => (rowsOf(dg) === null ? null : 0)))
+      for (const dg of answered) for (const r of rowsOf(dg) ?? []) {
+        const k = str(r[key]), n = num(r[value])
+        if (k && n !== null) by.set(k, (by.get(k) ?? 0) + n)
+      }
+      const rows = [...by].map(([l, n]) => ({ label: l, value: n }))
+      if (!order) rows.sort((a, b) => b.value - a.value || a.label.localeCompare(b.label))
+      const reported = cs.some(c => c.value !== null)
+      return { ...base(id, title, N(field), notes), kind: 'bars', unit, rows: reported && rows.some(r => r.value > 0) ? rows : [],
+        reason: !reported ? whyNone(cs) : rows.some(r => r.value > 0) ? null : empty }
+    })
+
+  const mergedField = app === null ? 'window.mergedInWeek' : 'ended'
+  const mergedWeeks = () => orSlot(nf.merged, 'mergedWeeks', 'Merged per week', mergedField, [], (): WeekBarsCard => {
+    const points = weeks.map(w => {
+      const c = nCell(v.results[w], nf.merged)
+      return { week: w, label: label(w), value: c.value, quiet: false, reason: c.reason, tip: c.reason ?? w }
+    }).reverse()
+    return { ...base('mergedWeeks', 'Merged per week', N(mergedField)), kind: 'weekBars', unit: 'count', points }
+  })
+
+  const spendByModel = () => orSlot(nf.spendRows, 'spendByModel', 'Spend per week by model', 'spend', [LIST_PRICE], (): StackCard => {
+    const per = weeks.map(w => {
+      const x = v.results[w]
+      const rows = x?.state === 'ok' ? nf.spendRows(x.data) : null
+      const by = new Map<string, number>()
+      for (const r of rows ?? []) {
+        const usd = num(r.usd)
+        if (usd !== null) { const m = str(r.model) ?? NO_MODEL; by.set(m, (by.get(m) ?? 0) + usd) }
+      }
+      return { week: w, rows, by, reason: x?.state !== 'ok' ? weekReason(x) : rows === null ? NOT_REPORTED : null }
+    })
+    const sums = new Map<string, number>()
+    for (const p of per) for (const [m, usd] of p.by) sums.set(m, (sums.get(m) ?? 0) + usd)
+    // Biggest model first; past MODEL_BANDS the smallest share one band, so no two bands share a tone; the run-less band last.
+    const named = [...sums].filter(([m]) => m !== NO_MODEL).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([m]) => m)
+    const kept = named.length > MODEL_BANDS ? named.slice(0, MODEL_BANDS - 1) : named
+    const series = [...kept, ...(kept.length < named.length ? [OTHER_MODELS] : []), ...(sums.has(NO_MODEL) ? [NO_MODEL] : [])]
+    const band = (m: string) => (m === NO_MODEL || kept.includes(m) ? m : OTHER_MODELS)
+    const valuesOf = (by: Map<string, number>) => {
+      const v = new Map<string, number>()
+      for (const [m, usd] of by) v.set(band(m), (v.get(band(m)) ?? 0) + usd)
+      return series.map(s => v.get(s) ?? 0)
+    }
+    const points = per.map(p => ({ week: p.week, label: label(p.week), values: p.rows === null ? null : valuesOf(p.by), reason: p.reason })).reverse()
+    const reported = per.some(p => p.rows !== null)
+    return { ...base('spendByModel', 'Spend per week by model', N('spend'), [LIST_PRICE]), kind: 'stack', unit: 'usd', series, weeks: points,
+      reason: !reported ? (per.find(p => p.reason !== null && p.reason !== 'loading')?.reason ?? 'loading') : series.length === 0 ? 'no model spend in the period' : null }
+  })
+
+  // Every app's spend over the period; an app's spend per merged change only with 10+ of its merges, over the weeks that
+  // reported both spend and endings. It compares the apps, so it does not follow the app picker (PRD 4.2 "n/a"): with an
+  // app picked it says "all apps".
+  const spendByApp = () => orSlot(dg => objects(dg.spend), 'spendByApp', 'Spend by app', 'spend', [LIST_PRICE], (): BarListCard => {
+    const usd = new Map<string, number>(), both = new Map<string, number>(), merges = new Map<string, number>()
+    let reported = 0
+    for (const dg of answered) {
+      const spend = objects(dg.spend), ended = objects(dg.ended)
+      if (spend === null) continue
+      reported++
+      for (const r of spend) {
+        const a = str(r.app), n = num(r.usd)
+        if (!a || n === null) continue
+        usd.set(a, (usd.get(a) ?? 0) + n)
+        if (ended !== null) both.set(a, (both.get(a) ?? 0) + n)
+      }
+      if (ended !== null) for (const r of ended) {
+        const a = str(r.app), n = num(r.count)
+        if (a && n !== null && r.state === 'merged') merges.set(a, (merges.get(a) ?? 0) + n)
+      }
+    }
+    const rows = [...usd].map(([a, n]): BarRow => {
+      const m = merges.get(a) ?? 0
+      return { label: a, value: n, ...(m >= MIN_MERGES_FOR_RATIO ? { sub: `${valueText('usd', (both.get(a) ?? 0) / m)}/change` } : {}) }
+    }).sort((a, b) => b.value - a.value || a.label.localeCompare(b.label))
+    const cs = weeks.map(w => nCell(v.results[w], dg => (objects(dg.spend) === null ? null : 0)))
+    return { ...base('spendByApp', 'Spend by app', D('spend'), [LIST_PRICE]), kind: 'bars', unit: 'usd', rows,
+      reason: reported === 0 ? whyNone(cs) : rows.length === 0 ? 'no model spend in the period' : null }
+  })
+
+  const stepTable = () => orSlot(nf.steps, 'stepTable', 'Median minutes per step kind', 'steps', [], (): StepTableCard => {
+    const cs = weeks.map(w => nCell(v.results[w], dg => (nf.steps(dg) === null ? null : 0)))
+    const seen = new Set<string>(answered.flatMap(dg => (nf.steps(dg) ?? []).filter(r => (num(r.count) ?? 0) > 0).map(r => String(r.kind))))
+    const rows = STEP_KINDS.filter(k => seen.has(k)).map((kind): StepRow => {
+      const now = nCell(newest, dg => stepMedian(nf.steps(dg), kind))
+      const count = total(answered.flatMap(dg => (nf.steps(dg) ?? []).filter(r => r.kind === kind).map(r => num(r.count) ?? 0)))
+      const medians = [...weeks].reverse().map(w => nCell(v.results[w], dg => stepMedian(nf.steps(dg), kind)).value)
+      return { kind, count, median: now.value, reason: now.reason, medians }
+    })
+    const reported = cs.some(c => c.value !== null)
+    return { ...base('stepTable', 'Median minutes per step kind', N('steps')), kind: 'steps', rows, when: 'this week',
+      reason: !reported ? whyNone(cs) : rows.length === 0 ? 'no step ended in the period' : null }
+  })
+
   const tabs: Record<Tab, Card[]> = {
     overview: [
-      slot('merged', 'Changes merged', 'window.mergedInWeek'),
+      sumKpi('merged', 'Changes merged', mergedField, nf.merged, 'count', 'up'),
       kpi('hoursToLive', 'Request to live', HOURS_TO_LIVE),
       kpi('costPerMerged', 'Cost per merged change', COST),
       kpi('timesNeeded', 'Times you were needed', TIMES_NEEDED),
-      slot('mergedWeeks', 'Merged per week', 'window.mergedInWeek'),
+      mergedWeeks(),
       split(),
-      slot('endings', 'How requests ended', 'ended'),
+      sumBy('endings', 'How requests ended', 'ended', nf.ended, 'state', 'count', 'count', 'nothing ended in the period', [ENDINGS_NOTE], ENDED_STATES),
     ],
     spend: [
-      slot('spendPeriod', 'Model spend', 'spend', [LIST_PRICE]),
+      sumKpi('spendPeriod', 'Model spend', 'spend', nf.spend, 'usd', 'down', [LIST_PRICE]),
       kpi('costPerMerged', 'Cost per merged change', COST),
-      slot('spendWeek', 'Spend this week', 'spend', [LIST_PRICE]),
+      weekKpi('spendWeek', 'Spend this week', 'spend', nf.spend, nf.spend, 'usd', 'sum', 'down', [LIST_PRICE]),
       runsToday(),
-      slot('spendByModel', 'Spend per week by model', 'spend', [LIST_PRICE]),
-      slot('spendByApp', 'Spend by app', 'spend', [LIST_PRICE]),
-      slot('spendByStep', 'Spend by step kind', 'spend', [LIST_PRICE]),
+      spendByModel(),
+      spendByApp(),
+      sumBy('spendByStep', 'Spend by step kind', 'spend', nf.spendRows, 'stepKind', 'usd', 'usd', 'no model spend in the period', [LIST_PRICE]),
       line('costLine', 'Cost per merged change', COST),
     ],
     speed: [
       kpi('hoursToLive', 'Request to live', HOURS_TO_LIVE),
       kpi('mergeRate', 'Merge rate', MERGE_RATE),
-      slot('buildMedian', 'Build step median', 'steps'),
-      slot('stepsRun', 'Steps run', 'steps'),
+      weekKpi('buildMedian', 'Build step median', 'steps', dg => stepMedian(nf.steps(dg), 'build'), nf.steps, 'minutes', 'mean', 'down'),
+      // Steps run is neither good nor bad, so it has no coloured delta.
+      sumKpi('stepsRun', 'Steps run', 'steps', dg => { const r = nf.steps(dg); return r === null ? null : total(r.map(x => num(x.count) ?? 0)) }, 'count', null),
       line('hoursLine', 'Request to live', HOURS_TO_LIVE),
-      slot('stepTable', 'Median minutes per step kind', 'steps'),
+      stepTable(),
     ],
     autonomy: [
       line('timesNeededLine', 'Times you were needed', TIMES_NEEDED),
@@ -348,19 +572,19 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
     ],
     quality: [
       kpi('failRate', 'Change fail rate', FAIL_RATE),
-      slot('takenBack', 'Taken back', 'takenBack'),
+      sumKpi('takenBack', 'Taken back', 'takenBack', nf.takenBack, 'count', 'down', [TAKEN_BACK_NOTE]),
       gateTrips(),
-      slot('failedRuns', 'Failed runs', 'failedRuns'),
+      sumKpi('failedRuns', 'Failed runs', 'failedRuns', nf.failedRuns, 'count', 'down'),
       line('failRateLine', 'Change fail rate', FAIL_RATE),
       refusals(),
-      slot('failReasons', 'Why runs failed', 'failedRuns'),
+      sumBy('failReasons', 'Why runs failed', 'failedRuns', nf.failReasons, 'reason', 'count', 'count', 'no run failed in the period'),
     ],
   }
 
   // The Autonomy tab says why instead of drawing two empty lines: the newest answered week's reason.
-  const answered = weeks.filter(w => v.results[w]?.state === 'ok')
-  const people = answered.map(w => [cellOf(v.results[w], TIMES_NEEDED.pick), cellOf(v.results[w], WAITING.pick)])
-  const autonomyWhy = answered.length > 0 && people.every(([a, b]) => a.value === null && b.value === null) ? people[0][0].reason : null
+  const okWeeks = weeks.filter(w => v.results[w]?.state === 'ok')
+  const people = okWeeks.map(w => [cellOf(v.results[w], TIMES_NEEDED.pick), cellOf(v.results[w], WAITING.pick)])
+  const autonomyWhy = okWeeks.length > 0 && people.every(([a, b]) => a.value === null && b.value === null) ? people[0][0].reason : null
 
   const failed = weeks.filter(w => v.results[w]?.state === 'failed').length
   const loading = weeks.filter(w => !v.results[w] || v.results[w]?.state === 'loading').length
