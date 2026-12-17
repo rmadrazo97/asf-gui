@@ -50,8 +50,9 @@ Each console talks to one factory. Settings, flag over env var over default:
   with a one-line message. `--port 0` takes any free port.
 - Second factory: `ASF_API_URL=http://127.0.0.1:7471 ASF_API_TOKEN_FILE=~/.config/asf-b/api-token pnpm serve`
   (or `node server/main.ts --api-url ... --token-file ...`).
-- The header strip shows the factory's control repo (`controlRepo` from `/v1/config`), the console's own address and the API port,
-  so two consoles can't be confused. The proxy serves the port at GET `/_console.json`.
+- The header's health pill (`src/components/shell/HealthPill.tsx`) opens the factory's control repo (`controlRepo` from
+  `/v1/config`), the console's own address and the API port, so two consoles can't be confused; the This factory panel
+  shows the port too. The proxy serves the port at GET `/_console.json`.
 
 ## Factory API shapes: never guess
 
@@ -72,6 +73,10 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   `src/theme.ts`), `AppPages.tsx` (Pipeline, Agents, App settings, Security & access; their fixed lists are in
   `src/apps/pages.ts`) and `NewRequestDialog.tsx` (texts to copy from `src/apps/request.ts`; the console never sends a
   request). `src/apps/scope.ts` filters the reads to one app; `src/apps/useSync.ts` is the header's Sync and its toast.
+- The header is one row: the screen and its scope, the health pill ("Healthy · N need you · M running"; pressed, it shows
+  the link and its age, read-only or signed in, local mode, owner, control repo, console address, API port and versions;
+  texts in `src/shell.ts`), Sync and New request. Local mode also shows in the This factory panel on every screen, with
+  the slot count (`/v1/slots`, read every 60 s off the Machines screen) and, signed in here, the person from whoami.
 - All apps (`src/components/AppsHome.tsx`): one card per app (`src/components/apps/AppCard.tsx`), as a grid or a graph of
   the context apps share (`AppsBoard.tsx`, FLIP with the Web Animations API, none with reduced motion), and the add-an-app
   dialog (`AddAppDialog.tsx`, at `#apps/add`). A card opens its app at `#app/<name>/inbox`. The pure model is

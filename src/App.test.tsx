@@ -43,7 +43,8 @@ describe('the console is read-only', () => {
       'POST /v1/config {}', 'POST /v1/digest {}',
       // The Inbox's own reads: Done's finished requests and the suggestions.
       'POST /v1/history {"states":["merged","taken-back","cancelled","expired"],"limit":50}', 'POST /v1/learn/suggestions {}',
-      'POST /v1/needs-you {}', 'POST /v1/status {"key":"GH-101"}', 'POST /v1/status {}',
+      // The sidebar's slot count (This factory panel), read on every screen.
+      'POST /v1/needs-you {}', 'POST /v1/slots {}', 'POST /v1/status {"key":"GH-101"}', 'POST /v1/status {}',
     ])
     // The console asks its server once, at start, whether deciding here is possible; this one says nothing, so it stays read-only.
     expect(seen.filter(s => !s.includes(' /v1'))).toEqual(['GET /_console.json', 'GET /_console/session'])
@@ -278,8 +279,10 @@ describe('the Settings, Machines and Context screens only read', () => {
     await vi.waitFor(() => expect(container.querySelector(shown)).toBeTruthy())
     if (hash === '#context') await vi.waitFor(() => expect(seen).toContain('GET /v1/items/GH-101/explain.json'))
 
-    const v1 = [...new Set(seen.filter(s => s.includes(' /v1')))].sort()
+    // The sidebar's slot count is read on every screen once the factory answers; the Machines screen reads it as its own.
+    const v1 = [...new Set(seen.filter(s => s.includes(' /v1')))].filter(s => s !== 'POST /v1/slots {}' || own.includes(s)).sort()
     expect(v1).toEqual([...own, 'POST /v1/config {}', 'POST /v1/digest {}', 'POST /v1/needs-you {}', 'POST /v1/status {}'].sort())
+    if (hash === '#context') expect(seen).toContain('POST /v1/slots {}')
     expect(seen.filter(s => !s.includes(' /v1'))).toEqual(['GET /_console.json', 'GET /_console/session'])
   })
 })
@@ -439,12 +442,12 @@ describe('the narrow-screen drawer', () => {
 })
 
 describe('the header', () => {
-  it('has the page title, the link state, Sync and New request, and no theme control', () => {
+  it('has the page title, the health pill with the link state, Sync and New request, and no theme control', () => {
     const { container } = render(<Console view="dashboard" d={SAMPLE} link="offline" ageMs={null} remoteEmail="owner@example.test" />)
     const strip = container.querySelector('header.strip')!
     expect(strip.querySelector('.crumbs')?.textContent).toBe('Dashboard · all apps')
-    expect(strip.querySelector('[data-link="offline"]')).toBeTruthy()
-    expect([...strip.querySelectorAll('button')].map(b => b.textContent)).toEqual(['Sync', 'New request'])
+    expect(strip.querySelector('[data-link="offline"]')?.textContent).toBe('Offline')
+    expect([...strip.querySelectorAll(':scope > button')].map(b => b.textContent)).toEqual(['Sync', 'New request'])
     expect(strip.querySelector('[data-theme-button]')).toBeNull()
     expect(container.querySelectorAll('[data-theme-button]')).toHaveLength(1)
     expect(container.querySelector('aside [data-theme-button]')).toBeTruthy()
@@ -459,8 +462,8 @@ describe('the header', () => {
     expect(me.querySelector('.sb-av')?.textContent).toBe('OW')
     fireEvent.mouseEnter(me)
     expect(me.querySelector('[role="tooltip"]')?.textContent).toBe('owner@example.test · Signed in remotely · read-only')
-    // Versions are not shown in the 72px rail.
-    expect(container.querySelector('[data-versions]')).toBeNull()
+    // Versions are in the health pill's detail, never in the rail.
+    expect(container.querySelector('aside [data-versions]')).toBeNull()
     localStorage.clear()
   })
 })

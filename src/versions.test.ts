@@ -72,7 +72,7 @@ const config: ConfigResponse = {
   pack: { ref: SHA, commit: SHA, contentHash: 'sha256:0', git: GIT },
 }
 const NOW = Date.parse('2026-12-04T14:00:00Z')
-const foot = (html: string) => /<div class="sb-versions"[^>]*>(.*?)<\/div>/.exec(html)?.[1] ?? ''
+const foot = (html: string) => /<div class="hp-versions"[^>]*>(.*?)<\/div>/.exec(html)?.[1] ?? ''
 const render = (s: StatusResponse, c: ConfigResponse) =>
   renderToStaticMarkup(createElement(Console, { view: 'overview', d: toConsoleData({ status: s, config: c }, NOW), link: 'live', ageMs: 0 }))
 

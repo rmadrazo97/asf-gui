@@ -8,10 +8,11 @@ import { Home } from './components/Inbox.tsx'
 import { Machines, type MachinesReads } from './components/Machines.tsx'
 import { Card, Status, StatusRow } from './components/Panel.tsx'
 import { AppAgents, AppSettings, Pipeline, Security } from './components/shell/AppPages.tsx'
-import { AppSquare, NewRequestDialog } from './components/shell/NewRequestDialog.tsx'
+import { HealthPill } from './components/shell/HealthPill.tsx'
+import { NewRequestDialog } from './components/shell/NewRequestDialog.tsx'
 import { Sidebar } from './components/shell/Sidebar.tsx'
 import type { ConsoleData, Unavailable as Why } from './data.ts'
-import { ageText, createDigestCache, fetchConsoleInfo, DIGEST_REFRESH_MS, emptyLiveState, OFFLINE_FAILS, OFFLINE_MS, REFRESH_MS, startLive, toLiveView, type ConsoleInfo, type Link, type LiveHandle, type LiveState, type LiveView } from './live.ts'
+import { ageText, createDigestCache, fetchConsoleInfo, DIGEST_REFRESH_MS, emptyLiveState, startLive, toLiveView, type ConsoleInfo, type Link, type LiveHandle, type LiveState, type LiveView } from './live.ts'
 import { Dashboard } from './components/dashboard/Dashboard.tsx'
 import { inboxCount, toInboxGroups } from './inbox.ts'
 import { useRail } from './rail.ts'
@@ -386,7 +387,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
       {narrow && <div className="scrim" data-open={drawerOpen} aria-hidden="true" onClick={() => setDrawerOpen(false)} />}
       <Sidebar rail={rail} collapsed={collapsed} asideRef={asideRef} closeRef={closeRef} onKeyDown={trapFocus}
         apps={cards} app={app} view={view} section={scope?.section ?? null} inbox={needs} running={running}
-        link={link} slots={slots} apiPort={apiPort} versions={d.versions} remoteEmail={remoteEmail} />
+        link={link} slots={slots} apiPort={apiPort} remoteEmail={remoteEmail} />
       <div className="main" inert={drawerOpen}>
         <header className="strip">
           {narrow && <button ref={menuRef} className="sb-icon menu-btn" type="button" aria-label="Open navigation"
@@ -394,19 +395,11 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
             <MenuIcon aria-hidden="true" />
           </button>}
           <div className="crumbs" data-crumbs>{app
-            ? <><a href="#apps" className="proj">All apps</a><span className="sep" aria-hidden="true">/</span><AppSquare app={app} /><b>{app.id}</b></>
+            ? <><a href="#apps" className="proj">All apps</a><span className="sep" aria-hidden="true">/</span><b>{app.id}</b></>
             : <b>{TITLES[view]}</b>}</div>
-          {link === 'live'
-            ? <span className="live" data-link="live" title={`Age of the oldest data on screen. Status, needs-you and config are read every ${REFRESH_MS / 1000} s, digest every ${DIGEST_REFRESH_MS / 1000} s.`}>{ageMs === null ? 'Live' : `Live · ${ageText(ageMs)}`}</span>
-            : link === 'stale'
-              ? <span className="stale" data-link="stale" title={`A read from the factory failed; this is the last data it sent. Offline after ${OFFLINE_FAILS} failed status reads in a row or ${OFFLINE_MS / 1000} s without an answer.`}>{`Out of date${ageMs === null ? '' : ` · Last updated ${ageText(ageMs)} ago`}`}</span>
-              : link === 'offline'
-                ? <span className="down" data-link="offline">{`Offline${loaded && ageMs !== null ? ` · Last updated ${ageText(ageMs)} ago` : ''}`}</span>
-                : <span className="sample" data-link="connecting">Connecting…</span>}
-          {signedIn
-            ? <span className="ro" title="Signed in on this computer: the item panel can answer, accept, adjust and cancel. Kill, merge and everything else stay in your terminal." data-strip-signed-in>signed in</span>
-            : <span className="ro" title="Read-only: this console changes nothing. Accept, answer, kill and merge stay in your terminal.">read-only</span>}
-          <span className="mode" title="Seat route, your own repos only. Off locally: no microVM (every run shares one Lima VM, poc-vm), open egress (no run proxy), the claude login sits in the same VM as agent commands.">LOCAL MODE</span>
+          <HealthPill link={link} ageMs={ageMs} loaded={loaded} health={d.health} needs={needs} running={running} signedIn={signedIn}
+            owner={d.owner} controlRepo={d.controlRepo} settings={settings} settingsWhy={settingsWhy === 'loading' || settingsWhy === 'failed' ? settingsWhy : undefined}
+            host={host} apiPort={apiPort} versions={d.versions} />
           <span className="spacer" />
           <button type="button" className="btn btn-sync" onClick={() => { void sync.sync() }} disabled={sync.syncing} data-sync="page"
             title="Ask the factory to read its control repo now (factory config --refresh)">
@@ -415,11 +408,6 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
           <button type="button" className="btn-dark" onClick={() => setAsking(true)} data-new-request>
             <PlusIcon className="size-3.5" aria-hidden="true" />New request
           </button>
-          <span className="factory" title="The factory this console is connected to: its owner and control repo (from /v1/config), the address this console is served on and the factory API port. Run one console per factory.">
-            {settings
-              ? <><span data-settings-unavailable={settingsWhy}>{settings}</span> · </>
-              : <>{d.owner} · factory <span className="mono">{d.controlRepo}</span> · </>}console <span className="mono" data-console-host>{host || '—'}</span> · API <span className="mono">:{apiPort ?? '—'}</span>
-          </span>
         </header>
         {link === 'offline' && <div className="offline" role="status" data-offline={loaded ? 'last-data' : 'never-loaded'}>
           {loaded
