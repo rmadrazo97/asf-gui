@@ -212,7 +212,8 @@ A disallowed action is never a disabled mystery button. It is always the reason 
   - Paused: from `status.paused` / `pauseReason`, with the Resume command to copy.
   - GitHub partial: from needs-you `forgeUnavailable`, "GitHub could not be read: some rows may be missing", reusing
     the `needsPartial` line.
-- **Missing title.** These rows show "Untitled" in muted text and never a guess:
+- **Missing title.** These rows are named by a field the factory does send, never a guess: a session row's branch,
+  else the request's key (then the key chip is left out); "Untitled" only when they have neither:
   - needs-you rows where `title` is absent (optional on question, raised, blocked and level-wait; there is no title on
     failed-triage or session-branch);
   - history rows with `title: null`.
@@ -365,7 +366,7 @@ Agent output is shown as text, never as HTML (4.7). Links and commands are guard
 7. Deck: it steps through the snapshot; Later and Undo work; → on blocked, failed or brief sends nothing until
    confirmed (a blocked row is in the deck only beside a brief or failed row of the same request: 4.4 keeps Blocked out); Esc follows the order in 4.2; it ends with "All caught up" and the counts.
 8. Done pages `history` with Load older while `next` is set; failed items are not repeated; missing titles show
-   "Untitled".
+   the branch or key (else "Untitled").
 9. The selection bar offers only run control valid for every row, and is capped at 20. A mixed selection and a
    partial failure are tested.
 10. Keyboard: j/k/Enter/x/Esc are scoped as in 4.2. Rows are list items with one button. The deck and pane have

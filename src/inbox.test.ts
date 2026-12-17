@@ -3,7 +3,7 @@ import { SAMPLE, type Item, type Need } from './data.ts'
 import { GH100, GH101, GH102, GH103, GH98 } from './fixtures.ts'
 import type { NeedsYouRow } from './api.ts'
 import { BARE_ROWS, FAILED_RUN_NO_CHANGE, FULL_ROWS, HISTORY_ROWS, RUN_PR_CONFLICT, SESSION_BRANCH } from './fixtures/v1-inbox.ts'
-import { BULK_CAP, bulkActions, bulkNote, deckEntries, eventActor, expiryTag, historyLine, inboxCount, inboxMatches, primaryAction, selectable, toEventRows, toInboxGroups } from './inbox.ts'
+import { BULK_CAP, bulkActions, bulkNote, deckEntries, eventActor, expiryShort, expiryTag, standInTitle, historyLine, inboxCount, inboxMatches, primaryAction, selectable, toEventRows, toInboxGroups } from './inbox.ts'
 import { toViewer } from './viewer.ts'
 import { briefAssumptions, briefQuestions, lineMatches, needHeading, needLabel, orderNeeds, parseBriefQuestion, runQuestions, stateSentence, toRequests, toTimeline, validDoc, waitOf } from './inbox.ts'
 import { toNeed } from './live.ts'
@@ -277,7 +277,7 @@ describe('toInboxGroups', () => {
     expect(inboxCount(g)).toBe(9 + 3 + 2)
   })
 
-  it('a row with no title says "Untitled", never a guess; a row with one shows it', () => {
+  it('a row with no title is named by its branch or its key, never a guess; a row with one shows it', () => {
     const bare = BARE_ROWS.map(r => toNeed(r as unknown as NeedsYouRow))
     const g = toInboxGroups({ items: [], needs: [...bare, toNeed(SESSION_BRANCH as unknown as NeedsYouRow)], merged: null }, null)
     const all = [...g.needs, ...g.failed, ...g.blocked]
@@ -286,7 +286,11 @@ describe('toInboxGroups', () => {
       question: null, raised: null, blocked: null, 'level-wait': null, 'failed-triage': null, 'session-branch': null,
       brief: 'Add a light theme', 'session-pr': 'Rename the env file', 'session-review': 'Tidy the order emails',
     })
-    for (const l of all.filter(l => l.untitled)) expect(l.title).toBe('Untitled')
+    const named = Object.fromEntries(all.filter(l => l.untitled).map(l => [l.need!.kind, [l.title, l.keyTitle ?? false]]))
+    expect(named).toEqual({
+      question: ['SHOP-20', true], raised: ['SHOP-31', true], blocked: ['SHOP-40', true], 'level-wait': ['SHOP-41', true],
+      'failed-triage': ['SHOP-54', true], 'session-branch': ['session/try-it', true],
+    })
     // The row's own sentence is the factory's need text, as sent.
     expect(all.find(l => l.need!.kind === 'blocked')?.sentence).toBe('Blocked (other)')
   })
@@ -326,7 +330,7 @@ describe('historyLine', () => {
     const l = (k: keyof typeof HISTORY_ROWS) => { const x = historyLine(HISTORY_ROWS[k]); return [x.label, x.sentence, x.title, x.untitled, x.takenBackBy] }
     expect(l('merged')).toEqual(['Merged', null, 'Add a sitemap', false, null])
     expect(l('takenBack')).toEqual(['Taken back', 'Taken back by SHOP-13', 'Inline the fonts', false, 'SHOP-13'])
-    expect(l('cancelled')).toEqual(['Cancelled', 'killed', 'Untitled', true, null])
+    expect(l('cancelled')).toEqual(['Cancelled', 'killed', 'SHOP-10', true, null])
     expect(l('expired')).toEqual(['Expired', 'expired', 'Old idea', false, null])
   })
 
@@ -334,6 +338,19 @@ describe('historyLine', () => {
     expect(inboxMatches(historyLine(HISTORY_ROWS.cancelled), 'kill')).toBe(true)
     expect(inboxMatches(historyLine(HISTORY_ROWS.expired), 'expired')).toBe(true)
     expect(inboxMatches(historyLine(HISTORY_ROWS.merged), 'nothing like this')).toBe(false)
+  })
+})
+
+describe('standInTitle and expiryShort', () => {
+  it('name a row by its session branch, else its request key, else nothing', () => {
+    expect(standInTitle('GH-4', { kind: 'session-pr', facts: ['shop', 'branch session/x'] })).toEqual({ title: 'session/x', keyTitle: false })
+    expect(standInTitle('pack/core', { kind: 'session-branch', facts: [] })).toEqual({ title: 'pack/core', keyTitle: true })
+    expect(standInTitle('GH-4', { kind: 'question', facts: [] })).toEqual({ title: 'GH-4', keyTitle: true })
+    expect(standInTitle('—', { kind: 'question', facts: [] })).toBeNull()
+    expect(standInTitle('pack/core', { kind: 'question' })).toBeNull()
+  })
+  it('shorten the expiry for the chip', () => {
+    expect(['expires in 8 days', 'expires in 3 h', 'expires now'].map(expiryShort)).toEqual(['8 days', '3 h', 'now'])
   })
 })
 
