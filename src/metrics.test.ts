@@ -13,7 +13,7 @@ import {
   ACTIONS, callDigestWeek, createDigestCache, DIGEST_PARALLEL, DIGEST_REFRESH_MS, DIGEST_TIMEOUT_MS, emptyLiveState, fetchApiPort, startLive,
   toConsoleData, type LiveView,
 } from './live.ts'
-import { exportSummary, isoWeek, rangeReadsOn, safeLink, safeOrigin, toObservability, weeksEnding, type WeekResult } from './metrics.ts'
+import { exportSummary, isoWeek, rangeReadsOn, safeLink, safeOrigin, toObservability, weekLabel, weeksEnding, type WeekResult } from './metrics.ts'
 
 const NOW = Date.parse('2026-12-04T14:00:00Z') // Friday of 2026-W49
 
@@ -118,6 +118,17 @@ describe('ISO weeks', () => {
     expect(isoWeek(Date.parse('2024-12-30T00:00:00Z'))).toBe('2025-W01')
   })
 
+  it('labels a week by its Monday, across the year end', () => {
+    expect(weekLabel('2026-W49')).toBe('Nov 30')
+    expect(weekLabel('2026-W51')).toBe('Dec 14')
+    // 2026-W01 starts in the previous calendar year; 2026-W53 is the last week of a long year.
+    expect(weekLabel('2026-W01')).toBe('Dec 29')
+    expect(weekLabel('2026-W53')).toBe('Dec 28')
+    expect(weekLabel('2027-W01')).toBe('Jan 4')
+    expect(weekLabel('2021-W01')).toBe('Jan 4')
+    expect(weekLabel('not a week')).toBe('not a week')
+  })
+
   it('lists consecutive weeks ending with the current one, across the year end', () => {
     expect(weeksEnding(Date.parse('2027-01-06T00:00:00Z'), 3)).toEqual(['2026-W52', '2026-W53', '2027-W01'])
     expect(weeksEnding(NOW, 1)).toEqual(['2026-W49'])
@@ -138,7 +149,7 @@ describe('Observability card', () => {
     const out = render(liveView(withTraces()))
     expect(out).toContain('https://langfuse.example.test:4318<')
     expect(out).not.toContain('/api/public/otel')
-    expect(render(liveView())).toMatch(/OTLP host<\/span><span class="mono">not reported</)
+    expect(render(liveView())).toMatch(/OTLP host<\/span><span class="mono[^"]*">not reported</)
   })
 
   it('export: on/off pill, backlog, oldest age warn above 10 minutes', () => {
@@ -176,7 +187,11 @@ describe('Observability card', () => {
 
     const out = render(liveView(withTraces()))
     const anchors = out.match(/<a [^>]*>Langfuse trace<\/a>/g) ?? []
-    expect(anchors).toEqual(['<a href="https://langfuse.example.test/project/p1/traces/t-20" target="_blank" rel="noreferrer">Langfuse trace</a>'])
+    expect(anchors.map(x => x.replace(/ class="[^"]*"/, ''))).toEqual(['<a href="https://langfuse.example.test/project/p1/traces/t-20" target="_blank" rel="noreferrer">Langfuse trace</a>'])
+    // Runs without a trace are left out: the card lists only runs that have one.
+    expect(out).not.toContain('no trace')
+    expect(out).not.toContain('data-run="GH-17"')
+    expect(render(liveView())).not.toContain('Recent traces')
     expect(out).toContain('t-19</span> · no Langfuse link reported')
     expect(out).not.toContain('javascript:')
   })

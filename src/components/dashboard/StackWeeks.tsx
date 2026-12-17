@@ -5,14 +5,14 @@ import type { StackWeeksProps } from './types.ts'
 
 const W = 900
 const H = 170
-const LEFT = 48
-const RIGHT = W - 12
+const LEFT = 44
+const RIGHT = W - 24
 const TOP = 10
 
 export function StackWeeks({ title, series, weeks, unit }: StackWeeksProps) {
   const n = weeks.length
   const legend = (
-    <div className="mb-1.5 flex flex-wrap gap-3.5 text-[12.5px] text-muted-foreground" data-legend>
+    <div className="-mt-0.5 mb-1.5 flex flex-wrap gap-3.5 text-[12.5px] text-muted-foreground" data-legend>
       {series.map(s => <span key={s.name} className="inline-flex items-center gap-1.5">
         <i aria-hidden="true" className="inline-block size-2.5 rounded-[3px]" style={{ background: TONE_VAR[s.tone] }} />{s.name}
       </span>)}
@@ -65,7 +65,7 @@ export function StackWeeks({ title, series, weeks, unit }: StackWeeksProps) {
         return <g key={i} data-week={w.label} data-null={w.values ? undefined : true}>
           <rect x={r1(x(i) - colW / 2)} y={TOP} width={r1(colW)} height={base - TOP} fill="transparent"><title>{tip}</title></rect>
           {!w.values && <text x={x(i)} y={base - 6} textAnchor="middle" fontSize={12} fill="var(--faint)">{DASH}</text>}
-          {axisShown(i, n) && <text x={x(i)} y={H + 18} textAnchor="middle" fontSize={11.5} fill="var(--faint)">{w.label}</text>}
+          {axisShown(i, n, 7) && <text x={x(i)} y={H + 18} textAnchor="middle" fontSize={11.5} fill="var(--faint)">{w.label}</text>}
         </g>
       })}
     </svg>

@@ -15,7 +15,7 @@ export function Spark({ title, values, tone = 'accent' }: SparkProps) {
   const x = (i: number) => r1(xAt(i, values.length, 2, W - 2))
   const y = (v: number) => r1(H - 3 - ((v - min) / (max - min || 1)) * (H - 6))
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={title} data-chart="spark">
+    <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={title} data-chart="spark" className="block">
       <title>{title}</title>
       {runs(values, v => v !== null && Number.isFinite(v)).map(r => r.length === 1
         ? <circle key={r[0]} cx={x(r[0])} cy={y(values[r[0]]!)} r={1.8} fill={color} />
