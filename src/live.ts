@@ -381,7 +381,7 @@ export function toConsoleData(
     metrics: toMetrics(status, n, unavailable['needs-you'] ?? 'failed'),
     runList: Array.isArray(status.items) ? runList : null,
     agentCards: toAgentCards(status, c, runList, now),
-    raw: { health: status.health, config: c ?? null, liveStep: status.liveStep ?? null },
+    raw: { health: status.health, config: c ?? null, liveStep: status.liveStep ?? null, dailyRuns: status.dailyRuns ?? null },
     ...(Object.keys(unavailable).length ? { unavailable } : {}),
   }
 }

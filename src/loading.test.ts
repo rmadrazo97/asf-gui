@@ -449,7 +449,7 @@ describe('failed reads keep the last real data', () => {
     expect(good).toContain('applied 4c1e9a07b2d3')
   })
 
-  it('Results opened while offline say the factory can\'t be reached, never "Loading"', () => {
+  it('the Dashboard opened while offline says the factory can\'t be reached, never "Loading"', () => {
     const ok = { state: 'ok' as const, fails: 0 }
     const s: LiveState = {
       status: { state: 'failed', fails: OFFLINE_FAILS, data: status, at: NOW }, 'needs-you': { ...ok, data: needs, at: NOW },
@@ -457,7 +457,7 @@ describe('failed reads keep the last real data', () => {
     }
     const v = toLiveView(s, NOW + 45_000)
     expect(v.link).toBe('offline')
-    const out = renderToStaticMarkup(createElement(Console, { view: 'dashboard', ...v, range: { days: 7, weeks: ['2026-W49'], results: {} } }))
+    const out = renderToStaticMarkup(createElement(Console, { view: 'dashboard', ...v, range: { period: 4 as const, weeks: ['2026-W49', '2026-W48', '2026-W47', '2026-W46'], results: {} } }))
     expect(out).toContain('The factory can&#x27;t be reached')
     expect(out).not.toContain('Loading')
     expect(out).not.toContain('loading')

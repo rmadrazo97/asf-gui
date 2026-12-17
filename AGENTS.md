@@ -60,8 +60,8 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
 ## Layout
 
 - `src/App.tsx`: the shell (sidebar, header strip) and the views. `src/nav.ts`: hash routing in two scopes.
-  All apps: `#apps` (Home, the All apps page), `#inbox` (Home view, the cross-app Requests page), `#dashboard` (Results,
-  `src/MetricsView.tsx`, `src/metrics.ts`), `#runs`; Factory settings `#settings` lists `#agents`, `#machines`, `#context`,
+  All apps: `#apps` (Home, the All apps page), `#inbox` (Home view, the cross-app Requests page), `#dashboard` (the
+  Dashboard, `src/components/dashboard/Dashboard.tsx`), `#runs`; Factory settings `#settings` lists `#agents`, `#machines`, `#context`,
   `#health`, `#config`. One app: `#app/<name>/<section>` (`inbox`, `runs`, `dashboard`, `context`, `pipeline`, `machines`,
   `agents`, `settings`, `security`), with `/<KEY>` on Inbox and Runs. Old hashes are rewritten with `replaceState`
   (`canonicalHash`): `#home`, `#requests`, `#overview`, `#work`, `#needs` to `#inbox`, `#results` and `#metrics` to
@@ -100,6 +100,11 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
 - `src/dashboard.ts`: the Dashboard's pure card models (`specs/dashboard/prd.md`): the weeks period (4, 12 or 26, newest
   first, read through `createDigestCache`), D and S cards, quiet-week points, the delta rule, null with a reason, the
   "all apps" flag, and slots that say "not reported by this factory" for digest fields the factory does not serve yet.
+- `src/components/dashboard/`: the Dashboard screen (`Dashboard.tsx`: pill tabs and the period on the Inbox's bui
+  `segmented-control`, the app picker on the shared Popover, whose entries only change the hash; skeletons on
+  `loading-state`; the Observability card at the bottom of Overview; the Planned strip), the hand-SVG charts, and
+  `cards.ts`, which maps the card models onto the charts' props. App.tsx reads the period (`usePeriodDigests`) and
+  holds the tab, so picking an app keeps it. `src/MetricsView.tsx` (the old Results page) stays until C2c, unrendered.
 - `src/data.ts`: view types and **sample data** (tests and the sample modes only; the console never shows it in place of live data).
 - `src/api.ts`: `/v1` response types mirrored from `@asf/api`; `src/live.ts`: read status, needs-you and config every 15 s and digest every 60 s, each on its own
   and map them onto the views. A read with no answer in 12 s (digest 32 s) fails. A failed read keeps the last real data,
