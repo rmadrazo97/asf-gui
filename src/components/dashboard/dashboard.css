@@ -1,14 +1,15 @@
 /* The Dashboard's own colours (the approved mock's chart palette, its delta pills, "new field" chip and the waiting
-   split). Neutrals stay on the console tokens of src/styles.css, so the page follows the shell in both themes. */
+   split). Neutrals stay on the console tokens of src/styles.css, so the page follows the shell in both themes.
+   ./dashboard.css.test.ts checks the text pairs and the line marks for contrast in light and dark. */
 .dashboard {
   --d-violet: #7c3aed; --d-blue: #2f6fe4; --d-orange: #ea580c; --d-green: #16a34a; --d-red: #dc2626; --d-pink: #db2777;
   --d-grey: #9a9a9a; --d-silver: #c4c4c0; --d-slate: #6b6b6b;
-  --d-quiet: #b0b0b0;
+  --d-quiet: #8a8a8a;
   --d-new: #7c3aed; --d-new-bg: #f3e8ff;
   --d-up: #15803d; --d-up-bg: #dcfce7;
   --d-down: #b91c1c; --d-down-bg: #fee2e2;
   --d-wait-a: #fde68a; --d-wait-b: #fcd34d; --d-wait-fg: #713f12;
-  --d-rest: #141414; --d-rest-fg: #ffffff;
+  --d-rest: var(--fg); --d-rest-fg: var(--panel);
   --d-ink: var(--fg);
   --d-track: var(--sunk);
 }
@@ -20,8 +21,7 @@
     --d-new: #c4b5fd; --d-new-bg: #2e1f4d;
     --d-up: #4ade80; --d-up-bg: #12291d;
     --d-down: #f87171; --d-down-bg: #2f1615;
-    --d-wait-a: #a16207; --d-wait-b: #854d0e; --d-wait-fg: #fef3c7;
-    --d-rest: #e8eaf0; --d-rest-fg: #0d0f14;
+    --d-wait-a: #854d0e; --d-wait-b: #713f12; --d-wait-fg: #fef3c7;
   }
 }
 :root[data-theme="dark"] .dashboard {
@@ -31,8 +31,7 @@
   --d-new: #c4b5fd; --d-new-bg: #2e1f4d;
   --d-up: #4ade80; --d-up-bg: #12291d;
   --d-down: #f87171; --d-down-bg: #2f1615;
-  --d-wait-a: #a16207; --d-wait-b: #854d0e; --d-wait-fg: #fef3c7;
-  --d-rest: #e8eaf0; --d-rest-fg: #0d0f14;
+  --d-wait-a: #854d0e; --d-wait-b: #713f12; --d-wait-fg: #fef3c7;
 }
 
 /* No preflight: the page's own headings and lists reset here, in the base layer so Tailwind's margins win. */
@@ -42,7 +41,7 @@
 }
 
 /* The console's unlayered h1 and h2 rules beat utilities: the page's own sizes are set here (the mock's .dhead h1, .dc h3). */
-.dashboard h1 { font-size: 22px; font-weight: 650; letter-spacing: -.01em; }
+.dashboard h1 { font-size: 22px; font-weight: 650; letter-spacing: -.01em; line-height: 32px; color: var(--fg); }
 .dashboard h2 { font-size: 15px; font-weight: 600; }
 
 /* "Waiting for a person": the mock's amber stripes. */

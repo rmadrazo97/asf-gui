@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { BarList } from './BarList.tsx'
 import { BarWeeks } from './BarWeeks.tsx'
-import { axisShown, axisTicks, formatValue, scaleTop, xAt } from './chart.ts'
+import { axisLabels, axisShown, axisTicks, formatValue, scaleTop, xAt } from './chart.ts'
 import { KpiCard } from './KpiCard.tsx'
 import { LineWeeks } from './LineWeeks.tsx'
 import { Spark } from './Spark.tsx'
@@ -70,12 +70,29 @@ describe('chart helpers', () => {
     expect(axisTicks([], 'count')).toEqual({ ticks: [0], top: 1 })
   })
 
+  it('writes the axis compact and alike, as the mock does, with only the decimals the step needs', () => {
+    const labels = (values: number[], unit: Parameters<typeof formatValue>[1]) => axisLabels(axisTicks(values, unit).ticks, unit)
+    expect(labels([250], 'usd')).toEqual(['$0', '$100', '$200', '$300'])
+    expect(labels([6.1], 'usd')).toEqual(['$0', '$2', '$4', '$6', '$8'])
+    expect(labels([1.2], 'usd')).toEqual(['$0', '$0.5', '$1', '$1.5'])
+    expect(labels([0.004], 'usd')).toEqual(['$0', '$0.01'])
+    expect(labels([31, 28], 'hours')).toEqual(['0h', '10h', '20h', '30h', '40h'])
+    expect(labels([1.6], 'hours')).toEqual(['0h', '0.5h', '1h', '1.5h', '2h'])
+    // Under an hour the whole axis is in minutes: no "30 min" between "0 h" and "1 h".
+    expect(labels([0.3], 'hours')).toEqual(['0m', '6m', '12m', '18m'])
+    expect(labels([0.25, 0.18], 'ratio')).toEqual(['0%', '10%', '20%', '30%'])
+    expect(labels([3, 4, 6], 'count')).toEqual(['0', '2', '4', '6'])
+    expect(labels([2.4], 'count')).toEqual(['0', '1', '2', '3'])
+  })
+
   it('writes distinct labels and covers the max, whatever the max', () => {
     for (const unit of ['count', 'usd', 'hours', 'minutes', 'percent', 'ratio'] as const) {
       for (const max of [0.001, 0.004, 0.02, 0.07, 0.5, 1, 1.5, 3, 7, 9.9, 10, 13, 99, 101, 250, 1234]) {
         const { ticks, top } = axisTicks([max], unit)
         const text = ticks.map(v => formatValue(v, unit))
         expect(new Set(text).size, `${unit} ${max}: ${text}`).toBe(text.length)
+        const axis = axisLabels(ticks, unit)
+        expect(new Set(axis).size, `${unit} ${max}: ${axis}`).toBe(axis.length)
         expect(top, `${unit} ${max}`).toBeGreaterThanOrEqual(max)
         expect(ticks.length, `${unit} ${max}`).toBeLessThanOrEqual(6)
       }
@@ -168,7 +185,7 @@ describe('LineWeeks', () => {
     expect(cy[3]).toBeLessThan(cy[0])
     expect(cy[0]).toBeLessThan(cy[1])
     expect(cy[1]).toBeLessThan(cy[2])
-    expect(tickLabels(b)).toEqual(['0 h', '10 h', '20 h', '30 h', '40 h'])
+    expect(tickLabels(b)).toEqual(['0h', '10h', '20h', '30h', '40h'])
     const ys = tickYs(b)
     // The 30 h gridline sits between the 28 h and 31 h points, the 40 h one (the top) above them all.
     expect(ys[3]).toBeGreaterThan(cy[0])
@@ -265,7 +282,7 @@ describe('StackWeeks', () => {
     expect(h[0] / h[1]).toBeCloseTo(2, 1)
     expect(h[0] / h[2]).toBeCloseTo(6, 0)
     // The top of the stack is the total: $10.00, the top tick here.
-    expect(tickLabels(b)).toEqual(['$0.00', '$5.00', '$10.00'])
+    expect(tickLabels(b)).toEqual(['$0', '$5', '$10'])
     expect(num(rects[2], 'y')).toBeCloseTo(tickYs(b)[2], 1)
     expect(num(rects[0], 'y') + h[0]).toBeCloseTo(tickYs(b)[0], 1)
   })

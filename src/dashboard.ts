@@ -276,6 +276,8 @@ export const MIN_MERGES_FOR_RATIO = 10
 export const NO_MODEL = 'triage and session reviews'
 export const ENDINGS_NOTE = 'endings, not distinct requests'
 // Past weeks are read once and cached (only the current week is re-read), so a later undo shows after a reload.
+/** The endings row of the merged changes taken back since. */
+export const TAKEN_BACK = 'taken back'
 export const TAKEN_BACK_NOTE = 'past weeks as of page load: a later undo shows on reload'
 /** The most model bands the spend stack draws (one tone each); past it the smallest fold into OTHER_MODELS. */
 export const MODEL_BANDS = 5
@@ -461,6 +463,18 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
         reason: !reported ? whyNone(cs) : rows.some(r => r.value > 0) ? null : empty }
     })
 
+  /**
+   * How requests ended, by state, and then the merged changes taken back since (the mock's last row): from `takenBack`,
+   * only when the period's answers carry it. It overlaps merged (a taken-back change was merged first), so it is a row
+   * of its own, never subtracted.
+   */
+  const endings = () => {
+    const c = sumBy('endings', 'How requests ended', 'ended', nf.ended, 'state', 'count', 'count', 'nothing ended in the period', [ENDINGS_NOTE], ENDED_STATES)
+    if (c.kind !== 'bars' || c.rows.length === 0) return c
+    const back = answered.map(nf.takenBack).filter((n): n is number => n !== null)
+    return back.length ? { ...c, rows: [...c.rows, { label: TAKEN_BACK, value: total(back) }] } : c
+  }
+
   const mergedField = app === null ? 'window.mergedInWeek' : 'ended'
   const mergedWeeks = () => orSlot(nf.merged, 'mergedWeeks', 'Merged changes per week', mergedField, [], (): WeekBarsCard => {
     const points = weeks.map(w => {
@@ -551,7 +565,7 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
       kpi('timesNeeded', 'Times you were needed', TIMES_NEEDED),
       mergedWeeks(),
       split(),
-      sumBy('endings', 'How requests ended', 'ended', nf.ended, 'state', 'count', 'count', 'nothing ended in the period', [ENDINGS_NOTE], ENDED_STATES),
+      endings(),
     ],
     spend: [
       sumKpi('spendPeriod', 'Model spend', 'spend', nf.spend, 'usd', 'down', [LIST_PRICE]),

@@ -123,7 +123,7 @@ describe('sidebar', () => {
     expect(resolveView('metrics')).toBe('dashboard')
     for (const v of ['dashboard', 'metrics'] as const) {
       const out = page(v, SAMPLE)
-      expect(out).toMatch(/<h1[^>]*>Dashboard<\/h1>/)
+      expect(out).toContain('<h1>Dashboard</h1>')
       expect(out).toContain('<a href="#dashboard" class="sb-item" aria-current="page" data-nav="dashboard">')
     }
   })
