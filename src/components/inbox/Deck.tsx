@@ -106,10 +106,11 @@ export function Deck({ ids, cards, env, fetcher, onSent, onOpen, onExit, paneOpe
     setLater(l => (l.includes(id) ? l : [...l, id]))
     root.current?.focus({ preventScroll: true })
   }
+  // Undo brings back the last card left for later that still waits; one handled since then is passed over.
   const undo = () => {
-    const id = later[later.length - 1]
+    const id = later.findLast(x => cards.has(x))
     if (!id) return
-    setLater(l => l.slice(0, -1))
+    setLater(l => l.filter(x => x !== id))
     setFront(f => [id, ...f.filter(x => x !== id)])
   }
   const jump = (id: string) => setFront(f => [id, ...f.filter(x => x !== id)])
@@ -118,7 +119,13 @@ export function Deck({ ids, cards, env, fetcher, onSent, onOpen, onExit, paneOpe
   const step = () => {
     const el = slotEl.current
     if (!el || !card) return
-    const p = primaryAction(card.lines[0], !!el.querySelector('[data-confirm="accept"]'))
+    // The step is open already: back into it.
+    const confirm = el.querySelector<HTMLElement>('[data-act-confirm]')
+    if (confirm) { confirm.focus(); setNote(null); return }
+    const accept = el.querySelector<HTMLElement>('[data-confirm="accept"]')
+    const lead = card.lines[0]
+    // A request with no needs-you row gets the brief or question card its own read asks for: that is its step.
+    const p = !lead.need && accept ? 'accept' : !lead.need && el.querySelector('[data-answer-box] textarea') ? 'answer' : primaryAction(lead, !!accept)
     let target: HTMLElement | null = null
     switch (p) {
       case 'accept': target = el.querySelector<HTMLElement>('[data-confirm="accept"]'); break
@@ -127,6 +134,8 @@ export function Deck({ ids, cards, env, fetcher, onSent, onOpen, onExit, paneOpe
       case 'close': case 'retry': case 'kill': {
         const open = el.querySelector<HTMLButtonElement>(`[data-act-open="${p}"]`)
         if (open && !open.disabled) { open.click(); setNote(null); return }
+        // Sending: the step comes back when the answer is in.
+        if (open) { setNote(null); return }
         break
       }
       case null: break
@@ -141,6 +150,9 @@ export function Deck({ ids, cards, env, fetcher, onSent, onOpen, onExit, paneOpe
       e.preventDefault()
       // The typed key or an answer box first: leave it, back to the deck.
       if (typing(e.target)) { root.current?.focus({ preventScroll: true }); return }
+      // Then an open confirm on the card, wherever focus is (its own Keep button closes it; not while it sends).
+      const keep = slotEl.current?.querySelector<HTMLButtonElement>('[data-act-confirm] [data-act-keep], [data-cancel-confirm] [data-cancel-keep]')
+      if (keep) { if (!keep.disabled) keep.click(); return }
       if (paneOpen) { onClosePane(); root.current?.focus({ preventScroll: true }); return }
       onExit()
       return
@@ -152,6 +164,8 @@ export function Deck({ ids, cards, env, fetcher, onSent, onOpen, onExit, paneOpe
 
   // Dragging is extra: the buttons do everything. Controls on the card keep their own pointer.
   const down = (e: PointerEvent) => {
+    // The main button only (a mouse's right or middle button is not a drag).
+    if (e.button > 0) return
     if ((e.target as Element).closest('button, a, input, textarea, select, label, [role="radio"]')) return
     drag.current = { x: e.clientX, id: e.pointerId }
     ;(e.currentTarget as Element).setPointerCapture?.(e.pointerId)
@@ -162,14 +176,19 @@ export function Deck({ ids, cards, env, fetcher, onSent, onOpen, onExit, paneOpe
     drag.current = null
     const d = dx
     setDx(0)
+    // Selecting text on the card (the plan, a command) is not a swipe.
+    if (window.getSelection()?.isCollapsed === false) return
     if (d > SWIPE_PX) step()
     else if (d < -SWIPE_PX) skip()
   }
+  // The browser took the gesture (a scroll): drop the drag, never act on it.
+  const cancel = () => { drag.current = null; setDx(0) }
   // Opening a pull request counts as Later.
   const clicked = (e: MouseEvent) => { if ((e.target as Element).closest('a[data-open-pr]')) skip() }
 
   const nextId = left[1] ?? null
-  const failed = !!lead?.need && FAILED_KINDS.has(lead.need.kind)
+  // Failed by its row's kind, or, for a failed request with no row, by its own state.
+  const failed = lead?.need ? FAILED_KINDS.has(lead.need.kind) : lead?.item?.state === 'failed'
   const upNext = left.slice(1, 4)
   const more = Math.max(0, left.length - 4)
   const dragStyle: CSSProperties | undefined = dx && !reduce ? { transform: `translateX(${dx}px) rotate(${dx / 24}deg)` } : undefined
@@ -180,13 +199,17 @@ export function Deck({ ids, cards, env, fetcher, onSent, onOpen, onExit, paneOpe
         <h2 className="text-[15px] font-semibold">Catch up</h2>
         <span className="num text-[13px] text-faint" data-deck-position>{card ? `${at} / ${ids.length}` : `${ids.length} / ${ids.length}`}</span>
         <span className="flex-1" />
-        <Button variant="ghost" size="sm" onClick={undo} disabled={!later.length} data-deck-undo><Undo2Icon aria-hidden="true" />Undo later</Button>
+        <Button variant="ghost" size="sm" onClick={undo} disabled={laterCount === 0} data-deck-undo><Undo2Icon aria-hidden="true" />Undo later</Button>
         <Button variant="outline" size="sm" onClick={onExit} data-deck-exit><ListIcon aria-hidden="true" />List</Button>
       </div>
+      {/* Each card change and the end are read out: focus stays on the deck, so nothing else says the card changed. */}
+      <p className="sr-only" aria-live="polite" data-deck-live>{card && lead
+        ? `${at} of ${ids.length}: ${lead.label}, ${lead.title}${card.itemKey === '—' ? '' : ` ${card.itemKey}`}`
+        : `All caught up: ${handled} handled, ${laterCount} left for later`}</p>
       <div className="inbox-deck-body grid items-start gap-4">
         {card && lead ? (
           <div className="grid min-w-0 gap-2">
-            <article aria-label={`${lead.title} ${card.itemKey === '—' ? '' : card.itemKey}`.trim()} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onClickCapture={clicked}
+            <article aria-label={`${lead.title} ${card.itemKey === '—' ? '' : card.itemKey}`.trim()} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onClickCapture={clicked}
               className="inbox-deck-card grid gap-3 rounded-[calc(var(--r)*2)] border border-solid border-border bg-card p-4" style={dragStyle}
               data-deck-card={card.id} data-swipe={dx > SWIPE_PX ? 'right' : dx < -SWIPE_PX ? 'left' : undefined}>
               <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">

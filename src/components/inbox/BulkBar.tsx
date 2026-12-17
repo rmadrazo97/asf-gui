@@ -19,7 +19,7 @@ const WORDS: Record<RunAct, { button: string; ask: (n: number) => string; yes: (
  * selected row takes; else one line saying why. Each action asks first, listing the keys, then sends one request at a
  * time ("3 of 5 done"), and hands what happened to `onFinished`.
  */
-export function BulkBar({ rows, viewer, now, note, onClear, onFinished }: {
+export function BulkBar({ rows, viewer, now, note, onClear, onFinished, onBusy }: {
   /** The selected requests: each one's rows in the list (a request may have several). */
   rows: readonly (readonly InboxLine[])[]
   viewer: Viewer; now: number
@@ -28,6 +28,8 @@ export function BulkBar({ rows, viewer, now, note, onClear, onFinished }: {
   onClear: () => void
   /** After the last call: what went through and what was refused. Resolves once the page read the factory again. */
   onFinished: (r: BulkResult) => Promise<void>
+  /** A bulk action starts sending (true) or has ended (false): the page keeps the bar while it sends. */
+  onBusy?: (busy: boolean) => void
 }) {
   const decide = useContext(DecideContext)
   const offer = bulkActions(rows, viewer, now)
@@ -35,6 +37,9 @@ export function BulkBar({ rows, viewer, now, note, onClear, onFinished }: {
   const [reason, setReason] = useState<PersonReason | null>(null)
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const box = useRef<HTMLDivElement>(null)
+  const wrap = useRef<HTMLDivElement>(null)
+  // The action button that opened the confirm: focus goes back to it when the confirm closes.
+  const opener = useRef<HTMLElement | null>(null)
   const keys = rows.map(r => r[0].key)
   // The confirm takes focus when it opens.
   useEffect(() => { if (step) box.current?.focus() }, [step])
@@ -42,12 +47,18 @@ export function BulkBar({ rows, viewer, now, note, onClear, onFinished }: {
   const shownStep = step && offer.actions.includes(step) ? step : null
 
   const hide = () => { setStep(null); setReason(null) }
+  const back = () => {
+    const b = opener.current
+    if (b?.isConnected) b.focus()
+    else wrap.current?.focus()
+  }
   const escape = (e: KeyboardEvent) => {
     if (e.key !== 'Escape') return
     // Escape closes the confirm only, not the pane or the deck.
     e.preventDefault()
     e.stopPropagation()
     hide()
+    back()
   }
 
   const run = async (action: RunAct) => {
@@ -58,6 +69,8 @@ export function BulkBar({ rows, viewer, now, note, onClear, onFinished }: {
     hide()
     const result: BulkResult = { done: [], refused: {} }
     setProgress({ done: 0, total: todo.length })
+    onBusy?.(true)
+    wrap.current?.focus()
     // One at a time: each call waits for the one before it.
     for (const key of todo) {
       const r = action === 'close' ? await sendAct(decide.fetcher, 'close', { key, reason: picked! }) : await sendAct(decide.fetcher, action, { key })
@@ -69,19 +82,26 @@ export function BulkBar({ rows, viewer, now, note, onClear, onFinished }: {
       }
       setProgress({ done: result.done.length + Object.keys(result.refused).length, total: todo.length })
     }
-    await onFinished(result).catch(() => {})
-    setProgress(null)
+    try {
+      await onFinished(result).catch(() => {})
+    } finally {
+      setProgress(null)
+      onBusy?.(false)
+    }
+    // Focus was on the confirm, now gone: back to the action, or the bar.
+    const at = document.activeElement
+    if (!at || at === document.body || at === wrap.current) back()
   }
 
   const lead = `${rows.length} selected${rows.length >= BULK_CAP ? ` (${BULK_CAP} at most)` : ''}`
   return (
-    <div className="grid justify-items-start gap-2" data-bulk>
+    <div ref={wrap} tabIndex={-1} className="grid justify-items-start gap-2 outline-none" data-bulk>
       <SelectionActions label="Selected requests" lead={lead} onClear={onClear} data-bulk-bar
         busy={progress ? `${progress.done} of ${progress.total} done` : undefined}>
         {offer.actions.map(a => {
           const { Icon } = WORDS[a]
           return (
-            <SelectionButton key={a} tone={a === 'kill' ? 'bad' : 'quiet'} onClick={() => { setStep(a); setReason(null) }} aria-expanded={shownStep === a} data-bulk-open={a}>
+            <SelectionButton key={a} tone={a === 'kill' ? 'bad' : 'quiet'} onClick={e => { opener.current = e.currentTarget; setStep(a); setReason(null) }} aria-expanded={shownStep === a} data-bulk-open={a}>
               <Icon aria-hidden="true" />{WORDS[a].button}
             </SelectionButton>
           )
@@ -98,7 +118,7 @@ export function BulkBar({ rows, viewer, now, note, onClear, onFinished }: {
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant={shownStep === 'kill' ? 'destructive' : 'default'} disabled={shownStep === 'close' && !reason}
               onClick={() => void run(shownStep)} data-bulk-send={shownStep}>{WORDS[shownStep].yes(keys.length)}</Button>
-            <Button size="sm" variant="ghost" onClick={hide} data-bulk-keep>Keep them</Button>
+            <Button size="sm" variant="ghost" onClick={() => { hide(); back() }} data-bulk-keep>Keep them</Button>
           </div>
         </div>
       )}

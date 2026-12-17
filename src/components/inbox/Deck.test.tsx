@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ItemStatusResponse, NeedsYouRow } from '../../api.ts'
 import { SAMPLE, type ConsoleData, type Item, type Need } from '../../data.ts'
 import { DecideContext, type ConsoleSession, type DecideApi } from '../../decide.ts'
-import { GH101, GH102 } from '../../fixtures.ts'
-import { BARE_ROWS, BLOCKED, FAILED_RUN_NO_CHANGE, FAILED_TRIAGE, HISTORY_PAGE, QUESTION, RAISED, RUN_PR_CONFLICT, WHOAMI_OWNER } from '../../fixtures/v1-inbox.ts'
+import { GH101, GH102, GH98 } from '../../fixtures.ts'
+import { BARE_ROWS, BLOCKED, FAILED_RUN_NO_CHANGE, FAILED_TRIAGE, HISTORY_PAGE, QUESTION, RAISED, RUN, RUN_PR_CONFLICT, WHOAMI_OWNER } from '../../fixtures/v1-inbox.ts'
 import { toNeed } from '../../live.ts'
 import { Home } from '../Inbox.tsx'
 
@@ -19,12 +19,20 @@ const never = () => new Promise<Response>(() => {})
 const need = (r: unknown) => toNeed(r as NeedsYouRow)
 // SHOP-26's triaged draft, read as GH-101's live capture is shaped.
 const draftOf = (key: string): ItemStatusResponse => ({ ...GH101, item: { ...GH101.item, key } })
+// GH-98's parked run, waiting on two answers, read for the Inbox's own keys.
+const parkedOf = (key: string): ItemStatusResponse => ({
+  ...GH98, item: { ...GH98.item, key, runState: 'waiting', waitKind: 'answer' },
+  run: { ...GH98.run, id: RUN, state: 'waiting', waitKind: 'answer', questions: [
+    { n: 1, text: 'Which port should the console use?', recommended: "7461, the service's default" },
+    { n: 2, text: 'Keep #overview as an alias?', recommended: 'Yes' },
+  ] },
+})
 const BRIEF_OK = need(BARE_ROWS[0])
 const FAILED = need(FAILED_RUN_NO_CHANGE)
 const TRIAGE = need(FAILED_TRIAGE)
 const data = (needs: Need[] = [BRIEF_OK, FAILED, TRIAGE, need(BLOCKED)], items: Item[] = []): ConsoleData => ({ ...SAMPLE, items, needs, merged: null })
 
-function world(opts: { session?: ConsoleSession; whoami?: unknown } = {}) {
+function world(opts: { session?: ConsoleSession; whoami?: unknown; status?: (key: string) => Response | null } = {}) {
   const calls: string[] = []
   const fetcher = async (url: string, init?: RequestInit) => {
     calls.push(`${url} ${String(init?.body ?? '')}`)
@@ -32,6 +40,8 @@ function world(opts: { session?: ConsoleSession; whoami?: unknown } = {}) {
     if (url === '/v1/history') return json(HISTORY_PAGE)
     if (url === '/v1/status') {
       const key = (JSON.parse(String(init?.body)) as { key: string }).key
+      const own = opts.status?.(key)
+      if (own) return own
       return json(key === 'SHOP-26' ? draftOf(key) : { ...GH102, item: { ...GH102.item, key } })
     }
     return never()
@@ -306,5 +316,168 @@ describe('swiping (PRD §4.4, AC 10)', () => {
     const card2 = still.container.querySelector<HTMLElement>('[data-deck-card]')!
     await drag(card2, 60, false)
     expect(card2.style.transform).toBe('')
+  })
+})
+
+describe('the deck\'s step, header and Undo, from review', () => {
+  const parked: Item = {
+    ...SAMPLE.items[0], key: 'SHOP-78', title: 'Pick the cache', state: 'running', run: 'waiting', app: 'shop', updatedAt: null,
+    plain: { text: 'Waiting for the owner', who: 'owner' }, progress: { percent: 50, step: 'build' },
+  }
+
+  it('→ on a question card puts focus in the first answer box and sends nothing', async () => {
+    const w = world({ status: k => (k === 'SHOP-20' ? json(parkedOf(k)) : null) })
+    const { container } = await mount(data([need(QUESTION)]), w)
+    await start(container)
+    await vi.waitFor(() => expect(container.querySelector('[data-deck-current] [data-answer-box] textarea')).toBeTruthy())
+    await key(deckOf(container), 'ArrowRight')
+    expect(document.activeElement).toBe(container.querySelector('[data-deck-current] [data-answer-box] textarea'))
+    expect(container.querySelector('[data-deck-note]')).toBeNull()
+    expect(w.writes()).toEqual([])
+  })
+
+  it('→ on a raised card with no plan drafted opens Close with its reason picker and sends nothing', async () => {
+    const w = world()
+    const { container } = await mount(data([need(RAISED)]), w)
+    await start(container)
+    await vi.waitFor(() => expect(container.querySelector('[data-deck-current] [data-act-open="close"]')).toBeTruthy())
+    await key(deckOf(container), 'ArrowRight')
+    expect(container.querySelector('[data-deck-current] [data-act-confirm="close"] [data-reason]')).toBeTruthy()
+    expect(w.writes()).toEqual([])
+  })
+
+  it('→ again with the confirm open goes back into it, with no note', async () => {
+    const { container } = await mount(data([FAILED]))
+    await start(container)
+    await vi.waitFor(() => expect(container.querySelector('[data-deck-current] [data-act-open="retry"]')).toBeTruthy())
+    await key(deckOf(container), 'ArrowRight')
+    deckOf(container).focus()
+    await key(deckOf(container), 'ArrowRight')
+    expect(document.activeElement).toBe(container.querySelector('[data-deck-current] [data-act-confirm="retry"]'))
+    expect(container.querySelector('[data-deck-note]')).toBeNull()
+  })
+
+  it('Escape with a confirm open closes the confirm first, wherever focus is, then the deck', async () => {
+    const { container } = await mount(data([FAILED]))
+    await start(container)
+    await vi.waitFor(() => expect(container.querySelector('[data-deck-current] [data-act-open="retry"]')).toBeTruthy())
+    await key(deckOf(container), 'ArrowRight')
+    deckOf(container).focus()
+    await key(deckOf(container), 'Escape')
+    expect(container.querySelector('[data-act-confirm]')).toBeNull()
+    expect(container.querySelector('[data-deck]')).toBeTruthy()
+    await key(document.activeElement!, 'Escape')
+    expect(container.querySelector('[data-deck]')).toBeNull()
+  })
+
+  it('a request with no row whose own read waits on an answer: → goes to its answer box', async () => {
+    const w = world({ status: k => (k === 'SHOP-78' ? json(parkedOf(k)) : null) })
+    const { container } = await mount(data([], [parked]), w)
+    await start(container)
+    await vi.waitFor(() => expect(container.querySelector('[data-deck-current] [data-answer-box] textarea')).toBeTruthy())
+    await key(deckOf(container), 'ArrowRight')
+    expect(document.activeElement).toBe(container.querySelector('[data-deck-current] [data-answer-box] textarea'))
+    expect(container.querySelector('[data-deck-note]')).toBeNull()
+  })
+
+  it('a request with a brief and a blocked row is one card; → opens the typed key', async () => {
+    const blocked = need({ ...BLOCKED, key: 'SHOP-26' })
+    const w = world()
+    const { container } = await mount(data([BRIEF_OK, blocked]), w)
+    await start(container)
+    expect(container.querySelector('[data-deck-position]')?.textContent).toBe('1 / 1')
+    await vi.waitFor(() => expect(container.querySelector('[data-deck-current] [data-confirm="accept"]')).toBeTruthy())
+    await key(deckOf(container), 'ArrowRight')
+    expect(document.activeElement).toBe(container.querySelector('[data-deck-current] [data-confirm="accept"]'))
+    expect(w.writes()).toEqual([])
+  })
+
+  it('if the read fails, a decision card shows the command to copy', async () => {
+    const w = world({ status: () => json({ error: 'internal' }, 500) })
+    const { container } = await mount(data([BRIEF_OK]), w)
+    await start(container)
+    await vi.waitFor(() => expect(container.querySelector('[data-deck-current]')?.textContent).toContain('Could not read this request now'))
+    expect(container.querySelector('[data-deck-current]')?.textContent).toContain('factory accept SHOP-26')
+  })
+
+  it('a failed request with no row says Failed', async () => {
+    const failed: Item = { ...parked, key: 'SHOP-79', state: 'failed', run: 'failed' }
+    const { container } = await mount(data([], [failed]))
+    await start(container)
+    expect(currentId(container)).toBe('SHOP-79')
+    expect(container.querySelector('[data-deck-state]')?.textContent).toBe('Failed')
+  })
+
+  it('Undo passes over a card left for later that was handled since, and is off when none is left', async () => {
+    const w = world()
+    const { container, rerender } = render(<DecideContext value={w.api}><Home d={data()} now={NOW} fetcher={w.fetcher} /></DecideContext>)
+    await act(async () => {})
+    await start(container)
+    await click(container.querySelector('[data-deck-later]'))
+    await click(container.querySelector('[data-deck-later]'))
+    expect(currentId(container)).toBe('SHOP-54')
+    // SHOP-8, the last one left for later, was retried elsewhere.
+    rerender(<DecideContext value={w.api}><Home d={data([BRIEF_OK, TRIAGE])} now={NOW} fetcher={w.fetcher} /></DecideContext>)
+    await act(async () => {})
+    await click(container.querySelector('[data-deck-undo]'))
+    expect(currentId(container)).toBe('SHOP-26')
+    expect(container.querySelector<HTMLButtonElement>('[data-deck-undo]')?.disabled).toBe(true)
+  })
+
+  it('each card and the end are read out in a live region', async () => {
+    const { container } = await mount(data([BRIEF_OK, FAILED]))
+    await start(container)
+    const live = () => container.querySelector('[data-deck-live]')
+    expect(live()?.getAttribute('aria-live')).toBe('polite')
+    expect(live()?.textContent).toMatch(/^1 of 2: .+ SHOP-26$/)
+    await click(container.querySelector('[data-deck-later]'))
+    expect(live()?.textContent).toMatch(/^2 of 2: .+ SHOP-8$/)
+    await click(container.querySelector('[data-deck-later]'))
+    expect(live()?.textContent).toBe('All caught up: 0 handled, 2 left for later')
+  })
+
+  it('closing the deck hands focus back to the list', async () => {
+    const { container } = await mount(data())
+    await start(container)
+    await key(deckOf(container), 'Escape')
+    expect(container.querySelector('[data-deck]')).toBeNull()
+    expect(document.activeElement).toBe(container.querySelector('[data-deck-start]'))
+  })
+
+  it('another app\'s Inbox drops the deck taken in the last one', async () => {
+    const w = world()
+    const { container, rerender } = render(<DecideContext value={w.api}><Home d={data()} now={NOW} fetcher={w.fetcher} app="shop" /></DecideContext>)
+    await act(async () => {})
+    await start(container)
+    expect(container.querySelector('[data-deck]')).toBeTruthy()
+    rerender(<DecideContext value={w.api}><Home d={data([])} now={NOW} fetcher={w.fetcher} app="blog" /></DecideContext>)
+    await act(async () => {})
+    expect(container.querySelector('[data-deck]')).toBeNull()
+    expect(container.querySelector('[data-deck-end]')).toBeNull()
+  })
+})
+
+describe('swiping, from review', () => {
+  const press = async (card: HTMLElement, dx: number, end: 'up' | 'cancel') => {
+    await act(async () => { fireEvent.pointerDown(card, { clientX: 200, pointerId: 1 }) })
+    await act(async () => { fireEvent.pointerMove(card, { clientX: 200 + dx, pointerId: 1 }) })
+    await act(async () => { (end === 'up' ? fireEvent.pointerUp : fireEvent.pointerCancel)(card, { clientX: 200 + dx, pointerId: 1 }) })
+  }
+
+  it('a cancelled pointer drops the drag and does nothing', async () => {
+    const { container } = await mount(data([BRIEF_OK, FAILED]))
+    await start(container)
+    await press(container.querySelector<HTMLElement>('[data-deck-card]')!, -200, 'cancel')
+    expect(currentId(container)).toBe('SHOP-26')
+    expect(container.querySelector<HTMLElement>('[data-deck-card]')!.style.transform).toBe('')
+  })
+
+  it('selecting text on the card is not a swipe', async () => {
+    const { container } = await mount(data([BRIEF_OK, FAILED]))
+    await start(container)
+    vi.spyOn(window, 'getSelection').mockReturnValue({ isCollapsed: false } as Selection)
+    await press(container.querySelector<HTMLElement>('[data-deck-card]')!, -200, 'up')
+    expect(currentId(container)).toBe('SHOP-26')
+    vi.restoreAllMocks()
   })
 })

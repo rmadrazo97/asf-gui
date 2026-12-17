@@ -6,7 +6,7 @@ import type {
   LevelWaitRow, NoChange, SessionBranchRow, QuestionRow, RaisedRow, RetryInput, RetryOutput, ReviewBrief, SessionPrRow, SessionReviewRow, WhoamiView,
 } from '../api.ts'
 
-const RUN = '0b9f6a52-3c1d-4e8f-9a7b-2c4d6e8f0a1b'
+export const RUN = '0b9f6a52-3c1d-4e8f-9a7b-2c4d6e8f0a1b'
 const EXPIRES = '2026-12-18T15:00:00.000Z'
 const REVIEW: Required<ReviewBrief> = { verdict: 'concerns', url: 'https://github.com/example/shop/pull/34#issuecomment-1' }
 

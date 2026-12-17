@@ -124,6 +124,34 @@ describe('the selection bar (PRD §4.2, AC 9)', () => {
     expect(container.querySelector('[data-selection-lead]')?.textContent).toBe('2 selected')
   })
 
+  it('Stop sends one kill per key, in order, after the confirm', async () => {
+    const w = world({ act: async () => json(KILL_OUT) })
+    const { container } = await mount(data(), w)
+    await pick(container, 'SHOP-40', 'SHOP-70')
+    await click(container.querySelector('[data-bulk-open="kill"]'))
+    await click(container.querySelector('[data-bulk-send="kill"]'))
+    await vi.waitFor(() => expect(container.querySelector('[data-bulk-note]')?.textContent).toBe('2 done'))
+    expect(w.acts().map(c => JSON.parse(c.slice('/_console/act '.length)))).toEqual([
+      { action: 'kill', input: { key: 'SHOP-40' } }, { action: 'kill', input: { key: 'SHOP-70' } },
+    ])
+  })
+
+  it('while a bulk action sends, Catch up waits and the bar stays', async () => {
+    let release = () => {}
+    const w = world({ act: () => new Promise<Response>(res => { release = () => res(json(RETRY_OUT)) }) })
+    const { container, rerender } = await mount(data(), w)
+    await pick(container, 'SHOP-8')
+    await click(container.querySelector('[data-bulk-open="retry"]'))
+    await click(container.querySelector('[data-bulk-send="retry"]'))
+    expect(container.querySelector<HTMLButtonElement>('[data-deck-start]')?.disabled).toBe(true)
+    // A read on the way drops the row from the groups: the bar keeps showing the progress.
+    rerender(<DecideContext value={w.api}><Home d={data([need(FAILED_TRIAGE), need(BARE_ROWS[0])])} now={NOW} fetcher={w.fetcher} /></DecideContext>)
+    await act(async () => {})
+    expect(container.querySelector('[data-bulk]')?.textContent).toContain('0 of 1 done')
+    await act(async () => { release() })
+    await vi.waitFor(() => expect(container.querySelector<HTMLButtonElement>('[data-deck-start]')?.disabled).toBe(false))
+  })
+
   it('Close takes one reason for all, and sends nothing until one is picked', async () => {
     const raised2 = need({ ...RAISED, key: 'SHOP-31', id: 'raised:SHOP-31' })
     const w = world({ act: async b => json({ key: b.input.key, state: 'cancelled', reason: 'duplicate' }) })
@@ -229,5 +257,42 @@ describe('keyboard in the list (PRD §4.2, AC 10)', () => {
     search.focus()
     await key(search, 'j')
     expect(document.activeElement).toBe(search)
+    await key(t[0], 'j', { shiftKey: true })
+    expect(document.activeElement).toBe(search)
+  })
+
+  it('is ignored in a text box or a dialog inside the list', async () => {
+    const { container } = await mount(data())
+    const row = container.querySelector<HTMLElement>('li[data-row="SHOP-8"]')!
+    const text = document.createElement('input')
+    const area = document.createElement('textarea')
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    const inDialog = document.createElement('button')
+    dialog.append(inDialog)
+    row.append(text, area, dialog)
+    for (const el of [text, area, inDialog]) {
+      el.focus()
+      await key(el, 'j')
+      await key(el, 'x')
+      expect(document.activeElement).toBe(el)
+      expect(box(container, 'SHOP-8')?.checked).toBe(false)
+    }
+    text.remove(); area.remove(); dialog.remove()
+  })
+
+  it('Escape with the bar\'s confirm open closes it before the pane, and focus goes back to its button', async () => {
+    const { container } = await mount(data())
+    await pick(container, 'SHOP-8')
+    const t = titles(container)[0]
+    await click(t)
+    expect(container.querySelector('[data-panel]')).toBeTruthy()
+    await click(container.querySelector('[data-bulk-open="retry"]'))
+    expect(container.querySelector('[data-bulk-confirm]')).toBeTruthy()
+    t.focus()
+    await key(t, 'Escape')
+    expect(container.querySelector('[data-bulk-confirm]')).toBeNull()
+    expect(container.querySelector('[data-panel]')).toBeTruthy()
+    expect(document.activeElement).toBe(container.querySelector('[data-bulk-open="retry"]'))
   })
 })

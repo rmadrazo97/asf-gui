@@ -145,6 +145,13 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   const [bulkDone, setBulkDone] = useState<string | null>(null)
   // The Catch up deck: the entries snapshot when it was taken; null while the list shows.
   const [deck, setDeck] = useState<readonly string[] | null>(null)
+  // Another app's Inbox (the same screen, a new scope): the deck taken in the last one goes.
+  const [deckApp, setDeckApp] = useState(app)
+  if (app !== deckApp) { setDeckApp(app); setDeck(null) }
+  // The deck closed: focus goes back to the list (Catch up, else the first row), so its keys keep working.
+  const refocus = useRef(false)
+  // A bulk action is sending: the bar stays, and the deck waits until it ends.
+  const [bulkBusy, setBulkBusy] = useState(false)
   const [expanded, setExpanded] = useState(false)
   // A new deep link opens its item (or closes the panel); links this screen wrote itself are already open.
   const [linked, setLinked] = useState(link)
@@ -224,6 +231,15 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   if (dropped && opened?.type === 'item' && opened.key === link) setOpened(null)
   useEffect(() => { if (dropped) onLink?.(null) }, [dropped, onLink])
   const list = useRef<HTMLDivElement>(null)
+  const bulk = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!refocus.current || deck) return
+    refocus.current = false
+    const at = document.activeElement
+    if (at && at !== document.body && at.isConnected) return
+    const to = list.current?.querySelector<HTMLElement>('[data-deck-start]:not(:disabled)') ?? list.current?.querySelector<HTMLElement>('li[data-row] [data-title]')
+    to?.focus()
+  })
   // Stable across renders, and hands focus back to the row that opened the panel.
   const onClose = usePanelClose(list, !!openItem, close)
   const onExpand = useCallback(() => setExpanded(x => !x), [])
@@ -265,7 +281,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
     setBulkDone(null)
     setRefused(r => { const { [key]: _, ...rest } = r; return rest })
   }
-  const clearSelection = () => { setSelected([]); setRefused({}); setBulkDone(null) }
+  const clearSelection = () => { setSelected([]); setRefused({}); setBulkDone(null); refocus.current = true }
   const onBulk = async (r: BulkResult) => {
     // Rows that went through leave the selection; each refused one stays, with the factory's message, and so does any
     // row not sent (the sign-in ended on the way).
@@ -277,7 +293,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
 
   // The Catch up deck takes the waiting rows (Needs you without the budget lines, and Failed) of the app filtered to.
   const inApp = (lines: InboxLine[]) => lines.filter(l => !shownApp || l.app === shownApp)
-  const deckCards = (() => {
+  const deckCards = !deck ? new Map<string, DeckCard>() : (() => {
     const out = new Map<string, DeckCard>()
     for (const l of [...inApp(groups.needs).filter(l => !l.info), ...inApp(groups.failed)]) {
       const id = deckId(l)
@@ -321,9 +337,13 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
         // The title button opens on Enter by itself; from the checkbox, Enter opens the row too.
         if (row && t.matches('input[data-select]')) { e.preventDefault(); row.querySelector<HTMLElement>('[data-title]')?.click() }
         return
-      case 'Escape':
+      case 'Escape': {
+        // The selection bar's confirm first, then the pane.
+        const keep = bulk.current?.querySelector<HTMLElement>('[data-bulk-keep]')
+        if (keep) { e.preventDefault(); keep.click(); return }
         if (openItem) { e.preventDefault(); onClose() }
         return
+      }
     }
   }
 
@@ -348,7 +368,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   const group = (id: GroupId, label: string): ReactNode => {
     switch (id) {
       case 'needs': return <Group key={id} id={id} label={label} count={counts.needs} action={viewer.kind !== 'remote' && waiting > 0 && (
-        <button type="button" onClick={startDeck} data-deck-start className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2 py-0.5 text-xs hover:bg-muted">
+        <button type="button" onClick={startDeck} disabled={bulkBusy} data-deck-start className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2 py-0.5 text-xs hover:bg-muted">
           <span className="inline-flex items-center gap-1.5 font-medium text-primary"><GalleryVerticalEndIcon className="size-3.5" aria-hidden="true" />Catch up <span className="num">{waiting}</span></span>
         </button>
       )}>
@@ -422,7 +442,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
       <div className="inbox grid gap-4">
         {head}
         <Banners banners={banners} pauseReason={d.pauseReason} />
-        {split(<Deck ids={deck} cards={deckCards} env={deckEnv} fetcher={fetcher} onSent={deckSent} onOpen={open} onExit={() => setDeck(null)}
+        {split(<Deck ids={deck} cards={deckCards} env={deckEnv} fetcher={fetcher} onSent={deckSent} onOpen={open} onExit={() => { refocus.current = true; setDeck(null) }}
           paneOpen={!!openItem} onClosePane={close} showApp={!app} styleOf={styleOf} />)}
       </div>
     )
@@ -448,9 +468,9 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
         </label>}
       </div>
       {query.trim() && more && <p className="text-xs text-faint" data-search-note>Search covers the rows loaded so far: Load older under Done to search further back.</p>}
-      {(chosenRows.length > 0 || bulkDone) && (
-        <div className="inbox-bulk">
-          <BulkBar rows={chosenRows} viewer={viewer} now={now} note={bulkDone} onClear={clearSelection} onFinished={onBulk} />
+      {(chosenRows.length > 0 || bulkDone || bulkBusy) && (
+        <div ref={bulk} className="inbox-bulk">
+          <BulkBar rows={chosenRows} viewer={viewer} now={now} note={bulkDone} onClear={clearSelection} onFinished={onBulk} onBusy={setBulkBusy} />
         </div>
       )}
       {split(
