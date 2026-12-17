@@ -54,14 +54,14 @@ const MIN_STEP: Record<Unit, number> = { count: 1, percent: 1, ratio: 1, usd: 0.
 /**
  * The y-axis of LineWeeks and StackWeeks: ticks at 0 and a 1/2/5 step up to the first tick at or above the
  * largest value, and that last tick as the top of the scale. Every label is distinct and sits on its own
- * gridline. With nothing above 0 there is only the 0 tick, and the top is 1 so nothing divides by 0.
+ * gridline. With nothing above 0 the axis is four of the unit's smallest whole steps, so the grid still draws.
  */
 export function axisTicks(values: readonly number[], unit: Unit): { ticks: number[]; top: number } {
   const max = Math.max(0, ...values.filter(Number.isFinite))
-  if (max <= 0) return { ticks: [0], top: 1 }
   // Work in what the label writes (a ratio as percent), so whole steps stay whole and nothing rounds up a step.
   const k = unit === 'ratio' ? 100 : 1
-  const m = max * k
+  // With nothing above 0 the axis still draws: four of the unit's smallest whole steps (0 to 4%, 0 to 4).
+  const m = max > 0 ? max * k : 4 * Math.max(1, MIN_STEP[unit])
   const raw = m / 4
   const p = 10 ** Math.floor(Math.log10(raw))
   let step = [1, 2, 5, 10].map(f => f * p).find(s => s >= raw * (1 - 1e-9)) ?? 10 * p

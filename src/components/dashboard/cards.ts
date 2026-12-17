@@ -39,7 +39,7 @@ const helpOf = (c: Card): string => {
 /** What a KPI's number is, as the mock's line under it says it; the period or "last 4 weeks" is added by `kpiNote`. */
 const KPI_WHAT: Record<string, string> = {
   hoursToLive: 'median', buildMedian: 'median', costPerMerged: LIST_PRICE, spendPeriod: LIST_PRICE, timesNeeded: 'per merged change',
-  mergeRate: 'of PRs merged within 30 days', failRate: 'merges reverted', spendWeek: 'all steps, incl. failed runs',
+  mergeRate: 'of PRs merged within 30 days', failRate: 'merges reverted', spendWeek: 'list price, incl. failed runs',
   takenBack: 'merged, then undone', failedRuns: 'incl. retried',
 }
 
@@ -109,8 +109,18 @@ export function barRows(c: BarListCard): BarListRow[] {
   return c.rows.map((r, i) => ({ ...r, tone: c.id === 'endings' ? (ENDING_TONE[r.label] ?? 'slate') : tones[i % tones.length] }))
 }
 
-/** The colour of each step kind in the steps table, the mock's; kinds it has no colour for take grey. */
-export const STEP_TONE: Record<string, ChartTone> = { build: 'violet', verify: 'blue', fix: 'pink', spec: 'green', triage: 'orange' }
+/** The colour of each step kind in the steps table: the mock's five, then a muted tone each for the kinds it does not draw. */
+export const STEP_TONE: Record<string, ChartTone> = {
+  build: 'violet', verify: 'blue', fix: 'pink', spec: 'green', triage: 'orange', onboard: 'slate', ask: 'grey', undo: 'silver',
+}
+/** The mock's row order: build, verify, fix, spec, triage; the other kinds follow in schema order. */
+const STEP_ORDER = ['build', 'verify', 'fix', 'spec', 'triage']
+
+/** The steps table's rows in the mock's order, kinds with no median this week last. Stable, so ties keep schema order. */
+export function stepRows<R extends { kind: string; median: number | null }>(rows: readonly R[]): R[] {
+  const rank = (r: R) => (r.median === null ? 100 : 0) + (STEP_ORDER.includes(r.kind) ? STEP_ORDER.indexOf(r.kind) : STEP_ORDER.length)
+  return [...rows].sort((a, b) => rank(a) - rank(b))
+}
 
 /**
  * The line under a card's title (the mock's subtitles), with the card's fixed notes after it: "list price, not a bill"
@@ -120,7 +130,7 @@ export function subtitleOf(c: Card, period: number): string {
   const weeks = `Last ${period} weeks`
   const quiet = 'Hollow points: 4-week window.'
   const sub: Record<string, string> = {
-    mergedWeeks: 'Merges inside each week. This week is the dark bar.',
+    mergedWeeks: 'Merges inside each week. This week is the filled bar.',
     waitingSplit: c.kind === 'split' && c.when === 'last 4 weeks' ? 'From request to live, last 4 weeks' : 'From request to live, this week',
     endings: weeks,
     spendByModel: 'One model per run; triage and session reviews run before a run exists and show as no model',
@@ -145,7 +155,7 @@ export const TAB_LABELS: Record<Tab, string> = { overview: 'Overview', spend: 'S
 /** What the page does not draw, and why (PRD §3 non-goals, research card I-040). */
 export const PLANNED: readonly { what: string; why: string }[] = [
   { what: 'Tokens and cache-read share', why: 'not recorded on the seat route' },
-  { what: 'Review wait and review minutes', why: 'hidden for a single owner (inv-74)' },
+  { what: 'Review wait and review minutes', why: 'hidden for a single owner, inv-74' },
   { what: 'Lane filter', why: 'no factory read takes or returns a lane' },
   { what: 'Langfuse link', why: 'the factory reports no Langfuse address' },
   { what: 'Merged as built, adoption, cost per person or door, stage times, compute spend', why: 'research card I-040' },

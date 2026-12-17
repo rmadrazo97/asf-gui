@@ -1,5 +1,5 @@
 // The steps table (PRD §4.2, Speed), in the mock's three columns: the step kind with its colour, this week's median
-// minutes and a sparkline of the weekly medians. The steps run in the period are the kind's tooltip. A median that is
+// minutes and a sparkline of the weekly medians. The steps run in the period are the kind's tooltip and its screen-reader text. A median that is
 // not known is "—" with its reason, never 0. Its rules are ./dashboard.css's `.d-steps`, not the console's table look.
 import { DASH, formatValue, TONE_VAR } from './chart.ts'
 import { Spark } from './Spark.tsx'
@@ -29,6 +29,7 @@ export function StepTable({ title, rows, empty = 'No step ended in this period.'
           return <tr key={r.kind} data-row={r.kind}>
             <td className="text-foreground" title={`${r.kind}: ${formatValue(r.count, 'count')} steps run in the period`} data-count={r.count}>
               <i aria-hidden="true" className="mr-2 inline-block size-2 rounded-full align-[0.5px]" style={{ background: TONE_VAR[tone] }} />{cap(r.kind)}
+              <span className="sr-only">, {formatValue(r.count, 'count')} steps run in the period</span>
             </td>
             <td className="mono text-foreground" data-median={r.median ?? 'null'}>
               {r.median === null ? <span className="text-faint" title={r.reason ?? undefined}>{DASH}</span> : formatValue(r.median, 'minutes')}

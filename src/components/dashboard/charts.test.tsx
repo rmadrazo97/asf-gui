@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { BarList } from './BarList.tsx'
 import { BarWeeks } from './BarWeeks.tsx'
+import { stepRows } from './cards.ts'
 import { axisLabels, axisShown, axisTicks, formatValue, scaleTop, xAt } from './chart.ts'
+import { Help } from './chips.tsx'
 import { KpiCard } from './KpiCard.tsx'
 import { LineWeeks } from './LineWeeks.tsx'
 import { Spark } from './Spark.tsx'
@@ -66,8 +69,10 @@ describe('chart helpers', () => {
     expect(labels([6.1], 'usd')).toEqual(['$0.00', '$2.00', '$4.00', '$6.00', '$8.00'])
     expect(labels([0.004], 'usd')).toEqual(['$0.00', '$0.01'])
     expect(axisTicks([6], 'count').top).toBe(6)
-    expect(axisTicks([0, 0], 'ratio')).toEqual({ ticks: [0], top: 1 })
-    expect(axisTicks([], 'count')).toEqual({ ticks: [0], top: 1 })
+    // Nothing above 0: four of the unit's smallest whole steps, so the grid and its labels still draw.
+    expect(axisTicks([0, 0], 'ratio')).toEqual({ ticks: [0, 0.01, 0.02, 0.03, 0.04], top: 0.04 })
+    expect(axisLabels(axisTicks([0, 0], 'ratio').ticks, 'ratio')).toEqual(['0%', '1%', '2%', '3%', '4%'])
+    expect(axisTicks([], 'count')).toEqual({ ticks: [0, 1, 2, 3, 4], top: 4 })
   })
 
   it('writes the axis compact and alike, as the mock does, with only the decimals the step needs', () => {
@@ -108,7 +113,7 @@ describe('BarWeeks', () => {
     const current = b.querySelector('[data-current]')!
     expect(current.getAttribute('data-week')).toBe('Nov 17')
     expect(current.querySelector(':scope > rect')!.getAttribute('fill')).toBe('var(--d-ink)')
-    expect(b.querySelector('[data-week="Oct 27"] > rect')!.getAttribute('fill')).toBe('var(--sunk)')
+    expect(b.querySelector('[data-week="Oct 27"] > rect')!.getAttribute('fill')).toBe('var(--d-bar)')
     expect([...b.querySelectorAll('[data-pill] text')].map(t => t.textContent)).toEqual(['3', '4', '0', '6'])
     expect(b.querySelector('[data-week="Nov 10"] title')!.textContent).toBe('Merged, Nov 10: 0')
   })
@@ -195,7 +200,7 @@ describe('LineWeeks', () => {
     expect(ys[0] - ys[1]).toBeCloseTo(ys[3] - ys[4], 0)
   })
 
-  it('writes small rates as whole, distinct percents and an all-zero line on the 0 baseline only', () => {
+  it('writes small rates as whole, distinct percents and an all-zero line on the 0 baseline of a default axis', () => {
     const small = doc(renderToStaticMarkup(<LineWeeks title="Change fail rate" unit="ratio" points={weeks([0, 0.02, 0.01])} />))
     expect(tickLabels(small)).toEqual(['0%', '1%', '2%'])
     const cy = [...small.querySelectorAll('circle')].map(c => num(c, 'cy'))
@@ -204,7 +209,8 @@ describe('LineWeeks', () => {
     expect(cy[2]).toBe(tickYs(small)[1])
     for (const unit of ['ratio', 'count'] as const) {
       const zeros = doc(finite(renderToStaticMarkup(<LineWeeks title="Change fail rate" unit={unit} points={weeks([0, 0, 0])} />)))
-      expect(tickLabels(zeros)).toEqual([unit === 'ratio' ? '0%' : '0'])
+      // The axis keeps four steps of the unit, so the grid draws; the line sits on the 0 baseline.
+      expect(tickLabels(zeros)).toEqual(unit === 'ratio' ? ['0%', '1%', '2%', '3%', '4%'] : ['0', '1', '2', '3', '4'])
       for (const c of zeros.querySelectorAll('circle')) expect(num(c, 'cy')).toBe(tickYs(zeros)[0])
     }
   })
@@ -439,5 +445,28 @@ describe('KpiCard', () => {
     expect(b.querySelector('[data-delta]')).toBeNull()
     expect(b.querySelector('[data-kpi-note]')).toBeNull()
     expect(b.textContent).not.toMatch(/\b0\b/)
+  })
+})
+
+describe('Help', () => {
+  it('is a button, so focus and a tap open its text; the text is also its name and tooltip', () => {
+    render(<Help text="list price, not a bill. Read from /v1/digest" />)
+    const b = document.querySelector('[data-help]') as HTMLElement
+    expect(b.tagName).toBe('BUTTON')
+    expect(b.getAttribute('aria-label')).toBe('list price, not a bill. Read from /v1/digest')
+    expect(b.getAttribute('title')).toBe('list price, not a bill. Read from /v1/digest')
+    expect(document.querySelector('[data-help-text]')).toBeNull()
+    act(() => { fireEvent.click(b) })
+    expect(document.querySelector('[data-help-text]')?.textContent).toBe('list price, not a bill. Read from /v1/digest')
+    cleanup()
+  })
+})
+
+describe('stepRows', () => {
+  it('orders the steps as the mock does, then the other kinds, kinds with no median this week last', () => {
+    const row = (kind: string, median: number | null = 1) => ({ kind, median })
+    const rows = [row('triage'), row('spec'), row('build'), row('fix'), row('verify'), row('onboard'), row('ask'), row('undo', null)]
+    expect(stepRows(rows).map(r => r.kind)).toEqual(['build', 'verify', 'fix', 'spec', 'triage', 'onboard', 'ask', 'undo'])
+    expect(stepRows([row('build', null), row('triage')]).map(r => r.kind)).toEqual(['triage', 'build'])
   })
 })

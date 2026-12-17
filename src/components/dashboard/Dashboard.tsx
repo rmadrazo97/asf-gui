@@ -19,7 +19,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover.tsx'
 import { BarList } from './BarList.tsx'
 import { BarWeeks } from './BarWeeks.tsx'
 import {
-  barRows, isKpi, kpiProps, LINE_AREA, LINE_TONE, linePoints, PLANNED, sourceOf, STEP_TONE, stackProps, subtitleOf, TAB_LABELS, UNIT,
+  barRows, isKpi, kpiProps, LINE_AREA, LINE_TONE, linePoints, PLANNED, sourceOf, STEP_TONE, stackProps, stepRows, subtitleOf, TAB_LABELS, UNIT,
 } from './cards.ts'
 import { DASH, formatValue } from './chart.ts'
 import { AllAppsChip, NewFieldChip, SourceChip } from './chips.tsx'
@@ -126,7 +126,7 @@ function Chart({ c, period }: { c: Card; period: number }) {
     case 'steps': {
       const t = c as StepTableCard
       return <ChartCard c={c} period={period} wide>
-        <StepTable title={c.title} rows={t.rows} empty={t.reason ?? undefined} trend={`${period}-week trend`} tones={STEP_TONE} />
+        <StepTable title={c.title} rows={stepRows(t.rows)} empty={t.reason ?? undefined} trend={`${period}-week trend`} tones={STEP_TONE} />
         {t.rows.length > 0 && <p className={NOTE}>Wall time of the step, not time in the queue. Sparklines use their own scale.</p>}
       </ChartCard>
     }
@@ -228,7 +228,7 @@ function Planned() {
       <CardHead title="Planned, not drawn yet" sub="No source today. Spec: research card I-040." source={null} />
       <ul className="flex flex-wrap gap-2">
         {PLANNED.map(p => <li key={p.what} data-planned-item title={p.why}
-          className="rounded-full border border-dashed border-border px-3 py-[5px] text-[12.5px] text-muted-foreground">{p.what} ({p.why})</li>)}
+          className="rounded-full border border-dashed border-border px-3 py-[5px] text-[12.5px] text-muted-foreground">{p.what}<span className="sr-only">: {p.why}</span></li>)}
       </ul>
     </section>
   )
@@ -258,7 +258,7 @@ export function Dashboard({ view, status, app, apps, obs, link, onPeriod, tab: s
   const kpis = cards.filter(isKpi)
   const charts = cards.filter(c => !isKpi(c))
   return (
-    <div className="dashboard grid max-w-[1240px] gap-3.5" data-view="dashboard" data-tab={tab}>
+    <div className="dashboard grid min-w-0 max-w-[1240px] grid-cols-[minmax(0,1fr)] gap-3.5" data-view="dashboard" data-tab={tab}>
       <div className="mt-1 mb-0.5 flex flex-wrap items-center gap-4">
         <h1>Dashboard</h1>
         <Tabs tab={tab} onTab={setTab} />
