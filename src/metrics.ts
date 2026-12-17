@@ -22,6 +22,19 @@ export function isoWeek(t: number | Date): string {
   return `${year}-W${String(week).padStart(2, '0')}`
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** The Monday of an ISO week ("2026-W50"), as an axis label: "Dec 7". The week as given when it is not one. */
+export function weekLabel(week: string): string {
+  const m = /^(\d{4})-W(\d{2})$/.exec(week)
+  if (!m) return week
+  const year = Number(m[1]), n = Number(m[2])
+  // 4 January is always in week 1; its Monday starts week 1.
+  const jan4 = Date.UTC(year, 0, 4)
+  const monday = new Date(jan4 - ((new Date(jan4).getUTCDay() + 6) % 7) * DAY + (n - 1) * 7 * DAY)
+  return `${MONTHS[monday.getUTCMonth()]} ${monday.getUTCDate()}`
+}
+
 /** The last `n` ISO weeks, oldest first, ending with the week holding `now`. */
 export function weeksEnding(now: number, n: number): string[] {
   return Array.from({ length: n }, (_, i) => isoWeek(now - (n - 1 - i) * 7 * DAY))
