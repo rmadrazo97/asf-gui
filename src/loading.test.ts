@@ -29,7 +29,7 @@ const status: StatusResponse = {
 }
 const needs: NeedsYouResponse = {
   rows: [{ kind: 'failed-run', key: 'GH-8', app: 'asf-gui', reason: 'checks', step: 'verify', runId: 'r-9' }],
-  briefsTotal: 1, openSessionPrs: 0, sessionLane: { maxOpenPRs: 2 }, raisedTotal: 0,
+  briefsTotal: 1, openSessionPrs: 0, sessionLane: { maxOpenPRs: 2 }, raisedTotal: 0, forgeUnavailable: false,
 }
 const digest: DigestResponse = {
   window: { from: '2026-11-27T14:00:00Z', to: '2026-12-04T14:00:00Z' },

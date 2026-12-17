@@ -1,6 +1,11 @@
 # Factory /v1 shapes (the source of truth)
 
-`v1-schemas.json` holds JSON Schemas in two parts. `actions`: the input and output of every **read-only** factory action, plus `explain.json`. `decisions`: the owner's four decisions on the console door (`accept`, `adjust`, `answer`, `cancel`), with the proof the console's server has to send: `nonce`, `userToken` and `signedInAt`. The schemas list `nonce` and `signedInAt` as optional, but on the console door the factory refuses a decision without them. Only the console server sends them (`server/decide.ts`), for a local signed-in request; the browser never calls them directly. It is generated from `@asf/api` in the factory repo (`core/packages/api/src/actions.ts`, `explain.ts`), at the commit named in its `$comment`.
+`v1-schemas.json` holds JSON Schemas in three parts. Every action is listed with the input the **console door** takes (its `consoleInput` where it differs from the other doors' `input`).
+- `actions`: the input and output of every **read-only** factory action, plus `explain.json`. `whoami` takes `{signedInAt?}` on the console: the console server sends the time its GitHub sign-in finished.
+- `decisions`: the owner's four decisions on the console door (`accept`, `adjust`, `answer`, `cancel`), with the proof the console's server has to send: `nonce`, `userToken` and `signedInAt`. The schemas list `nonce` and `signedInAt` as optional, but on the console door the factory refuses a decision without them.
+- `runControl`: `retry`, `close` and `kill` on the console door. They change things too; the factory checks the signed-in person's level (the user token goes in the `x-asf-user-token` header, never in the body). `kill`'s input is `{key} | {app} | {all: true}`, and the console sends `{key}` only. `close` needs a `reason`.
+
+Only the console server sends the `decisions` and `runControl` actions (`server/decide.ts`), for a local signed-in request; the browser never calls them directly. The file is generated from `@asf/api` in the factory repo (`core/packages/api/src/actions.ts`, `explain.ts`), at the commit named in its `$comment`.
 
 **Never guess a field.** Before reading a field of a `/v1` answer, find it here. If it is not here, the factory does not send it: show "unavailable", or ask for the factory to serve it.
 
@@ -11,6 +16,8 @@ Notes the schemas don't make obvious:
 - A run's `questions` are `{n, text, recommended}`, and the owner answers all of them in one command: `factory answer KEY 1 --recommended 2 --recommended`.
 - `digest` takes `{week: "YYYY-Www"}` only. Its `heartbeat` rows are `{n, label, value, count, note?}`, and `window.weeks: 4` means the numbers cover four weeks.
 - `health.export` is `{on, backlog, oldestAgeSeconds}`.
+- `needs-you` rows: `title` is optional on `question`, `raised`, `blocked` and `level-wait` (an agent item's title shows only on the CLI and the console door), and `failed-triage` and `session-branch` have none. `session-pr`'s `key` may be null; `session-review`'s may not.
+- `history` pages with `before`, the `next` of the page before; `next` is null on the last page. A row's `title` is null when the door may not show it.
 
 ## Regenerate
 

@@ -71,7 +71,7 @@ function withTraces(s: StatusResponse = status()): StatusResponse {
   }
 }
 
-const needs: NeedsYouResponse = { rows: [], briefsTotal: 0, openSessionPrs: 2, sessionLane: 'attended', raisedTotal: 0 }
+const needs: NeedsYouResponse = { rows: [], briefsTotal: 0, openSessionPrs: 2, sessionLane: 'attended', raisedTotal: 0, forgeUnavailable: false }
 
 // The live factory's shape (@asf/api DigestViewSchema): heartbeat rows by n, refusals per check.
 const HEARTBEAT: HeartbeatRow[] = [
