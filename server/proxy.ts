@@ -39,7 +39,7 @@ export const EXPLAIN_PATH = /^\/v1\/items\/[A-Z][A-Z0-9]*-[0-9]+\/explain\.json$
 const MAX_BODY = 64 * 1024
 /** How long the factory may take per action before the proxy answers 502. Digest is slow on a busy factory. */
 export const DEFAULT_UPSTREAM_TIMEOUT_MS = 10_000
-export const UPSTREAM_TIMEOUT_MS: Readonly<Record<string, number>> = { '/v1/digest': 30_000 }
+export const UPSTREAM_TIMEOUT_MS: Readonly<Record<string, number>> = { '/v1/digest': 30_000, '/v1/needs-you': 30_000 }
 export const upstreamTimeoutMs = (path: string): number => UPSTREAM_TIMEOUT_MS[path] ?? DEFAULT_UPSTREAM_TIMEOUT_MS
 
 const TYPES: Record<string, string> = {
