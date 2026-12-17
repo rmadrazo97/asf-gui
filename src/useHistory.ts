@@ -64,7 +64,8 @@ export type HistoryRead =
   | { state: 'loading' } | { state: 'old' } | { state: 'not-found'; message: string } | { state: 'failed' }
   | { state: 'ok'; rows: HistoryRow[]; next: string | null; more: boolean; stale: boolean; olderFailed: boolean }
 
-export interface History { read: HistoryRead; loadOlder: () => void; reload: () => void }
+/** `reload` reads page 1 again at once and resolves when that read has landed (or failed). */
+export interface History { read: HistoryRead; loadOlder: () => void; reload: () => Promise<void> }
 
 /** Rows of `a`, then the rows of `b` whose key `a` does not hold. */
 const merge = (a: readonly HistoryRow[], b: readonly HistoryRow[]): HistoryRow[] => {
@@ -87,6 +88,9 @@ export function useHistory(app: string | null, enabled: boolean, f?: Fetch): His
   const [olderFailed, setOlderFailed] = useState(false)
   const [tick, setTick] = useState(0)
   const ctl = useRef<AbortController | null>(null)
+  // Who waits for the next page 1 to land (after an action here).
+  const waiting = useRef<(() => void)[]>([])
+  const settle = () => { const w = waiting.current; waiting.current = []; w.forEach(r => r()) }
   const go = useCallback<Fetch>((i, init) => (f ?? fetch)(i, init), [f])
 
   useEffect(() => {
@@ -100,6 +104,7 @@ export function useHistory(app: string | null, enabled: boolean, f?: Fetch): His
       void timed<HistoryPage>(s => fetchHistory(go, app, null, s), c.signal, { state: 'failed' }).then(p => {
         inFlight = false
         if (c.signal.aborted) return
+        queueMicrotask(settle)
         setPages(prev => {
           const was = prev.app === app && 'first' in prev.v ? prev.v : null
           if (p.state === 'ok') {
@@ -140,6 +145,14 @@ export function useHistory(app: string | null, enabled: boolean, f?: Fetch): His
         : prev)
     })
   }, [app, go, before, more])
-  const reload = useCallback(() => setTick(t => t + 1), [])
+  const reload = useCallback((): Promise<void> => {
+    if (!enabled) return Promise.resolve()
+    return new Promise<void>(resolve => {
+      waiting.current.push(resolve)
+      setTick(t => t + 1)
+    })
+  }, [enabled])
+  // Nobody waits on a read that will never come.
+  useEffect(() => () => settle(), [])
   return { read, loadOlder, reload }
 }

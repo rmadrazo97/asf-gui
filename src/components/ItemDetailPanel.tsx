@@ -1,6 +1,6 @@
-import { ChevronDownIcon, Maximize2Icon, Minimize2Icon, XIcon } from 'lucide-react'
+import { ArrowLeftIcon, ArrowUpRightIcon, ChevronDownIcon, Maximize2Icon, Minimize2Icon, XIcon } from 'lucide-react'
 import { useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { acceptCommand, adjustAnswerCommand, adjustNoteCommand, answerAllCommand, itemCommand } from '../commands.ts'
+import { acceptCommand, adjustAnswerCommand, adjustNoteCommand, answerAllCommand, itemCommand, safeCommand } from '../commands.ts'
 import type { Item, Need, StepMark } from '../data.ts'
 import { briefAssumptions, briefQuestions, needLabel, waitText, needSentence, runQuestions, stateSentence, toTimeline, waitOf } from '../inbox.ts'
 import { ageText, ago, type ExplainState, type ItemDetail } from '../live.ts'
@@ -8,6 +8,7 @@ import { DecideContext } from '../decide.ts'
 import { Cmd } from './CopyCommand.tsx'
 import { DecisionPanel } from './DecisionPanel.tsx'
 import { DiagramView } from './DiagramView.tsx'
+import { EventTimeline } from './inbox/EventTimeline.tsx'
 import { BriefQuestionCard, QuestionCard } from './QuestionCard.tsx'
 import { SignIn } from './SignIn.tsx'
 import { StepTimeline } from './StepTimeline.tsx'
@@ -46,10 +47,16 @@ export interface ItemDetailPanelProps {
   expanded?: boolean
   /** Toggles `expanded`; without it the panel has no Expand button. */
   onExpand?: () => void
+  /**
+   * The Inbox's pane: its action cards after the steps and the request's events after them, and a Run details link.
+   * `deciding`: a card shows the decision panel itself, so the read-only questions and accept sections are left out.
+   * The cards hold the sign-in, so the panel's own "Decide here" section is left out too.
+   */
+  inbox?: { cards: ReactNode; runHref: string | null; deciding: boolean }
 }
 
 /** The right-hand panel for one item: description, details, diagram, step timeline, questions and the accept command. */
-export function ItemDetailPanel({ item, need = null, detail, explain, paused, now, onClose, expanded = false, onExpand }: ItemDetailPanelProps) {
+export function ItemDetailPanel({ item, need = null, detail, explain, paused, now, onClose, expanded = false, onExpand, inbox }: ItemDetailPanelProps) {
   const ref = useRef<HTMLElement>(null)
   const id = useId()
   // Escape closes the panel only while focus is in it or on the page body, never while typing elsewhere.
@@ -100,26 +107,39 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
   const staleAt = detail.state === 'ok' ? detail.at : undefined
   // The exact command for this row: the needs-you row's own, else the item's next step.
   const answerAll = asked.length ? answerAllCommand(item.key, asked.map(q => q.n)) : null
-  const command = need?.cmd ?? answerAll ?? itemCommand(item.key, wait)
+  const command = need ? safeCommand(need.cmd, need.key) : answerAll ?? itemCommand(item.key, wait)
   // Already on screen with a Copy button: the accept command, or the one command that answers every question.
   const acceptShown = wait === 'accept' && command === acceptCommand(item.key)
   const answerShown = answerAll !== null && command === answerAll
-  const commandShown = acceptShown || answerShown
+  // In the Inbox, a card that decides here replaces the read-only questions and accept sections; the command stays.
+  const readOnly = !inbox?.deciding
+  const commandShown = readOnly && (acceptShown || answerShown)
   const runState = s(run?.state) ?? item.run
 
   return (
     <aside ref={ref} id={id} tabIndex={-1} className="inbox-panel outline-none grid grid-cols-1 content-start gap-4 rounded-[var(--r)] border border-border bg-card p-4" aria-label={`${item.key} details`} data-panel={item.key} data-panel-need={need?.kind} data-expanded={onExpand ? String(expanded) : undefined}>
       <header className="grid gap-1.5">
         <div className="flex items-center gap-2">
+          {inbox && (
+            <Button variant="ghost" size="sm" className="inbox-back -ml-2" onClick={onClose} data-pane-back>
+              <ArrowLeftIcon aria-hidden="true" />Back
+            </Button>
+          )}
           <span className="tag">{item.key}</span>
+          {inbox && item.app && <span className="text-xs text-muted-foreground" data-pane-app>{item.app}</span>}
           <span className="text-xs text-muted-foreground">{item.takenBackBy && item.plain ? <TakenBackText text={item.plain.text} by={item.takenBackBy} /> : state ? stateSentence({ state, wait, pr }, paused) : need ? needSentence(need) : ''}</span>
+          {inbox?.runHref && (
+            <a href={inbox.runHref} className={`ml-auto inline-flex items-center gap-1 text-xs text-primary underline-offset-4 hover:underline`} data-run-details>
+              Run details<ArrowUpRightIcon className="size-3" aria-hidden="true" />
+            </a>
+          )}
           {onExpand && (
-            <Button variant="ghost" size="icon" className="ml-auto" onClick={onExpand} aria-label={expanded ? 'Collapse panel' : 'Expand panel'}
+            <Button variant="ghost" size="icon" className={inbox?.runHref ? undefined : 'ml-auto'} onClick={onExpand} aria-label={expanded ? 'Collapse panel' : 'Expand panel'}
               aria-expanded={expanded} aria-controls={id} title={expanded ? 'Collapse panel' : 'Expand panel'} data-panel-expand>
               {expanded ? <Minimize2Icon aria-hidden="true" /> : <Maximize2Icon aria-hidden="true" />}
             </Button>
           )}
-          <Button variant="ghost" size="icon" className={onExpand ? undefined : 'ml-auto'} onClick={onClose} aria-label="Close"><XIcon /></Button>
+          <Button variant="ghost" size="icon" className={onExpand || inbox?.runHref ? undefined : 'ml-auto'} onClick={onClose} aria-label="Close"><XIcon /></Button>
         </div>
         <h2 className="text-base font-semibold leading-snug">{title}</h2>
         {stale && <p className="text-xs text-muted-foreground" data-detail-stale>
@@ -172,14 +192,15 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
             </ol>
           ) : <StepTimeline phases={phases} />}
       </Section>
-      {!data && !!need?.assumptionCount && (
+      {inbox?.cards && <Section title="Act">{inbox.cards}</Section>}
+      {!data && readOnly && !!need?.assumptionCount && (
         <Section title="What we assumed">
           <p className="text-[13px] text-muted-foreground" data-assumptions-unavailable={pending ? undefined : ''}>
             {pending ? 'Loading…' : 'Assumptions unavailable: reload to read them before accepting.'}
           </p>
         </Section>
       )}
-      {assumed.length > 0 && (
+      {readOnly && assumed.length > 0 && (
         <Section title="What we assumed">
           <ul className="m-0 grid list-disc gap-1 pl-5 text-[13px]" data-assumptions>
             {assumed.map((a, i) => <li key={i} className="min-w-0 break-words">{a}</li>)}
@@ -192,7 +213,7 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
           )}
         </Section>
       )}
-      {pending ? <Section title="Questions"><p className="text-[13px] text-muted-foreground">Loading…</p></Section>
+      {!readOnly ? null : pending ? <Section title="Questions"><p className="text-[13px] text-muted-foreground">Loading…</p></Section>
         : !data ? <Section title="Questions"><p className="text-[13px] text-muted-foreground" data-questions-unavailable>Questions unavailable</p></Section>
           : asked.length ? (
             <Section title="Questions">
@@ -212,7 +233,7 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
               )}
             </Section>
           ) : <Section title="Questions"><p className="text-[13px] text-muted-foreground">No open questions</p></Section>}
-      {wait === 'accept' && (
+      {readOnly && wait === 'accept' && (
         <Section title="Accept">
           <p className="text-[13px] text-muted-foreground">A brief is waiting for your accept. Read it, then accept it in your terminal.</p>
           <div data-row-command={acceptShown ? '' : undefined}><Cmd text={acceptCommand(item.key)} /></div>
@@ -224,7 +245,8 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
           <div data-row-command><Cmd text={command} /></div>
         </Section>
       )}
-      {decide && session && (canSignIn || ended) && (
+      {inbox && <Section title="Events"><EventTimeline events={data?.events} now={now} loading={pending} /></Section>}
+      {!inbox && decide && session && (canSignIn || ended) && (
         <Section title="Decide here">
           {ended && (
             <p role="alert" className="m-0 text-[13px] text-warn" data-sign-in-ended>
@@ -237,16 +259,20 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
           <SignIn session={session} fetcher={decide.fetcher} onChange={decide.reload} flow={decide.flow} />
           {(signedIn || ended) && data && (
             <DecisionPanel key={item.key} itemKey={item.key} title={title} state={state} wait={wait} brief={brief} asked={asked}
-              adjustShown={adjustShown} fetcher={decide.fetcher} locked={ended} onSignedOut={decide.reload} />
+              adjustShown={adjustShown} fetcher={decide.fetcher} locked={ended} onSignedOut={decide.reload} run={run} />
           )}
         </Section>
       )}
-      {session?.decide === 'off' && session.code === 'no-console-key' && session.reason && (
+      {!inbox && session?.decide === 'off' && session.code === 'no-console-key' && session.reason && (
         <p className="note" data-decide-off>Deciding here is off: {session.reason}.</p>
       )}
-      <p className="note">{signedIn
-        ? 'Decisions above go to the factory with your GitHub sign-in. Everything else is a command to copy and run in your own terminal.'
-        : 'The console is read-only: copy a command and run it in your own terminal.'}</p>
+      <p className="note">{inbox
+        ? (signedIn
+          ? 'Actions above go to the factory with your GitHub sign-in. Undo, replay and takeover are commands to copy.'
+          : 'Copy a command and run it in your own terminal, or sign in on this computer to act here.')
+        : signedIn
+          ? 'Decisions above go to the factory with your GitHub sign-in. Everything else is a command to copy and run in your own terminal.'
+          : 'The console is read-only: copy a command and run it in your own terminal.'}</p>
     </aside>
   )
 }

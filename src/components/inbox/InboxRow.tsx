@@ -1,5 +1,5 @@
 import {
-  BotIcon, CircleDotIcon, CircleSlashIcon, FileCheckIcon, GaugeIcon, GitBranchIcon, GitPullRequestIcon, HourglassIcon, LockIcon,
+  BotIcon, CircleDotIcon, LoaderCircleIcon, CircleSlashIcon, FileCheckIcon, GaugeIcon, GitBranchIcon, GitPullRequestIcon, HourglassIcon, LockIcon,
   MessageCircleQuestionIcon, OctagonPauseIcon, Undo2Icon, type LucideIcon,
 } from 'lucide-react'
 import type { CSSProperties, MouseEvent } from 'react'
@@ -41,8 +41,10 @@ function Lead({ line, group }: { line: InboxLine; group: GroupId }) {
  * wait expires. The title is the one button that opens it; a click anywhere else on the row (not on a link) does too.
  * There is no action on the row.
  */
-export function InboxRow({ line, group, now, selected, onOpen, showApp, appStyle, app: scope = null }: {
+export function InboxRow({ line, group, now, selected, onOpen, showApp, appStyle, app: scope = null, pending = false }: {
   line: InboxLine; group: GroupId; now: number; selected: boolean; onOpen: () => void
+  /** An action on it was sent from here and the reads after it have not landed yet. */
+  pending?: boolean
   /** The app chip shows on the all-apps scope only; `appStyle` gives it the app's colour. */
   showApp: boolean; appStyle?: CSSProperties
   /** The Inbox's app scope, if any: links on the row stay in it. */
@@ -56,6 +58,7 @@ export function InboxRow({ line, group, now, selected, onOpen, showApp, appStyle
   return (
     // Closing the panel hands focus back to this row's title button (usePanelClose).
     <TaskRow selected={selected} onClick={click} data-row={key} data-row-app={app ?? undefined} data-need={need?.kind} data-done={history?.state} aria-current={selected ? 'true' : undefined}
+      data-pending={pending || undefined} aria-busy={pending || undefined}
       className="grid cursor-pointer grid-cols-[1.5rem_minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3">
       <span className="pt-px" data-lead><Lead line={line} group={group} /></span>
       <span className="grid min-w-0 gap-0.5">
@@ -82,6 +85,7 @@ export function InboxRow({ line, group, now, selected, onOpen, showApp, appStyle
       </span>
       <span className="grid justify-items-end gap-0.5 text-right text-xs text-faint">
         {when && <span className="num" data-time>{when}</span>}
+        {pending && <span className="inline-flex items-center gap-1 text-muted-foreground" data-row-pending><LoaderCircleIcon className="bui-spin size-3" aria-hidden="true" />Updating…</span>}
         <span className="num font-medium text-foreground" data-percent title="Steps finished, out of six">{percent === null ? '' : `${percent}%`}</span>
       </span>
     </TaskRow>

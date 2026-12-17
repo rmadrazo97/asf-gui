@@ -92,6 +92,13 @@ export type Outcome<T> = { ok: true; body: T } | {
   ok: false; status: number; message: string; brief?: ItemBrief | null; runId?: string | null; questions?: RunQuestion[]
 }
 
+/**
+ * The factory could not do it now (its `unavailable` is HTTP 503, for example GitHub down), or nothing answered (the
+ * console server's 502, a timeout, no answer at all): the message is shown with the CLI command, which may work from
+ * the terminal.
+ */
+export const unavailable = (r: { status: number }): boolean => r.status === 0 || r.status === 502 || r.status === 503 || r.status === 504
+
 async function outcome<T>(r: Promise<Response>): Promise<Outcome<T>> {
   let res: Response
   try {

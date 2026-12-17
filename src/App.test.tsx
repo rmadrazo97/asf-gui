@@ -7,6 +7,7 @@ import { Context } from './components/Context.tsx'
 import type { Item } from './data.ts'
 import { useScreenReads } from './useScreenReads.ts'
 import { GH101 } from './fixtures.ts'
+import { WHOAMI_OWNER } from './fixtures/v1-inbox.ts'
 import { resolveView } from './nav.ts'
 import { toLiveView, type LiveState } from './live.ts'
 import type { StatusResponse } from './api.ts'
@@ -55,6 +56,8 @@ describe('the console is read-only', () => {
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       const body = typeof init?.body === 'string' ? init.body : ''
       if (url === '/_console/session') return new Response(JSON.stringify({ decide: 'signed-in', expiresAt: new Date(Date.now() + 3_600_000).toISOString() }), { status: 200 })
+      // The Inbox asks who is signed in before it offers a decision.
+      if (url === '/_console/whoami') return new Response(JSON.stringify({ viewer: 'signed-in', whoami: { ...WHOAMI_OWNER, signInFreshUntil: new Date(Date.now() + 3_600_000).toISOString() } }), { status: 200 })
       if (url === '/v1/status' && body.includes('"key"')) return new Response(JSON.stringify({ ...GH101, item }), { status: 200 })
       if (url === '/v1/status') return new Response(JSON.stringify({ kind: 'status', paused: false, items: [item] }), { status: 200 })
       if (url.endsWith('/explain.json')) return new Response('{"error":"not found"}', { status: 404 })

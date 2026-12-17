@@ -9,8 +9,11 @@ const dir = new URL('./', import.meta.url)
 const files = fs.readdirSync(dir).filter(f => f.endsWith('.tsx'))
 
 describe('src/components/bui', () => {
-  it('holds the B1 items', () => {
-    expect(files.sort()).toEqual(['entity-chip.tsx', 'loading-state.tsx', 'segmented-control.tsx', 'shimmer.tsx', 'task-rows.tsx'])
+  it('holds the B1 and B2 items', () => {
+    expect(files.sort()).toEqual([
+      'agent-ask.tsx', 'approval-card.tsx', 'approval-expired.tsx', 'chat-composer.tsx', 'entity-chip.tsx', 'loading-state.tsx',
+      'segmented-control.tsx', 'shimmer.tsx', 'task-rows.tsx', 'thinking-state.tsx',
+    ])
   })
 
   it.each(files)('%s starts with its registry URL and the MIT licence', file => {

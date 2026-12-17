@@ -1,0 +1,119 @@
+// Who is looking, and what they may do here (PRD §4.6). Built from the console server's session, its whoami answer and
+// the remote flag; `why` says why an action is not offered. The factory enforces every level itself: the console hides a
+// button only so that nobody presses one that will be refused, and always says why, with the command to copy instead.
+import type { Level } from './api.ts'
+import type { Need } from './data.ts'
+import type { ConsoleSession, ConsoleWhoami } from './decide.ts'
+
+/** The owner's four decisions. */
+export type DecideAct = 'accept' | 'adjust' | 'cancel' | 'answer'
+/** The run control the console sends. */
+export type RunAct = 'retry' | 'close' | 'kill'
+export type Action = DecideAct | RunAct
+
+export const DECIDE_ACTS: readonly DecideAct[] = ['accept', 'adjust', 'cancel', 'answer']
+export const isDecideAct = (a: Action): a is DecideAct => (DECIDE_ACTS as readonly string[]).includes(a)
+
+export type Viewer =
+  /** The remote (Cloudflare) address: read-only for everyone. */
+  | { kind: 'remote' }
+  /** The session or whoami has not answered yet. */
+  | { kind: 'checking' }
+  /** The console server says acting here is off; `reason` is the line shown. */
+  | { kind: 'off'; reason: string }
+  | { kind: 'signed-out' }
+  /** whoami failed or was unavailable. */
+  | { kind: 'unknown' }
+  /** Signed in, but the factory refused whoami (not on the people list): its message. */
+  | { kind: 'no-access'; message: string }
+  /** The factory has no whoami yet (404, or its door refused it); `decisions` is the session's. */
+  | { kind: 'old-factory'; decisions: 'on' | 'off' }
+  | {
+    kind: 'signed-in'; login: string | null; level: Level | null; owner: boolean; canDecide: boolean; canAct: boolean
+    /** Whether the factory takes the four decisions from the console (the session's `decisions`). */
+    decisions: 'on' | 'off'
+    /** The end of the sign-in window a decision needs, when the factory sent one. */
+    freshUntil: string | null
+  }
+
+/** What each OffCode means here; the console server's own reason is the fallback. */
+const OFF: Record<string, string> = {
+  'no-console-key': 'Acting here is off: the console has no console key',
+  'no-sign-in': 'Acting here is off: the factory has no console sign-in',
+  unavailable: 'Acting here is off: the factory config could not be read',
+  'door-closed': 'Decisions are off on the console',
+}
+
+/**
+ * The viewer, top to bottom: remote → read-only; session off → the reason from its OffCode; signed out → sign in
+ * (whoami's level is ignored); signed in → whoami's flags.
+ */
+export function toViewer(session: ConsoleSession | null | undefined, whoami: ConsoleWhoami | null | undefined, remote: boolean): Viewer {
+  if (remote) return { kind: 'remote' }
+  if (!session) return { kind: 'checking' }
+  if (session.decide === 'off') {
+    if (session.code === 'remote') return { kind: 'remote' }
+    return { kind: 'off', reason: (session.code && OFF[session.code]) ?? (session.reason ? `Acting here is off: ${session.reason}` : 'Acting here is off') }
+  }
+  if (session.decide === 'signed-out') return { kind: 'signed-out' }
+  if (!whoami) return { kind: 'checking' }
+  switch (whoami.viewer) {
+    case 'remote': return { kind: 'remote' }
+    case 'unknown': return { kind: 'unknown' }
+    case 'old-factory': return { kind: 'old-factory', decisions: session.decisions === 'off' ? 'off' : 'on' }
+    case 'no-access': return { kind: 'no-access', message: whoami.message }
+    case 'signed-out': return { kind: 'signed-out' }
+    case 'signed-in': {
+      const w = whoami.whoami
+      return {
+        kind: 'signed-in', login: w.login, level: w.level, owner: w.owner, canDecide: w.canDecide, canAct: w.canAct,
+        decisions: session.decisions === 'off' ? 'off' : 'on', freshUntil: w.signInFreshUntil ?? null,
+      }
+    }
+  }
+}
+
+/** Why an action is not offered: the line shown, and whether signing in (again) would help. */
+export interface Why { text: string; signIn?: true }
+
+/** The level that lets a person retry, close and kill, in words. */
+const LEVEL_WORDS: Record<Level, string> = { ship: 'Ship', build: 'Build', propose: 'Propose' }
+
+/**
+ * Null when the viewer may do `action` here; else why not. Gates on the sign-in, `canDecide`, `canAct`, the session and
+ * remote only; `level` and `owner` only choose the words.
+ */
+export function why(action: Action, v: Viewer, now: number = Date.now()): Why | null {
+  const decide = isDecideAct(action)
+  switch (v.kind) {
+    case 'remote': return { text: 'View only on the remote address' }
+    case 'checking': return { text: 'Checking your access…' }
+    case 'off': return { text: v.reason }
+    case 'signed-out': return { text: 'Sign in to act', signIn: true }
+    case 'unknown': return { text: 'Could not check your access' }
+    case 'no-access': return { text: v.message || 'The factory does not know you' }
+    // An older factory decides as before (unless the console door is closed); its run control is commands only.
+    case 'old-factory':
+      if (!decide) return { text: 'Needs a newer factory' }
+      return v.decisions === 'off' ? { text: 'Decisions are off on the console' } : null
+    case 'signed-in': break
+  }
+  if (!decide) {
+    if (v.canAct) return null
+    return { text: v.level === 'build' || v.level === 'ship' ? `Your ${LEVEL_WORDS[v.level]} level does not allow this` : 'Needs Build level' }
+  }
+  const until = v.freshUntil ? Date.parse(v.freshUntil) : Number.NaN
+  const stale = !Number.isNaN(until) && until <= now
+  if (v.canDecide && v.decisions === 'on' && !stale) return null
+  if (!v.owner) return { text: 'Only the owner decides this' }
+  if (v.decisions === 'off') return { text: 'Decisions are off on the console' }
+  // The pane's Sign out is the way to a new sign-in.
+  if (stale) return { text: 'Sign out, then sign in again to decide', signIn: true }
+  // The owner, the door open, a fresh sign-in, and still the factory says no: its door list leaves the console out.
+  return { text: 'Decisions are off on the console' }
+}
+
+/** Whether the cards for these needs-you rows show a decision panel here (so the pane leaves out its read-only copies). */
+export function decidesHere(needs: readonly Pick<Need, 'kind'>[], v: Viewer, now: number = Date.now()): boolean {
+  return needs.some(n => ((n.kind === 'brief' || n.kind === 'raised') && !why('accept', v, now)) || (n.kind === 'question' && !why('answer', v, now)))
+}

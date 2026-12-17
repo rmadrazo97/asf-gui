@@ -58,13 +58,23 @@ describe('sidebar and drawer CSS', () => {
 })
 
 describe('expanded detail panel CSS', () => {
-  it('the expanded panel hides the list only above 900 px; at 900 px and below Expand only changes the state', async () => {
+  it('the expanded panel hides the list from 1024 px; below, the pane already replaces the list and Expand only changes the state', async () => {
     const fs = (await import(/* @vite-ignore */ ['node', 'fs'].join(':'))) as { readFileSync(p: URL, enc: 'utf8'): string }
     const css = fs.readFileSync(new URL('./styles.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
     const hide = /\.inbox-split\[data-panel-size="full"\] > \[data-list\] \{ display: none; \}/g
     const all = [...css.matchAll(hide)]
     expect(all).toHaveLength(1)
-    const wide = /@media \(min-width: 901px\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? ''
-    expect(wide).toMatch(hide)
+    const wide = [...css.matchAll(/@media \(min-width: 1024px\) \{([\s\S]*?)\n\}/g)].map(m => m[1])
+    expect(wide.some(b => new RegExp(hide.source).test(b))).toBe(true)
+  })
+
+  it('below 1024 px the open pane replaces the list and shows its Back button, which is hidden from 1024 px', async () => {
+    const fs = (await import(/* @vite-ignore */ ['node', 'fs'].join(':'))) as { readFileSync(p: URL, enc: 'utf8'): string }
+    const css = fs.readFileSync(new URL('./styles.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(css).toMatch(/\n\.inbox-back \{ display: none; \}/)
+    const narrow = [...css.matchAll(/@media \(max-width: 1023px\) \{([\s\S]*?)\n\}/g)].map(m => m[1]).find(b => b.includes('.inbox-split')) ?? ''
+    expect(narrow).toMatch(/\.inbox-split \{ grid-template-columns: minmax\(0, 1fr\); \}/)
+    expect(narrow).toMatch(/\.inbox-split > \[data-list\] \{ display: none; \}/)
+    expect(narrow).toMatch(/\.inbox-back \{ display: inline-flex; \}/)
   })
 })

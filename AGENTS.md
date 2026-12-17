@@ -118,9 +118,23 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   decisions from the console; `fetchWhoami`; `sendDecision`; `sendAct`), the answer builders, `questionsDigest` (the
   questions an answer was made on) and `DecideContext` (the session, read when `App` starts; without it the panel is
   read-only). `src/components/SignIn.tsx` ("Sign in to decide here") and
-  `src/components/DecisionPanel.tsx` (answer, accept, adjust, cancel) show inside `ItemDetailPanel` only when the
-  session says `signed-out` or `signed-in`. The panel does not read `decisions` yet (Inbox B2), so with the console
-  door closed its decisions are refused with 403.
+  `src/components/DecisionPanel.tsx` (answer, accept, adjust, cancel; cancel needs a reason; an answer carries the
+  questions' digest; a 409, or questions changed by a re-read, shows "This changed while you looked") show inside `ItemDetailPanel` only when the
+  session says `signed-out` or `signed-in`. On Runs and Agents the panel (no `inbox` prop) reads neither `decisions`
+  nor whoami, so with the console door closed its decisions are refused with 403; the Inbox's cards say why first.
+- Who can do what in the Inbox: `src/viewer.ts` (`toViewer` from the session, `/_console/whoami` and the remote flag;
+  `why(action, viewer)` is the PRD §4.6 table, tested row by row) and `src/useWhoami.ts` (whoami on session change,
+  after each action and every 60 s, never on the 15 s tick; 5 s after an answer that could not be read, three times at most). A disallowed action is the reason line plus the command
+  to copy, never a disabled button with no word.
+- The Inbox pane (`ItemDetailPanel` with its `inbox` prop): the action cards after the steps, then
+  `src/components/inbox/EventTimeline.tsx` (`toEventRows` in `src/inbox.ts`). One card per needs-you row, by kind, in
+  `src/components/inbox/ActionCard.tsx` (its pure rules in `cards.ts`), on the Beautiful UI items `approval-card`,
+  `approval-expired`, `agent-ask`, `chat-composer` and `thinking-state` (`src/components/bui/`).
+  `src/components/inbox/RunControl.tsx`: retry, close (a reason picker) and kill ("Stop this run") behind a confirm,
+  through `sendAct`. After any action the row stays pending until status, needs-you (`startLive`'s `read`), history
+  page 1, the item and whoami are read again. A refusal shows the factory's message unchanged; an unavailable answer
+  (503, 502, no answer) shows it with the command. Commands to copy come only from `src/commands.ts`'s strict builders
+  (`CMD_KEY`, `CMD_REF`, the reason enum, a GitHub pull request address; else `factory status <KEY>`).
 - `src/styles.css`: design tokens (light and dark, plus the sidebar's `--sb-*`, the same in both) and all styles. Reuse the tokens.
 - `vite.config.ts`: dev server on `127.0.0.1:5174` only.
 

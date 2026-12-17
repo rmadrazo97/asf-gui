@@ -311,18 +311,22 @@ pre.file .k { color: var(--accent); }
   .hl .detail { grid-column: 1 / -1; }
 }
 
-/* Inbox home: the list and, when an item is open, its detail panel on the right; stacked below 900 px. */
+/* Inbox: the list and, when a request is open, its pane on the right. Below 1024 px the pane replaces the list and
+   shows a Back button (.inbox-back); the list stays mounted, so closing the pane hands focus back to its row. */
 .inbox-split { grid-template-columns: minmax(0, 1fr) minmax(0, 460px); }
 .inbox-panel { position: sticky; top: 64px; max-height: calc(100vh - 80px); overflow: auto; }
-@media (max-width: 899px) {
+.inbox-back { display: none; }
+@media (max-width: 1023px) {
   .inbox-split { grid-template-columns: minmax(0, 1fr); }
+  .inbox-split > [data-list] { display: none; }
   .inbox-panel { position: static; max-height: none; }
+  .inbox-back { display: inline-flex; }
 }
 .inbox-panel > header h2 { font-size: 16px; line-height: 1.35; }
 /* Expanded: the panel spans the whole content area; the list stays mounted but hidden. The column change is not animated.
-   At 900 px and below the panel is already full width, so Expand only changes its state and the list stays visible. */
+   Below 1024 px the pane already replaces the list, so Expand only changes its state. */
 .inbox-split[data-panel-size="full"] { grid-template-columns: minmax(0, 1fr); }
-@media (min-width: 901px) {
+@media (min-width: 1024px) {
   .inbox-split[data-panel-size="full"] > [data-list] { display: none; }
 }
 /* Expanding or collapsing fades the panel in; opacity only, and off under reduced motion. */

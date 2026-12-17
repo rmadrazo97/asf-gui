@@ -1,0 +1,308 @@
+import { ExternalLinkIcon } from 'lucide-react'
+import { useContext, useState, type ReactNode } from 'react'
+import type { HistoryRow } from '../../api.ts'
+import { mergeCommand, safeCommand, statusCommand } from '../../commands.ts'
+import { DecideContext } from '../../decide.ts'
+import type { Item, Need } from '../../data.ts'
+import { expiryTag, needIdentity, needLabel, orderNeeds, runQuestions } from '../../inbox.ts'
+import { cn } from '../../lib/utils.ts'
+import { EXTERNAL_REL, githubHref } from '../../links.ts'
+import type { ItemDetail } from '../../live.ts'
+import { ITEM_KEY } from '../../nav.ts'
+import { why, type DecideAct, type Viewer } from '../../viewer.ts'
+import { AgentAsk } from '../bui/agent-ask.tsx'
+import { ApprovalCard, type CardStrip } from '../bui/approval-card.tsx'
+import { ApprovalExpired, type Lapse } from '../bui/approval-expired.tsx'
+import { ShimmerBar } from '../bui/shimmer.tsx'
+import { ThinkingState } from '../bui/thinking-state.tsx'
+import { Cmd } from '../CopyCommand.tsx'
+import { DecisionPanel } from '../DecisionPanel.tsx'
+import { SignIn } from '../SignIn.tsx'
+import { TakenBackText } from '../TakenBackText.tsx'
+import { decideCommand, decision } from './cards.ts'
+import { RunControl, WhyLine } from './RunControl.tsx'
+
+/** What every card needs besides its own row: who is looking, the open item's read, and what to do after an action. */
+export interface CardEnv {
+  viewer: Viewer
+  now: number
+  /** The open request's `status {key}` read. */
+  detail: ItemDetail
+  /** After an action went through: reads status, needs-you, history page 1, the item and whoami again; resolves when they land. */
+  onSent: () => Promise<void>
+  /** Reads the open item again (Reload). */
+  onReload: () => Promise<void>
+  /** The Inbox's app scope: links stay in it. */
+  app?: string | null
+}
+
+/** A GitHub link, or the same words as text when the address is not GitHub's (PRD §9). */
+function GitHubLink({ url, children, ...data }: { url: string | null | undefined; children: ReactNode } & Record<`data-${string}`, string>) {
+  const href = githubHref(url)
+  if (!href) return url ? <span className="text-[13px] text-muted-foreground" {...data}>{children}</span> : null
+  return (
+    <a href={href} target="_blank" rel={EXTERNAL_REL} className="inline-flex items-center gap-1 text-[13px] text-primary underline underline-offset-4" {...data}>
+      {children}<ExternalLinkIcon className="size-3" aria-hidden="true" />
+    </a>
+  )
+}
+
+/** "expires in 3 h", in red under 24 h. */
+function Expiry({ at, now }: { at: string | null | undefined; now: number }) {
+  const e = expiryTag(at, now)
+  if (!e) return null
+  return <span className={cn('rounded-md px-1.5 py-px text-xs', e.soon ? 'bg-bad-soft text-bad' : 'bg-warn-soft text-warn')} data-card-expires={e.soon ? 'soon' : 'later'}>{e.text}</span>
+}
+
+/**
+ * The owner's decisions on one item (accept, adjust, send back, cancel, answer), inside a card. Allowed here: the
+ * decision panel on the item's live read (a skeleton until it answers, the command if it fails). Not allowed: why, and
+ * the command. Once allowed, a sign-in that ends keeps the panel, locked, so what was typed is not lost.
+ */
+function Decide({ itemKey, env, action, cancel = true }: { itemKey: string; env: CardEnv; action: DecideAct; cancel?: boolean }) {
+  const decide = useContext(DecideContext)
+  const w = why(action, env.viewer, env.now)
+  const [was, setWas] = useState(!w)
+  if (!w && !was) setWas(true)
+  // Once allowed, the panel stays (locked) whatever takes the right away (a sign-in that ended, a whoami that failed),
+  // so what was typed is never lost; the reason shows above it.
+  const ended = !!w && was
+  if (w && !ended) return <WhyLine why={w} command={decideCommand(action, itemKey)} />
+  if (env.detail.state === 'loading') {
+    return <div className="grid gap-2" data-decide-loading aria-label="Loading"><ShimmerBar className="w-3/5" /><ShimmerBar className="h-8 w-24 rounded-md" /></div>
+  }
+  if (env.detail.state !== 'ok' || !decide) {
+    return <WhyLine why={{ text: 'Could not read this request now' }} command={decideCommand(action, itemKey)} />
+  }
+  const d = decision(env.detail.data)
+  return (
+    <div className="grid gap-2">
+      {ended && <WhyLine why={w!} command={decideCommand(action, itemKey)} />}
+      <DecisionPanel key={itemKey} itemKey={itemKey} title={d.title} state={d.state} wait={d.wait} brief={d.brief} asked={d.asked}
+        adjustShown={d.adjustShown} fetcher={decide.fetcher} locked={ended} onSignedOut={decide.reload} run={d.run}
+        onSent={env.onSent} onReload={env.onReload} cancelShown={cancel} />
+    </div>
+  )
+}
+
+/** The brief and agent-raised cards: what the plan asks, then the decisions (and, for a raised item, Close). */
+function BriefCard({ need, env }: { need: Need; env: CardEnv }) {
+  const raised = need.kind === 'raised'
+  const data = env.detail.state === 'ok' ? env.detail.data : null
+  // A raised item can be accepted only once triage drafted a plan for it.
+  const drafted = data?.brief?.status === 'draft'
+  const strip: CardStrip | null = need.acceptable === false ? { tone: 'warn', label: 'Not acceptable yet', text: 'The factory cannot accept this plan yet' }
+    : raised ? { tone: 'neutral', label: 'Agent-raised', text: need.text } : null
+  return (
+    <ApprovalCard label={`${needLabel(need.kind)} ${need.key}`} heading={need.title ?? <span className="italic text-faint">Untitled</span>}
+      aside={<Expiry at={need.expiresAt} now={env.now} />} strip={strip} data-card={need.kind}>
+      {raised && env.detail.state === 'ok' && !drafted
+        ? <p className="m-0 text-[13px] text-muted-foreground" data-not-drafted>Triage has not drafted a plan yet</p>
+        : <Decide itemKey={need.key} env={env} action="accept" cancel={!raised} />}
+      {raised && <RunControl action="close" itemKey={need.key} viewer={env.viewer} now={env.now} onSent={env.onSent} />}
+    </ApprovalCard>
+  )
+}
+
+/** The questions parked on a run: the agent-ask shell around the decision panel's answer boxes. */
+function QuestionCardShell({ need, env }: { need: Need; env: CardEnv }) {
+  const data = env.detail.state === 'ok' ? env.detail.data : null
+  const n = data ? runQuestions(data.run).length : 0
+  return (
+    <div data-card="question">
+      <AgentAsk heading={n ? `${n} ${n === 1 ? 'question' : 'questions'} parked on the run` : 'Questions parked on the run'}
+        from={need.title ?? undefined} aside={<Expiry at={need.expiresAt} now={env.now} />}>
+        <p className="m-0 text-xs text-muted-foreground">Every question needs an answer.</p>
+        <Decide itemKey={need.key} env={env} action="answer" cancel={false} />
+      </AgentAsk>
+    </div>
+  )
+}
+
+/** A run pull request: the tier and its reasons, why it was handed over, a conflict, the link and the merge command. */
+function RunPrCard({ need, env }: { need: Need; env: CardEnv }) {
+  const merge = mergeCommand(need.prUrl)
+  return (
+    <ApprovalCard label={`Pull request ${need.key}`} heading={need.title ?? <span className="italic text-faint">Untitled</span>}
+      aside={<Expiry at={need.expiresAt} now={env.now} />} data-card="run-pr"
+      strip={need.conflict ? { tone: 'bad', label: 'Conflict', text: 'Merge the base branch and push' } : null}
+      footer={<GitHubLink url={need.prUrl} data-open-pr="">Open pull request</GitHubLink>}>
+      {need.handOver?.reason && <p className="m-0 text-[13px]" data-hand-over>Handed to you: {need.handOver.reason}</p>}
+      {need.tier && (
+        <p className="m-0 text-[13px] text-muted-foreground" data-tier>
+          Tier <span className="mono text-foreground">{need.tier}</span>
+          {!!need.tierReasons?.length && <> · <span className="mono" data-tier-reasons>{need.tierReasons.join(', ')}</span></>}
+        </p>
+      )}
+      <p className="m-0 text-[13px] text-muted-foreground">Merging is yours, on GitHub.</p>
+      {merge && <div data-merge-command><Cmd text={merge} /></div>}
+    </ApprovalCard>
+  )
+}
+
+/** A session's pull request or branch: the link, and the command to copy. */
+function SessionCard({ need, env }: { need: Need; env: CardEnv }) {
+  return (
+    <ApprovalCard label={`${needLabel(need.kind)} ${need.key}`} heading={need.title ?? need.text} data-card={need.kind}
+      aside={<Expiry at={need.expiresAt} now={env.now} />}
+      footer={need.prUrl ? <GitHubLink url={need.prUrl} data-open-pr="">Open pull request</GitHubLink>
+        : need.branchUrl ? <GitHubLink url={need.branchUrl} data-open-branch="">Open branch</GitHubLink> : null}>
+      <div data-card-command><Cmd text={safeCommand(need.cmd, need.key)} /></div>
+    </ApprovalCard>
+  )
+}
+
+/** A failed run or a failed triage: why, the way on when the factory sends one, Retry and the command. */
+function FailedCard({ need, env }: { need: Need; env: CardEnv }) {
+  const triage = need.kind === 'failed-triage'
+  return (
+    <ApprovalCard label={`${needLabel(need.kind)} ${need.key}`} heading={need.title ?? <span className="italic text-faint">Untitled</span>} data-card={need.kind}
+      strip={{ tone: 'bad', label: triage ? 'Triage failed' : 'Run failed', text: need.reason ?? undefined }}
+      footer={triage ? null : need.prUrl ? <GitHubLink url={need.prUrl} data-open-pr="">Open pull request</GitHubLink>
+        : need.branchUrl ? <GitHubLink url={need.branchUrl} data-open-branch="">Open branch</GitHubLink> : null}>
+      {need.noChange && (
+        <div className="grid gap-0.5 text-[13px]" data-no-change>
+          <span>{need.noChange.reason}</span>
+          {need.noChange.next && <span className="text-muted-foreground">Next: <span className="mono">{need.noChange.next}</span></span>}
+        </div>
+      )}
+      {triage && <p className="m-0 text-[13px] text-muted-foreground">Retry runs triage again.</p>}
+      <RunControl action="retry" itemKey={need.key} viewer={env.viewer} now={env.now} onSent={env.onSent} primary />
+      <div data-card-command><Cmd text={safeCommand(need.cmd, need.key)} /></div>
+    </ApprovalCard>
+  )
+}
+
+/** A blocked run, or one waiting for a level its person no longer holds: what holds it, and Stop. */
+function BlockedCard({ need, env }: { need: Need; env: CardEnv }) {
+  const blocked = need.kind === 'blocked'
+  const strip: CardStrip = blocked
+    ? { tone: 'warn', label: 'Blocked', text: need.blocker ? <><span className="mono">{need.blocker.kind}</span>{need.blocker.reason ? `: ${need.blocker.reason}` : ''}</> : undefined }
+    : { tone: 'warn', label: 'Waiting for a level', text: need.levelNeeded ? `Needs ${need.levelNeeded} level` : undefined }
+  return (
+    <ApprovalCard label={`${needLabel(need.kind)} ${need.key}`} heading={need.title ?? <span className="italic text-faint">Untitled</span>} data-card={need.kind}
+      aside={<Expiry at={need.expiresAt} now={env.now} />} strip={strip}>
+      <p className="m-0 text-[13px] text-muted-foreground" data-ends-by-expiry>
+        {blocked ? 'It ends when you stop it, or when it expires.' : 'It goes on once a person with that level accepts it, or ends when it expires.'}
+      </p>
+      <RunControl action="kill" itemKey={need.key} viewer={env.viewer} now={env.now} onSent={env.onSent} primary={blocked} />
+    </ApprovalCard>
+  )
+}
+
+/** The factory's six steps (PROGRESS_STEPS), in words. */
+const STEPS: readonly [string, string][] = [['understand', 'Understand'], ['plan', 'Plan'], ['build', 'Build'], ['check', 'Check'], ['ready', 'Ready'], ['live', 'Live']]
+const ACTIVE_RUN = new Set(['queued', 'running', 'waiting'])
+
+/** A request the factory works on: its step of six and percentage (thinking-state), and Stop while a run is active. */
+function WorkingCard({ item, env }: { item: Item; env: CardEnv }) {
+  const step = item.progress?.step
+  const current = step ? STEPS.findIndex(([id]) => id === step) : -1
+  const run = item.run && ACTIVE_RUN.has(item.run)
+  return (
+    <ApprovalCard label={`Working ${item.key}`} data-card="working">
+      <ThinkingState heading={item.plain?.text ?? (current >= 0 ? `Step ${current + 1} of 6` : 'In progress')} steps={STEPS.map(([, w]) => w)}
+        current={current} percent={item.progress?.percent ?? null} active={item.run === 'running'} />
+      {run ? <RunControl action="kill" itemKey={item.key} viewer={env.viewer} now={env.now} onSent={env.onSent} />
+        : <p className="m-0 text-[13px] text-muted-foreground">Nothing needed from you right now.</p>}
+    </ApprovalCard>
+  )
+}
+
+/** The outcomes the lapsed card knows; a state outside them gets the card for an unknown request. */
+const LAPSES: readonly string[] = ['merged', 'cancelled', 'expired', 'taken-back', 'failed'] satisfies readonly Lapse[]
+const isLapse = (s: unknown): s is Lapse => typeof s === 'string' && LAPSES.includes(s)
+
+/** A finished request from `history`: what became of it, its pull request or the request that took it back. */
+function HistoryCard({ row, env }: { row: HistoryRow; env: CardEnv }) {
+  if (!isLapse(row.state)) return <UnknownCard need={null} itemKey={row.key} />
+  const lapse: Lapse = row.state
+  const by = row.takenBackBy && ITEM_KEY.test(row.takenBackBy) ? row.takenBackBy : null
+  return (
+    <div data-card="history">
+      <ApprovalExpired lapse={lapse} why={row.state === 'cancelled' ? row.reason ?? undefined : undefined}
+        footer={row.prUrl ? <GitHubLink url={row.prUrl} data-open-pr="">Open pull request</GitHubLink> : null}>
+        {row.state === 'taken-back' && by ? <TakenBackText text={`Taken back by ${by}`} by={by} app={env.app ?? null} />
+          : row.state === 'expired' ? 'expired' : row.title ?? <span className="italic">Untitled</span>}
+      </ApprovalExpired>
+    </div>
+  )
+}
+
+/**
+ * A finished request with no `history` row (an older factory's `status.merged`, or a row not loaded): its state, its
+ * title and its pull request.
+ */
+function EndedCard({ item, state, env }: { item: Item; state: Lapse; env: CardEnv }) {
+  const by = item.takenBackBy && ITEM_KEY.test(item.takenBackBy) ? item.takenBackBy : null
+  const untitled = !item.title?.trim() || item.title === '(no title)'
+  return (
+    <div data-card="ended">
+      <ApprovalExpired lapse={by ? 'taken-back' : state}
+        footer={item.prUrl ? <GitHubLink url={item.prUrl} data-open-pr="">Open pull request</GitHubLink> : null}>
+        {by ? <TakenBackText text={`Taken back by ${by}`} by={by} app={env.app ?? null} /> : untitled ? <span className="italic">Untitled</span> : item.title}
+      </ApprovalExpired>
+    </div>
+  )
+}
+
+/** A kind the console does not know: its text and where it stands. */
+function UnknownCard({ need, itemKey }: { need: Need | null; itemKey: string }) {
+  return (
+    <ApprovalCard label={`Request ${itemKey}`} data-card="unknown">
+      {need && <p className="m-0 text-[13px]">{need.text}</p>}
+      <div data-card-command><Cmd text={statusCommand(itemKey)} /></div>
+    </ApprovalCard>
+  )
+}
+
+/** The item states that end a request (the outcome card's). */
+const ENDED: ReadonlySet<string> = new Set<Lapse>(['merged', 'cancelled', 'failed'])
+
+/** One need's card, by its kind. */
+export function NeedCard({ need, env }: { need: Need; env: CardEnv }) {
+  switch (need.kind) {
+    case 'brief': case 'raised': return <BriefCard need={need} env={env} />
+    case 'question': return <QuestionCardShell need={need} env={env} />
+    case 'run-pr': return <RunPrCard need={need} env={env} />
+    case 'session-pr': case 'session-review': case 'session-branch': return <SessionCard need={need} env={env} />
+    case 'failed-run': case 'failed-triage': return <FailedCard need={need} env={env} />
+    case 'blocked': case 'level-wait': return <BlockedCard need={need} env={env} />
+    case 'budget': return null
+    default: return <UnknownCard need={need} itemKey={need.key} />
+  }
+}
+
+/**
+ * The pane's action cards for one request: one card per needs-you row, in the order the list shows them; with none, a
+ * working request's progress, a finished request's outcome, or the command to read where it stands. Signed out on this
+ * computer, a Sign in button leads.
+ */
+export function ActionCards({ itemKey, needs, item, history, env }: {
+  itemKey: string; needs: readonly Need[]; item: Item | null; history: HistoryRow | null; env: CardEnv
+}) {
+  const decide = useContext(DecideContext)
+  const ordered = orderNeeds(needs).filter(n => n.kind !== 'budget')
+  let cards: ReactNode
+  // Keyed by the row's identity, so a row that goes away never remounts (and empties) the cards after it.
+  if (ordered.length) cards = ordered.map(n => <NeedCard key={needIdentity(n)} need={n} env={env} />)
+  else if (history) cards = <HistoryCard row={history} env={env} />
+  else if (item && ENDED.has(item.state)) cards = <EndedCard item={item} state={item.state as Lapse} env={env} />
+  else if (item?.state) cards = <WorkingCard item={item} env={env} />
+  else if (ITEM_KEY.test(itemKey)) cards = <UnknownCard need={null} itemKey={itemKey} />
+  else cards = null
+  if (!cards) return null
+  return (
+    <div className="grid gap-3" data-cards>
+      {env.viewer.kind === 'signed-out' && decide?.session && (
+        <div className="grid gap-1.5" data-sign-in-cta>
+          <SignIn session={decide.session} fetcher={decide.fetcher} onChange={decide.reload} flow={decide.flow} />
+        </div>
+      )}
+      {cards}
+      {env.viewer.kind !== 'remote' && decide?.session?.decide === 'signed-in' && (
+        <div data-signed-in-line><SignIn session={decide.session} fetcher={decide.fetcher} onChange={decide.reload} flow={decide.flow} /></div>
+      )}
+    </div>
+  )
+}

@@ -11,7 +11,7 @@ import { AppAgents, AppSettings, Pipeline, Security } from './components/shell/A
 import { AppSquare, NewRequestDialog } from './components/shell/NewRequestDialog.tsx'
 import { Sidebar } from './components/shell/Sidebar.tsx'
 import type { ConsoleData, Unavailable as Why } from './data.ts'
-import { ageText, createDigestCache, fetchConsoleInfo, DIGEST_REFRESH_MS, emptyLiveState, OFFLINE_FAILS, OFFLINE_MS, REFRESH_MS, startLive, toLiveView, type ConsoleInfo, type Link, type LiveState, type LiveView } from './live.ts'
+import { ageText, createDigestCache, fetchConsoleInfo, DIGEST_REFRESH_MS, emptyLiveState, OFFLINE_FAILS, OFFLINE_MS, REFRESH_MS, startLive, toLiveView, type ConsoleInfo, type Link, type LiveHandle, type LiveState, type LiveView } from './live.ts'
 import { Metrics } from './MetricsView.tsx'
 import { inboxCount, toInboxGroups } from './inbox.ts'
 import { useRail } from './rail.ts'
@@ -169,16 +169,22 @@ function useHashRoute(): Route & { link: (item: string | null) => void } {
   return { ...route, link }
 }
 
-/** Reads each live action on its own timer; the badge age ticks every second. */
-function useConsoleData(): LiveView {
+/** Reads each live action on its own timer; the badge age ticks every second. `reread` reads status and needs-you now. */
+function useConsoleData(): LiveView & { reread: () => Promise<void> } {
   const [live, setLive] = useState<LiveState>(emptyLiveState)
   const [now, setNow] = useState(() => Date.now())
-  useEffect(() => startLive(setLive), [])
+  const handle = useRef<LiveHandle | null>(null)
+  useEffect(() => {
+    const h = startLive(setLive)
+    handle.current = h
+    return () => { handle.current = null; h() }
+  }, [])
+  const reread = useCallback(() => handle.current?.read() ?? Promise.resolve(), [])
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(id)
   }, [])
-  return toLiveView(live, now)
+  return { ...toLiveView(live, now), reread }
 }
 
 /** The factory API port this console's proxy talks to, and the signed-in remote email, read once from the proxy. */
@@ -268,7 +274,7 @@ const bareApp = (id: string): AppCard => ({
 })
 
 /** The whole console for one view and one live reading; pure so tests can render it. */
-export function Console({ view: asked, item = null, onItem, scope = null, d, link, ageMs, loaded = true, apiPort = null, host = consoleHost(), remoteEmail = null, now, range, onRange, screens = NO_SCREEN_READS, apps: appsHash, onAdd, sync: shared }: {
+export function Console({ view: asked, item = null, onItem, scope = null, d, link, ageMs, loaded = true, apiPort = null, host = consoleHost(), remoteEmail = null, now, range, onRange, screens = NO_SCREEN_READS, apps: appsHash, onAdd, sync: shared, reread }: {
   view: View | ViewAlias; apiPort?: number | null
   /** One app's section (`#app/<name>/<section>`); null: the all-apps scope. */
   scope?: { app: string; section: Section } | null
@@ -290,6 +296,8 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
   range?: RangeView; onRange?: (days: RangeDays) => void
   /** The console's sync (the header's Sync button and the add-an-app dialog's); its own when not given. */
   sync?: SyncState
+  /** Reads status and needs-you again at once (after an action in the Inbox); resolves when they land. */
+  reread?: () => Promise<void>
 } & Omit<LiveView, 'loaded'> & { loaded?: boolean }) {
   const view = resolveView(asked)
 
@@ -415,7 +423,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
           {notLoaded && <NotLoaded title={notLoaded} link={link} />}
           {scope && app ? <>
             {loaded && !known && <div className="card card-b sub" data-no-app={scope.app}>No app named <span className="mono">{scope.app}</span> on this factory. <a href="#apps">See all apps</a>.</div>}
-            {scope.section === 'inbox' && <Home d={scoped} now={now} link={item} onLink={onItem} loaded={loaded} app={scope.app} remote={!!remoteEmail} offline={offline} />}
+            {scope.section === 'inbox' && <Home d={scoped} now={now} link={item} onLink={onItem} loaded={loaded} app={scope.app} remote={!!remoteEmail} offline={offline} reread={reread} />}
             {loaded && scope.section === 'runs' && <Runs d={scoped} now={now} link={item} onLink={onItem} loaded />}
             {loaded && scope.section === 'dashboard' && <>
               <p className="note" data-factory-wide>Results are for the whole factory: /v1/digest has no numbers per app yet.</p>
@@ -429,7 +437,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
             {scope.section === 'security' && <Security app={scope.app} config={d.raw?.config ?? null} why={configWhy} />}
           </> : <>
             {view === 'apps' && <AppsHome d={d} loaded={loaded} link={link} now={now} add={appsHash?.add} onAdd={onAdd} sync={sync} />}
-            {view === 'home' && <Home d={d} now={now} link={item} onLink={onItem} loaded={loaded} remote={!!remoteEmail} offline={offline} />}
+            {view === 'home' && <Home d={d} now={now} link={item} onLink={onItem} loaded={loaded} remote={!!remoteEmail} offline={offline} reread={reread} />}
             {loaded && view === 'agents' && <Agents d={d} now={now} link={item} onLink={onItem} loaded />}
             {loaded && view === 'runs' && <Runs d={d} now={now} link={item} onLink={onItem} loaded />}
             {view === 'machines' && <Machines health={d.raw?.health} reads={screens.machines} now={now} live={screenLive} />}

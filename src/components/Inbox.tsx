@@ -9,11 +9,13 @@ import { DecideContext } from '../decide.ts'
 import type { ConsoleData, Item, Need } from '../data.ts'
 import { GROUPS, inboxCount, inboxMatches, needHeading, needIdentity, orderNeeds, toInboxGroups, type GroupId, type InboxLine } from '../inbox.ts'
 import { fetchItem, requestCommand, timed, toItem } from '../live.ts'
-import { ITEM_KEY } from '../nav.ts'
+import { appHash, ITEM_KEY, itemHash } from '../nav.ts'
 import { useHistory } from '../useHistory.ts'
 import { useItemDetail, type Fetch } from '../useItemDetail.ts'
 import { useNow } from '../useNow.ts'
 import { usePanelClose } from '../usePanelClose.ts'
+import { useWhoami } from '../useWhoami.ts'
+import { decidesHere, toViewer, type Viewer } from '../viewer.ts'
 import { LoadingState } from './bui/loading-state.tsx'
 import { SegmentedControl, type Segment } from './bui/segmented-control.tsx'
 import { ShimmerBar } from './bui/shimmer.tsx'
@@ -21,6 +23,8 @@ import { TaskRow, TaskRows } from './bui/task-rows.tsx'
 import { Cmd } from './CopyCommand.tsx'
 import { inboxBanners } from './inbox/banners.ts'
 import { Banners } from './inbox/Banners.tsx'
+import { ActionCards, type CardEnv } from './inbox/ActionCard.tsx'
+import { cardNeeds } from './inbox/cards.ts'
 import { InboxRow } from './inbox/InboxRow.tsx'
 import { Suggestions } from './inbox/Suggestions.tsx'
 import { useSuggestions } from './inbox/useSuggestions.ts'
@@ -98,7 +102,7 @@ const EMPTY: Record<GroupId, string> = {
  * The Inbox: what needs you, what failed or is blocked, what the factory works on and what is done, across every app
  * or in one (`app`). Every word on a row is the factory's; any row opens the shared detail panel beside the list.
  */
-export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = true, app = null, remote = false, offline = false }: {
+export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = true, app = null, remote = false, offline = false, reread }: {
   d: ConsoleData; now?: number; fetcher?: Fetch
   /** The request a deep link (`#inbox/GH-12`) opens; `onLink` reports the open request (null for none, or a row with no key). */
   link?: string | null; onLink?: (key: string | null) => void
@@ -110,10 +114,21 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   remote?: boolean
   /** Before any read: the factory can't be reached. */
   offline?: boolean
+  /** Reads status and needs-you again at once, after an action here; resolves when they land. */
+  reread?: () => Promise<void>
 }) {
   const now = useNow(fixedNow)
   const decide = useContext(DecideContext)
   const signedIn = decide?.session?.decide === 'signed-in'
+  const who = useWhoami(decide ? decide.session : null, remote, decide?.fetcher)
+  // Without the console's provider (no console server), nothing is done here: every action is a command to copy.
+  const viewer: Viewer = decide ? toViewer(decide.session, who.whoami, remote) : remote ? { kind: 'remote' } : { kind: 'off', reason: 'Read-only here: copy the command' }
+  // whoami found the sign-in gone (GitHub no longer takes the token): read the session again, so sign-in is offered.
+  const gone = signedIn && who.whoami?.viewer === 'signed-out'
+  const reloadSession = decide?.reload
+  useEffect(() => { if (gone) void reloadSession?.() }, [gone, reloadSession])
+  // Requests with an action sent from here, until the reads after it land.
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set())
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
   const [appFilter, setAppFilter] = useState('')
@@ -190,7 +205,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
     : openNeed ? listed.find(i => i.key === openNeed.key) ?? itemForNeed(openNeed) : null
   // The open needs-you row went away (resolved, or the read failed): stay on its request, or close; never show another row.
   if (opened?.type === 'need' && !openNeed) setOpened(linked && listed.some(i => i.key === linked) ? { type: 'item', key: linked } : null)
-  const { detail, explain } = useItemDetail(openItem?.key ?? null, fetcher)
+  const { detail, explain, reload: reloadDetail } = useItemDetail(openItem?.key ?? null, fetcher)
   // Expanded stays set while items change and resets when the panel closes.
   if (!openItem && expanded) setExpanded(false)
   // A deep link to a key found nowhere leaves the URL, so its panel never opens by itself later.
@@ -200,6 +215,28 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   // Stable across renders, and hands focus back to the row that opened the panel.
   const onClose = usePanelClose(list, !!openItem, close)
   const onExpand = useCallback(() => setExpanded(x => !x), [])
+
+  // The pane's cards: every needs-you row of the open request (one card each), else the one row opened.
+  const openKey = openItem?.key ?? null
+  const openNeeds = useMemo(() => {
+    if (needsWhy || !openKey) return []
+    if (openKey !== '—' && ITEM_KEY.test(openKey)) return d.needs.filter(n => n.key === openKey)
+    return openNeed ? [openNeed] : []
+  }, [needsWhy, openKey, d.needs, openNeed])
+  const refreshWho = who.refresh
+  const reloadHistory = history.reload
+  const onSent = useCallback(async () => {
+    if (!openKey) return
+    const key = openKey
+    setPending(p => new Set(p).add(key))
+    try {
+      await Promise.all([reread?.(), reloadHistory(), reloadDetail(), refreshWho()])
+    } finally {
+      setPending(p => { const n = new Set(p); n.delete(key); return n })
+    }
+  }, [openKey, reread, reloadHistory, reloadDetail, refreshWho])
+  const env: CardEnv = { viewer, now, detail, onSent, onReload: reloadDetail, app }
+  const runHref = openKey && ITEM_KEY.test(openKey) ? (app ? appHash(app, 'runs', openKey) : itemHash('runs', openKey)) : null
 
   const banners = inboxBanners({ remote, session: decide?.session, paused: d.paused === true, needsPartial: !!d.needsPartial })
   const segments: Segment<Filter>[] = [{ value: 'all', label: 'All' }, ...GROUPS.map(([id, label]) => ({ value: id, label, count: counts[id] }))]
@@ -211,6 +248,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
     // Rows with the same identity are told apart by their position among each other.
     <TaskRows className="inbox-list">{lines.map((l, i) => (
       <InboxRow key={`${idOf(l)} ${lines.slice(0, i).filter(x => idOf(x) === idOf(l)).length}`} line={l} group={id} now={now} onOpen={() => open(l)}
+        pending={pending.has(l.key)}
         selected={isOpen(l)} showApp={!app} app={app ?? null} appStyle={l.app ? styleOf(l.app) : undefined} />
     ))}</TaskRows>
   )
@@ -251,8 +289,10 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   const head = (
     <div className="head">
       <div><h1>Requests</h1><p className="lede">What needs you, what failed or is blocked, what the factory works on, and what is done. {signedIn
-        ? 'Signed in here: an item\'s panel can answer, accept, adjust and cancel; other actions are commands to copy.'
-        : 'The console is read-only: actions are commands to copy.'}</p></div>
+        ? 'Signed in here: an item\'s pane can accept, adjust, cancel, answer, retry, close and stop, as your level allows; the rest are commands to copy.'
+        : decide?.session?.decide === 'signed-out' && !remote
+          ? 'Actions are commands to copy until you sign in on this computer.'
+          : 'The console is read-only: actions are commands to copy.'}</p></div>
       <Cmd text={requestCommand(d.app)} max={420} />
     </div>
   )
@@ -298,7 +338,11 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
           ])}
         </div>
         {openItem && <ItemDetailPanel item={openItem} need={openNeed} detail={detail} explain={explain} paused={d.paused === true} now={now} onClose={onClose}
-          expanded={expanded} onExpand={onExpand} />}
+          expanded={expanded} onExpand={onExpand} inbox={{
+            runHref, deciding: decidesHere(cardNeeds(openItem, openNeeds, detail), viewer, now),
+            cards: <ActionCards key={openItem.key} itemKey={openItem.key} needs={cardNeeds(openItem, openNeeds, detail)}
+              item={listed.find(i => i.key === openItem.key) ?? (probed?.key === openItem.key ? probed : null)} history={openHistory} env={env} />,
+          }} />}
       </div>
     </div>
   )
