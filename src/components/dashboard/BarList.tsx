@@ -1,0 +1,28 @@
+// Horizontal bars on one scale (PRD §4.2: how requests ended, spend by app or step, refusals, why runs failed):
+// label, bar, value and an optional second value. A null row has no bar and a "—" with its reason, never 0.
+import { DASH, formatValue, NOT_REPORTED, TONE_VAR } from './chart.ts'
+import type { BarListProps, ChartTone } from './types.ts'
+
+const CYCLE: ChartTone[] = ['accent', 'ok', 'info', 'warn', 'bad']
+
+export function BarList({ title, rows, unit, empty = 'Nothing in this period.' }: BarListProps) {
+  if (rows.length === 0) return <p className="m-0 text-[13px] text-muted-foreground" data-chart-empty>{empty}</p>
+  const max = Math.max(0, ...rows.flatMap(r => r.value === null ? [] : [r.value]))
+  return (
+    <ul aria-label={title} className="m-0 grid list-none gap-3 p-0" data-chart="bar-list">
+      {rows.map((r, i) => {
+        const pct = r.value === null || max <= 0 ? 0 : Math.max(0, Math.min(100, (r.value / max) * 100))
+        return <li key={`${i}-${r.label}`} data-row={r.label} data-null={r.value === null || undefined}
+          className="grid grid-cols-[minmax(0,150px)_1fr_auto] items-center gap-3.5 text-[13.5px]">
+          <span className="truncate text-foreground">{r.label}</span>
+          <span aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-muted">
+            {r.value !== null && <b className="block h-full rounded-full" data-bar style={{ width: `${Math.round(pct * 10) / 10}%`, background: TONE_VAR[r.tone ?? CYCLE[i % CYCLE.length]] }} />}
+          </span>
+          {r.value === null
+            ? <span className="text-faint" title={r.reason ?? NOT_REPORTED}>{DASH} <small className="text-xs">{r.reason ?? NOT_REPORTED}</small></span>
+            : <span className="num font-semibold text-foreground">{formatValue(r.value, unit)}{r.sub && <small className="font-medium text-faint"> · {r.sub}</small>}</span>}
+        </li>
+      })}
+    </ul>
+  )
+}
