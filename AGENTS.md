@@ -96,6 +96,10 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   `StatusChip`, the detail is `ItemDetailPanel`); `src/runs.ts` maps /v1 data onto them.
 - `src/fixtures/v1-live.ts`: live `/v1` captures (status, config, needs-you), typed with `satisfies`; tests
   build on them, never on invented shapes. `src/fixtures.ts`: item-status and explain fixtures for the Inbox.
+  `src/fixtures/v1-digest.ts`: weekly digest answers (made-up values, the schema's shapes; `api.test.ts` checks them).
+- `src/dashboard.ts`: the Dashboard's pure card models (`specs/dashboard/prd.md`): the weeks period (4, 12 or 26, newest
+  first, read through `createDigestCache`), D and S cards, quiet-week points, the delta rule, null with a reason, the
+  "all apps" flag, and slots that say "not reported by this factory" for digest fields the factory does not serve yet.
 - `src/data.ts`: view types and **sample data** (tests and the sample modes only; the console never shows it in place of live data).
 - `src/api.ts`: `/v1` response types mirrored from `@asf/api`; `src/live.ts`: read status, needs-you and config every 15 s and digest every 60 s, each on its own
   and map them onto the views. A read with no answer in 12 s (digest 32 s) fails. A failed read keeps the last real data,

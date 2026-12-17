@@ -3,13 +3,14 @@ import { describe, expect, expectTypeOf, it } from 'vitest'
 import schemas from '../docs/api/v1-schemas.json'
 import { NEED_KINDS } from './inbox.ts'
 import type {
-  BlockedRow, BriefRow, CloseReason, DigestResponse, DigestResults, FailedRunRow, HandOver, HistoryInput, HistoryState, KillInput, Level, LevelWaitRow, NoChange, NeedsYouResponse, Plain, Progress,
+  AppHeartbeat, AppHeartbeatRow, BlockedRow, BriefRow, CloseReason, DigestResponse, DigestResults, FailedRunRow, HandOver, HistoryInput, HistoryState, KillInput, Level, LevelWaitRow, NoChange, NeedsYouResponse, Plain, Progress,
   QuestionRow, RaisedRow, RunEndReason, RunPrRow, SessionPrRow, WhoamiView, StatusItem, StatusResponse,
 } from './api.ts'
 import {
   BARE_ROWS, BLOCKED, CLOSE_IN, CLOSE_OUT, FAILED_RUN_NO_CHANGE, FAILED_TRIAGE, FULL_ROWS, HISTORY_PAGE, HISTORY_ROWS, KILL_IN, KILL_OUT, LEVEL_WAIT,
   RETRY_IN, RETRY_OUT, RETRY_TRIAGE_OUT, RUN_PR_CONFLICT, SESSION_BRANCH, WHOAMI_OWNER, WHOAMI_SIGNED_OUT,
 } from './fixtures/v1-inbox.ts'
+import { countsOnlyWeek, digestWeek, olderFactoryWeek, peopleHiddenWeek, quietWeek } from './fixtures/v1-digest.ts'
 
 /** The parts of a JSON Schema these tests read. */
 interface Schema { properties: Record<string, Schema>; items: Schema; oneOf: Schema[]; required: string[]; enum?: string[]; const?: string; maxItems?: number }
@@ -77,7 +78,7 @@ describe('the fields for Requests and Results are what the factory serves', () =
 /* ---------- the Inbox's shapes (src/fixtures/v1-inbox.ts) ---------- */
 
 /** The JSON Schema words the vendored file uses, checked the way the factory's zod schemas check them (no `format`). */
-interface Json { type?: string; const?: unknown; enum?: unknown[]; pattern?: string; minLength?: number; maxLength?: number; minimum?: number; maximum?: number;
+interface Json { type?: string | string[]; const?: unknown; enum?: unknown[]; pattern?: string; minLength?: number; maxLength?: number; minimum?: number; maximum?: number;
   exclusiveMinimum?: number; minItems?: number; maxItems?: number; properties?: Record<string, Json>; required?: string[]; additionalProperties?: boolean;
   items?: Json; anyOf?: Json[]; oneOf?: Json[] }
 /** Every place `value` breaks `s`, as paths; empty when it fits. */
@@ -87,6 +88,8 @@ function misfits(s: Json, value: unknown, at = '$'): string[] {
     return (s.oneOf ? fits === 1 : fits > 0) ? [] : [`${at}: fits ${fits} of the alternatives`]
   }
   const bad = (why: string) => [`${at}: ${why}`]
+  // `type: ['number', 'null']`: fits when one of the types does.
+  if (Array.isArray(s.type)) return s.type.some(t => misfits({ ...s, type: t }, value, at).length === 0) ? [] : bad(`not ${s.type.join(' or ')}`)
   if ('const' in s && value !== s.const) return bad(`not ${JSON.stringify(s.const)}`)
   if (s.enum && !s.enum.includes(value)) return bad(`${JSON.stringify(value)} not in the enum`)
   switch (s.type) {
@@ -245,5 +248,57 @@ describe('the Inbox types are the schema, field for field', () => {
     expect(misfits(rowSchema('level-wait'), { ...LEVEL_WAIT, extra: 1 })).not.toEqual([])
     expect(misfits(rowSchema('failed-triage'), { ...FAILED_TRIAGE, title: 'x' })).not.toEqual([])
     expect(misfits(part('actions', '/v1/history').output, { ...HISTORY_PAGE, next: 'page-2' })).not.toEqual([])
+  })
+})
+
+/* ---------- the Dashboard's digest shapes (src/fixtures/v1-digest.ts) ---------- */
+
+const APP_ROW = {
+  n: 8, label: 'health-gate trips', state: 'not-measured', unit: 'trips', value: null, count: 0, totals: { numerator: 0, denominator: 1 },
+  window: '4 weeks', before: null, notes: ['early weeks'],
+} satisfies Required<AppHeartbeatRow>
+const APP_HEARTBEAT = { app: 'shop', week: '2026-W49', rows: [APP_ROW], miss: [{ n: 3, lever: 'maxOpenPRs' }] } satisfies Required<AppHeartbeat>
+const ROW_STATES = { value: 1, 'counts-only': 1, 'no-release-data': 1, 'not-measured': 1, 'no-data': 1 } satisfies Record<AppHeartbeatRow['state'], 1>
+const ROW_UNITS = { changes: 1, hours: 1, percent: 1, usd: 1, minutes: 1, trips: 1 } satisfies Record<AppHeartbeatRow['unit'], 1>
+const ROW_WINDOWS = { week: 1, '4 weeks': 1 } satisfies Record<AppHeartbeatRow['window'], 1>
+const ROW_NOTES = {
+  'early weeks': 1, 'reverts and hotfixes, plus reopened items': 1, 'harness-reported': 1, 'at list price, not a bill': 1,
+  'forge-visible minutes, a floor': 1, 'still inside 30 days': 1,
+} satisfies Record<AppHeartbeatRow['notes'][number], 1>
+const LEVERS = { maxOpenPRs: 1, 'mergeTiers.autoMerge': 1 } satisfies Record<AppHeartbeat['miss'][number]['lever'], 1>
+
+describe('the Dashboard\'s digest types are the schema, field for field', () => {
+  const digest = () => part('actions', '/v1/digest').output
+  const perApp = () => digest().properties!.heartbeats.items!
+  const appRow = () => perApp().properties!.rows.items!
+
+  it('heartbeats[] and its rows: every field the schema lists is typed, all required, and the fixture fits', () => {
+    expect(sorted(Object.keys(APP_HEARTBEAT))).toEqual(sorted(Object.keys(perApp().properties!)))
+    expect(sorted(Object.keys(APP_ROW))).toEqual(sorted(Object.keys(appRow().properties!)))
+    expect(sorted(appRow().required!)).toEqual(sorted(Object.keys(APP_ROW)))
+    expect(misfits(perApp(), APP_HEARTBEAT)).toEqual([])
+    expect(digest().required).not.toContain('heartbeats')
+    expectTypeOf<DigestResponse['heartbeats']>().toEqualTypeOf<AppHeartbeat[] | undefined>()
+  })
+
+  it('every enum of a per-app row is the schema\'s, value for value', () => {
+    const pairs: [Json, Record<string, 1>][] = [
+      [appRow().properties!.state, ROW_STATES], [appRow().properties!.unit, ROW_UNITS], [appRow().properties!.window, ROW_WINDOWS],
+      [appRow().properties!.notes, ROW_NOTES], [perApp().properties!.miss.items!.properties!.lever, LEVERS],
+    ]
+    for (const [schema, union] of pairs) expect(values(schema)).toEqual(Object.keys(union))
+    expect(appRow().properties!.n.enum).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
+  })
+
+  it.each([
+    ['a strict week', digestWeek('2026-W49')], ['a quiet week', quietWeek('2026-W49')], ['a counts-only week', countsOnlyWeek('2026-W49')],
+    ['a week with the people numbers hidden', peopleHiddenWeek('2026-W49')], ['an older factory', olderFactoryWeek('2026-W49')],
+  ])('%s: the fixture fits the digest schema', (_, answer) => {
+    expect(misfits(digest(), answer)).toEqual([])
+  })
+
+  it('the checker refuses a percent rate typed as text and a row 8 state the schema lacks', () => {
+    expect(misfits(appRow(), { ...APP_ROW, value: '60%' })).not.toEqual([])
+    expect(misfits(appRow(), { ...APP_ROW, state: 'measured' })).not.toEqual([])
   })
 })
