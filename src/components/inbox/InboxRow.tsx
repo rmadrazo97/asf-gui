@@ -60,9 +60,9 @@ export function InboxRow({ line, group, now, selected, onOpen, showApp, appStyle
       <span className="pt-px" data-lead><Lead line={line} group={group} /></span>
       <span className="grid min-w-0 gap-0.5">
         <button type="button" data-title data-untitled={untitled || undefined} aria-label={untitled ? `Untitled ${key}` : undefined}
-          className={cn('w-fit max-w-full cursor-pointer text-left break-words [font:inherit]', untitled ? 'text-faint italic' : 'text-foreground')}>
-          {/* The weight sits on a span: the unlayered `button { font: inherit }` beats a utility on the button. */}
-          <span className="font-medium">{title}</span>
+          className="w-fit max-w-full cursor-pointer text-left break-words [font:inherit]">
+          {/* Weight, style and colour sit on a span: the unlayered `button { font: inherit; color: inherit }` beats utilities on the button. */}
+          <span className={cn('font-medium', untitled ? 'text-faint italic' : 'text-foreground')}>{title}</span>
         </button>
         <span className="text-[13px] text-muted-foreground break-words">
           <span className="font-medium text-foreground" data-label>{label}</span>

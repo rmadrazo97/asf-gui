@@ -399,7 +399,7 @@ describe('Done (history)', () => {
     expect(line('SHOP-10')).toEqual(['Untitled', 'Cancelled', 'killed'])
     expect(line('SHOP-9')).toEqual(['Old idea', 'Expired', 'expired'])
     expect(line('SHOP-11')).toEqual(['Inline the fonts', 'Taken back', 'Taken back by SHOP-13'])
-    expect(row(container, 'SHOP-10').querySelector('[data-untitled]')?.className).toContain('text-faint')
+    expect(row(container, 'SHOP-10').querySelector('[data-untitled] span')?.className).toContain('text-faint italic')
     expect(row(container, 'SHOP-11').querySelector('[data-sentence] a')?.getAttribute('href')).toBe('#inbox/SHOP-13')
     // The pull request links out to GitHub only.
     const pr = row(container, 'SHOP-12').querySelector('[data-pr-link]')!
