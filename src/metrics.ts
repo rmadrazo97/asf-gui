@@ -74,13 +74,17 @@ export const fourWeekWindow = (dg: DigestResponse | null | undefined): boolean =
   return !!w && typeof w === 'object' && (w as { weeks?: unknown }).weeks === 4
 }
 
-/** One series value from one week's digest; null when not reported or not a one-week number. */
+/**
+ * One series value from one week's digest; null when not reported or not a one-week number. Refusals are always
+ * the week's own, so a 4-week answer still counts them; its heartbeat rows cover four weeks and are left out.
+ */
 export function seriesValue(dg: DigestResponse | null | undefined, spec: SeriesSpec): number | null {
-  if (!dg || typeof dg !== 'object' || fourWeekWindow(dg)) return null
+  if (!dg || typeof dg !== 'object') return null
   if ('refusals' in spec.from) {
     if (!Array.isArray(dg.refusals)) return null
     return dg.refusals.reduce((sum, r) => sum + (num(r?.count) ?? 0), 0)
   }
+  if (fourWeekWindow(dg)) return null
   const row = heartbeatRow(dg, spec.from.heartbeat)
   return row ? num(row.value) : null
 }
@@ -105,7 +109,7 @@ export type WeekResult = { state: 'loading' } | { state: 'failed' } | { state: '
 export interface RangeView { days: RangeDays; weeks: string[]; results: Record<string, WeekResult | undefined> }
 
 /** While offline no digest is read: a week not already read says the factory can't be reached, never "loading". */
-export function offlineRange(r: RangeView): RangeView {
+export function offlineRange<R extends Pick<RangeView, 'weeks' | 'results'>>(r: R): R {
   const results: Record<string, WeekResult | undefined> = {}
   for (const w of r.weeks) {
     const x = r.results[w]

@@ -11,7 +11,7 @@ import {
 } from './live.ts'
 import {
   axisShown, DIGEST_SERIES, digestTiles, exportSummary, rangeReadsOn, isoWeek, liveStepCount, liveStepTile, openItemsTile, RANGE_DAYS, rangeWeeks, resultsView, runsTodayTile,
-  safeLink, safeOrigin, SAMPLE_NOW, sampleRange, sessionsTile, toCharts, toObservability, weeksEnding, type RangeDays, type RangeView, type WeekResult,
+  safeLink, safeOrigin, SAMPLE_NOW, sampleRange, seriesValue, sessionsTile, toCharts, toObservability, weeksEnding, type RangeDays, type RangeView, type WeekResult,
 } from './metrics.ts'
 
 const NOW = Date.parse('2026-12-04T14:00:00Z') // Friday of 2026-W49
@@ -563,10 +563,14 @@ describe('range loading', () => {
     expect(calls).toHaveLength(6)
   })
 
-  it('a 4-week window is a gap in charts and a dash in the weekly tiles', () => {
+  it('a 4-week window is a gap in charts and a dash in the weekly tiles; its refusals still count', () => {
     const quiet = (w: string) => weekDigest(w, { window: { week: w, start: `${w}-start`, end: `${w}-end`, weeks: 4, countsOnly: false, early: false } })
     const c = toCharts(rangeOf(30, (w, i) => ok(i === 4 ? quiet(w) : weekDigest(w))))
     expect(c.charts.find(x => x.id === 'merged')?.points[4]).toBeNull()
+    // Refusals are the week's own even in a 4-week answer (PRD 4.3, AC 4): counted, not a gap.
+    expect(c.charts.find(x => x.id === 'refusals')?.points[4]).toBe(2)
+    expect(seriesValue(quiet('2026-W49'), DIGEST_SERIES.find(s => s.id === 'refusals')!)).toBe(2)
+    expect(seriesValue(quiet('2026-W49'), DIGEST_SERIES.find(s => s.id === 'merged')!)).toBeNull()
     const [m, f] = digestTiles(ok(quiet('2026-W49')))
     expect(m).toMatchObject({ value: '—', note: 'quiet week: the factory reports a 4-week window' })
     expect(f.value).toBe('—')

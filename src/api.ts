@@ -472,6 +472,33 @@ export interface DigestResults {
   waitingShare: number | null
 }
 
+/**
+ * One row of one app's heartbeat (`heartbeats[].rows[]`), by the vendored schema. Unlike the factory-wide `heartbeat`,
+ * rates here are percent (0..100), `window` is the row's own and `state` says why `value` is null: never mix the two.
+ * `not-measured` (row 8) means the app has no health job; `counts-only` means too few events for a value.
+ */
+export interface AppHeartbeatRow {
+  n: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8
+  label: string
+  state: 'value' | 'counts-only' | 'no-release-data' | 'not-measured' | 'no-data'
+  unit: 'changes' | 'hours' | 'percent' | 'usd' | 'minutes' | 'trips'
+  value: number | null
+  count: number
+  totals: { numerator: number; denominator: number } | null
+  window: 'week' | '4 weeks'
+  before: number | null
+  notes: ('early weeks' | 'reverts and hotfixes, plus reopened items' | 'harness-reported' | 'at list price, not a bill'
+    | 'forge-visible minutes, a floor' | 'still inside 30 days')[]
+}
+
+/** One app's heartbeat for the week (`heartbeats[]`, at most 50 apps). */
+export interface AppHeartbeat {
+  app: string
+  week: string
+  rows: AppHeartbeatRow[]
+  miss: { n: 3 | 4; lever: 'maxOpenPRs' | 'mergeTiers.autoMerge' }[]
+}
+
 export interface DigestResponse {
   /** {week, start, end, weeks, countsOnly, early} from the live factory. */
   window: unknown
@@ -481,6 +508,8 @@ export interface DigestResponse {
   refusals?: { check: string; count: number }[]
   /** Absent from a factory older than the field. */
   results?: DigestResults
+  /** Per app; optional in the schema. The Dashboard reads only row 8's `state` (which apps measure health-gate trips). */
+  heartbeats?: AppHeartbeat[]
   [field: string]: unknown
 }
 
