@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { PILL } from './chips'
+import { BAR_FILL_UNLABELLED } from './components/dashboard/chart.ts'
 
 // Runs rows: every text/background token pair must reach WCAG AA (4.5:1) in both themes.
 // jsdom does not compute colours, so the check reads the token values from styles.css.
@@ -152,6 +153,13 @@ describe('Runs row and sidebar contrast', () => {
   for (const [name, theme] of [['light', light], ['dark', dark]] as const) {
     it(`${name}: the --accent focus ring reaches 3:1 on the menu and row surfaces`, () => {
       for (const bg of ['panel', 'sunk', 'accent-soft']) expect(contrast(hex(theme, 'accent'), hex(theme, bg)), bg).toBeGreaterThanOrEqual(3)
+    })
+  }
+
+  // Graphics (WCAG 1.4.11, 3:1): the Dashboard's week bars when they carry no value pill (above 13 weeks).
+  for (const [name, theme] of [['light', light], ['dark', dark]] as const) {
+    it(`${name}: unlabelled Dashboard bars (--${BAR_FILL_UNLABELLED}) reach 3:1 on --panel`, () => {
+      expect(contrast(hex(theme, BAR_FILL_UNLABELLED), hex(theme, 'panel'))).toBeGreaterThanOrEqual(3)
     })
   }
 
