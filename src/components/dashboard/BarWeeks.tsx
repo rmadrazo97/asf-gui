@@ -1,4 +1,5 @@
-// Bars per ISO week (PRD §4.2, Overview): the current week dark, each value in a pill above its bar.
+// Bars per ISO week (PRD §4.2, Overview), the mock's: wide rounded light bars, the current week solid ink, each value in
+// a pill above its bar, the week's Monday under it.
 // A null week has no bar and a "—" with the reason; a quiet week is a hollow dashed bar titled "4-week window".
 // Above 13 weeks there are no pills, so the other weeks are drawn in a fill that reaches 3:1 on the panel.
 import { axisShown, BAR_FILL_UNLABELLED, DASH, formatValue, pointTitle, r1, scaleTop } from './chart.ts'
@@ -9,6 +10,8 @@ const H = 150
 const PAD = 20
 /** Above this many weeks the pills would overlap: the values stay in the tooltips. */
 const MAX_PILLS = 13
+/** The current week's bar and pill: the mock's ink, the console's foreground outside the page. */
+const INK = 'var(--d-ink)'
 
 export function BarWeeks({ title, points, unit, current }: BarWeeksProps) {
   const n = points.length
@@ -19,8 +22,7 @@ export function BarWeeks({ title, points, unit, current }: BarWeeksProps) {
   const bw = slot * 0.56
   const pills = n <= MAX_PILLS
   return (
-    <svg viewBox={`0 -14 ${W} ${H + 38}`} role="img" aria-label={title} className="block h-auto w-full" data-chart="bars">
-      <line x1={PAD} x2={W - PAD} y1={H + 0.5} y2={H + 0.5} stroke="var(--line)" />
+    <svg viewBox={`0 -12 ${W} ${H + 36}`} role="img" aria-label={title} className="block h-auto w-full" data-chart="bars">
       {points.map((p, i) => {
         const cx = r1(PAD + (i + 0.5) * slot)
         const now = i === hi
@@ -42,11 +44,11 @@ export function BarWeeks({ title, points, unit, current }: BarWeeksProps) {
             ? <rect x={r1(cx - bw / 2)} y={r1(H - bh)} width={r1(bw)} height={bh} rx={r1(Math.min(14, bw / 2))}
                 fill="var(--panel)" stroke="var(--muted)" strokeWidth={1.5} strokeDasharray="4 3" />
             : <rect x={r1(cx - bw / 2)} y={r1(H - bh)} width={r1(bw)} height={bh} rx={r1(Math.min(14, bw / 2))}
-                fill={now ? 'var(--fg)' : pills ? 'var(--line)' : `var(--${BAR_FILL_UNLABELLED})`} />}
+                fill={now ? INK : pills ? 'var(--d-bar)' : `var(--${BAR_FILL_UNLABELLED})`} />}
           {pills && <g data-pill>
             <rect x={r1(cx - pw / 2)} y={r1(H - bh - 28)} width={r1(pw)} height={22} rx={11} fill="var(--panel)"
-              stroke={now ? 'var(--fg)' : 'var(--line)'} strokeWidth={now ? 1.5 : 1} />
-            <text x={cx} y={r1(H - bh - 13)} textAnchor="middle" fontSize={12} fontWeight={600} fill="var(--fg)">{text}</text>
+              stroke={now ? INK : 'var(--line)'} strokeWidth={now ? 1.5 : 1} />
+            <text x={cx} y={r1(H - bh - 13)} textAnchor="middle" fontSize={12} fontWeight={600} fill={INK}>{text}</text>
           </g>}
           {axis}
         </g>

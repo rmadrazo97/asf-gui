@@ -1,0 +1,58 @@
+/* The Dashboard's own colours (the approved mock's chart palette, its delta pills, "new field" chip and the waiting
+   split). Neutrals stay on the console tokens of src/styles.css, so the page follows the shell in both themes.
+   ./dashboard.css.test.ts checks the text pairs and the line marks for contrast in light and dark. */
+.dashboard {
+  --d-violet: #7c3aed; --d-blue: #2f6fe4; --d-orange: #ea580c; --d-green: #16a34a; --d-red: #dc2626; --d-pink: #db2777;
+  --d-grey: #9a9a9a; --d-silver: #c4c4c0; --d-slate: #6b6b6b;
+  --d-quiet: #8a8a8a;
+  --d-new: #7c3aed; --d-new-bg: #f3e8ff;
+  --d-up: #15803d; --d-up-bg: #dcfce7;
+  --d-down: #b91c1c; --d-down-bg: #fee2e2;
+  --d-wait-a: #fde68a; --d-wait-b: #fcd34d; --d-wait-fg: #713f12;
+  --d-rest: var(--fg); --d-rest-fg: var(--panel);
+  --d-ink: var(--fg);
+  --d-track: var(--sunk);
+  /* The weekly bars other than this week's: the mock's light grey; in dark a grey that reaches 3:1 on the panel. */
+  --d-bar: var(--sunk);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .dashboard {
+    --d-violet: #a78bfa; --d-blue: #6b9cff; --d-orange: #fb923c; --d-green: #4ade80; --d-red: #f87171; --d-pink: #f472b6;
+    --d-grey: #8b8b94; --d-silver: #4b4b53; --d-slate: #a3a3ac;
+    --d-quiet: #6d6d76;
+    --d-new: #c4b5fd; --d-new-bg: #2e1f4d;
+    --d-up: #4ade80; --d-up-bg: #12291d;
+    --d-down: #f87171; --d-down-bg: #2f1615;
+    --d-wait-a: #854d0e; --d-wait-b: #713f12; --d-wait-fg: #fef3c7;
+    --d-bar: #646b7b;
+  }
+}
+:root[data-theme="dark"] .dashboard {
+  --d-violet: #a78bfa; --d-blue: #6b9cff; --d-orange: #fb923c; --d-green: #4ade80; --d-red: #f87171; --d-pink: #f472b6;
+  --d-grey: #8b8b94; --d-silver: #4b4b53; --d-slate: #a3a3ac;
+  --d-quiet: #6d6d76;
+  --d-new: #c4b5fd; --d-new-bg: #2e1f4d;
+  --d-up: #4ade80; --d-up-bg: #12291d;
+  --d-down: #f87171; --d-down-bg: #2f1615;
+  --d-wait-a: #854d0e; --d-wait-b: #713f12; --d-wait-fg: #fef3c7;
+  --d-bar: #646b7b;
+}
+
+/* No preflight: the page's own headings and lists reset here, in the base layer so Tailwind's margins win. */
+@layer base {
+  .dashboard h1, .dashboard h2, .dashboard h3, .dashboard p, .dashboard ul { margin: 0; padding: 0; }
+  .dashboard ul { list-style: none; }
+}
+
+/* The console's unlayered h1 and h2 rules beat utilities: the page's own sizes are set here (the mock's .dhead h1, .dc h3). */
+.dashboard h1 { font-size: 22px; font-weight: 650; letter-spacing: -.01em; line-height: 32px; color: var(--fg); }
+.dashboard h2 { font-size: 15px; font-weight: 600; }
+
+/* "Waiting for a person": the mock's amber stripes. */
+.d-wait { background: repeating-linear-gradient(135deg, var(--d-wait-a) 0 8px, var(--d-wait-b) 8px 16px); color: var(--d-wait-fg); }
+.d-rest { background: var(--d-rest); color: var(--d-rest-fg); }
+
+/* The steps table: the mock's own rules, not the console's global table look. */
+.d-steps { width: 100%; border-collapse: collapse; font-size: 14px; }
+.d-steps th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 6px 0; border-bottom: 1px solid var(--line); background: none; text-transform: none; letter-spacing: 0; }
+.d-steps td { padding: 10px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }

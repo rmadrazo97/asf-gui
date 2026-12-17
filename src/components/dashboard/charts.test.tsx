@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { BarList } from './BarList.tsx'
 import { BarWeeks } from './BarWeeks.tsx'
-import { axisShown, axisTicks, formatValue, scaleTop, xAt } from './chart.ts'
+import { stepRows } from './cards.ts'
+import { axisLabels, axisShown, axisTicks, formatValue, scaleTop, xAt } from './chart.ts'
+import { Help } from './chips.tsx'
 import { KpiCard } from './KpiCard.tsx'
 import { LineWeeks } from './LineWeeks.tsx'
 import { Spark } from './Spark.tsx'
@@ -66,8 +69,25 @@ describe('chart helpers', () => {
     expect(labels([6.1], 'usd')).toEqual(['$0.00', '$2.00', '$4.00', '$6.00', '$8.00'])
     expect(labels([0.004], 'usd')).toEqual(['$0.00', '$0.01'])
     expect(axisTicks([6], 'count').top).toBe(6)
-    expect(axisTicks([0, 0], 'ratio')).toEqual({ ticks: [0], top: 1 })
-    expect(axisTicks([], 'count')).toEqual({ ticks: [0], top: 1 })
+    // Nothing above 0: four of the unit's smallest whole steps, so the grid and its labels still draw.
+    expect(axisTicks([0, 0], 'ratio')).toEqual({ ticks: [0, 0.01, 0.02, 0.03, 0.04], top: 0.04 })
+    expect(axisLabels(axisTicks([0, 0], 'ratio').ticks, 'ratio')).toEqual(['0%', '1%', '2%', '3%', '4%'])
+    expect(axisTicks([], 'count')).toEqual({ ticks: [0, 1, 2, 3, 4], top: 4 })
+  })
+
+  it('writes the axis compact and alike, as the mock does, with only the decimals the step needs', () => {
+    const labels = (values: number[], unit: Parameters<typeof formatValue>[1]) => axisLabels(axisTicks(values, unit).ticks, unit)
+    expect(labels([250], 'usd')).toEqual(['$0', '$100', '$200', '$300'])
+    expect(labels([6.1], 'usd')).toEqual(['$0', '$2', '$4', '$6', '$8'])
+    expect(labels([1.2], 'usd')).toEqual(['$0', '$0.5', '$1', '$1.5'])
+    expect(labels([0.004], 'usd')).toEqual(['$0', '$0.01'])
+    expect(labels([31, 28], 'hours')).toEqual(['0h', '10h', '20h', '30h', '40h'])
+    expect(labels([1.6], 'hours')).toEqual(['0h', '0.5h', '1h', '1.5h', '2h'])
+    // Under an hour the whole axis is in minutes: no "30 min" between "0 h" and "1 h".
+    expect(labels([0.3], 'hours')).toEqual(['0m', '6m', '12m', '18m'])
+    expect(labels([0.25, 0.18], 'ratio')).toEqual(['0%', '10%', '20%', '30%'])
+    expect(labels([3, 4, 6], 'count')).toEqual(['0', '2', '4', '6'])
+    expect(labels([2.4], 'count')).toEqual(['0', '1', '2', '3'])
   })
 
   it('writes distinct labels and covers the max, whatever the max', () => {
@@ -76,6 +96,8 @@ describe('chart helpers', () => {
         const { ticks, top } = axisTicks([max], unit)
         const text = ticks.map(v => formatValue(v, unit))
         expect(new Set(text).size, `${unit} ${max}: ${text}`).toBe(text.length)
+        const axis = axisLabels(ticks, unit)
+        expect(new Set(axis).size, `${unit} ${max}: ${axis}`).toBe(axis.length)
         expect(top, `${unit} ${max}`).toBeGreaterThanOrEqual(max)
         expect(ticks.length, `${unit} ${max}`).toBeLessThanOrEqual(6)
       }
@@ -90,8 +112,8 @@ describe('BarWeeks', () => {
     expect(b.querySelectorAll('[data-week]')).toHaveLength(4)
     const current = b.querySelector('[data-current]')!
     expect(current.getAttribute('data-week')).toBe('Nov 17')
-    expect(current.querySelector(':scope > rect')!.getAttribute('fill')).toBe('var(--fg)')
-    expect(b.querySelector('[data-week="Oct 27"] > rect')!.getAttribute('fill')).toBe('var(--line)')
+    expect(current.querySelector(':scope > rect')!.getAttribute('fill')).toBe('var(--d-ink)')
+    expect(b.querySelector('[data-week="Oct 27"] > rect')!.getAttribute('fill')).toBe('var(--d-bar)')
     expect([...b.querySelectorAll('[data-pill] text')].map(t => t.textContent)).toEqual(['3', '4', '0', '6'])
     expect(b.querySelector('[data-week="Nov 10"] title')!.textContent).toBe('Merged, Nov 10: 0')
   })
@@ -139,7 +161,7 @@ describe('BarWeeks', () => {
     expect(b.querySelector('[data-week="W26"] title')!.textContent).toBe('Merged, W26: 25')
     // With no pills the bar is the only mark: the other weeks take a fill that reaches 3:1 on the panel.
     expect(b.querySelector('[data-week="W1"] > rect')!.getAttribute('fill')).toBe('var(--faint)')
-    expect(b.querySelector('[data-week="W26"] > rect')!.getAttribute('fill')).toBe('var(--fg)')
+    expect(b.querySelector('[data-week="W26"] > rect')!.getAttribute('fill')).toBe('var(--d-ink)')
   })
 
   it('says so for empty data, and draws all-null and all-zero weeks without NaN', () => {
@@ -168,7 +190,7 @@ describe('LineWeeks', () => {
     expect(cy[3]).toBeLessThan(cy[0])
     expect(cy[0]).toBeLessThan(cy[1])
     expect(cy[1]).toBeLessThan(cy[2])
-    expect(tickLabels(b)).toEqual(['0 h', '10 h', '20 h', '30 h', '40 h'])
+    expect(tickLabels(b)).toEqual(['0h', '10h', '20h', '30h', '40h'])
     const ys = tickYs(b)
     // The 30 h gridline sits between the 28 h and 31 h points, the 40 h one (the top) above them all.
     expect(ys[3]).toBeGreaterThan(cy[0])
@@ -178,7 +200,7 @@ describe('LineWeeks', () => {
     expect(ys[0] - ys[1]).toBeCloseTo(ys[3] - ys[4], 0)
   })
 
-  it('writes small rates as whole, distinct percents and an all-zero line on the 0 baseline only', () => {
+  it('writes small rates as whole, distinct percents and an all-zero line on the 0 baseline of a default axis', () => {
     const small = doc(renderToStaticMarkup(<LineWeeks title="Change fail rate" unit="ratio" points={weeks([0, 0.02, 0.01])} />))
     expect(tickLabels(small)).toEqual(['0%', '1%', '2%'])
     const cy = [...small.querySelectorAll('circle')].map(c => num(c, 'cy'))
@@ -187,7 +209,8 @@ describe('LineWeeks', () => {
     expect(cy[2]).toBe(tickYs(small)[1])
     for (const unit of ['ratio', 'count'] as const) {
       const zeros = doc(finite(renderToStaticMarkup(<LineWeeks title="Change fail rate" unit={unit} points={weeks([0, 0, 0])} />)))
-      expect(tickLabels(zeros)).toEqual([unit === 'ratio' ? '0%' : '0'])
+      // The axis keeps four steps of the unit, so the grid draws; the line sits on the 0 baseline.
+      expect(tickLabels(zeros)).toEqual(unit === 'ratio' ? ['0%', '1%', '2%', '3%', '4%'] : ['0', '1', '2', '3', '4'])
       for (const c of zeros.querySelectorAll('circle')) expect(num(c, 'cy')).toBe(tickYs(zeros)[0])
     }
   })
@@ -265,7 +288,7 @@ describe('StackWeeks', () => {
     expect(h[0] / h[1]).toBeCloseTo(2, 1)
     expect(h[0] / h[2]).toBeCloseTo(6, 0)
     // The top of the stack is the total: $10.00, the top tick here.
-    expect(tickLabels(b)).toEqual(['$0.00', '$5.00', '$10.00'])
+    expect(tickLabels(b)).toEqual(['$0', '$5', '$10'])
     expect(num(rects[2], 'y')).toBeCloseTo(tickYs(b)[2], 1)
     expect(num(rects[0], 'y') + h[0]).toBeCloseTo(tickYs(b)[0], 1)
   })
@@ -356,10 +379,13 @@ describe('KpiCard', () => {
     // The direction and whether it is good are in the text too, not only in the icon and the colour.
     expect(d.textContent).toBe('down 18%, better')
     expect(d.querySelector('.sr-only')!.textContent).toBe('down ')
-    expect(d.className).toContain('text-ok')
+    expect(d.className).toContain('text-[var(--d-up)]')
+    expect(d.getAttribute('title')).toBe('vs previous 6 weeks')
     expect(d.querySelector('svg')!.getAttribute('class')).toContain('lucide-arrow-down')
     expect(b.textContent).toContain('vs previous 6 weeks')
-    expect(b.querySelector('[data-kpi-note]')!.textContent).toBe('· list price, not a bill')
+    // The card's own note takes the line after the badge (the mock's); the comparison stays in the text for screen readers.
+    expect(b.querySelector('[data-kpi-note]')!.textContent).toBe('list price, not a bill')
+    expect(b.querySelector('[data-kpi-versus]')).toBeNull()
     expect(b.querySelector('[data-source]')!.getAttribute('title')).toBe('Factory digest: heartbeat 6')
     expect(b.querySelector('[data-help]')!.getAttribute('title')).toBe('Harness-reported cost / merges')
     expect(b.querySelector('[data-all-apps]')).toBeNull()
@@ -370,13 +396,29 @@ describe('KpiCard', () => {
     const bad = doc(renderToStaticMarkup(<KpiCard label="Failed runs" value={7} unit="count" source="Factory digest"
       delta={{ percent: 40, good: false, versus: 'vs previous 2 weeks' }} />)).querySelector('[data-delta]')!
     expect(bad.getAttribute('data-delta')).toBe('bad')
-    expect(bad.className).toContain('text-bad')
+    expect(bad.className).toContain('text-[var(--d-down)]')
     expect(bad.querySelector('svg')!.getAttribute('class')).toContain('lucide-arrow-up')
     expect(bad.textContent).toBe('up 40%, worse')
     const flat = doc(renderToStaticMarkup(<KpiCard label="Merged" value={7} unit="count" source="Factory digest"
       delta={{ percent: 0.3, good: true, versus: 'vs previous 6 weeks' }} />)).querySelector('[data-delta]')!
     expect(flat.getAttribute('data-delta')).toBe('flat')
     expect(flat.textContent).toBe('flat 0%')
+  })
+
+  it('with no note of its own, the line after the badge says what it compares', () => {
+    const b = doc(renderToStaticMarkup(<KpiCard label="Changes merged" value={89} unit="count" source="Factory digest"
+      delta={{ percent: 107, good: true, versus: 'vs previous 6 weeks' }} />))
+    expect(b.querySelector('[data-kpi-versus]')!.textContent).toBe('vs previous 6 weeks')
+    expect(b.querySelector('[data-kpi-note]')).toBeNull()
+  })
+
+  it('a used/cap pair draws a meter in place of the note', () => {
+    const b = doc(renderToStaticMarkup(<KpiCard label="Runs today" value={7} unit="count" of="/ 20 cap" meter={{ ratio: 0.35 }} note="today" source="Factory status" />))
+    expect(b.querySelector('[data-kpi-value]')!.textContent).toBe('7 / 20 cap')
+    expect((b.querySelector('[data-meter] b') as HTMLElement).style.width).toBe('35%')
+    expect(b.querySelector('[data-kpi-note]')).toBeNull()
+    const none = doc(renderToStaticMarkup(<KpiCard label="Runs today" value={null} unit="count" meter={{ ratio: 0 }} reason="/v1/status did not answer" source="Factory status" />))
+    expect(none.querySelector('[data-meter]')).toBeNull()
   })
 
   it('shows no badge for a change from a zero half (an infinite or undefined percent)', () => {
@@ -403,5 +445,28 @@ describe('KpiCard', () => {
     expect(b.querySelector('[data-delta]')).toBeNull()
     expect(b.querySelector('[data-kpi-note]')).toBeNull()
     expect(b.textContent).not.toMatch(/\b0\b/)
+  })
+})
+
+describe('Help', () => {
+  it('is a button, so focus and a tap open its text; the text is also its name and tooltip', () => {
+    render(<Help text="list price, not a bill. Read from /v1/digest" />)
+    const b = document.querySelector('[data-help]') as HTMLElement
+    expect(b.tagName).toBe('BUTTON')
+    expect(b.getAttribute('aria-label')).toBe('list price, not a bill. Read from /v1/digest')
+    expect(b.getAttribute('title')).toBe('list price, not a bill. Read from /v1/digest')
+    expect(document.querySelector('[data-help-text]')).toBeNull()
+    act(() => { fireEvent.click(b) })
+    expect(document.querySelector('[data-help-text]')?.textContent).toBe('list price, not a bill. Read from /v1/digest')
+    cleanup()
+  })
+})
+
+describe('stepRows', () => {
+  it('orders the steps as the mock does, then the other kinds, kinds with no median this week last', () => {
+    const row = (kind: string, median: number | null = 1) => ({ kind, median })
+    const rows = [row('triage'), row('spec'), row('build'), row('fix'), row('verify'), row('onboard'), row('ask'), row('undo', null)]
+    expect(stepRows(rows).map(r => r.kind)).toEqual(['build', 'verify', 'fix', 'spec', 'triage', 'onboard', 'ask', 'undo'])
+    expect(stepRows([row('build', null), row('triage')]).map(r => r.kind)).toEqual(['triage', 'build'])
   })
 })

@@ -13,7 +13,7 @@ import {
 import { LIVE_STATUS } from './fixtures/v1-live.ts'
 import { stackProps } from './components/dashboard/cards.ts'
 import { createDigestCache, DIGEST_PARALLEL, DIGEST_REFRESH_MS } from './live.ts'
-import { offlineRange, weeksEnding, type WeekResult } from './metrics.ts'
+import { offlineRange, weekLabel, weeksEnding, type WeekResult } from './metrics.ts'
 
 const NOW = Date.parse('2026-12-04T14:00:00Z') // Friday of 2026-W49
 const STATUS = LIVE_STATUS as StatusResponse
@@ -197,7 +197,10 @@ describe('quiet weeks (window.weeks 4)', () => {
   it('are hollow dashed points with the tooltip "4-week window", never a gap or a weekly value', () => {
     const line = card<LineCard>(m, 'speed', 'hoursLine')
     expect(line.points.map(p => p.week)).toEqual(weeksEnding(NOW, 12))
-    expect(m.labels).toEqual(weeksEnding(NOW, 12).map(w => w.slice(5)))
+    // Each week is labelled by its Monday, as the mock's axis: 2026-W49 starts on Monday 30 November.
+    expect(m.labels).toEqual(weeksEnding(NOW, 12).map(weekLabel))
+    expect(m.labels.slice(-2)).toEqual(['Nov 23', 'Nov 30'])
+    expect(line.points.map(p => p.label)).toEqual(m.labels)
     const quiet = line.points.filter(p => p.quiet)
     expect(quiet.map(p => p.week)).toEqual(['2026-W46', '2026-W49'])
     for (const p of quiet) expect(p).toMatchObject({ value: 6.25, tip: QUIET_TIP })
@@ -446,13 +449,20 @@ describe('the N cards (PRD 4.2, 8.1)', () => {
     expect(card<KpiCard>(quiet, 'overview', 'merged').delta).toMatchObject({ from: 48, to: 48 })
   })
 
-  it('how requests ended: the four endings in a fixed order, summed over the weeks, with the note that they are endings', () => {
+  it('how requests ended: the four endings in a fixed order, summed over the weeks, with the note that they are endings, then taken back', () => {
     const endings = card<BarListCard>(m, 'overview', 'endings')
     expect(endings).toMatchObject({ kind: 'bars', reason: null, notes: [ENDINGS_NOTE] })
-    expect(endings.rows).toEqual([{ label: 'merged', value: 144 }, { label: 'cancelled', value: 12 }, { label: 'expired', value: 12 }, { label: 'failed', value: 24 }])
+    expect(endings.rows).toEqual([
+      { label: 'merged', value: 144 }, { label: 'cancelled', value: 12 }, { label: 'expired', value: 12 }, { label: 'failed', value: 24 },
+      { label: 'taken back', value: 12 },
+    ])
     expect(card<BarListCard>(blog, 'overview', 'endings').rows).toEqual([
       { label: 'merged', value: 36 }, { label: 'cancelled', value: 0 }, { label: 'expired', value: 0 }, { label: 'failed', value: 24 },
+      { label: 'taken back', value: 0 },
     ])
+    // A factory that does not send takenBack has no such row, never a 0.
+    const noBack = toDashboard(periodOf(12, w => ok({ ...withFields(digestWeek(w)), takenBack: undefined })), STATUS, null)
+    expect(card<BarListCard>(noBack, 'overview', 'endings').rows.map(r => r.label)).toEqual(['merged', 'cancelled', 'expired', 'failed'])
     const quietPeriod = toDashboard(periodOf(12, w => ok(withFields(digestWeek(w), { ended: [] }))), STATUS, null)
     expect(card<BarListCard>(quietPeriod, 'overview', 'endings')).toMatchObject({ rows: [], reason: 'nothing ended in the period' })
   })

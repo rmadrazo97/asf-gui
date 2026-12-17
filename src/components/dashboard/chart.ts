@@ -3,6 +3,8 @@ import type { ChartTone, Unit, WeekPoint } from './types.ts'
 
 export const TONE_VAR: Record<ChartTone, string> = {
   accent: 'var(--accent)', info: 'var(--info)', ok: 'var(--ok)', warn: 'var(--warn)', bad: 'var(--bad)', muted: 'var(--muted)',
+  violet: 'var(--d-violet)', blue: 'var(--d-blue)', orange: 'var(--d-orange)', green: 'var(--d-green)', red: 'var(--d-red)',
+  pink: 'var(--d-pink)', grey: 'var(--d-grey)', silver: 'var(--d-silver)', slate: 'var(--d-slate)', ink: 'var(--d-ink)',
 }
 
 /**
@@ -52,14 +54,14 @@ const MIN_STEP: Record<Unit, number> = { count: 1, percent: 1, ratio: 1, usd: 0.
 /**
  * The y-axis of LineWeeks and StackWeeks: ticks at 0 and a 1/2/5 step up to the first tick at or above the
  * largest value, and that last tick as the top of the scale. Every label is distinct and sits on its own
- * gridline. With nothing above 0 there is only the 0 tick, and the top is 1 so nothing divides by 0.
+ * gridline. With nothing above 0 the axis is four of the unit's smallest whole steps, so the grid still draws.
  */
 export function axisTicks(values: readonly number[], unit: Unit): { ticks: number[]; top: number } {
   const max = Math.max(0, ...values.filter(Number.isFinite))
-  if (max <= 0) return { ticks: [0], top: 1 }
   // Work in what the label writes (a ratio as percent), so whole steps stay whole and nothing rounds up a step.
   const k = unit === 'ratio' ? 100 : 1
-  const m = max * k
+  // With nothing above 0 the axis still draws: four of the unit's smallest whole steps (0 to 4%, 0 to 4).
+  const m = max > 0 ? max * k : 4 * Math.max(1, MIN_STEP[unit])
   const raw = m / 4
   const p = 10 ** Math.floor(Math.log10(raw))
   let step = [1, 2, 5, 10].map(f => f * p).find(s => s >= raw * (1 - 1e-9)) ?? 10 * p
@@ -71,14 +73,38 @@ export function axisTicks(values: readonly number[], unit: Unit): { ticks: numbe
   return { ticks, top: ticks[ticks.length - 1] }
 }
 
+const decimals = (step: number) => { const t = String(Number(step.toPrecision(12))); return t.includes('.') ? t.split('.')[1].length : 0 }
+
+/**
+ * The y-axis labels of `ticks` (from axisTicks): compact and alike, as the mock writes them ("$0 … $300", "0h … 36h",
+ * "0% … 30%"), with as many decimals as the step needs and no more. Under an hour the time axis is in minutes ("0m …
+ * 18m"), so no label mixes units. Values and tooltips keep formatValue.
+ */
+export function axisLabels(ticks: readonly number[], unit: Unit): string[] {
+  const step = ticks.length > 1 ? ticks[1] - ticks[0] : 1
+  const top = ticks[ticks.length - 1] ?? 0
+  const fix = (v: number, by: number) => String(Number(v.toFixed(decimals(step * by))))
+  switch (unit) {
+    case 'usd': return ticks.map(v => '$' + fix(v, 1))
+    case 'hours': return top > 0 && top < 1 ? ticks.map(v => fix(v * 60, 60) + 'm') : ticks.map(v => fix(v, 1) + 'h')
+    case 'minutes': return ticks.map(v => fix(v, 1) + 'm')
+    case 'percent': return ticks.map(v => fix(v, 1) + '%')
+    case 'ratio': return ticks.map(v => fix(v * 100, 100) + '%')
+    case 'count': return ticks.map(v => fix(v, 1))
+  }
+}
+
 /** The x of point i of n between left and right; a single point sits in the middle. */
 export function xAt(i: number, n: number, left: number, right: number): number {
   return n <= 1 ? (left + right) / 2 : left + (i * (right - left)) / (n - 1)
 }
 
-/** Whether week i's axis label is written: all up to 13 weeks, then every k-th, always the last. */
-export function axisShown(i: number, n: number): boolean {
-  const step = Math.ceil(n / 13)
+/**
+ * Whether week i's axis label is written: every week up to `most` (13 for bars), then every k-th, always the last.
+ * Lines take `most` 7, so 12 weeks label every other week as the mock does.
+ */
+export function axisShown(i: number, n: number, most = 13): boolean {
+  const step = Math.ceil(n / most)
   return (n - 1 - i) % step === 0
 }
 
