@@ -285,11 +285,6 @@ pre.file .k { color: var(--accent); }
 }
 @media (max-width: 760px) {
   .strip, .page { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
-  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .kpi { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-  .kpi:nth-child(3n) { border-right: 1px solid var(--line); }
-  .kpi:nth-child(2n) { border-right: 0; }
-  .kpi:nth-last-child(-n+2) { border-bottom: 0; }
   .flow { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .cfg { grid-template-columns: minmax(0, 1fr); }
   .kv { grid-template-columns: minmax(0, 1fr); gap: 2px; }

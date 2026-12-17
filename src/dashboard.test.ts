@@ -123,6 +123,11 @@ describe('the cards of every tab (PRD 4.2)', () => {
     expect(card<KpiCard>(m, 'spend', 'runsToday')).toMatchObject({ value: 12, text: '12/1000', when: 'today', delta: null, cap: { cap: 1000, ratio: 0.012, tone: 'ok' } })
     const full = toDashboard(all(), { ...STATUS, dailyRuns: { used: 10, cap: 10 } }, null)
     expect(card<KpiCard>(full, 'spend', 'runsToday').cap).toEqual({ cap: 10, ratio: 1, tone: 'bad' })
+    const at = (used: number, cap: number) => card<KpiCard>(toDashboard(all(), { ...STATUS, dailyRuns: { used, cap } }, null), 'spend', 'runsToday')
+    expect(at(7, 10).cap).toEqual({ cap: 10, ratio: 0.7, tone: 'ok' })
+    expect(at(8, 10).cap).toEqual({ cap: 10, ratio: 0.8, tone: 'warn' })
+    expect(at(12, 10)).toMatchObject({ value: 12, text: '12/10', cap: { cap: 10, ratio: 1, tone: 'bad' } })
+    expect(card<KpiCard>(toDashboard(all(), {} as StatusResponse, null), 'spend', 'runsToday')).toMatchObject({ value: null, text: '—', reason: 'dailyRuns not reported by /v1/status' })
     expect(card<KpiCard>(toDashboard(all(), null, null), 'spend', 'runsToday')).toMatchObject({ value: null, text: '—', reason: '/v1/status did not answer' })
   })
 
