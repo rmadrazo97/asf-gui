@@ -356,6 +356,7 @@ export function toConsoleData(
     owner: str(config.owner?.login) ?? '—',
     app: str(arr(config.apps)[0]?.name) ?? '—',
     paused: status.paused === true,
+    ...(status.paused === true && str(status.pauseReason) ? { pauseReason: status.pauseReason! } : {}),
     pack: str(config.pack?.ref) ?? '—',
     harness: str(config.runner?.harnessVersion) ?? '—',
     dailyRuns: used !== null && cap !== null ? `${used}/${cap}` : '—',

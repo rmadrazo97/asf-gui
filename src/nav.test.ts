@@ -141,7 +141,7 @@ describe('sidebar', () => {
     for (const v of ['home', 'inbox', 'overview', 'work', 'needs'] as const) {
       const out = page(v)
       expect(out).toContain('<h1>Requests</h1>')
-      expect([...out.matchAll(/data-group="([^"]+)"/g)].map(m => m[1])).toEqual(['Needs you', 'Working', 'Live'])
+      expect([...out.matchAll(/data-group="([^"]+)"/g)].map(m => m[1])).toEqual(['Needs you', 'Failed', 'Blocked', 'Working', 'Done'])
       expect(out).toContain('<a href="#inbox" class="sb-item" aria-current="page" data-nav="home"')
     }
   })
@@ -438,7 +438,9 @@ describe('app scope: #app/<name>/<section>', () => {
     const d = live()
     const inbox = scopedPage('asf-gui', 'inbox', d)
     expect(inbox).toContain('<h1>Requests</h1>')
-    const apps = [...inbox.matchAll(/<span data-app="true">([^<]+)<\/span>/g)].map(m => m[1])
+    // One app's Inbox shows no app chips: every row is that app's.
+    expect(inbox).not.toContain('data-app=')
+    const apps = [...inbox.matchAll(/data-row-app="([^"]+)"/g)].map(m => m[1])
     expect(apps.length).toBeGreaterThan(0)
     expect(new Set(apps)).toEqual(new Set(['asf-gui']))
     expect(scopedPage('asf-gui', 'runs', d)).toContain('<h1>Runs</h1>')

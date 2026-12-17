@@ -57,7 +57,7 @@ const counts = (c: HTMLElement) => [...c.querySelectorAll('[data-group]')].map(g
 /** Where Home shows each old field, and the check that it does. */
 const WHERE: Record<OldField, [place: string, check: () => Promise<void>]> = {
   'work.request command': ['Home header', async () => { expect(home().querySelector('.head code')?.textContent).toBe(requestCommand('asf-gui')) }],
-  'work.item count': ['count of each section', async () => { expect(counts(home())).toEqual([['Needs you', '2'], ['Working', '1'], ['Live', '2']]) }],
+  'work.item count': ['count of each section', async () => { expect(counts(home())).toEqual([['Needs you', '2'], ['Failed', '0'], ['Blocked', '0'], ['Working', '1'], ['Done', undefined]]) }],
   'work.items per state': ['row step, or what a needs-you row is', async () => { const c = home(); expect(['GH-11', 'GH-9'].map(k => row(c, k).querySelector('[data-label]')?.textContent)).toEqual(['Pull request to review', 'Build']) }],
   'work.key': ['row key and panel Key', async () => { const c = home(); expect(row(c, 'GH-11')).toBeTruthy(); expect(field(await open(c, '[data-row="GH-11"]'), 'Key')).toContain('GH-11') }],
   'work.title': ['row title', async () => { expect(row(home(), 'GH-11').textContent).toContain(FULL.title) }],
@@ -119,7 +119,7 @@ const WHERE: Record<OldField, [place: string, check: () => Promise<void>]> = {
     expect((await open(c, '[data-need="run-pr"]')).querySelector('[data-need-detail]')?.textContent).toContain('(run-pr)')
   }],
   'needs.facts': ['panel Needs you', async () => { expect((await open(home(), '[data-need="raised"]')).querySelector('[data-need-facts]')?.textContent).toBe(RAISED.facts!.join(' · ')) }],
-  'needs.severity': ['row step colour', async () => { const c = home(); expect(['raised', 'run-pr'].map(k => needRow(c, k).querySelector('.pill')?.className)).toEqual(['pill p-bad', 'pill p-warn']) }],
+  'needs.severity': ['row lead colour', async () => { const c = home(); expect(['raised', 'run-pr'].map(k => needRow(c, k).querySelector('[data-sev]')?.getAttribute('data-sev'))).toEqual(['bad', 'accent']) }],
   'needs.command': ['panel Command', async () => { expect((await open(home(), '[data-need="run-pr"]')).querySelector('[data-row-command] code')?.textContent).toBe('gh pr view 30') }],
   'needs.copy': ['panel Command Copy button', async () => {
     expect((await open(home(), '[data-need="run-pr"]')).querySelector('[data-row-command] button')?.getAttribute('aria-label')).toBe('Copy: gh pr view 30')

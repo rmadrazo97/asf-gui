@@ -332,6 +332,26 @@ pre.file .k { color: var(--accent); }
 @keyframes panel-in-normal { from { opacity: .6; } }
 @media (prefers-reduced-motion: reduce) { .inbox-panel[data-expanded] { animation: none; } }
 
+/* Inbox screen: groups under labelled dividers, Warp-style rows, banners. */
+.inbox-divider { display: flex; align-items: center; gap: 8px; margin: 18px 0 4px; padding: 0 4px; }
+.inbox-groups > section:first-child .inbox-divider { margin-top: 4px; }
+.inbox-divider h2 { font-size: 13px; font-weight: 600; }
+.inbox-divider > i { flex: 1; height: 1px; background: var(--line); }
+.inbox-list { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+
+/* Beautiful UI motion (src/components/bui/): spinner ring, shimmering label and bar, pixel grid; all still with reduced motion. */
+.bui-spin { animation: bui-spin 1.1s linear infinite; }
+.bui-shimmer { color: transparent; background: linear-gradient(90deg, var(--faint) 35%, var(--fg) 50%, var(--faint) 65%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; animation: bui-shimmer 1.8s linear infinite; }
+.bui-shimmer-bar { background: linear-gradient(90deg, var(--sunk) 30%, var(--line) 50%, var(--sunk) 70%); background-size: 200% 100%; animation: bui-shimmer 1.4s linear infinite; }
+.bui-pixel { opacity: .15; animation: bui-pixel-on 650ms ease-in-out infinite; }
+@keyframes bui-spin { to { transform: rotate(360deg); } }
+@keyframes bui-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@keyframes bui-pixel-on { 0%, 100% { opacity: .15; } 40% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .bui-spin, .bui-shimmer-bar, .bui-pixel { animation: none; }
+  .bui-shimmer { animation: none; color: var(--muted); background: none; }
+}
+
 /* ---------- All apps (src/components/AppsHome.tsx) ---------- */
 .btn-sync, .btn-dark { display: inline-flex; align-items: center; gap: 7px; }
 .btn-sync { padding: 7px 12px; border-radius: 10px; font-size: 13px; }

@@ -13,7 +13,7 @@ import { Sidebar } from './components/shell/Sidebar.tsx'
 import type { ConsoleData, Unavailable as Why } from './data.ts'
 import { ageText, createDigestCache, fetchConsoleInfo, DIGEST_REFRESH_MS, emptyLiveState, OFFLINE_FAILS, OFFLINE_MS, REFRESH_MS, startLive, toLiveView, type ConsoleInfo, type Link, type LiveState, type LiveView } from './live.ts'
 import { Metrics } from './MetricsView.tsx'
-import { toRequests } from './inbox.ts'
+import { inboxCount, toInboxGroups } from './inbox.ts'
 import { useRail } from './rail.ts'
 import { toApps, type AppCard } from './apps/model.ts'
 import { configFor, contextFor, machinesFor, scopeTo } from './apps/scope.ts'
@@ -43,7 +43,7 @@ function Head({ title, lede, aside }: { title: string; lede: ReactNode; aside?: 
 
 /** The views that show factory data; before any good read they show NotLoaded under their own title. */
 const DATA_TITLES: Partial<Record<View, string>> = {
-  home: 'Requests', dashboard: 'Results', agents: 'Agents', runs: 'Runs', config: 'Configuration', health: 'Health',
+  dashboard: 'Results', agents: 'Agents', runs: 'Runs', config: 'Configuration', health: 'Health',
 }
 
 /** Shown in place of a data view while no read has ever answered: never sample data. */
@@ -353,10 +353,12 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
   const known = !!scope && cards.some(a => a.id === scope.app)
   const scoped = useMemo(() => scope ? scopeTo(d, scope.app) : d, [d, scope])
 
-  const notLoaded = loaded ? undefined : scope ? (scope.section === 'inbox' ? 'Requests' : scope.section === 'runs' ? 'Runs' : scope.section === 'dashboard' ? 'Results' : undefined) : DATA_TITLES[view]
+  // The Inbox shows its own skeleton rows before any read; the other data views say they are connecting.
+  const notLoaded = loaded ? undefined : scope ? (scope.section === 'runs' ? 'Runs' : scope.section === 'dashboard' ? 'Results' : undefined) : DATA_TITLES[view]
 
-  /** How many rows need the person; null, with no badge, while that is not known. */
-  const needs = !d.unavailable?.['needs-you'] ? toRequests(d).needs.length : null
+  /** How many rows need the person (Needs you, Failed and Blocked, without budget lines); null, with no badge, while that is not known. */
+  const needs = !d.unavailable?.['needs-you'] ? inboxCount(toInboxGroups(d, null)) : null
+  const offline = link === 'offline'
   /** Runs going now: their run says so, or it is the step running now. */
   const running = d.items.filter(i => i.run === 'running' || i.key === d.raw?.liveStep?.key).length
   const slots = screens.machines.slots.state === 'ok' && Array.isArray(screens.machines.slots.data.slots) ? screens.machines.slots.data.slots.length : null
@@ -413,7 +415,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
           {notLoaded && <NotLoaded title={notLoaded} link={link} />}
           {scope && app ? <>
             {loaded && !known && <div className="card card-b sub" data-no-app={scope.app}>No app named <span className="mono">{scope.app}</span> on this factory. <a href="#apps">See all apps</a>.</div>}
-            {loaded && scope.section === 'inbox' && <Home d={scoped} now={now} link={item} onLink={onItem} loaded />}
+            {scope.section === 'inbox' && <Home d={scoped} now={now} link={item} onLink={onItem} loaded={loaded} app={scope.app} remote={!!remoteEmail} offline={offline} />}
             {loaded && scope.section === 'runs' && <Runs d={scoped} now={now} link={item} onLink={onItem} loaded />}
             {loaded && scope.section === 'dashboard' && <>
               <p className="note" data-factory-wide>Results are for the whole factory: /v1/digest has no numbers per app yet.</p>
@@ -427,7 +429,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
             {scope.section === 'security' && <Security app={scope.app} config={d.raw?.config ?? null} why={configWhy} />}
           </> : <>
             {view === 'apps' && <AppsHome d={d} loaded={loaded} link={link} now={now} add={appsHash?.add} onAdd={onAdd} sync={sync} />}
-            {loaded && view === 'home' && <Home d={d} now={now} link={item} onLink={onItem} loaded />}
+            {view === 'home' && <Home d={d} now={now} link={item} onLink={onItem} loaded={loaded} remote={!!remoteEmail} offline={offline} />}
             {loaded && view === 'agents' && <Agents d={d} now={now} link={item} onLink={onItem} loaded />}
             {loaded && view === 'runs' && <Runs d={d} now={now} link={item} onLink={onItem} loaded />}
             {view === 'machines' && <Machines health={d.raw?.health} reads={screens.machines} now={now} live={screenLive} />}

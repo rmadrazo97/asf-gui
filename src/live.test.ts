@@ -158,7 +158,9 @@ describe('response mapping', () => {
     const n: NeedsYouResponse = { ...needs, rows: [{ kind: 'failed-run', key: 'GH-8', app: 'asf-gui', title: 'Broken lint', reason: 'checks', handOver: { state: 'decision', reason } }] }
     const d = toConsoleData({ status: s, needs: n, digest, config }, NOW)
     const out = home(d)
-    for (const r of [...s.items, ...s.merged!]) {
+    // Merged requests reach the page's data; Done shows them from `history`, or from here on an older factory (Inbox.test.tsx).
+    expect(d.merged?.map(i => [i.key, i.plain?.text, i.progress?.percent])).toEqual([['GH-19', 'Merged', 100]])
+    for (const r of s.items) {
       expect(out).toContain(`>${r.plain!.text}</span>`)
       expect(out).toContain(`>${r.progress!.percent}%</span>`)
     }
@@ -182,11 +184,13 @@ describe('response mapping', () => {
 
   it('says so when the factory does not list merged requests, or could not read every needs-you row', () => {
     expect(live()).toMatchObject({ merged: null, needsPartial: false })
-    expect(home(live())).toContain('Live unavailable: this factory does not list merged requests.')
+    expect(home(live())).not.toContain('data-banner="github-partial"')
     const d = toConsoleData({ status: { ...status, items: [], merged: [] }, needs: { ...needs, rows: [], forgeUnavailable: true }, digest, config }, NOW)
     const out = home(d)
-    expect(out).toContain('Nothing is live yet.')
-    expect(out).toContain('Some rows are missing')
+    expect(out).toContain('Nothing is in progress.')
+    expect(out).toContain('data-banner="github-partial"')
+    expect(out).toContain('GitHub could not be read:')
+    expect(out).toContain('Nothing else is known to need you.')
     expect(out).not.toContain('Nothing needs you.')
   })
 

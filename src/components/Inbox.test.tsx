@@ -2,11 +2,14 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { NeedsYouResponse } from '../api.ts'
+import type { HistoryView, LearnSuggestionsResponse, NeedsYouResponse, NeedsYouRow } from '../api.ts'
 import { itemCommand } from '../commands.ts'
 import { SAMPLE, type ConsoleData, type Item } from '../data.ts'
+import { DecideContext, type DecideApi } from '../decide.ts'
+import { GH102 } from '../fixtures.ts'
+import { BLOCKED, HISTORY_PAGE, HISTORY_ROWS, QUESTION } from '../fixtures/v1-inbox.ts'
 import { waitOf } from '../inbox.ts'
-import { toBudgetNeeds, toNeed } from '../live.ts'
+import { REFRESH_MS, toBudgetNeeds, toNeed } from '../live.ts'
 import { Home, Inbox } from './Inbox.tsx'
 
 afterEach(cleanup)
@@ -34,15 +37,20 @@ const rows = (c: HTMLElement, group?: string) => [...c.querySelectorAll(`${group
 const row = (c: HTMLElement, key: string) => c.querySelector<HTMLElement>(`[data-row="${key}"]`)!
 const text = (r: HTMLElement, f: string) => r.querySelector(`[data-${f}]`)?.textContent
 const never = () => new Promise<Response>(() => {})
+/** An older factory: no `/v1/history` (404), so Done shows `status.merged`; every other read hangs. */
+const oldFactory = (url: string) => url === '/v1/history' ? Promise.resolve(new Response('{"error":"not found"}', { status: 404 })) : never()
 
 describe('Requests', () => {
-  it('has three sections and lists every request once, with the factory\'s sentence and percentage', () => {
-    const { container } = render(<Inbox d={d} now={NOW} fetcher={never} />)
+  it('has five groups in order and lists every request once, with the factory\'s sentence and percentage', async () => {
+    const { container } = render(<Inbox d={d} now={NOW} fetcher={oldFactory} />)
+    await act(async () => {})
     expect([...container.querySelectorAll('[data-group]')].map(g => [g.getAttribute('data-group'), g.querySelector('[data-count]')?.textContent]))
-      .toEqual([['Needs you', '2'], ['Working', '2'], ['Live', '1']])
+      .toEqual([['Needs you', '2'], ['Failed', '0'], ['Blocked', '0'], ['Working', '2'], ['Done', '1']])
     expect(rows(container, 'Needs you')).toEqual(['GH-20', 'GH-25'])
     expect(rows(container, 'Working')).toEqual(['GH-21', 'GH-22'])
-    expect(rows(container, 'Live')).toEqual(['GH-24'])
+    // An older factory has no history: Done shows the last merged requests, and says why.
+    expect(rows(container, 'Done')).toEqual(['GH-24'])
+    expect(container.querySelector('[data-history-old]')?.textContent).toBe('The last merged requests. Older history needs a newer factory.')
     for (const i of [...d.items, ...d.merged!]) {
       const r = row(container, i.key)
       expect([text(r, 'title'), text(r, 'sentence'), text(r, 'percent')]).toEqual([i.title, i.plain!.text, `${i.progress!.percent}%`])
@@ -58,20 +66,25 @@ describe('Requests', () => {
     expect(text(row(container, 'GH-21'), 'back')).toBe('Back to Build: the tests failed')
   })
 
-  it('says when a section is empty, and never calls an unknown one empty', () => {
-    const { container, rerender } = render(<Inbox d={{ ...d, items: [], merged: [] }} now={NOW} fetcher={never} />)
+  it('says when a group is empty, and never calls an unknown one empty', async () => {
+    const { container, rerender } = render(<Inbox d={{ ...d, items: [], merged: [] }} now={NOW} fetcher={oldFactory} />)
+    await act(async () => {})
     const empty = () => [...container.querySelectorAll('[data-empty]')].map(e => e.textContent)
-    expect(empty()).toEqual(['Nothing needs you.', 'Nothing is in progress.', 'Nothing is live yet.'])
-    rerender(<Inbox d={{ ...d, items: [], merged: null, unavailable: { 'needs-you': 'loading' } }} now={NOW} fetcher={never} />)
-    expect(empty()).toEqual(['Nothing is in progress.'])
+    expect(empty()).toEqual(['Nothing needs you.', 'Nothing failed.', 'Nothing is blocked.', 'Nothing is in progress.', 'Nothing has finished yet.'])
+    rerender(<Inbox d={{ ...d, items: [], merged: null, unavailable: { 'needs-you': 'loading' } }} now={NOW} fetcher={oldFactory} />)
+    // Needs you, Failed and Blocked are still loading: skeleton rows, no count, no empty line.
+    expect(empty()).toEqual(['Nothing is in progress.', 'Nothing has finished yet.'])
+    expect(container.querySelectorAll('[data-skeleton]')).toHaveLength(3)
+    expect(container.querySelector('[data-group="Needs you"] [data-count]')).toBeNull()
   })
 
-  it('search narrows the rows and the counts of every section', () => {
-    const { container } = render(<Inbox d={d} now={NOW} fetcher={never} />)
+  it('search narrows the rows and the counts of every group', async () => {
+    const { container } = render(<Inbox d={d} now={NOW} fetcher={oldFactory} />)
+    await act(async () => {})
     const box = screen.getByRole('searchbox', { name: 'Search requests' })
     fireEvent.change(box, { target: { value: 'merge' } })
     expect(rows(container)).toEqual(['GH-25', 'GH-24'])
-    expect([...container.querySelectorAll('[data-count]')].map(c => c.textContent)).toEqual(['1', '0', '1'])
+    expect([...container.querySelectorAll('[data-count]')].map(c => c.textContent)).toEqual(['1', '0', '0', '0', '1'])
     fireEvent.change(box, { target: { value: 'nothing like this' } })
     expect(rows(container)).toEqual([])
     expect(container.querySelector('[data-empty]')?.textContent).toBe('No requests match.')
@@ -112,7 +125,8 @@ describe('open item reads', () => {
   it('reads the item every 15 s while open, explain.json once, and stops and aborts on close', async () => {
     vi.useFakeTimers()
     const calls: { url: string; signal: AbortSignal | null | undefined }[] = []
-    const f = (url: string, init?: RequestInit) => { calls.push({ url, signal: init?.signal }); return never() }
+    // The list's own reads (Done's history, the suggestions) are left out: this is about the open item's.
+    const f = (url: string, init?: RequestInit) => { if (url !== '/v1/history' && url !== '/v1/learn/suggestions') calls.push({ url, signal: init?.signal }); return never() }
     const { container } = render(<Inbox d={d} now={NOW} fetcher={f} />)
     expect(calls).toEqual([])
     await act(async () => { fireEvent.click(container.querySelector('[data-row="GH-20"]')!) })
@@ -135,7 +149,7 @@ describe('open item reads', () => {
   it('polls again after each answer', async () => {
     vi.useFakeTimers()
     const urls: string[] = []
-    const f = async (url: string) => { urls.push(url); return new Response('{}', { status: 500 }) }
+    const f = async (url: string) => { if (url !== '/v1/history' && url !== '/v1/learn/suggestions') urls.push(url); return new Response('{}', { status: 500 }) }
     const { container } = render(<Inbox d={d} now={NOW} fetcher={f} />)
     await act(async () => { fireEvent.click(container.querySelector('[data-row="GH-20"]')!) })
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
@@ -171,13 +185,17 @@ const dn: ConsoleData = { ...d, needs: NEEDS }
 const needRows = (c: HTMLElement) => [...c.querySelectorAll('[data-need]')].map(r => [r.getAttribute('data-need'), r.getAttribute('data-row')])
 
 describe('needs-you rows', () => {
-  it('every needs-you kind is one row under Needs you, run PRs grouped by review tier, and its request is not listed again', () => {
+  it('every needs-you kind is one row in its group, run PRs grouped by review tier, and its request is not listed again', () => {
     const { container } = render(<Home d={dn} now={NOW} fetcher={never} />)
+    // Budget lines are info rows at the top of Needs you; a failed run is under Failed.
     expect(needRows(container)).toEqual([
-      ['brief', 'GH-25'], ['question', 'GH-20'], ['run-pr', 'GH-26'], ['run-pr', 'GH-22'], ['failed-run', 'GH-23'],
-      ['session-pr', 'session/strip'], ['session-review', 'session/review'], ['session-branch', 'session/loose'], ['raised', 'GH-30'], ['budget', '—'],
+      ['budget', '—'], ['brief', 'GH-25'], ['question', 'GH-20'], ['run-pr', 'GH-26'], ['run-pr', 'GH-22'],
+      ['session-pr', 'session/strip'], ['session-review', 'session/review'], ['session-branch', 'session/loose'], ['raised', 'GH-30'], ['failed-run', 'GH-23'],
     ])
-    expect(rows(container, 'Needs you')).toHaveLength(NEEDS.length)
+    expect(rows(container, 'Needs you')).toHaveLength(NEEDS.length - 1)
+    expect(rows(container, 'Failed')).toEqual(['GH-23'])
+    // The budget line is not counted.
+    expect(container.querySelector('[data-group="Needs you"] [data-count]')?.textContent).toBe(String(NEEDS.length - 2))
     expect(rows(container, 'Working')).toEqual(['GH-21'])
     const all = rows(container)
     expect(new Set(all).size).toBe(all.length)
@@ -194,7 +212,8 @@ describe('needs-you rows', () => {
   })
 
   it('selecting any row opens the shared ItemDetailPanel with that row\'s exact command and a Copy button', async () => {
-    const { container } = render(<Home d={dn} now={NOW} fetcher={never} />)
+    const { container } = render(<Home d={dn} now={NOW} fetcher={oldFactory} />)
+    await act(async () => {})
     const all = [...container.querySelectorAll<HTMLElement>('[data-row]')]
     expect(all).toHaveLength(NEEDS.length + 2)
     for (const r of all) {
@@ -220,11 +239,15 @@ describe('needs-you rows', () => {
     const { container, unmount } = render(<Home d={dn} now={NOW} fetcher={never} onLink={onLink} />)
     await act(async () => { fireEvent.click(row(container, 'GH-22')) })
     expect(onLink).toHaveBeenLastCalledWith('GH-22')
+    // A needs-you row with a key links to it too (an agent's raised item); a row with no key leaves the link out.
     await act(async () => { fireEvent.click(row(container, 'GH-30')) })
+    expect(onLink).toHaveBeenLastCalledWith('GH-30')
+    await act(async () => { fireEvent.click(row(container, 'session/strip')) })
     expect(onLink).toHaveBeenLastCalledWith(null)
     unmount()
     for (const [key, cmd] of [['GH-22', 'gh pr view 31'], ['GH-24', 'factory status GH-24']]) {
-      const { container: c } = render(<Home d={dn} now={NOW} fetcher={never} link={key} onLink={onLink} />)
+      const { container: c } = render(<Home d={dn} now={NOW} fetcher={oldFactory} link={key} onLink={onLink} />)
+      await act(async () => {})
       expect(c.querySelector('[data-panel] [data-row-command] code')?.textContent).toBe(cmd)
       expect(c.querySelector('[data-row][aria-current="true"]')?.getAttribute('data-row')).toBe(key)
       cleanup()
@@ -308,43 +331,349 @@ describe('needs-you rows', () => {
   })
 })
 
-describe('a request that was taken back', () => {
+describe('a request that was taken back, on an older factory (status.merged)', () => {
   const gone: Item = { ...it_('GH-3', 'Add a banner', 'merged', null, at(3), 12, 'Taken back by GH-5', 'nobody', 'live', 100), takenBackBy: 'GH-5' }
   const undo = it_('GH-5', 'Undo the banner', 'merged', null, at(1), 13, 'Merged', 'nobody', 'live', 100)
-  const page = () => render(<Home d={{ ...d, merged: [undo, gone] }} now={NOW} fetcher={never} />).container
-  const line = (c: HTMLElement, key: string) => row(c, key).closest<HTMLElement>('[data-group="Live"] .grid')!
+  const page = async () => {
+    const c = render(<Home d={{ ...d, merged: [undo, gone] }} now={NOW} fetcher={oldFactory} />).container
+    await act(async () => {})
+    return c
+  }
 
-  it('has a quiet badge, no percentage and the factory\'s sentence, with a link to the request that did it', () => {
-    const c = page(), r = line(c, 'GH-3')
+  it('says "Taken back", with no percentage and the factory\'s sentence, and a link to the request that did it', async () => {
+    const c = await page(), r = row(c, 'GH-3')
     expect([text(r, 'label'), text(r, 'sentence'), text(r, 'percent')]).toEqual(['Taken back', 'Taken back by GH-5', ''])
-    expect(r.querySelector('.pill')?.className).toBe('pill p-mute')
-    const a = r.querySelector('a')!
+    const a = r.querySelector('[data-sentence] a')!
     expect([a.textContent, a.getAttribute('href'), a.closest('button')]).toEqual(['GH-5', '#inbox/GH-5', null])
-    expect(row(c, 'GH-3').getAttribute('aria-label')).toBe('Taken back: Add a banner, Taken back by GH-5, GH-3')
     // One that is live stays as it is.
     const live = row(c, 'GH-5')
-    expect([live.tagName, text(live, 'label'), text(live, 'sentence'), text(live, 'percent'), live.querySelector('.pill')?.className, live.querySelector('a')])
-      .toEqual(['BUTTON', 'Live', 'Merged', '100%', 'pill p-ok', null])
+    expect([text(live, 'label'), text(live, 'sentence'), text(live, 'percent'), live.querySelector('a')]).toEqual(['Live', 'Merged', '100%', null])
   })
 
-  it('is listed under Live but not counted; the empty text shows only when there are no rows', () => {
-    const live = (merged: Item[]) => {
-      const g = render(<Home d={{ ...d, merged }} now={NOW} fetcher={never} />).container.querySelector<HTMLElement>('[data-group="Live"]')!
-      const seen = [text(g, 'count'), g.querySelectorAll('[data-row]').length, text(g, 'empty')]
-      cleanup()
-      return seen
-    }
-    expect(live([undo, gone])).toEqual(['1', 2, undefined])
-    expect(live([gone])).toEqual(['0', 1, undefined])
-    expect(live([])).toEqual(['0', 0, 'Nothing is live yet.'])
-  })
-
-  it('opens its panel, which says the same with the same link', async () => {
-    const c = page()
+  it('opens its panel, which says the same with the same link; the link itself does not open the row', async () => {
+    const c = await page()
+    await act(async () => { fireEvent.click(row(c, 'GH-3').querySelector('[data-sentence] a')!) })
+    expect(c.querySelector('[data-panel]')).toBeNull()
     await act(async () => { fireEvent.click(row(c, 'GH-3')) })
     const header = c.querySelector('[data-panel="GH-3"] header')!
     expect(header.textContent).toContain('Taken back by GH-5')
     expect(header.textContent).not.toContain('Merged')
     expect(header.querySelector('a')?.getAttribute('href')).toBe('#inbox/GH-5')
+  })
+})
+
+/* ---------- the Inbox screen (PRD §4.1, §4.2, §4.7) ---------- */
+
+const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }))
+/** The factory's reads in the vendored shapes: history and suggestions as given; any other read hangs. */
+function serve({ history = HISTORY_PAGE, suggestions = null, status }: {
+  history?: HistoryView | Response; suggestions?: LearnSuggestionsResponse | null; status?: (key: string) => unknown
+} = {}) {
+  const calls: { url: string; body: Record<string, unknown> }[] = []
+  const f = (url: string, init?: RequestInit) => {
+    const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {}
+    calls.push({ url, body })
+    if (url === '/v1/history') return history instanceof Response ? Promise.resolve(history.clone()) : json(body.before ? { items: [], next: null } : history)
+    if (url === '/v1/learn/suggestions') return suggestions ? json(suggestions) : json({ error: { code: 'not-found', message: 'no such action' } }, 404)
+    if (url === '/v1/status' && status && typeof body.key === 'string') {
+      const answer = status(body.key)
+      return answer instanceof Response ? Promise.resolve(answer.clone()) : json(answer)
+    }
+    return never()
+  }
+  return { f, calls }
+}
+const settle = () => act(async () => {})
+const group = (c: HTMLElement, name: string) => c.querySelector<HTMLElement>(`[data-group="${name}"]`)
+
+describe('Done (history)', () => {
+  it('lists the finished requests with how each one ended, "Untitled" for a missing title, and N+ while there are more', async () => {
+    const { f, calls } = serve()
+    const { container } = render(<Home d={{ ...d, merged: null }} now={NOW} fetcher={f} />)
+    await settle()
+    expect(calls.find(c => c.url === '/v1/history')?.body).toEqual({ states: ['merged', 'taken-back', 'cancelled', 'expired'], limit: 50 })
+    expect(rows(container, 'Done')).toEqual(['SHOP-12', 'SHOP-11', 'SHOP-10', 'SHOP-9'])
+    expect(group(container, 'Done')?.querySelector('[data-count]')?.textContent).toBe('4+')
+    const line = (k: string) => { const r = row(container, k); return [text(r, 'title'), text(r, 'label'), text(r, 'sentence')] }
+    expect(line('SHOP-12')).toEqual(['Add a sitemap', 'Merged', undefined])
+    expect(line('SHOP-10')).toEqual(['Untitled', 'Cancelled', 'killed'])
+    expect(line('SHOP-9')).toEqual(['Old idea', 'Expired', 'expired'])
+    expect(line('SHOP-11')).toEqual(['Inline the fonts', 'Taken back', 'Taken back by SHOP-13'])
+    expect(row(container, 'SHOP-10').querySelector('[data-untitled] span')?.className).toContain('text-faint italic')
+    expect(row(container, 'SHOP-11').querySelector('[data-sentence] a')?.getAttribute('href')).toBe('#inbox/SHOP-13')
+    // The pull request links out to GitHub only.
+    const pr = row(container, 'SHOP-12').querySelector('[data-pr-link]')!
+    expect([pr.getAttribute('href'), pr.getAttribute('rel'), pr.getAttribute('target')]).toEqual([HISTORY_ROWS.merged.prUrl, 'noopener noreferrer', '_blank'])
+  })
+
+  it('a pull request address that is not GitHub\'s is text, never a link', async () => {
+    const { f } = serve({ history: { items: [{ ...HISTORY_ROWS.merged, prUrl: 'https://github.com.evil.example/x' }], next: null } })
+    const { container } = render(<Home d={d} now={NOW} fetcher={f} />)
+    await settle()
+    expect(row(container, 'SHOP-12').querySelector('a')).toBeNull()
+    expect(row(container, 'SHOP-12').querySelector('[data-pr-text]')?.textContent).toBe('Pull request')
+  })
+
+  it('Load older shows whenever next is set, also after an empty page, and reads the page before', async () => {
+    const { f, calls } = serve({ history: { items: [], next: HISTORY_PAGE.next } })
+    const { container } = render(<Home d={d} now={NOW} fetcher={f} />)
+    await settle()
+    expect(text(group(container, 'Done')!, 'empty')).toBe('Nothing has finished yet.')
+    await act(async () => { fireEvent.click(container.querySelector('[data-load-older]')!) })
+    expect(calls.filter(c => c.url === '/v1/history').at(-1)?.body.before).toBe(HISTORY_PAGE.next)
+    // That was the last page: no more Load older, and the count is exact.
+    expect(container.querySelector('[data-load-older]')).toBeNull()
+    expect(group(container, 'Done')?.querySelector('[data-count]')?.textContent).toBe('0')
+  })
+
+  it('one app\'s Inbox reads history for that app, and shows the factory\'s message when it does not know the app', async () => {
+    const { f, calls } = serve({ history: new Response(JSON.stringify({ error: { code: 'not-found', rule: 'unknown-app', message: 'unknown app' } }), { status: 404 }) })
+    const { container } = render(<Home d={d} now={NOW} fetcher={f} app="nope" />)
+    await settle()
+    expect(calls.find(c => c.url === '/v1/history')?.body.app).toBe('nope')
+    expect(container.querySelector('[data-history-not-found]')?.textContent).toBe('unknown app')
+  })
+
+  it('a failed read says so; failed items are never asked for, so no key shows twice', async () => {
+    const { f, calls } = serve({ history: new Response('{}', { status: 500 }) })
+    const { container } = render(<Home d={d} now={NOW} fetcher={f} />)
+    await settle()
+    expect(container.querySelector('[data-history-unavailable]')?.textContent).toBe('Done unavailable: /v1/history did not answer.')
+    expect(calls.find(c => c.url === '/v1/history')?.body.states).not.toContain('failed')
+  })
+
+  it('a failed re-read keeps Done and says it may be out of date; a failed Load older says so beside the button', async () => {
+    vi.useFakeTimers()
+    try {
+      let history: HistoryView | Response = HISTORY_PAGE
+      const calls: string[] = []
+      const f = (url: string, init?: RequestInit) => {
+        if (url !== '/v1/history') return never()
+        const before = !!JSON.parse(String(init?.body)).before
+        calls.push(before ? 'older' : 'first')
+        if (before) return json({}, 503)
+        return history instanceof Response ? Promise.resolve(history.clone()) : json(history)
+      }
+      const { container } = render(<Home d={d} now={NOW} fetcher={f} />)
+      await settle()
+      expect(container.querySelector('[data-history-stale]')).toBeNull()
+      await act(async () => { fireEvent.click(container.querySelector('[data-load-older]')!) })
+      expect(calls).toEqual(['first', 'older'])
+      expect(container.querySelector('[data-older-failed]')?.textContent).toBe('Older requests could not be read.')
+      history = new Response('{}', { status: 500 })
+      await act(async () => { await vi.advanceTimersByTimeAsync(REFRESH_MS) })
+      expect(container.querySelector('[data-history-stale]')?.textContent).toBe('Done may be out of date: /v1/history did not answer.')
+      expect(rows(container, 'Done')).toEqual(['SHOP-12', 'SHOP-11', 'SHOP-10', 'SHOP-9'])
+    } finally { vi.useRealTimers() }
+  })
+
+  it('in one app\'s Inbox, a taken-back row links to the request that took it back in that app', async () => {
+    const { f } = serve()
+    const { container } = render(<Home d={d} now={NOW} fetcher={f} app="shop" />)
+    await settle()
+    expect(row(container, 'SHOP-11').querySelector('[data-sentence] a')?.getAttribute('href')).toBe('#app/shop/inbox/SHOP-13')
+  })
+
+  it('opens a Done row in the detail panel, with its key in the link', async () => {
+    const { f } = serve()
+    // The link goes back in as it does in App.
+    const Linked = () => {
+      const [link, setLink] = useState<string | null>(null)
+      return <><Home d={d} now={NOW} fetcher={f} link={link} onLink={setLink} /><output data-link>{link}</output></>
+    }
+    const { container } = render(<Linked />)
+    await settle()
+    await act(async () => { fireEvent.click(row(container, 'SHOP-10')) })
+    expect(container.querySelector('[data-link]')?.textContent).toBe('SHOP-10')
+    expect(container.querySelector('[data-panel="SHOP-10"]')).toBeTruthy()
+  })
+})
+
+describe('filters, search and scope', () => {
+  it('each filter shows only its group; All shows every group in order', async () => {
+    const { f } = serve()
+    const { container } = render(<Home d={dn} now={NOW} fetcher={f} />)
+    await settle()
+    const groups = () => [...container.querySelectorAll('[data-group]')].map(g => g.getAttribute('data-group'))
+    expect(groups()).toEqual(['Needs you', 'Failed', 'Blocked', 'Working', 'Done'])
+    const filters = [...container.querySelectorAll('[data-filter]')].map(b => [b.textContent, b.getAttribute('aria-pressed')])
+    expect(filters).toEqual([['All', 'true'], ['Needs you8', 'false'], ['Failed1', 'false'], ['Blocked0', 'false'], ['Working1', 'false'], ['Done4+', 'false']])
+    for (const [id, name] of [['failed', 'Failed'], ['blocked', 'Blocked'], ['working', 'Working'], ['done', 'Done'], ['needs', 'Needs you']]) {
+      fireEvent.click(container.querySelector(`[data-filter="${id}"]`)!)
+      expect(groups()).toEqual([name])
+    }
+    fireEvent.click(container.querySelector('[data-filter="all"]')!)
+    expect(groups()).toHaveLength(5)
+  })
+
+  it('search says it covers loaded rows only while Done has more pages', async () => {
+    const { f } = serve()
+    const { container } = render(<Home d={d} now={NOW} fetcher={f} />)
+    await settle()
+    expect(container.querySelector('[data-search-note]')).toBeNull()
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search requests' }), { target: { value: 'fonts' } })
+    expect(rows(container)).toEqual(['SHOP-11'])
+    expect(container.querySelector('[data-search-note]')?.textContent).toContain('Load older')
+  })
+
+  it('the app filter shows on the all-apps scope only, and narrows every group', async () => {
+    const { f } = serve()
+    const { container, rerender } = render(<Home d={d} now={NOW} fetcher={f} />)
+    await settle()
+    const select = container.querySelector<HTMLSelectElement>('[data-app-filter]')!
+    expect([...select.options].map(o => o.value)).toEqual(['', 'asf-gui', 'shop'])
+    fireEvent.change(select, { target: { value: 'shop' } })
+    expect(rows(container)).toEqual(['SHOP-12', 'SHOP-11', 'SHOP-10', 'SHOP-9'])
+    expect(rows(container, 'Working')).toEqual([])
+    rerender(<Home d={d} now={NOW} fetcher={f} app="asf-gui" />)
+    expect(container.querySelector('[data-app-filter]')).toBeNull()
+    // One app's rows carry no app chip.
+    expect(container.querySelector('[data-row] [data-app]')).toBeNull()
+  })
+})
+
+describe('the app filter', () => {
+  it('lets go once its app has no rows, so the list is never stuck on a filter with no control', async () => {
+    const { f } = serve({ history: { items: [], next: null } })
+    const two: ConsoleData = { ...d, merged: null, items: [...d.items, { ...d.items[1], key: 'SHOP-70', app: 'shop' }] }
+    const { container, rerender } = render(<Home d={two} now={NOW} fetcher={f} />)
+    await settle()
+    fireEvent.change(container.querySelector<HTMLSelectElement>('[data-app-filter]')!, { target: { value: 'shop' } })
+    expect(rows(container)).toEqual(['SHOP-70'])
+    // shop's last row finishes: one app is left, the select goes, and so does the filter.
+    rerender(<Home d={{ ...two, items: d.items }} now={NOW} fetcher={f} />)
+    expect(container.querySelector('[data-app-filter]')).toBeNull()
+    expect(rows(container, 'Working')).toEqual(['GH-21', 'GH-22'])
+  })
+})
+
+describe('rows', () => {
+  const blocked = toNeed(BLOCKED as unknown as NeedsYouRow)
+  const question = toNeed({ ...QUESTION, title: undefined, expiresAt: new Date(NOW + 30 * 3_600_000).toISOString() } as unknown as NeedsYouRow)
+
+  it('show the expiry tag, in red under 24 h, and none without expiresAt', () => {
+    const soon = { ...blocked, expiresAt: new Date(NOW + 3 * 3_600_000).toISOString() }
+    const { container } = render(<Home d={{ ...d, items: [], needs: [soon, question, ...toBudgetNeeds(['Daily runs 9/10 used'])] }} now={NOW} fetcher={never} />)
+    const tag = (k: string) => { const e = row(container, k).querySelector('[data-expires]'); return e && [e.textContent, e.getAttribute('data-expires')] }
+    expect(tag('SHOP-40')).toEqual(['expires in 3 h', 'soon'])
+    expect(tag('SHOP-20')).toEqual(['expires in 30 h', 'later'])
+    expect(container.querySelector('[data-need="budget"] [data-expires]')).toBeNull()
+    // The question has no title: "Untitled", never its text.
+    expect(text(row(container, 'SHOP-20'), 'title')).toBe('Untitled')
+  })
+
+  it('are list items whose one button is the title', () => {
+    const { container } = render(<Home d={dn} now={NOW} fetcher={never} />)
+    for (const r of container.querySelectorAll('[data-row]')) {
+      expect(r.tagName).toBe('LI')
+      expect(r.querySelectorAll('button')).toHaveLength(1)
+      expect(r.querySelector('button')?.hasAttribute('data-title')).toBe(true)
+    }
+  })
+
+  it('show agent text as text, never as HTML', () => {
+    const html = '<img src=x onerror="alert(1)"><b>bold</b>'
+    const hostile = { ...blocked, title: html, text: html, blocker: { kind: 'other' as const, reason: html } }
+    const { container } = render(<Home d={{ ...d, items: [], needs: [hostile], paused: true, pauseReason: html }} now={NOW} fetcher={never} />)
+    expect(container.querySelector('img')).toBeNull()
+    expect([...container.querySelectorAll('b')].map(b => b.textContent)).not.toContain('bold')
+    expect(text(row(container, 'SHOP-40'), 'title')).toBe(html)
+    expect(text(row(container, 'SHOP-40'), 'sentence')).toBe(html)
+    expect(container.querySelector('[data-pause-reason]')?.textContent).toBe(html)
+  })
+})
+
+describe('suggestions', () => {
+  const SUGGESTIONS: LearnSuggestionsResponse = { suggestions: [
+    { app: 'shop', route: 'direct', accepted: 4, days: 30, rule: { app: 'shop', routes: ['direct'], requesters: ['owner'], expires: '2027-01-17' }, snippet: 'autoAccept:\n  routes: [direct]' },
+    { app: 'asf-gui', route: 'brief', accepted: 1, days: 30, rule: { app: 'asf-gui', routes: ['brief'], requesters: ['owner'], expires: '2027-01-17' }, snippet: 'autoAccept: brief' },
+  ] }
+
+  it('show under Needs you, read-only, with the snippet to copy; not counted, not rows', async () => {
+    const { f } = serve({ suggestions: SUGGESTIONS })
+    const { container } = render(<Home d={d} now={NOW} fetcher={f} />)
+    await settle()
+    expect([...container.querySelectorAll('[data-group]')].map(g => g.getAttribute('data-group'))).toEqual(['Needs you', 'Suggestions', 'Failed', 'Blocked', 'Working', 'Done'])
+    const shown = [...container.querySelectorAll('[data-suggestion]')]
+    expect(shown.map(s => s.querySelector('[data-snippet]')?.textContent)).toEqual(['autoAccept:\n  routes: [direct]', 'autoAccept: brief'])
+    expect(shown[0].textContent).toContain('4 briefs accepted unchanged in 30 days')
+    expect(shown[0].querySelector('button')?.getAttribute('aria-label')).toBe('Copy: autoAccept:\n  routes: [direct]')
+    expect(container.querySelectorAll('[data-suggestion][data-row]')).toHaveLength(0)
+  })
+
+  it('show only the app\'s own in one app\'s Inbox, and hide when the read fails', async () => {
+    const { f } = serve({ suggestions: SUGGESTIONS })
+    const { container } = render(<Home d={d} now={NOW} fetcher={f} app="shop" />)
+    await settle()
+    expect(container.querySelectorAll('[data-suggestion]')).toHaveLength(1)
+    cleanup()
+    const failed = render(<Home d={d} now={NOW} fetcher={serve().f} />)
+    await settle()
+    expect(failed.container.querySelector('[data-group="Suggestions"]')).toBeNull()
+  })
+})
+
+describe('loading, deep links and banners', () => {
+  it('before any read shows skeleton rows, or says the factory can\'t be reached', () => {
+    const { container, rerender } = render(<Home d={d} now={NOW} fetcher={never} loaded={false} />)
+    expect(container.querySelector('[data-not-loaded="connecting"]')?.textContent).toBe('Connecting to the factory…')
+    expect(container.querySelector('[data-skeleton]')).toBeTruthy()
+    expect(container.querySelector('[data-row]')).toBeNull()
+    rerender(<Home d={d} now={NOW} fetcher={never} loaded={false} offline />)
+    expect(container.querySelector('[data-not-loaded="offline"]')?.textContent).toBe("Nothing to show: the factory can't be reached.")
+  })
+
+  it('a key found nowhere is asked for once with status {key}, and opens when the factory knows it (an old Done link)', async () => {
+    const onLink = vi.fn()
+    const { f, calls } = serve({ history: { items: [], next: null }, status: key => ({ ...GH102, item: { ...GH102.item, key } }) })
+    const { container } = render(<Home d={d} now={NOW} fetcher={f} link="GH-77" onLink={onLink} />)
+    await settle()
+    await settle()
+    expect(calls.filter(c => c.url === '/v1/status' && c.body.key === 'GH-77').length).toBeGreaterThanOrEqual(1)
+    expect(container.querySelector('[data-panel="GH-77"]')).toBeTruthy()
+    expect(onLink).not.toHaveBeenCalled()
+  })
+
+  it('a key the factory does not know is asked for once, across ticks, and the link is dropped once', async () => {
+    vi.useFakeTimers()
+    try {
+      const onLink = vi.fn()
+      const { f, calls } = serve({ history: { items: [], next: null }, status: () => new Response(JSON.stringify({ error: { code: 'not-found', message: 'no such item' } }), { status: 404 }) })
+      const { container } = render(<Home d={d} now={NOW} fetcher={f} link="GH-77" onLink={onLink} />)
+      await settle()
+      await settle()
+      await act(async () => { await vi.advanceTimersByTimeAsync(REFRESH_MS) })
+      expect(calls.filter(c => c.url === '/v1/status' && c.body.key === 'GH-77')).toHaveLength(1)
+      expect(onLink.mock.calls).toEqual([[null]])
+      expect(container.querySelector('[data-panel]')).toBeNull()
+    } finally { vi.useRealTimers() }
+  })
+
+  it('one app\'s Inbox opens an old link only to a request of that app', async () => {
+    const onLink = vi.fn()
+    const { f } = serve({ history: { items: [], next: null }, status: key => ({ ...GH102, item: { ...GH102.item, key, app: 'other' } }) })
+    const { container } = render(<Home d={d} now={NOW} fetcher={f} app="shop" link="GH-77" onLink={onLink} />)
+    await settle()
+    await settle()
+    expect(container.querySelector('[data-panel]')).toBeNull()
+    expect(onLink).toHaveBeenCalledWith(null)
+  })
+
+  it('shows each banner for its state, the paused one with the factory\'s reason and the resume command', async () => {
+    const decide = (session: DecideApi['session']): DecideApi => ({ session, fetcher: never, load: () => {}, reload: async () => {} })
+    const banners = (dd: ConsoleData, api: DecideApi | null = null, remote = false) => {
+      const { container } = render(<DecideContext value={api}><Home d={dd} now={NOW} fetcher={never} remote={remote} /></DecideContext>)
+      const out = [...container.querySelectorAll('[data-banner]')].map(b => b.getAttribute('data-banner'))
+      const paused = container.querySelector('[data-banner="paused"]')
+      const signIn = !!container.querySelector('[data-banner="signed-out"] [data-sign-in-button]')
+      cleanup()
+      return { out, paused: paused && [paused.textContent?.includes('restart in progress'), paused.querySelector('code')?.textContent], signIn }
+    }
+    expect(banners(d).out).toEqual([])
+    expect(banners(d, null, true).out).toEqual(['remote'])
+    expect(banners(d, decide({ decide: 'signed-out' }))).toMatchObject({ out: ['signed-out'], signIn: true })
+    expect(banners({ ...d, paused: true, pauseReason: 'restart in progress' })).toMatchObject({ out: ['paused'], paused: [true, 'factory resume'] })
+    expect(banners(d, decide({ decide: 'off', code: 'door-closed' })).out).toEqual(['decisions-off'])
+    expect(banners({ ...d, needsPartial: true }).out).toEqual(['github-partial'])
   })
 })

@@ -1,6 +1,6 @@
 // Pure rules for the Requests page and the detail panel: which section a request belongs to, search matching,
 // the step timeline and the open questions.
-import type { ExplainDoc, ItemBrief, ItemEvent, ItemRun, ItemStep } from './api.ts'
+import type { ExplainDoc, HistoryRow, HistoryState, ItemBrief, ItemEvent, ItemRun, ItemStep } from './api.ts'
 import type { ConsoleData, Item, Need } from './data.ts'
 
 type Row = Pick<Item, 'state' | 'wait' | 'pr'> & { run?: Item['run'] }
@@ -178,6 +178,113 @@ export function lineMatches(l: RequestLine, query: string): boolean {
   const q = query.trim().toLowerCase()
   if (!q) return true
   return [l.key, l.title, l.app, l.label, l.sentence, l.back, l.need?.text, l.need?.kind, ...(l.need?.facts ?? [])].some(f => f?.toLowerCase().includes(q))
+}
+
+/* ---------- the Inbox screen: groups ---------- */
+
+export type GroupId = 'needs' | 'failed' | 'blocked' | 'working' | 'done'
+/** The Inbox's groups, in the order the All filter lists them. */
+export const GROUPS: readonly (readonly [GroupId, string])[] = [
+  ['needs', 'Needs you'], ['failed', 'Failed'], ['blocked', 'Blocked'], ['working', 'Working'], ['done', 'Done'],
+]
+/** Needs-you kinds that go under Failed and Blocked; every other kind is under Needs you. */
+export const FAILED_KINDS: ReadonlySet<string> = new Set(['failed-run', 'failed-triage'])
+export const BLOCKED_KINDS: ReadonlySet<string> = new Set(['blocked', 'level-wait'])
+/** The history states Done reads. Failed items stay in the Failed group, so no key shows twice. */
+export const DONE_STATES = ['merged', 'taken-back', 'cancelled', 'expired'] as const satisfies readonly HistoryState[]
+const DONE_LABEL: Record<string, string> = { merged: 'Merged', 'taken-back': 'Taken back', cancelled: 'Cancelled', expired: 'Expired' }
+
+/** One Inbox row: a request line, plus what the Inbox shows beyond the Requests page. */
+export interface InboxLine extends RequestLine {
+  /** The factory sent no title for this row: it shows "Untitled", never a guess. */
+  untitled: boolean
+  /** When the wait ends by itself (the needs-you row's `expiresAt`). */
+  expiresAt: string | null
+  /** A budget line: an info row with no key, never selected. */
+  info: boolean
+  /** The finished request this Done row comes from (`history`). */
+  history: HistoryRow | null
+}
+
+const realTitle = (t: string | null | undefined): string | null => (t && t.trim() && t !== '(no title)' ? t : null)
+
+function inboxLine(item: Item | null, need: Need | null): InboxLine {
+  const l = toLine(item, need)
+  const info = need?.kind === 'budget'
+  // The request's own title first: a session or a raised row about a listed request is still that request.
+  const title = info ? need!.text : realTitle(item?.title) ?? realTitle(need?.title)
+  // With no sentence of its own, the row says the need's text once, as its sentence, not again as the ask.
+  const sentence = l.sentence ?? (need && !info ? need.text : null)
+  return {
+    ...l, title: title ?? 'Untitled', untitled: !title, info, history: null, expiresAt: need?.expiresAt ?? null,
+    sentence, ask: l.sentence ? l.ask : null,
+  }
+}
+
+/** A Done row from `history`: the state in words, and the reason of a cancelled one or "expired", as sent. */
+export function historyLine(h: HistoryRow): InboxLine {
+  const title = realTitle(h.title)
+  return {
+    key: h.key, title: title ?? 'Untitled', untitled: !title, app: h.app, label: DONE_LABEL[h.state] ?? h.state, ask: null,
+    sentence: h.state === 'cancelled' ? h.reason : h.state === 'expired' ? 'expired' : h.state === 'taken-back' && h.takenBackBy ? `Taken back by ${h.takenBackBy}` : null,
+    back: null, percent: null, takenBackBy: h.state === 'taken-back' ? h.takenBackBy ?? null : null,
+    updatedAt: h.at, updated: null, item: null, need: null, info: false, expiresAt: null, history: h,
+  }
+}
+
+/** The Inbox's rows by group. `done` is null when the factory lists no finished requests at all. */
+export interface InboxGroups { needs: InboxLine[]; failed: InboxLine[]; blocked: InboxLine[]; working: InboxLine[]; done: InboxLine[] | null }
+
+/**
+ * Every row in one group. Needs you: the budget lines first (info rows), then the needs-you rows of every kind but the
+ * failed and blocked ones (unknown kinds too), then the requests that wait on a person and have no row. Failed and
+ * Blocked: their needs-you kinds, and a failed request with no row. Working: the other requests. Done: the finished
+ * requests `history` lists (null: not read, so `status.merged` stands in, as on an older factory), never a key shown above.
+ */
+export function toInboxGroups(d: Pick<ConsoleData, 'items' | 'needs' | 'merged' | 'unavailable'>, history: readonly HistoryRow[] | null): InboxGroups {
+  const needs = d.unavailable?.['needs-you'] ? [] : orderNeeds(d.needs)
+  const asked = new Set(needs.map(n => n.key))
+  const rest = d.items.filter(i => !asked.has(i.key))
+  const line = (n: Need) => inboxLine(d.items.find(i => i.key === n.key) ?? null, n)
+  const open = {
+    needs: [
+      ...needs.filter(n => n.kind === 'budget').map(line),
+      ...needs.filter(n => n.kind !== 'budget' && !FAILED_KINDS.has(n.kind) && !BLOCKED_KINDS.has(n.kind)).map(line),
+      ...rest.filter(i => i.state !== 'failed' && onPerson(i)).map(i => inboxLine(i, null)),
+    ],
+    failed: [...needs.filter(n => FAILED_KINDS.has(n.kind)).map(line), ...rest.filter(i => i.state === 'failed').map(i => inboxLine(i, null))],
+    blocked: needs.filter(n => BLOCKED_KINDS.has(n.kind)).map(line),
+    working: rest.filter(i => i.state !== 'failed' && !onPerson(i)).map(i => inboxLine(i, null)),
+  }
+  const shown = new Set([...open.needs, ...open.failed, ...open.blocked, ...open.working].map(l => l.key))
+  const done = history
+    ? history.filter(h => (DONE_STATES as readonly string[]).includes(h.state) && !shown.has(h.key)).map(historyLine)
+    : d.merged?.filter(i => !shown.has(i.key)).map(i => inboxLine(i, null)) ?? null
+  return { ...open, done }
+}
+
+/** What the sidebar's Inbox entry counts: the Needs you, Failed and Blocked rows, without the budget lines. */
+export function inboxCount(g: Pick<InboxGroups, 'needs' | 'failed' | 'blocked'>): number {
+  return g.needs.filter(l => !l.info).length + g.failed.length + g.blocked.length
+}
+
+/** "expires in 3 h", soon (shown in red) under 24 h; null when there is no `expiresAt` or it can't be read. */
+export function expiryTag(expiresAt: string | null | undefined, now: number): { text: string; soon: boolean } | null {
+  const t = expiresAt ? Date.parse(expiresAt) : Number.NaN
+  if (Number.isNaN(t)) return null
+  const left = t - now
+  const soon = left < 86_400_000
+  if (left <= 0) return { text: 'expires now', soon }
+  if (left < 3_600_000) return { text: `expires in ${Math.max(1, Math.floor(left / 60_000))} min`, soon }
+  if (left < 2 * 86_400_000) return { text: `expires in ${Math.floor(left / 3_600_000)} h`, soon }
+  return { text: `expires in ${Math.floor(left / 86_400_000)} days`, soon }
+}
+
+/** Search on an Inbox row: what `lineMatches` checks, and a Done row's state and reason. */
+export function inboxMatches(l: InboxLine, query: string): boolean {
+  if (lineMatches(l, query)) return true
+  const q = query.trim().toLowerCase()
+  return !!l.history && [l.history.state, l.history.reason].some(f => f?.toLowerCase().includes(q))
 }
 
 /* ---------- step timeline ---------- */
