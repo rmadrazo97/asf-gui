@@ -21,6 +21,7 @@ import { configFor, contextFor, machinesFor, scopeTo } from './apps/scope.ts'
 import { useSync, type SyncState } from './apps/useSync.ts'
 import { appHash, appsRoute, canonicalHash, itemHash, parseAppHash, parseHash, resolveView, SECTION_VIEW, SETTINGS, type Section, type View, type ViewAlias } from './nav.ts'
 import { useNow } from './useNow.ts'
+import { hhmm } from './shell.ts'
 export type { View } from './nav.ts'
 import { offlineRange, rangeReadsOn } from './metrics.ts'
 import { type DailyRuns, DEFAULT_PERIOD, loadPeriod, periodView, periodWeeks, type Period, type PeriodView, type Tab as DashboardTab } from './dashboard.ts'
@@ -38,8 +39,8 @@ function ReadUnavailable({ what, action, why }: { what: string; action: keyof Wh
     : <div className="card-b sub" data-read-unavailable={action}>{what} unavailable: /v1/{action} did not answer.</div>
 }
 
-function Head({ title, lede, aside }: { title: string; lede: ReactNode; aside?: ReactNode }) {
-  return <div className="head"><div><h1>{title}</h1><p className="lede">{lede}</p></div>{aside}</div>
+function Head({ title, lede, aside, size }: { title: string; lede: ReactNode; aside?: ReactNode; size?: 'hello' }) {
+  return <div className="head"><div><h1 className={size ? `title-${size}` : undefined}>{title}</h1><p className="lede">{lede}</p></div>{aside}</div>
 }
 
 
@@ -123,7 +124,7 @@ const SETTING_ICON: Partial<Record<View, LucideIcon>> = { agents: BotIcon, machi
 /** Factory settings: the way to every factory-wide screen that has no menu entry of its own. */
 function Settings() {
   return <>
-    <Head title="Factory settings" lede="How the factory is set up and how it runs, across every app. The console only shows it." />
+    <Head size="hello" title="Factory settings" lede="How the factory is set up and how it runs, across every app. The console only shows it." />
     <Card>{SETTINGS.map(([id, label, what]) => {
       const Icon = SETTING_ICON[id] ?? ActivityIcon
       return <a key={id} href={`#${id}`} data-setting={id}
@@ -309,7 +310,9 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
   const rail = useRail()
   const { narrow, drawerOpen, setDrawerOpen } = rail
   // Signed in on this computer, the console is no longer read-only.
-  const signedIn = useContext(DecideContext)?.session?.decide === 'signed-in'
+  const session = useContext(DecideContext)?.session
+  const signedIn = session?.decide === 'signed-in'
+  const until = signedIn && session.expiresAt ? hhmm(session.expiresAt) : null
   const collapsed = rail.collapsed && !narrow
   const asideRef = useRef<HTMLElement>(null)
   const menuRef = useRef<HTMLButtonElement>(null)
@@ -397,9 +400,11 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
           <div className="crumbs" data-crumbs>{app
             ? <><a href="#apps" className="proj">All apps</a><span className="sep" aria-hidden="true">/</span><b>{app.id}</b></>
             : <b>{TITLES[view]}</b>}</div>
-          <HealthPill link={link} ageMs={ageMs} loaded={loaded} health={d.health} paused={d.paused} needs={needs} running={running} signedIn={signedIn}
+          <HealthPill link={link} ageMs={ageMs} loaded={loaded} health={d.health} paused={d.paused} needs={needs} running={running} signedIn={signedIn} until={until}
             owner={d.owner} controlRepo={d.controlRepo} settings={settings} settingsWhy={settingsWhy === 'loading' || settingsWhy === 'failed' ? settingsWhy : undefined}
             host={host} apiPort={apiPort} versions={d.versions} />
+          {/* Below 1024px the sidebar (and its Local mode line) is a closed drawer, so the header keeps the mark. */}
+          {narrow && <span className="mode hd-local" data-local-mode-header title="Local mode: seat route, your own repos only. No microVM, open egress, and the claude login sits in the same VM as agent commands. Details in the health pill.">Local</span>}
           <span className="spacer" />
           <button type="button" className="btn btn-sync" onClick={() => { void sync.sync() }} disabled={sync.syncing} data-sync="page"
             title="Ask the factory to read its control repo now (factory config --refresh)">

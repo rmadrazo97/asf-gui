@@ -2,19 +2,30 @@
 import type { HealthLine } from './data.ts'
 import { ageText, type Link } from './live.ts'
 
-/** What the pill says first: how the factory is (paused, a failing check, or healthy), or how the link is when not live. */
+/**
+ * What the pill says first: how the factory is (paused, a failing check, or healthy), or how the link is when not live.
+ * "Healthy" needs at least one check reported and none failing (warnings, such as local mode's, stay Healthy); with
+ * no health list from the factory it says just "Live".
+ */
 export function healthWord(link: Link, health: readonly HealthLine[], ageMs: number | null, loaded: boolean, paused = false): string {
   if (link === 'connecting') return 'Connecting…'
   if (link === 'offline') return `Offline${loaded && ageMs !== null ? ` · Last updated ${ageText(ageMs)} ago` : ''}`
   if (link === 'stale') return `Out of date${ageMs === null ? '' : ` · Last updated ${ageText(ageMs)} ago`}`
   if (paused) return 'Paused'
-  return health.some(h => h.tone === 'bad') ? 'Needs attention' : 'Healthy'
+  if (health.some(h => h.tone === 'bad')) return 'Needs attention'
+  return health.length ? 'Healthy' : 'Live'
 }
 
 /** The pill's whole text: the health word, then what needs the person and what runs (live only, and only when known). */
 export function pillText(word: string, link: Link, needs: number | null, running: number): string {
   if (link !== 'live') return word
   return [word, needs === null ? null : `${needs} need you`, `${running} running`].filter(Boolean).join(' · ')
+}
+
+/** A sign-in's end as local HH:MM; null when the time does not parse. */
+export function hhmm(iso: string): string | null {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? null : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
 /** What the person row says under the login: "Owner · Ship level" from whoami's owner flag and level. */

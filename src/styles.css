@@ -100,12 +100,10 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .sb-frow { display: flex; align-items: center; gap: 4px; }
 .sb-frow .sb-item { flex: 1; padding: 7px 8px; }
 .sb-theme { width: 34px; height: 34px; border-radius: 10px; }
-.sb-versions { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 2px 8px 4px; min-width: 0; }
-.sb-versions .ver { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 11px; line-height: 1.5; color: var(--sb-muted); }
-.sb-versions a.ver:hover { color: var(--sb-fg); text-decoration: underline; }
 .sb-me { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--sb-line); margin-top: 4px; padding: 10px 6px 4px; white-space: nowrap; min-width: 0; position: relative; flex-wrap: wrap; }
 .sb-me .sb-lbl { min-width: 0; overflow: hidden; }
-.sb-me b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+.sb-me b { display: block; font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
+.sb-me[data-person="signed-out"] b { font-weight: 500; }
 .sb-me small { display: block; color: var(--sb-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 .sb-av { width: 34px; height: 34px; border-radius: 99px; background: var(--sb-current); display: grid; place-items: center; font-weight: 600; font-size: 13px; flex: none; }
 .sb-av svg { width: 16px; height: 16px; }
@@ -193,7 +191,10 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .mode::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .strip .spacer { flex: 1; }
 .strip .btn-dark { align-self: center; }
-.hp-pill { overflow: hidden; text-overflow: ellipsis; }
+.strip .btn-dark, .strip .btn-sync { white-space: nowrap; flex: none; }
+.hp-pill { overflow: hidden; }
+.hp-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.hd-local { flex: none; font-size: 11px; padding: 2px 8px; }
 /* The header's health pill and its detail (src/components/shell/HealthPill.tsx). */
 .hp { position: relative; min-width: 0; }
 .hp-pill { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; border: 1px solid var(--line); background: var(--panel); color: var(--fg); border-radius: 99px; padding: 5px 12px; font-size: 13px; font-weight: 500; line-height: 1.45; white-space: nowrap; cursor: pointer; }
@@ -225,7 +226,10 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .theme-btn { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 12.5px; color: var(--muted); }
 
 .page { padding-block: 28px 80px; padding-left: max(32px, env(safe-area-inset-left, 0px)); padding-right: max(32px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 20px; max-width: 1180px; width: 100%; margin-inline: auto; }
-h1 { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; margin: 6px 0 0; text-wrap: balance; }
+h1 { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; margin: 0; text-wrap: balance; }
+/* Page titles per the mock: All apps and Factory settings greet in 26px; Runs is a 20px/650 list title. */
+h1.title-hello { font-size: 26px; margin-top: 6px; }
+h1.title-list { font-size: 20px; font-weight: 650; letter-spacing: normal; }
 h2 { font-size: 14px; font-weight: 600; margin: 0; }
 .lede { color: var(--muted); margin: 4px 0 0; max-width: 68ch; }
 .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
@@ -322,7 +326,9 @@ pre.file .k { color: var(--accent); }
 @media (max-width: 760px) {
   .strip, .page, .offline { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
   .strip { flex-wrap: wrap; row-gap: 8px; }
-  .hp-pop { position: fixed; top: 64px; left: 16px; right: 16px; width: auto; max-width: none; }
+  /* The detail hangs under the header (the strip is its box), full width less the page margins. */
+  .hp { position: static; }
+  .hp-pop { top: calc(100% + 4px); left: 16px; right: 16px; width: auto; max-width: none; }
   .flow { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .cfg { grid-template-columns: minmax(0, 1fr); }
   .kv { grid-template-columns: minmax(0, 1fr); gap: 2px; }
@@ -397,8 +403,10 @@ pre.file .k { color: var(--accent); }
 /* ---------- All apps (src/components/AppsHome.tsx) ---------- */
 .btn-sync, .btn-dark { display: inline-flex; align-items: center; gap: 7px; }
 /* The New request text box: its border is the focus mark, as in the mock. */
-.req-text:focus-visible { outline: none; border-color: var(--muted); }
-[data-request-dialog] h2 { font-size: 17px; }
+/* The global h2 rule is unlayered and would beat the dialog's Tailwind size: 16px/600 as the mock. */
+[data-request-dialog] h2 { font-size: 16px; }
+/* The global :focus-visible radius would square its corners; #999 in light as the mock, the same mix in dark. */
+.req-text:focus-visible { outline: none; border-radius: 12px; border-color: color-mix(in srgb, var(--fg) 35%, var(--line)); }
 .btn-sync { padding: 7px 12px; border-radius: 10px; font-size: 13px; }
 .btn-sync:disabled, .btn-dark:disabled { opacity: .6; cursor: default; }
 .btn-dark { align-self: flex-start; border: 1px solid var(--fg); background: var(--fg); color: var(--panel); border-radius: 10px; padding: 7px 12px; font-size: 13px; font-weight: 500; cursor: pointer; }

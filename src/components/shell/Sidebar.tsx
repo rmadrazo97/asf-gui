@@ -7,7 +7,7 @@ import { useContext, useState, type KeyboardEvent as ReactKeyboardEvent, type Re
 import type { AppCard } from '../../apps/model.ts'
 import { initials } from '../../apps/pages.ts'
 import { DecideContext } from '../../decide.ts'
-import { roleText } from '../../shell.ts'
+import { hhmm, roleText } from '../../shell.ts'
 import { useWhoami } from '../../useWhoami.ts'
 import type { Link } from '../../live.ts'
 import { ALL_MENU, APP_MENU, appHash, HASH, menuEntry, type Section, type View } from '../../nav.ts'
@@ -24,11 +24,6 @@ const SECTION_ICON: Record<Section, LucideIcon> = {
 }
 /** What the status dot says for each state of the link to the factory. */
 const LINK_WORD: Record<Link, string> = { live: 'Factory live', stale: 'Factory out of date', offline: 'Factory offline', connecting: 'Connecting to the factory' }
-
-const hhmm = (iso: string) => {
-  const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? null : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-}
 
 interface Entry { id: string; href: string; label: string; Icon: LucideIcon; current: boolean; badge?: { n: number; tone: 'needs' | 'count'; what: string }; tag?: string }
 
@@ -105,6 +100,7 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
   const statusTip = tipOf('status', LINK_WORD[link])
   const settingsTip = tipOf('settings', 'Factory settings')
   const themeTip = tipOf('theme', 'Theme')
+  const modeTip = tipOf('mode', 'Local mode')
 
   const signedIn = session?.decide === 'signed-in'
   const until = signedIn && session.expiresAt ? hhmm(session.expiresAt) : null
@@ -157,8 +153,8 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
           </span>
         </div>
         <div className="sb-mode" data-local-mode title="Local mode: seat route, your own repos only. Off locally: no microVM (every run shares one Lima VM, poc-vm), open egress (no run proxy), the claude login sits in the same VM as agent commands."
-          role={collapsed ? 'img' : undefined} aria-label={collapsed ? 'Local mode' : undefined}>
-          <i aria-hidden="true" /><span className="sb-lbl">Local mode</span>
+          role={collapsed ? 'img' : undefined} aria-label={collapsed ? 'Local mode' : undefined} tabIndex={collapsed ? 0 : undefined} {...modeTip.props}>
+          <i aria-hidden="true" /><span className="sb-lbl">Local mode</span>{modeTip.el}
         </div>
         <div className="sb-frow">
           <a href="#settings" className="sb-item" aria-current={!app && menuEntry(view) === 'settings' ? 'page' : undefined} data-nav="factory-settings"

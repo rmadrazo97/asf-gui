@@ -39,7 +39,7 @@ export function NewRequestDialog({ open, onOpenChange, apps, app: scoped }: {
         onOpenAutoFocus={e => { e.preventDefault(); box.current?.focus() }}>
         <div className="flex items-center gap-2.5">
           {app && <AppSquare app={app} size={22} />}
-          <DialogTitle className="text-[17px] font-semibold">New request{app ? ` · ${app.id}` : ''}</DialogTitle>
+          <DialogTitle className="text-[16px] font-semibold">New request{app ? ` · ${app.id}` : ''}</DialogTitle>
           <DialogClose className="ml-auto grid size-[30px] cursor-pointer place-items-center rounded-[9px] bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Close">
             <XIcon className="size-4" aria-hidden="true" />
           </DialogClose>

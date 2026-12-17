@@ -279,10 +279,10 @@ describe('the Settings, Machines and Context screens only read', () => {
     await vi.waitFor(() => expect(container.querySelector(shown)).toBeTruthy())
     if (hash === '#context') await vi.waitFor(() => expect(seen).toContain('GET /v1/items/GH-101/explain.json'))
 
-    // The sidebar's slot count is read on every screen once the factory answers; the Machines screen reads it as its own.
-    const v1 = [...new Set(seen.filter(s => s.includes(' /v1')))].filter(s => s !== 'POST /v1/slots {}' || own.includes(s)).sort()
-    expect(v1).toEqual([...own, 'POST /v1/config {}', 'POST /v1/digest {}', 'POST /v1/needs-you {}', 'POST /v1/status {}'].sort())
-    if (hash === '#context') expect(seen).toContain('POST /v1/slots {}')
+    // The sidebar's slot count is read on every screen once the factory answers (the Machines screen reads it too).
+    await vi.waitFor(() => expect(seen).toContain('POST /v1/slots {}'))
+    const v1 = [...new Set(seen.filter(s => s.includes(' /v1')))].sort()
+    expect(v1).toEqual([...new Set([...own, 'POST /v1/config {}', 'POST /v1/digest {}', 'POST /v1/needs-you {}', 'POST /v1/slots {}', 'POST /v1/status {}'])].sort())
     expect(seen.filter(s => !s.includes(' /v1'))).toEqual(['GET /_console.json', 'GET /_console/session'])
   })
 })
@@ -464,6 +464,11 @@ describe('the header', () => {
     expect(me.querySelector('[role="tooltip"]')?.textContent).toBe('owner@example.test · Signed in remotely · read-only')
     // Versions are in the health pill's detail, never in the rail.
     expect(container.querySelector('aside [data-versions]')).toBeNull()
+    // The Local mode dot takes focus and has the same tooltip as the other rail entries.
+    const mode = container.querySelector<HTMLElement>('aside [data-local-mode]')!
+    expect(mode.tabIndex).toBe(0)
+    fireEvent.focus(mode)
+    expect(mode.querySelector('[role="tooltip"]')?.textContent).toBe('Local mode')
     localStorage.clear()
   })
 })

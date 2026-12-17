@@ -27,6 +27,10 @@ describe('the header: one row with the title, the health pill, Sync and New requ
     expect(healthWord('offline', [ok], 40_000, true)).toBe('Offline · Last updated 40 s ago')
     expect(healthWord('offline', [], null, false)).toBe('Offline')
     expect(healthWord('connecting', [], null, false)).toBe('Connecting…')
+    // Healthy needs a health list: none from the factory is just Live. Warnings (local mode is one) stay Healthy.
+    const warn: HealthLine = { name: 'localMode', tone: 'warn', value: 'local', detail: '' }
+    expect(healthWord('live', [], 0, true)).toBe('Live')
+    expect(healthWord('live', [ok, warn], 0, true)).toBe('Healthy')
     expect(pillText('Healthy', 'live', 7, 2)).toBe('Healthy · 7 need you · 2 running')
     // What needs you is left out while it is not known, never shown as 0.
     expect(pillText('Healthy', 'live', null, 2)).toBe('Healthy · 2 running')
@@ -44,7 +48,7 @@ describe('the header: one row with the title, the health pill, Sync and New requ
   })
 
   it('pressing the pill shows the detail the header used to show; Escape and a click away hide it', () => {
-    const { container } = render(<Console view="apps" d={d} link="live" ageMs={3_000} now={NOW} apiPort={7461} host="127.0.0.1:5174" />)
+    const { container } = render(<Console view="apps" d={{ ...d, health: [ok] }} link="live" ageMs={3_000} now={NOW} apiPort={7461} host="127.0.0.1:5174" />)
     const pill = container.querySelector<HTMLButtonElement>('.hp-pill')!
     const detail = container.querySelector<HTMLElement>('[data-health-detail]')!
     expect(pill.getAttribute('data-link')).toBe('live')
@@ -67,6 +71,29 @@ describe('the header: one row with the title, the health pill, Sync and New requ
     expect(detail.hidden).toBe(false)
     fireEvent.pointerDown(document.body)
     expect(detail.hidden).toBe(true)
+    // Tabbing out of the pill and its detail closes it; moving inside it does not.
+    fireEvent.click(pill)
+    const more = detail.querySelector<HTMLAnchorElement>('a[href="#health"]')!
+    fireEvent.focusOut(pill, { relatedTarget: more })
+    expect(detail.hidden).toBe(false)
+    const away = container.querySelector<HTMLElement>('[data-new-request]')!
+    fireEvent.focusOut(more, { relatedTarget: away })
+    expect(detail.hidden).toBe(true)
+  })
+
+  it('a live link with no health checks reported shows a neutral Live, not Healthy', () => {
+    const { container } = render(<Console view="apps" d={{ ...d, health: [] }} link="live" ageMs={0} now={NOW} />)
+    expect(container.querySelector('.hp-pill')?.textContent).toMatch(/^Live · /)
+    expect(container.querySelector('.hp-pill')?.getAttribute('data-tone')).toBe('ok')
+  })
+
+  it('below 1024px, where the sidebar is a closed drawer, the header keeps a Local mode mark', () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 1023px)', media: q, addEventListener() {}, removeEventListener() {} }))
+    const narrow = render(<Console view="apps" d={d} link="live" ageMs={0} now={NOW} />)
+    expect(narrow.container.querySelector('header.strip [data-local-mode-header]')?.textContent).toBe('Local')
+    cleanup(); vi.unstubAllGlobals()
+    const wide = render(<Console view="apps" d={d} link="live" ageMs={0} now={NOW} />)
+    expect(wide.container.querySelector('[data-local-mode-header]')).toBeNull()
   })
 
   it('the pill and the sidebar badge count the same rows', () => {
@@ -116,6 +143,8 @@ describe('the sidebar, as the mock draws it', () => {
     expect(me.querySelector('.sb-av')?.textContent).toBe('OC')
     expect(me.querySelector('small')?.textContent).toBe('Owner · Ship level')
     expect(me.getAttribute('title')).toMatch(/^On this computer · until \d\d:\d\d$/)
+    // The session's end is also readable without a pointer, in the health pill's Access row.
+    expect(container.querySelector('[data-health-detail] [data-signed-in-until]')?.textContent).toMatch(/^On this computer · until \d\d:\d\d$/)
     expect(fetcher).toHaveBeenCalledWith('/_console/whoami', expect.anything())
   })
 

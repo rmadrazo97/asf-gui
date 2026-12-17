@@ -14,10 +14,10 @@ const LINK_TITLE: Record<Link, string> = {
 /**
  * The header's one health pill ("Healthy · 3 need you · 1 running"). Pressed, it opens the technical detail the
  * header used to show: the link and its age, read-only or signed in, local mode, the owner and control repo, the
- * console's address and API port, and the versions. The detail is in the page while closed (hidden), so it stays
- * readable to tests and assistive tech that list the page.
+ * console's address and API port, and the versions. The detail stays in the DOM while closed (hidden, so out of the
+ * accessibility tree until opened). It closes on Escape, a press outside, focus moving out of it, or navigation.
  */
-export function HealthPill({ link, ageMs, loaded, health, paused = false, needs, running, signedIn, owner, controlRepo, settings, settingsWhy, host, apiPort, versions }: {
+export function HealthPill({ link, ageMs, loaded, health, paused = false, needs, running, signedIn, until = null, owner, controlRepo, settings, settingsWhy, host, apiPort, versions }: {
   link: Link; ageMs: number | null; loaded: boolean
   health: readonly HealthLine[]
   /** The factory is paused (status.paused): the pill never says Healthy then. */
@@ -26,6 +26,8 @@ export function HealthPill({ link, ageMs, loaded, health, paused = false, needs,
   needs: number | null
   running: number
   signedIn: boolean
+  /** When the sign-in on this computer ends (HH:MM); null when not known or not signed in. */
+  until?: string | null
   owner: string; controlRepo: string
   /** What to say in place of the owner and control repo when /v1/config has not answered; null when it has. */
   settings: string | null; settingsWhy?: 'loading' | 'failed'
@@ -41,26 +43,33 @@ export function HealthPill({ link, ageMs, loaded, health, paused = false, needs,
     const away = (e: Event) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); setOpen(false); button.current?.focus() } }
     const moved = () => setOpen(false)
+    // Tabbing out of the pill and its detail closes it; a focus move inside it (or to nowhere) keeps it open.
+    const left = (e: FocusEvent) => { const to = e.relatedTarget as Node | null; if (to && !box.current?.contains(to)) setOpen(false) }
+    const el = box.current
     document.addEventListener('pointerdown', away)
     window.addEventListener('keydown', key)
     window.addEventListener('hashchange', moved)
-    return () => { document.removeEventListener('pointerdown', away); window.removeEventListener('keydown', key); window.removeEventListener('hashchange', moved) }
+    el?.addEventListener('focusout', left)
+    return () => {
+      document.removeEventListener('pointerdown', away); window.removeEventListener('keydown', key); window.removeEventListener('hashchange', moved)
+      el?.removeEventListener('focusout', left)
+    }
   }, [open])
 
   const word = healthWord(link, health, ageMs, loaded, paused)
-  const tone = link === 'live' ? (word === 'Healthy' ? 'ok' : word === 'Paused' ? 'warn' : 'bad') : link === 'stale' ? 'warn' : link === 'offline' ? 'bad' : 'mute'
+  const tone = link === 'live' ? (word === 'Needs attention' ? 'bad' : word === 'Paused' ? 'warn' : 'ok') : link === 'stale' ? 'warn' : link === 'offline' ? 'bad' : 'mute'
   const linkText = link === 'live' ? (ageMs === null ? 'Live' : `Live · ${ageText(ageMs)}`) : word
   return (
     <div className="hp" ref={box}>
       <button ref={button} type="button" className="hp-pill" data-link={link} data-tone={tone} aria-expanded={open} aria-controls={id}
         title={LINK_TITLE[link]} onClick={() => setOpen(o => !o)}>
-        <i aria-hidden="true" />{pillText(word, link, needs, running)}
+        <i aria-hidden="true" /><span className="hp-txt">{pillText(word, link, needs, running)}</span>
       </button>
       <div className="hp-pop" id={id} role="group" aria-label="This factory's connection" hidden={!open} data-health-detail>
         <div className="hp-rows">
           <span className="hp-k">Link</span><div className="hp-v"><span className="hp-link" data-tone={tone} title={LINK_TITLE[link]}>{linkText}</span></div>
           <span className="hp-k">Access</span><div className="hp-v">{signedIn
-            ? <span className="ro" title="Signed in on this computer: the item panel can answer, accept, adjust and cancel. Kill, merge and everything else stay in your terminal." data-strip-signed-in>signed in</span>
+            ? <><span className="ro" title="Signed in on this computer: the item panel can answer, accept, adjust and cancel. Kill, merge and everything else stay in your terminal." data-strip-signed-in>signed in</span>{until && <small className="hp-until" data-signed-in-until>On this computer · until {until}</small>}</>
             : <span className="ro" title="Read-only: this console changes nothing. Accept, answer, kill and merge stay in your terminal.">read-only</span>}</div>
           <span className="hp-k">Mode</span><div className="hp-v"><span className="mode" title="Seat route, your own repos only.">LOCAL MODE</span>
             <small>No microVM (every run shares one Lima VM, poc-vm), open egress (no run proxy), the claude login sits in the same VM as agent commands.</small></div>
