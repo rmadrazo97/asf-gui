@@ -139,7 +139,8 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   beside each live row's title (not for remote, signed-out or commands-only viewers), 20 at most. `bulkActions` in
   `src/inbox.ts` offers only Retry, Close (one reason for all) and Stop, only when every row takes it, gated by `why`;
   else one line says why. Each asks first, listing the keys, then sends one `/_console/act` at a time ("3 of 5 done")
-  and ends "4 done, 1 refused"; refused rows stay selected with the factory's message.
+  and ends "4 done, 1 refused"; refused rows stay selected with the factory's message. While it sends, the bar stays
+  and Catch up waits.
 - Catch up deck (`src/components/inbox/Deck.tsx`, a toggle on Needs you, not for remote viewers): snapshots
   `deckEntries` (Needs you without budget lines, and Failed; one entry per request) and shows the pane's action cards
   one at a time. Later (←, a left swipe, or opening a pull request) skips for this deck only, Undo takes back a Later;
@@ -147,7 +148,8 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   the confirm), never send. Decision cards read `status {key}` for the current card and the next one only.
   Rows that leave the groups count as handled; the end card says "All caught up" with the counts.
 - Inbox keys, with focus in the list and no modifier: j/k move between rows, Enter opens, x selects. Escape closes the
-  confirm or key step, then the pane, then the deck.
+  confirm or key step (in the deck, an open confirm on the card wherever focus is; in the list, the bar's confirm),
+  then the pane, then the deck. Closing the deck hands focus back to the list.
 - `src/styles.css`: design tokens (light and dark, plus the sidebar's `--sb-*`, the same in both) and all styles. Reuse the tokens.
 - `vite.config.ts`: dev server on `127.0.0.1:5174` only.
 

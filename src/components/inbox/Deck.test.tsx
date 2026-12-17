@@ -6,7 +6,7 @@ import type { ItemStatusResponse, NeedsYouRow } from '../../api.ts'
 import { SAMPLE, type ConsoleData, type Item, type Need } from '../../data.ts'
 import { DecideContext, type ConsoleSession, type DecideApi } from '../../decide.ts'
 import { GH101, GH102, GH98 } from '../../fixtures.ts'
-import { BARE_ROWS, BLOCKED, FAILED_RUN_NO_CHANGE, FAILED_TRIAGE, HISTORY_PAGE, QUESTION, RAISED, RUN, RUN_PR_CONFLICT, WHOAMI_OWNER } from '../../fixtures/v1-inbox.ts'
+import { BARE_ROWS, BLOCKED, FAILED_RUN_NO_CHANGE, FAILED_TRIAGE, HISTORY_PAGE, QUESTION, RAISED, RUN_PR_CONFLICT, WHOAMI_OWNER } from '../../fixtures/v1-inbox.ts'
 import { toNeed } from '../../live.ts'
 import { Home } from '../Inbox.tsx'
 
@@ -22,7 +22,7 @@ const draftOf = (key: string): ItemStatusResponse => ({ ...GH101, item: { ...GH1
 // GH-98's parked run, waiting on two answers, read for the Inbox's own keys.
 const parkedOf = (key: string): ItemStatusResponse => ({
   ...GH98, item: { ...GH98.item, key, runState: 'waiting', waitKind: 'answer' },
-  run: { ...GH98.run, id: RUN, state: 'waiting', waitKind: 'answer', questions: [
+  run: { ...GH98.run, id: QUESTION.runId, state: 'waiting', waitKind: 'answer', questions: [
     { n: 1, text: 'Which port should the console use?', recommended: "7461, the service's default" },
     { n: 2, text: 'Keep #overview as an alias?', recommended: 'Yes' },
   ] },
@@ -386,6 +386,19 @@ describe('the deck\'s step, header and Undo, from review', () => {
     const { container } = await mount(data([BRIEF_OK, blocked]), w)
     await start(container)
     expect(container.querySelector('[data-deck-position]')?.textContent).toBe('1 / 1')
+    await vi.waitFor(() => expect(container.querySelector('[data-deck-current] [data-confirm="accept"]')).toBeTruthy())
+    await key(deckOf(container), 'ArrowRight')
+    expect(document.activeElement).toBe(container.querySelector('[data-deck-current] [data-confirm="accept"]'))
+    expect(w.writes()).toEqual([])
+  })
+
+  it('a request with a brief and a failed row is one card, led by its first row', async () => {
+    const failedToo = need({ ...FAILED_RUN_NO_CHANGE, key: 'SHOP-26', id: 'failed-run:SHOP-26' })
+    const w = world()
+    const { container } = await mount(data([BRIEF_OK, failedToo]), w)
+    await start(container)
+    expect(container.querySelector('[data-deck-position]')?.textContent).toBe('1 / 1')
+    expect(container.querySelector('[data-deck-state]')?.textContent).toBe('Waiting on you')
     await vi.waitFor(() => expect(container.querySelector('[data-deck-current] [data-confirm="accept"]')).toBeTruthy())
     await key(deckOf(container), 'ArrowRight')
     expect(document.activeElement).toBe(container.querySelector('[data-deck-current] [data-confirm="accept"]'))
