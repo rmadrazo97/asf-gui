@@ -1,7 +1,9 @@
 // Pure rules for the Requests page and the detail panel: which section a request belongs to, search matching,
 // the step timeline and the open questions.
 import type { ExplainDoc, HistoryRow, HistoryState, ItemBrief, ItemEvent, ItemRun, ItemStep } from './api.ts'
+import { CMD_KEY } from './commands.ts'
 import type { ConsoleData, Item, Need } from './data.ts'
+import { why, type RunAct, type Viewer, type Why } from './viewer.ts'
 
 type Row = Pick<Item, 'state' | 'wait' | 'pr'> & { run?: Item['run'] }
 
@@ -285,6 +287,98 @@ export function inboxMatches(l: InboxLine, query: string): boolean {
   if (lineMatches(l, query)) return true
   const q = query.trim().toLowerCase()
   return !!l.history && [l.history.state, l.history.reason].some(f => f?.toLowerCase().includes(q))
+}
+
+/* ---------- the Inbox screen: primary action, bulk run control and the Catch up deck ---------- */
+
+/** Run states with a run still going: Stop (kill) applies. */
+export const ACTIVE_RUN: ReadonlySet<string> = new Set(['queued', 'running', 'waiting'])
+
+/** What a row's card leads with (PRD §4.5); null when it has no primary action. */
+export type Primary = 'accept' | 'answer' | 'close' | 'retry' | 'kill' | 'open-pr' | null
+
+/**
+ * The primary action of a row's card. A raised item is accepted only once triage drafted a plan (`drafted`, from its
+ * `status {key}`); until then, and while that read is not in, its primary is Close. A brief the factory says it cannot
+ * accept, a level wait, a session branch and an unknown kind have none.
+ */
+export function primaryAction(row: Pick<InboxLine, 'need' | 'item'>, drafted = false): Primary {
+  const n = row.need
+  if (!n) return row.item?.run && ACTIVE_RUN.has(row.item.run) ? 'kill' : null
+  switch (n.kind) {
+    case 'brief': return n.acceptable === false ? null : 'accept'
+    case 'question': return 'answer'
+    case 'raised': return drafted ? 'accept' : 'close'
+    case 'run-pr': case 'session-pr': case 'session-review': return n.prUrl ? 'open-pr' : null
+    case 'failed-run': case 'failed-triage': return 'retry'
+    case 'blocked': return 'kill'
+    default: return null
+  }
+}
+
+/** The run control one row takes in bulk: Retry a failed one, Close an agent-raised one, Stop one with a run. */
+function runControlOf(l: Pick<InboxLine, 'need' | 'item'>): ReadonlySet<RunAct> {
+  const out = new Set<RunAct>()
+  const kind = l.need?.kind
+  if (kind && FAILED_KINDS.has(kind)) out.add('retry')
+  if (kind === 'raised') out.add('close')
+  if ((kind && BLOCKED_KINDS.has(kind)) || (l.item?.run && ACTIVE_RUN.has(l.item.run) && l.item.state !== 'failed')) out.add('kill')
+  return out
+}
+
+/** The most rows one bulk action takes. */
+export const BULK_CAP = 20
+
+/** A row may be selected for bulk run control: a live row (not Done, not a budget line) with a request key. */
+export const selectable = (l: Pick<InboxLine, 'key' | 'info' | 'history'>): boolean => !l.info && !l.history && CMD_KEY.test(l.key)
+
+/** What the selection bar offers: the run control valid for every selected row, else why there is none. */
+export interface BulkOffer {
+  /** Retry, Close and Stop, in that order, as far as every row takes them and the viewer may send them. */
+  actions: RunAct[]
+  /** Why nothing is offered: the viewer may not (with `signIn` when signing in helps), or no action fits every row. */
+  why: Why | null
+}
+
+const BULK_ORDER: readonly RunAct[] = ['retry', 'close', 'kill']
+
+/**
+ * The selection bar's actions for these rows (PRD §4.2): only retry, close and kill, never a decision; only those valid
+ * for every row; none past the cap. Gated by `why` (sign-in, `canAct`, session, remote), never by level.
+ */
+export function bulkActions(rows: readonly Pick<InboxLine, 'need' | 'item'>[], viewer: Viewer, now: number = Date.now()): BulkOffer {
+  if (!rows.length) return { actions: [], why: null }
+  if (rows.length > BULK_CAP) return { actions: [], why: { text: `Select ${BULK_CAP} at most` } }
+  const each = rows.map(runControlOf)
+  const fit = BULK_ORDER.filter(a => each.every(s => s.has(a)))
+  if (!fit.length) return { actions: [], why: { text: 'No one action fits every selected row: Retry is for failed rows, Close for agent-raised ones, Stop for rows with a run' } }
+  const gate = why(fit[0], viewer, now)
+  if (gate) return { actions: [], why: gate }
+  return { actions: fit, why: null }
+}
+
+/** What a bulk action did: the keys it went through for, and the factory's message for each one it refused. */
+export interface BulkResult { done: string[]; refused: Record<string, string> }
+
+/** How a bulk action ended: "4 done, 1 refused", or "5 done". */
+export function bulkNote(r: BulkResult): string {
+  const refused = Object.keys(r.refused).length
+  return `${r.done.length} done${refused ? `, ${refused} refused` : ''}`
+}
+
+/** The rows the Catch up deck takes: Needs you (not the budget lines) and Failed, one entry per request. */
+export function deckEntries(g: Pick<InboxGroups, 'needs' | 'failed'>): string[] {
+  const out: string[] = []
+  for (const l of [...g.needs.filter(l => !l.info), ...g.failed]) {
+    const id = deckId(l)
+    if (!out.includes(id)) out.push(id)
+  }
+  return out
+}
+
+/** A deck entry's identity: the request key, or the needs-you row's own identity when it has no key. */
+export function deckId(l: Pick<InboxLine, 'key' | 'need'>): string {
+  return CMD_KEY.test(l.key) || !l.need ? l.key : `need ${needIdentity(l.need)}`
 }
 
 /* ---------- step timeline ---------- */

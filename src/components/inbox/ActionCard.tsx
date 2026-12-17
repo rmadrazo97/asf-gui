@@ -4,7 +4,7 @@ import type { HistoryRow } from '../../api.ts'
 import { mergeCommand, safeCommand, statusCommand } from '../../commands.ts'
 import { DecideContext } from '../../decide.ts'
 import type { Item, Need } from '../../data.ts'
-import { expiryTag, needIdentity, needLabel, orderNeeds, runQuestions } from '../../inbox.ts'
+import { ACTIVE_RUN, expiryTag, needIdentity, needLabel, orderNeeds, runQuestions } from '../../inbox.ts'
 import { cn } from '../../lib/utils.ts'
 import { EXTERNAL_REL, githubHref } from '../../links.ts'
 import type { ItemDetail } from '../../live.ts'
@@ -192,7 +192,6 @@ function BlockedCard({ need, env }: { need: Need; env: CardEnv }) {
 
 /** The factory's six steps (PROGRESS_STEPS), in words. */
 const STEPS: readonly [string, string][] = [['understand', 'Understand'], ['plan', 'Plan'], ['build', 'Build'], ['check', 'Check'], ['ready', 'Ready'], ['live', 'Live']]
-const ACTIVE_RUN = new Set(['queued', 'running', 'waiting'])
 
 /** A request the factory works on: its step of six and percentage (thinking-state), and Stop while a run is active. */
 function WorkingCard({ item, env }: { item: Item; env: CardEnv }) {

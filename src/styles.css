@@ -319,6 +319,7 @@ pre.file .k { color: var(--accent); }
 @media (max-width: 1023px) {
   .inbox-split { grid-template-columns: minmax(0, 1fr); }
   .inbox-split > [data-list] { display: none; }
+  .inbox-split > [data-deck] { display: none; }
   .inbox-panel { position: static; max-height: none; }
   .inbox-back { display: inline-flex; }
 }
@@ -328,6 +329,7 @@ pre.file .k { color: var(--accent); }
 .inbox-split[data-panel-size="full"] { grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 1024px) {
   .inbox-split[data-panel-size="full"] > [data-list] { display: none; }
+  .inbox-split[data-panel-size="full"] > [data-deck] { display: none; }
 }
 /* Expanding or collapsing fades the panel in; opacity only, and off under reduced motion. */
 .inbox-panel[data-expanded="true"] { animation: panel-in-full .16s ease-out; }
@@ -335,6 +337,20 @@ pre.file .k { color: var(--accent); }
 @keyframes panel-in-full { from { opacity: .6; } }
 @keyframes panel-in-normal { from { opacity: .6; } }
 @media (prefers-reduced-motion: reduce) { .inbox-panel[data-expanded] { animation: none; } }
+
+/* Selection bar: stays in view above the list while rows are picked. */
+.inbox-bulk { position: sticky; top: 56px; z-index: 5; }
+
+/* Catch up deck: the card and Up next beside it (under it below 1100 px, or with the pane open). The card comes in
+   with a short rise; dragging moves it (inline transform). Neither moves with reduced motion. */
+.inbox-deck-body { grid-template-columns: minmax(0, 1fr) 260px; }
+@media (max-width: 1099px) { .inbox-deck-body { grid-template-columns: minmax(0, 1fr); } }
+.inbox-split .inbox-deck-body { grid-template-columns: minmax(0, 1fr); }
+.inbox-deck-card { box-shadow: 0 18px 40px -28px rgb(0 0 0 / .35); touch-action: pan-y; animation: deck-in .24s cubic-bezier(.2, .9, .3, 1); }
+.inbox-deck-card[data-swipe="right"] { box-shadow: 0 0 0 2px var(--ok); }
+.inbox-deck-card[data-swipe="left"] { box-shadow: 0 0 0 2px var(--faint); }
+@keyframes deck-in { from { transform: translateY(10px); opacity: .5; } }
+@media (prefers-reduced-motion: reduce) { .inbox-deck-card { animation: none; transform: none !important; } }
 
 /* Inbox screen: groups under labelled dividers, Warp-style rows, banners. */
 .inbox-divider { display: flex; align-items: center; gap: 8px; margin: 18px 0 4px; padding: 0 4px; }

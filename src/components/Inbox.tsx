@@ -1,13 +1,17 @@
 import {
-  CircleCheckIcon, CircleXIcon, LoaderCircleIcon, MessageSquareIcon, OctagonPauseIcon, SearchIcon, type LucideIcon,
+  CircleCheckIcon, CircleXIcon, GalleryVerticalEndIcon, LoaderCircleIcon, MessageSquareIcon, OctagonPauseIcon, SearchIcon, type LucideIcon,
 } from 'lucide-react'
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import type { HistoryRow, ItemStatusResponse, StatusItem } from '../api.ts'
 import { toApps } from '../apps/model.ts'
 import { colorVars } from '../apps/view.ts'
 import { DecideContext } from '../decide.ts'
 import type { ConsoleData, Item, Need } from '../data.ts'
-import { GROUPS, inboxCount, inboxMatches, needHeading, needIdentity, orderNeeds, toInboxGroups, type GroupId, type InboxLine } from '../inbox.ts'
+import { CMD_KEY } from '../commands.ts'
+import {
+  BULK_CAP, bulkNote, deckEntries, deckId, GROUPS, inboxCount, inboxMatches, needHeading, needIdentity, orderNeeds, selectable, toInboxGroups, type GroupId,
+  type BulkResult, type InboxLine,
+} from '../inbox.ts'
 import { fetchItem, requestCommand, timed, toItem } from '../live.ts'
 import { appHash, ITEM_KEY, itemHash } from '../nav.ts'
 import { useHistory } from '../useHistory.ts'
@@ -24,6 +28,8 @@ import { Cmd } from './CopyCommand.tsx'
 import { inboxBanners } from './inbox/banners.ts'
 import { Banners } from './inbox/Banners.tsx'
 import { ActionCards, type CardEnv } from './inbox/ActionCard.tsx'
+import { BulkBar } from './inbox/BulkBar.tsx'
+import { Deck, type DeckCard } from './inbox/Deck.tsx'
 import { cardNeeds } from './inbox/cards.ts'
 import { InboxRow } from './inbox/InboxRow.tsx'
 import { Suggestions } from './inbox/Suggestions.tsx'
@@ -63,13 +69,13 @@ const GROUP_ICON: Record<GroupId, LucideIcon> = {
 const GROUP_TONE: Record<GroupId, string> = { needs: 'text-primary', failed: 'text-bad', blocked: 'text-warn', working: 'text-info', done: 'text-ok' }
 
 /** One group under its labelled divider: its rows, or one muted line saying why there are none. */
-function Group({ id, label, count, children, note }: { id: GroupId; label: string; count: string | null; children?: ReactNode; note?: ReactNode }) {
+function Group({ id, label, count, children, note, action }: { id: GroupId; label: string; count: string | null; children?: ReactNode; note?: ReactNode; action?: ReactNode }) {
   const Icon = GROUP_ICON[id]
   return (
     <section aria-label={label} data-group={label}>
       <div className="inbox-divider">
         <Icon className={`size-3.5 ${GROUP_TONE[id]}`} aria-hidden="true" /><h2>{label}</h2>
-        {count !== null && <span className="num text-xs text-faint" data-count>{count}</span>}<i />
+        {count !== null && <span className="num text-xs text-faint" data-count>{count}</span>}<i />{action}
       </div>
       {children}
       {note}
@@ -133,6 +139,12 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   const [filter, setFilter] = useState<Filter>('all')
   const [appFilter, setAppFilter] = useState('')
   const [opened, setOpened] = useState<Open | null>(link ? { type: 'item', key: link } : null)
+  // Bulk selection: request keys, in the order picked; the factory's message for each row the last bulk action refused.
+  const [selected, setSelected] = useState<readonly string[]>([])
+  const [refused, setRefused] = useState<Readonly<Record<string, string>>>({})
+  const [bulkDone, setBulkDone] = useState<string | null>(null)
+  // The Catch up deck: the entries snapshot when it was taken; null while the list shows.
+  const [deck, setDeck] = useState<readonly string[] | null>(null)
   const [expanded, setExpanded] = useState(false)
   // A new deep link opens its item (or closes the panel); links this screen wrote itself are already open.
   const [linked, setLinked] = useState(link)
@@ -225,18 +237,94 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   }, [needsWhy, openKey, d.needs, openNeed])
   const refreshWho = who.refresh
   const reloadHistory = history.reload
-  const onSent = useCallback(async () => {
-    if (!openKey) return
-    const key = openKey
-    setPending(p => new Set(p).add(key))
+  // After an action here (the pane, the deck or the selection bar): its rows stay pending until status, needs-you,
+  // history page 1, whoami and the item's own read have landed.
+  const afterAction = useCallback(async (keys: readonly string[], reloadItem?: () => Promise<void>) => {
+    setPending(p => new Set([...p, ...keys]))
     try {
-      await Promise.all([reread?.(), reloadHistory(), reloadDetail(), refreshWho()])
+      await Promise.all([reread?.(), reloadHistory(), reloadItem?.(), refreshWho()])
     } finally {
-      setPending(p => { const n = new Set(p); n.delete(key); return n })
+      setPending(p => { const n = new Set(p); for (const k of keys) n.delete(k); return n })
     }
-  }, [openKey, reread, reloadHistory, reloadDetail, refreshWho])
+  }, [reread, reloadHistory, refreshWho])
+  const onSent = useCallback(() => (openKey ? afterAction([openKey], reloadDetail) : Promise.resolve()), [openKey, afterAction, reloadDetail])
   const env: CardEnv = { viewer, now, detail, onSent, onReload: reloadDetail, app }
   const runHref = openKey && ITEM_KEY.test(openKey) ? (app ? appHash(app, 'runs', openKey) : itemHash('runs', openKey)) : null
+
+  // Selection: live rows only (Needs you, Failed, Blocked, Working) with a request key; never for remote or signed-out
+  // viewers, nor where run control is commands only (no console server, acting off, an older factory).
+  const canSelect = !!decide && !['remote', 'signed-out', 'off', 'old-factory'].includes(viewer.kind)
+  const liveLines = useMemo(() => [...groups.needs, ...groups.failed, ...groups.blocked, ...groups.working].filter(selectable), [groups])
+  const chosen = canSelect ? selected.filter(k => liveLines.some(l => l.key === k)) : []
+  const chosenRows = chosen.map(k => liveLines.find(l => l.key === k)!)
+  const toggle = (key: string) => {
+    setSelected(sel => {
+      const live = sel.filter(k => liveLines.some(l => l.key === k))
+      return live.includes(key) ? live.filter(k => k !== key) : live.length >= BULK_CAP ? live : [...live, key]
+    })
+    setBulkDone(null)
+    setRefused(r => { const { [key]: _, ...rest } = r; return rest })
+  }
+  const clearSelection = () => { setSelected([]); setRefused({}); setBulkDone(null) }
+  const onBulk = async (r: BulkResult) => {
+    // Rows that went through leave the selection; each refused one stays, with the factory's message.
+    setSelected(sel => sel.filter(k => k in r.refused))
+    setRefused(r.refused)
+    setBulkDone(bulkNote(r))
+    await afterAction([...r.done, ...Object.keys(r.refused)])
+  }
+
+  // The Catch up deck takes the waiting rows (Needs you without the budget lines, and Failed) of the app filtered to.
+  const inApp = (lines: InboxLine[]) => lines.filter(l => !shownApp || l.app === shownApp)
+  const deckCards = (() => {
+    const out = new Map<string, DeckCard>()
+    for (const l of [...inApp(groups.needs).filter(l => !l.info), ...inApp(groups.failed)]) {
+      const id = deckId(l)
+      const had = out.get(id)
+      if (had) { out.set(id, { ...had, lines: [...had.lines, l] }); continue }
+      const keyed = CMD_KEY.test(l.key)
+      out.set(id, {
+        id, lines: [l], itemKey: l.key,
+        needs: keyed ? (needsWhy ? [] : d.needs.filter(n => n.key === l.key)) : l.need ? [l.need] : [],
+        item: keyed ? listed.find(i => i.key === l.key) ?? null : null,
+      })
+    }
+    return out
+  })()
+  const waiting = deckEntries({ needs: inApp(groups.needs), failed: inApp(groups.failed) }).length
+  const startDeck = () => { close(); setDeck(deckEntries({ needs: inApp(groups.needs), failed: inApp(groups.failed) })) }
+  const deckEnv = { viewer, now, app }
+  const deckSent = useCallback((keys: string[], reload: () => Promise<void>) => afterAction(keys, reload), [afterAction])
+
+  // Keyboard in the list (PRD §4.2): j/k move between rows, Enter opens, x selects, Escape closes the pane. Only with
+  // focus in the list, never with a modifier, nor in a text box or a dialog.
+  const onListKey = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+    const t = e.target as HTMLElement
+    if (t.isContentEditable || t.closest('textarea, select, [role="dialog"], input:not([type="checkbox"])')) return
+    const titles = [...(list.current?.querySelectorAll<HTMLElement>('li[data-row] [data-title]') ?? [])]
+    const row = t.closest<HTMLElement>('li[data-row]')
+    const at = row ? titles.findIndex(b => row.contains(b)) : -1
+    switch (e.key) {
+      case 'j': case 'k': {
+        const next = titles[at < 0 ? 0 : Math.max(0, Math.min(titles.length - 1, at + (e.key === 'j' ? 1 : -1)))]
+        if (next) { e.preventDefault(); next.focus() }
+        return
+      }
+      case 'x': {
+        const box = row?.querySelector<HTMLInputElement>('input[data-select]')
+        if (box && !box.disabled) { e.preventDefault(); box.click() }
+        return
+      }
+      case 'Enter':
+        // The title button opens on Enter by itself; from the checkbox, Enter opens the row too.
+        if (row && t.matches('input[data-select]')) { e.preventDefault(); row.querySelector<HTMLElement>('[data-title]')?.click() }
+        return
+      case 'Escape':
+        if (openItem) { e.preventDefault(); onClose() }
+        return
+    }
+  }
 
   const banners = inboxBanners({ remote, session: decide?.session, paused: d.paused === true, needsPartial: !!d.needsPartial })
   const segments: Segment<Filter>[] = [{ value: 'all', label: 'All' }, ...GROUPS.map(([id, label]) => ({ value: id, label, count: counts[id] }))]
@@ -248,7 +336,8 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
     // Rows with the same identity are told apart by their position among each other.
     <TaskRows className="inbox-list">{lines.map((l, i) => (
       <InboxRow key={`${idOf(l)} ${lines.slice(0, i).filter(x => idOf(x) === idOf(l)).length}`} line={l} group={id} now={now} onOpen={() => open(l)}
-        pending={pending.has(l.key)}
+        pending={pending.has(l.key)} refused={refused[l.key] ?? null}
+        check={canSelect && selectable(l) ? { checked: chosen.includes(l.key), disabled: chosen.length >= BULK_CAP, onToggle: () => toggle(l.key) } : undefined}
         selected={isOpen(l)} showApp={!app} app={app ?? null} appStyle={l.app ? styleOf(l.app) : undefined} />
     ))}</TaskRows>
   )
@@ -257,7 +346,11 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
 
   const group = (id: GroupId, label: string): ReactNode => {
     switch (id) {
-      case 'needs': return <Group key={id} id={id} label={label} count={counts.needs}>
+      case 'needs': return <Group key={id} id={id} label={label} count={counts.needs} action={!remote && waiting > 0 && (
+        <button type="button" onClick={startDeck} data-deck-start className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2 py-0.5 text-xs hover:bg-muted">
+          <span className="inline-flex items-center gap-1.5 font-medium text-primary"><GalleryVerticalEndIcon className="size-3.5" aria-hidden="true" />Catch up <span className="num">{waiting}</span></span>
+        </button>
+      )}>
         {needsWhy === 'loading' && <><Skeleton /><span className="sr-only" data-loading="needs-you">Needs you loading from /v1/needs-you…</span></>}
         {needsWhy === 'failed' && <Muted data-read-unavailable="needs-you">Needs you unavailable: /v1/needs-you did not answer.</Muted>}
         {rows(id, shown.needs)}
@@ -309,6 +402,31 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
     )
   }
 
+  const pane = openItem && <ItemDetailPanel item={openItem} need={openNeed} detail={detail} explain={explain} paused={d.paused === true} now={now} onClose={onClose}
+    expanded={expanded} onExpand={onExpand} inbox={{
+      runHref, deciding: decidesHere(cardNeeds(openItem, openNeeds, detail), viewer, now),
+      cards: <ActionCards key={openItem.key} itemKey={openItem.key} needs={cardNeeds(openItem, openNeeds, detail)}
+        item={listed.find(i => i.key === openItem.key) ?? (probed?.key === openItem.key ? probed : null)} history={openHistory} env={env} />,
+    }} />
+  const split = (main: ReactNode) => (
+    <div className={openItem ? 'inbox-split grid items-start gap-4' : 'grid gap-4'} data-split={openItem ? 'open' : 'closed'}
+      data-panel-size={openItem ? (expanded ? 'full' : 'normal') : undefined}>
+      {main}
+      {pane}
+    </div>
+  )
+
+  if (deck) {
+    return (
+      <div className="inbox grid gap-4">
+        {head}
+        <Banners banners={banners} pauseReason={d.pauseReason} />
+        {split(<Deck ids={deck} cards={deckCards} env={deckEnv} fetcher={fetcher} onSent={deckSent} onOpen={open} onExit={() => setDeck(null)}
+          paneOpen={!!openItem} onClosePane={close} showApp={!app} styleOf={styleOf} />)}
+      </div>
+    )
+  }
+
   return (
     <div className="inbox grid gap-4">
       {head}
@@ -329,21 +447,19 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
         </label>}
       </div>
       {query.trim() && more && <p className="text-xs text-faint" data-search-note>Search covers the rows loaded so far: Load older under Done to search further back.</p>}
-      <div className={openItem ? 'inbox-split grid items-start gap-4' : 'grid gap-4'} data-split={openItem ? 'open' : 'closed'}
-        data-panel-size={openItem ? (expanded ? 'full' : 'normal') : undefined}>
-        <div ref={list} className="inbox-groups @container grid min-w-0 content-start gap-1" data-list>
+      {(chosenRows.length > 0 || bulkDone) && (
+        <div className="inbox-bulk">
+          <BulkBar rows={chosenRows} viewer={viewer} now={now} note={bulkDone} onClear={clearSelection} onFinished={onBulk} />
+        </div>
+      )}
+      {split(
+        <div ref={list} onKeyDown={onListKey} className="inbox-groups @container grid min-w-0 content-start gap-1" data-list>
           {GROUPS.filter(([id]) => filter === 'all' || filter === id).flatMap(([id, label]) => [
             group(id, label),
             id === 'needs' && suggestions.length > 0 && <Suggestions key="suggestions" list={suggestions} showApp={!app} styleOf={styleOf} />,
           ])}
-        </div>
-        {openItem && <ItemDetailPanel item={openItem} need={openNeed} detail={detail} explain={explain} paused={d.paused === true} now={now} onClose={onClose}
-          expanded={expanded} onExpand={onExpand} inbox={{
-            runHref, deciding: decidesHere(cardNeeds(openItem, openNeeds, detail), viewer, now),
-            cards: <ActionCards key={openItem.key} itemKey={openItem.key} needs={cardNeeds(openItem, openNeeds, detail)}
-              item={listed.find(i => i.key === openItem.key) ?? (probed?.key === openItem.key ? probed : null)} history={openHistory} env={env} />,
-          }} />}
-      </div>
+        </div>,
+      )}
     </div>
   )
 }
