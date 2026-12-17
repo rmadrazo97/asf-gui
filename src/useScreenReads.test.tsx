@@ -5,7 +5,7 @@ import type { LearnSuggestionsResponse, SlotsResponse, VmToolchainsResponse } fr
 import { Console } from './App.tsx'
 import { SAMPLE, type Item } from './data.ts'
 import { READ_TIMEOUT_MS, REFRESH_MS, type Link } from './live.ts'
-import { useScreenReads } from './useScreenReads.ts'
+import { SLOTS_MS, useScreenReads } from './useScreenReads.ts'
 
 const NOW = Date.parse('2026-12-04T14:00:00Z')
 
@@ -120,5 +120,29 @@ describe('useScreenReads: failed reads of the Machines and Context screens', () 
     ctl.mode = 'ok'
     await tick(REFRESH_MS)
     for (const [, data] of parts) expect(page.querySelector(data)).toBeTruthy()
+  })
+})
+
+describe('useScreenReads: the sidebar slot count on the other screens', () => {
+  beforeEach(() => { vi.useFakeTimers({ now: NOW }) })
+  afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
+
+  function Shell({ view, link }: { view: 'home' | 'settings'; link: Link }) {
+    return <Console view={view} d={d} link={link} ageMs={null} apiPort={7461} screens={useScreenReads(view, link, items)} />
+  }
+
+  it('reads only /v1/slots, at once and then every SLOTS_MS, never offline, and the This factory panel counts them', async () => {
+    const ctl = stub()
+    const { container, rerender } = render(<Shell view="settings" link="offline" />)
+    await tick(SLOTS_MS)
+    expect(ctl.calls).toEqual([])
+    rerender(<Shell view="settings" link="live" />)
+    await tick(0)
+    expect(ctl.calls).toEqual(['/v1/slots'])
+    expect(container.querySelector('[data-factory-panel] [data-status]')?.textContent).toBe('1 slot · :7461')
+    await tick(REFRESH_MS)
+    expect(ctl.calls).toEqual(['/v1/slots'])
+    await tick(SLOTS_MS - REFRESH_MS)
+    expect(ctl.calls).toEqual(['/v1/slots', '/v1/slots'])
   })
 })

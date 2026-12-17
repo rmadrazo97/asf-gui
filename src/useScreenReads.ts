@@ -8,11 +8,14 @@ import { explainCandidates, keepLast, offlineRead, type Read } from './machines.
 import type { View } from './nav.ts'
 
 export const LOADING = { state: 'loading' } as const
+/** How often the sidebar's slot count is read off the Machines screen. */
+export const SLOTS_MS = 60_000
 
 /**
  * Reads of the Machines and Context screens, only while that screen is shown and the factory is live or only out of date:
  * POST /v1/slots and /v1/vm/toolchains (Machines), POST /v1/learn/suggestions (Context) every REFRESH_MS,
- * and GET explain.json once per checked item (Context). Nothing else; all of them are read-only.
+ * and GET explain.json once per checked item (Context); on every other screen, /v1/slots every SLOTS_MS for the sidebar's
+ * slot count. Nothing else; all of them are read-only.
  * A read with no answer within READ_TIMEOUT_MS is aborted and counts as failed. A failed read keeps the last good
  * one, marked out of date. While offline nothing is read, and what was never read says the factory can't be reached.
  */
@@ -41,6 +44,20 @@ export function useScreenReads(view: View, link: Link, items: Item[]): { machine
     const id = setInterval(run, REFRESH_MS)
     return () => { clearInterval(id); ctl.abort() }
   }, [on])
+  // The sidebar's This factory panel counts the slots on every screen: off the Machines screen, /v1/slots is read
+  // once and then every SLOTS_MS, so the count is there without the Machines screen's 15 s reads.
+  const elsewhere = on !== null && on !== 'machines'
+  useEffect(() => {
+    if (!elsewhere) return
+    const ctl = new AbortController()
+    const run = () => {
+      void timed<Awaited<ReturnType<typeof readScreen<SlotsResponse>>>>(signal => readScreen<SlotsResponse>('slots', fetch, signal), ctl.signal, { state: 'failed' })
+        .then(r => { if (!ctl.signal.aborted) { const now = Date.now(); setSlots(prev => keepLast(prev, r, now)) } })
+    }
+    run()
+    const id = setInterval(run, SLOTS_MS)
+    return () => { clearInterval(id); ctl.abort() }
+  }, [elsewhere])
   const keys = on === 'context' ? explainCandidates(items).map(i => i.key).join(' ') : ''
   // Keys read (or being read); a key whose read failed is read again on the next visit, and a key whose
   // read was aborted is released at once, so the next run of this effect (same commit) reads it again.
