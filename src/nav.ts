@@ -1,25 +1,30 @@
-// Hash routing of the console: the screens, the rail, the screens behind Settings, and the hashes kept as aliases.
+// Hash routing of the console: the screens, the two sidebar scopes (all apps, one app), the screens behind
+// Factory settings, and the hashes kept as aliases.
 
 /** Screens the console can show. */
 export type View = 'apps' | 'home' | 'dashboard' | 'agents' | 'runs' | 'machines' | 'context' | 'health' | 'config' | 'settings'
 /**
- * Other hashes that open a screen. `requests` and `results` are the names the rail shows; their screens keep `home` and
- * `dashboard`, so links made before still work. The rest are old hashes: Home replaced Overview, Inbox, Work and Needs you.
+ * Other hashes that open a screen. `inbox` is the name the sidebar shows for Home; `results` and `metrics` open the
+ * Dashboard. The rest are old hashes: Home replaced Overview, Requests, Work and Needs you.
  */
 export const ALIASES = { requests: 'home', results: 'dashboard', inbox: 'home', overview: 'home', work: 'home', needs: 'home', metrics: 'dashboard' } as const satisfies Record<string, View>
 export type ViewAlias = keyof typeof ALIASES
-/** The rail, in order. */
-export const RAIL: [View, string][] = [['apps', 'All apps'], ['home', 'Requests'], ['dashboard', 'Results'], ['settings', 'Settings']]
-/** The screens Settings lists, in order, each with a line on what it shows. They have no rail entry of their own. */
+/** The hash each screen is written as. Home is the cross-app Inbox, so its address is `#inbox`. */
+export const HASH: Record<View, string> = {
+  apps: 'apps', home: 'inbox', dashboard: 'dashboard', agents: 'agents', runs: 'runs', machines: 'machines',
+  context: 'context', health: 'health', config: 'config', settings: 'settings',
+}
+/** The sidebar's menu in the all-apps scope, in order. */
+export const ALL_MENU: [View, string][] = [['apps', 'Home'], ['home', 'Inbox'], ['dashboard', 'Dashboard'], ['runs', 'Runs']]
+/** The screens Factory settings lists, in order, each with a line on what it shows. They have no menu entry of their own. */
 export const SETTINGS: [View, string, string][] = [
   ['agents', 'Agents', 'Who does the work: the lanes, the model and the review agent.'],
-  ['runs', 'Runs', 'Every run: live, waiting and finished.'],
   ['machines', 'Machines', 'The virtual machines, their tools and the CI runner check.'],
   ['context', 'Context', 'What agents are given for each app.'],
   ['health', 'Health', 'Whether each part of the factory works.'],
   ['config', 'Configuration', 'What the factory applied from its control repo.'],
 ]
-const ROUTES: View[] = [...RAIL, ...SETTINGS].map(([id]) => id)
+const ROUTES: View[] = [...ALL_MENU.map(([id]) => id), 'settings', ...SETTINGS.map(([id]) => id)]
 
 /** The screen a hash (without "#") opens: All apps when there is none; unknown hashes open Home. */
 export function resolveView(hash: string): View {
@@ -28,8 +33,8 @@ export function resolveView(hash: string): View {
   return (ROUTES as string[]).includes(hash) ? hash as View : 'home'
 }
 
-/** The rail entry that is current while `view` is shown: Settings for every screen behind it. */
-export const railEntry = (view: View): View => SETTINGS.some(([id]) => id === view) ? 'settings' : view
+/** The menu entry that is current while `view` is shown: Factory settings for every screen behind it. */
+export const menuEntry = (view: View): View => view === 'settings' || SETTINGS.some(([id]) => id === view) ? 'settings' : view
 
 /** Screens whose rows open the item detail panel, so `#<screen>/<KEY>` can link to one item. */
 export const ITEM_VIEWS: readonly View[] = ['home', 'runs', 'agents']
@@ -52,7 +57,7 @@ export function parseHash(hash: string): { view: View; item: string | null } {
 
 /** The hash (with "#") that opens `view`, with `item`'s panel when given. */
 export function itemHash(view: View, item: string | null): string {
-  return `#${view}${item && ITEM_VIEWS.includes(view) ? `/${item}` : ''}`
+  return `#${HASH[view]}${item && ITEM_VIEWS.includes(view) ? `/${item}` : ''}`
 }
 
 /** An app name as the factory's config allows it (apps[].name). */
@@ -60,11 +65,69 @@ export const APP_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/
 
 /**
  * What a hash (without "#") opens on the All apps screen: `apps/add` the add-an-app dialog, `apps/<name>` one app.
- * Any other hash, or a malformed name, gives neither.
+ * Any other hash, or a malformed name, gives neither. `apps/<name>` is an old address: it moves to `app/<name>/inbox`.
  */
 export function appsRoute(hash: string): { add: boolean; app: string | null } {
   if (!hash.startsWith('apps/')) return { add: false, app: null }
   const rest = hash.slice('apps/'.length)
   if (rest === 'add') return { add: true, app: null }
   return { add: false, app: APP_NAME.test(rest) ? rest : null }
+}
+
+/* ---------- one app: #app/<name>/<section> ---------- */
+
+/** The sidebar's sections in an app's scope. */
+export type Section = 'inbox' | 'runs' | 'dashboard' | 'context' | 'pipeline' | 'machines' | 'agents' | 'settings' | 'security'
+/** The app scope's menu, in order, in three groups. */
+export const APP_MENU: [Section, string][][] = [
+  [['inbox', 'Inbox'], ['runs', 'Runs'], ['dashboard', 'Dashboard']],
+  [['context', 'Context'], ['pipeline', 'Pipeline'], ['machines', 'Machines'], ['agents', 'Agents']],
+  [['settings', 'App settings'], ['security', 'Security & access']],
+]
+const SECTIONS = APP_MENU.flat().map(([id]) => id)
+export const SECTION_LABEL = Object.fromEntries(APP_MENU.flat()) as Record<Section, string>
+/** The screen whose reads a section needs (Machines and Context read on their own, Dashboard reads the digests). */
+export const SECTION_VIEW: Record<Section, View | null> = {
+  inbox: 'home', runs: 'runs', dashboard: 'dashboard', context: 'context', machines: 'machines',
+  pipeline: null, agents: null, settings: 'config', security: null,
+}
+/** Sections whose rows open the item detail panel. */
+const ITEM_SECTIONS: readonly Section[] = ['inbox', 'runs']
+
+export interface AppRoute { app: string; section: Section; item: string | null }
+
+/**
+ * What `app/<name>/<section>[/<KEY>]` opens: one app's section, with an item's panel where the section has rows.
+ * No section, or an unknown one, opens the app's Inbox. Any other hash, or a malformed name, gives null.
+ */
+export function parseAppHash(hash: string): AppRoute | null {
+  if (!hash.startsWith('app/')) return null
+  const [app = '', section = '', key = '', ...rest] = hash.slice('app/'.length).split('/')
+  if (!APP_NAME.test(app)) return null
+  const s = (SECTIONS as string[]).includes(section) ? section as Section : 'inbox'
+  return { app, section: s, item: !rest.length && ITEM_SECTIONS.includes(s) && ITEM_KEY.test(key) ? key : null }
+}
+
+/** The hash (with "#") of an app's section, with `item`'s panel when the section has rows. */
+export function appHash(app: string, section: Section = 'inbox', item: string | null = null): string {
+  return `#app/${app}/${section}${item && ITEM_SECTIONS.includes(section) ? `/${item}` : ''}`
+}
+
+/**
+ * The address a hash (without "#") is kept at, so old links keep working: `apps/<name>` moves to the app's Inbox,
+ * `home`, `requests` and the other Home aliases to `inbox`, `results` and `metrics` to `dashboard`, and an app with
+ * no section to its Inbox. Every other hash stays as it is (unknown ones still open Home).
+ */
+export function canonicalHash(hash: string): string {
+  const apps = appsRoute(hash)
+  if (apps.app) return appHash(apps.app).slice(1)
+  const one = parseAppHash(hash)
+  if (one) return appHash(one.app, one.section, one.item).slice(1)
+  const at = hash.indexOf('/')
+  const screen = at < 0 ? hash : hash.slice(0, at)
+  if (screen === 'home' || Object.hasOwn(ALIASES, screen)) {
+    const { view, item } = parseHash(hash)
+    return itemHash(view, item).slice(1)
+  }
+  return hash
 }

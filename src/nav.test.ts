@@ -5,7 +5,7 @@ import type { ConfigResponse, StatusItem, StatusResponse } from './api.ts'
 import { Agents, Runs, RunsBody } from './AgentsRunsViews.tsx'
 import { Console } from './App.tsx'
 import { LIVE_CONFIG, LIVE_NEEDS, LIVE_STATUS } from './fixtures/v1-live.ts'
-import { appsRoute, itemHash, parseHash, RAIL, railEntry, resolveView, SETTINGS, type View, type ViewAlias } from './nav.ts'
+import { ALL_MENU, APP_MENU, appHash, appsRoute, canonicalHash, itemHash, menuEntry, parseAppHash, parseHash, resolveView, SETTINGS, type Section, type View, type ViewAlias } from './nav.ts'
 import { SAMPLE, type ConsoleData } from './data.ts'
 import { toConsoleData } from './live.ts'
 import { chipValues, filterRuns, toAgentCards, toRunViews } from './runs.ts'
@@ -49,29 +49,54 @@ const card = (out: string, id: string) => {
 /** Items in the capture with no run: created or triaged; they belong on Home, not Runs. */
 const NO_RUN = STATUS.items.filter(i => i.runState === null).map(i => i.key)
 
-/* ---------- rail and routing ---------- */
+/* ---------- sidebar and routing ---------- */
 
-describe('rail', () => {
-  const ORDER = ['All apps', 'Requests', 'Results', 'Settings']
+/** The sidebar menu's entries: [href, label] of each `.sb-item` in the nav. */
+const menu = (html: string) => {
+  const nav = /<nav class="sb-nav"[^>]*>([\s\S]*?)<\/nav>/.exec(html)![1]
+  return [...nav.matchAll(/<a href="([^"]+)" class="sb-item"[\s\S]*?<span class="sb-lbl">([^<]+)<\/span>/g)].map(m => [m[1], m[2]])
+}
+const scopedPage = (app: string, section: Section, d: ConsoleData = live()) =>
+  renderToStaticMarkup(createElement(Console, { view: 'apps', scope: { app, section }, d, link: 'live', ageMs: 0, now: NOW }))
 
-  it('shows exactly All apps, Requests, Results and Settings in that order', () => {
-    expect(RAIL.map(([, label]) => label)).toEqual(ORDER)
+describe('sidebar', () => {
+  it('in the all-apps scope shows Home, Inbox, Dashboard and Runs in that order, and Factory settings in the panel below', () => {
+    expect(ALL_MENU.map(([, label]) => label)).toEqual(['Home', 'Inbox', 'Dashboard', 'Runs'])
     for (const d of [SAMPLE, live()]) {
-      const nav = /<nav class="nav">([\s\S]*?)<\/nav>/.exec(page('home', d))![1]
-      expect([...nav.matchAll(/<span class="lbl">([^<]+)<\/span>/g)].map(m => m[1])).toEqual(ORDER)
-      expect([...nav.matchAll(/href="#([^"]+)"/g)].map(m => m[1])).toEqual(['apps', 'home', 'dashboard', 'settings'])
+      const out = page('home', d)
+      expect(menu(out)).toEqual([['#apps', 'Home'], ['#inbox', 'Inbox'], ['#dashboard', 'Dashboard'], ['#runs', 'Runs']])
+      expect(out).toMatch(/<section class="sb-factory"[\s\S]*<a href="#settings" class="sb-item"[^>]*>[\s\S]*?Factory settings/)
+      // No Search and no New request entry in the sidebar.
+      expect(out).not.toMatch(/<aside[\s\S]*(Search|New request)[\s\S]*<\/aside>/)
     }
   })
 
-  it('lists every screen without a rail entry on Settings, and Settings is the current entry while one of them is open', () => {
-    const behind: View[] = ['agents', 'runs', 'machines', 'context', 'health', 'config']
+  it('in an app scope shows the way back, then Inbox, Runs, Dashboard | Context (CMS), Pipeline, Machines, Agents | App settings, Security & access', () => {
+    expect(APP_MENU.map(g => g.map(([, l]) => l))).toEqual([
+      ['Inbox', 'Runs', 'Dashboard'], ['Context', 'Pipeline', 'Machines', 'Agents'], ['App settings', 'Security & access'],
+    ])
+    const out = scopedPage('asf-gui', 'pipeline')
+    expect(out).toContain('<a class="sb-back" href="#apps" data-back="true">')
+    const groups = [...out.matchAll(/<div class="sb-group">([\s\S]*?)<\/div>(?=<div class="sb-group">|<\/nav>)/g)].map(m => menu(`<nav class="sb-nav">${m[1]}</nav>`).map(([h]) => h))
+    expect(groups).toEqual([
+      ['#app/asf-gui/inbox', '#app/asf-gui/runs', '#app/asf-gui/dashboard'],
+      ['#app/asf-gui/context', '#app/asf-gui/pipeline', '#app/asf-gui/machines', '#app/asf-gui/agents'],
+      ['#app/asf-gui/settings', '#app/asf-gui/security'],
+    ])
+    expect(out).toMatch(/data-nav="context"[^>]*>[\s\S]*?<span class="sb-tag"[^>]*>CMS<\/span>/)
+    expect([...out.matchAll(/<a href="([^"]+)" class="sb-item" aria-current="page"/g)].map(m => m[1])).toEqual(['#app/asf-gui/pipeline'])
+    expect(out).toContain('<div class="crumbs" data-crumbs="true"><a href="#apps" class="proj">All apps</a>')
+  })
+
+  it('lists every factory-wide screen on Factory settings, and Factory settings is current while one of them is open', () => {
+    const behind: View[] = ['agents', 'machines', 'context', 'health', 'config']
     expect(SETTINGS.map(([id]) => id)).toEqual(behind)
     const out = page('settings')
-    expect(out).toContain('<h1>Settings</h1>')
+    expect(out).toContain('<h1>Factory settings</h1>')
     expect([...out.matchAll(/<a href="#([^"]+)" data-setting=/g)].map(m => m[1])).toEqual(behind)
     for (const v of ['settings', ...behind] as const) {
-      expect(railEntry(v)).toBe('settings')
-      expect([...page(v).matchAll(/<a href="([^"]+)" aria-current="page"/g)].map(m => m[1])).toEqual(['#settings'])
+      expect(menuEntry(v)).toBe('settings')
+      expect([...page(v).matchAll(/<a href="([^"]+)" class="sb-item" aria-current="page"/g)].map(m => m[1])).toEqual(['#settings'])
     }
   })
 
@@ -99,7 +124,7 @@ describe('rail', () => {
     for (const v of ['dashboard', 'metrics'] as const) {
       const out = page(v, SAMPLE)
       expect(out).toContain('<h1>Results</h1>')
-      expect(out).toContain('<a href="#dashboard" aria-current="page">')
+      expect(out).toContain('<a href="#dashboard" class="sb-item" aria-current="page" data-nav="dashboard">')
     }
   })
 
@@ -117,7 +142,7 @@ describe('rail', () => {
       const out = page(v)
       expect(out).toContain('<h1>Requests</h1>')
       expect([...out.matchAll(/data-group="([^"]+)"/g)].map(m => m[1])).toEqual(['Needs you', 'Working', 'Live'])
-      expect(out).toContain('<a href="#home" aria-current="page"')
+      expect(out).toContain('<a href="#inbox" class="sb-item" aria-current="page" data-nav="home"')
     }
   })
 
@@ -365,10 +390,78 @@ describe('item deep links: #<screen>/<KEY>', () => {
     expect(parseHash('config/GH-12')).toEqual({ view: 'config', item: null })
   })
 
-  it('itemHash writes the link parseHash reads', () => {
+  it('itemHash writes the link parseHash reads; Home is written as #inbox', () => {
+    expect(itemHash('home', 'GH-12')).toBe('#inbox/GH-12')
+    expect(itemHash('home', null)).toBe('#inbox')
     expect(itemHash('runs', 'GH-12')).toBe('#runs/GH-12')
     expect(itemHash('runs', null)).toBe('#runs')
     expect(itemHash('health', 'GH-12')).toBe('#health')
     expect(parseHash(itemHash('agents', 'GH-102').slice(1))).toEqual({ view: 'agents', item: 'GH-102' })
+  })
+})
+
+describe('app scope: #app/<name>/<section>', () => {
+  it('parseAppHash gives the app, the section and, on Inbox and Runs, the item', () => {
+    expect(parseAppHash('app/asf-gui/runs')).toEqual({ app: 'asf-gui', section: 'runs', item: null })
+    expect(parseAppHash('app/asf-gui/runs/GH-12')).toEqual({ app: 'asf-gui', section: 'runs', item: 'GH-12' })
+    expect(parseAppHash('app/asf-gui/inbox/GH-12')).toEqual({ app: 'asf-gui', section: 'inbox', item: 'GH-12' })
+    expect(parseAppHash('app/asf-gui/security')).toEqual({ app: 'asf-gui', section: 'security', item: null })
+    // A section with no rows takes no item; no section, or an unknown one, is the Inbox.
+    expect(parseAppHash('app/asf-gui/pipeline/GH-12')).toEqual({ app: 'asf-gui', section: 'pipeline', item: null })
+    expect(parseAppHash('app/asf-gui')).toEqual({ app: 'asf-gui', section: 'inbox', item: null })
+    expect(parseAppHash('app/asf-gui/nope')).toEqual({ app: 'asf-gui', section: 'inbox', item: null })
+    expect(parseAppHash('app/asf-gui/runs/GH-12/x')).toEqual({ app: 'asf-gui', section: 'runs', item: null })
+    for (const h of ['app/', 'app/-x/inbox', 'app/a b', 'apps/asf-gui', 'runs/GH-12', '']) expect(parseAppHash(h)).toBeNull()
+  })
+
+  it('appHash writes the link parseAppHash reads', () => {
+    expect(appHash('asf-gui')).toBe('#app/asf-gui/inbox')
+    expect(appHash('asf-gui', 'runs', 'GH-12')).toBe('#app/asf-gui/runs/GH-12')
+    expect(appHash('asf-gui', 'machines', 'GH-12')).toBe('#app/asf-gui/machines')
+    expect(parseAppHash(appHash('asf-gui', 'inbox', 'GH-7').slice(1))).toEqual({ app: 'asf-gui', section: 'inbox', item: 'GH-7' })
+  })
+
+  it('canonicalHash moves old addresses to the new ones and leaves the rest', () => {
+    expect(canonicalHash('apps/billing-api')).toBe('app/billing-api/inbox')
+    expect(canonicalHash('app/billing-api')).toBe('app/billing-api/inbox')
+    for (const h of ['home', 'requests', 'overview', 'work', 'needs']) expect(canonicalHash(h)).toBe('inbox')
+    expect(canonicalHash('home/GH-12')).toBe('inbox/GH-12')
+    expect(canonicalHash('requests/GH-12')).toBe('inbox/GH-12')
+    expect(canonicalHash('results')).toBe('dashboard')
+    expect(canonicalHash('metrics')).toBe('dashboard')
+    for (const h of ['', 'apps', 'apps/add', 'inbox', 'inbox/GH-12', 'runs/GH-12', 'settings', 'agents', 'config', 'nope', 'app/asf-gui/runs/GH-1']) {
+      expect(canonicalHash(h)).toBe(h)
+    }
+  })
+
+  it('each section shows its screen for that app only, or its own page; no sample data in live mode', () => {
+    const d = live()
+    const inbox = scopedPage('asf-gui', 'inbox', d)
+    expect(inbox).toContain('<h1>Requests</h1>')
+    const apps = [...inbox.matchAll(/<span data-app="true">([^<]+)<\/span>/g)].map(m => m[1])
+    expect(apps.length).toBeGreaterThan(0)
+    expect(new Set(apps)).toEqual(new Set(['asf-gui']))
+    expect(scopedPage('asf-gui', 'runs', d)).toContain('<h1>Runs</h1>')
+    expect(scopedPage('asf-gui', 'dashboard', d)).toContain('data-factory-wide="true"')
+    expect(scopedPage('asf-gui', 'context', d)).toContain('<h1>Context</h1>')
+    expect(scopedPage('asf-gui', 'machines', d)).toContain('<h1>Machines</h1>')
+    const pipeline = scopedPage('asf-gui', 'pipeline', d)
+    expect([...pipeline.matchAll(/data-stage="([^"]+)"/g)].map(m => m[1])).toEqual(['triage', 'spec', 'build', 'verify', 'fix', 'review', 'merge'])
+    expect([...scopedPage('asf-gui', 'agents', d).matchAll(/data-worker="([^"]+)"/g)]).toHaveLength(11)
+    const settings = scopedPage('asf-gui', 'settings', d)
+    expect(settings).toContain('<h1>App settings</h1>')
+    expect(settings).toContain('<dt class="mono">name</dt><dd class="mono">asf-gui</dd>')
+    const security = scopedPage('asf-gui', 'security', d)
+    expect(security).toContain('<h1>Security &amp; access</h1>')
+    // The capture has no decisionDoors and no levels: both say "not reported".
+    expect(security.match(/data-not-reported/g)).toHaveLength(2)
+    const doors = scopedPage('asf-gui', 'security', live(STATUS, { ...CONFIG, decisionDoors: { doors: ['cli', 'console'], origin: 'policy' } }))
+    expect([...doors.matchAll(/data-door="([^"]+)"/g)].map(m => m[1])).toEqual(['cli', 'console'])
+    expect(doors).toContain('set by policy')
+    for (const out of [inbox, pipeline, settings, security]) expect(out).not.toContain('Sample data')
+  })
+
+  it('an app the factory does not list says so once the data is in', () => {
+    expect(scopedPage('nope', 'inbox')).toContain('data-no-app="nope"')
   })
 })

@@ -132,23 +132,24 @@ describe('an open item through failed reads', () => {
   })
 })
 
-describe('the rail and the Home addresses', () => {
+describe('the sidebar and the Home addresses', () => {
   const offline = () => vi.stubGlobal('fetch', async () => { throw new Error('offline') })
-  const rail = (c: HTMLElement) => [...c.querySelectorAll('nav.nav a')].map(a => [a.getAttribute('href'), a.querySelector('.lbl')?.textContent])
+  const menu = (c: HTMLElement) => [...c.querySelectorAll('nav.sb-nav a')].map(a => [a.getAttribute('href'), a.querySelector('.sb-lbl')?.textContent])
 
-  it('shows the rail with All apps first and no entry for the old screens', () => {
+  it('shows the all-apps menu with Home first and Factory settings in the panel below', () => {
     offline()
     const { container } = render(<App />)
-    expect(rail(container)).toEqual([['#apps', 'All apps'], ['#home', 'Requests'], ['#dashboard', 'Results'], ['#settings', 'Settings']])
+    expect(menu(container)).toEqual([['#apps', 'Home'], ['#inbox', 'Inbox'], ['#dashboard', 'Dashboard'], ['#runs', 'Runs']])
+    expect(container.querySelector('[data-factory-panel] a[href="#settings"]')?.textContent).toBe('Factory settings')
   })
 
-  it('every old screen opens from Settings and at its old address', async () => {
+  it('every factory-wide screen opens from Factory settings and at its old address', async () => {
     offline()
     location.hash = '#settings'
     const { container } = render(<App />)
     const links = [...container.querySelectorAll<HTMLAnchorElement>('a[data-setting]')].map(a => [a.getAttribute('href')!, a.querySelector('span span')!.textContent])
     expect(links).toEqual([
-      ['#agents', 'Agents'], ['#runs', 'Runs'], ['#machines', 'Machines'], ['#context', 'Context'], ['#health', 'Health'], ['#config', 'Configuration'],
+      ['#agents', 'Agents'], ['#machines', 'Machines'], ['#context', 'Context'], ['#health', 'Health'], ['#config', 'Configuration'],
     ])
     for (const [hash, name] of links) {
       await act(async () => { location.hash = hash!; window.dispatchEvent(new HashChangeEvent('hashchange')) })
@@ -161,16 +162,29 @@ describe('the rail and the Home addresses', () => {
     location.hash = ''
     const { container } = render(<App />)
     expect(container.querySelector('h1')?.textContent).toBe('All apps')
-    expect(container.querySelector('nav.nav a[aria-current="page"]')?.getAttribute('href')).toBe('#apps')
+    expect(container.querySelector('nav.sb-nav a[aria-current="page"]')?.getAttribute('href')).toBe('#apps')
   })
 
-  it.each(['#home', '#overview', '#inbox', '#work', '#needs'])('opening %s shows the Requests page', hash => {
+  it.each(['#home', '#overview', '#inbox', '#work', '#needs', '#requests'])('opening %s shows the Requests page, at #inbox', hash => {
     offline()
     location.hash = hash
     const { container } = render(<App />)
     expect(container.querySelector('h1')?.textContent).toBe('Requests')
-    expect(container.querySelector('nav.nav a[aria-current="page"]')?.getAttribute('href')).toBe('#home')
+    expect(container.querySelector('nav.sb-nav a[aria-current="page"]')?.getAttribute('href')).toBe('#inbox')
+    expect(location.hash).toBe('#inbox')
     expect(resolveView(hash.slice(1))).toBe('home')
+  })
+
+  it('an old #apps/<name> link opens that app at #app/<name>/inbox; #results opens the Dashboard at #dashboard', () => {
+    offline()
+    location.hash = '#apps/billing-api'
+    const first = render(<App />)
+    expect(location.hash).toBe('#app/billing-api/inbox')
+    expect(first.container.querySelector('[data-scope-trigger] .sb-lbl')?.textContent).toBe('billing-api')
+    first.unmount()
+    location.hash = '#results'
+    render(<App />)
+    expect(location.hash).toBe('#dashboard')
   })
 
   it('moving between hashes switches views, and the old ones come back to Home', async () => {
@@ -184,13 +198,28 @@ describe('the rail and the Home addresses', () => {
     }
   })
 
-  it('the count on the Requests rail entry equals the rows under Needs you', () => {
+  it('an item opened in an app scope keeps the scope in the address', async () => {
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const body = typeof init?.body === 'string' ? init.body : ''
+      if (url === '/v1/status' && body.includes('"key"')) return new Response(JSON.stringify({ ...GH101, item }), { status: 200 })
+      if (url === '/v1/status') return new Response(JSON.stringify({ kind: 'status', paused: false, items: [item] }), { status: 200 })
+      if (url.endsWith('/explain.json')) return new Response('{"error":"not found"}', { status: 404 })
+      return new Response('{}', { status: 200 })
+    })
+    location.hash = `#app/${item.app}/inbox`
+    const { container } = render(<App />)
+    await vi.waitFor(() => expect(container.querySelector('[data-row="GH-101"]')).toBeTruthy())
+    await act(async () => { fireEvent.click(container.querySelector('[data-row="GH-101"]')!) })
+    expect(location.hash).toBe(`#app/${item.app}/inbox/GH-101`)
+  })
+
+  it('the count on the Inbox entry equals the rows under Needs you', () => {
     // A request that waits on you counts too when needs-you has no row for it (here: it was refused a start).
     const extra = { ...SAMPLE.items[0], key: 'GH-99', plain: { text: 'Waiting: the factory is paused', who: 'owner' } }
     const badge = (d = SAMPLE) => {
       const { container } = render(<Console view="home" d={d} link="offline" ageMs={null} />)
       const badges = [...container.querySelectorAll('[data-needs-count]')]
-      expect(badges.map(b => [b.closest('a')?.getAttribute('href'), b.getAttribute('title')])).toEqual([['#home', 'Needs you']])
+      expect(badges.map(b => [b.closest('a')?.getAttribute('href'), b.getAttribute('title')])).toEqual([['#inbox', 'Needs you']])
       expect(container.querySelectorAll('[data-group="Needs you"] [data-row]')).toHaveLength(Number(badges[0].textContent))
       cleanup()
       return badges[0].textContent
@@ -199,25 +228,25 @@ describe('the rail and the Home addresses', () => {
     expect(badge({ ...SAMPLE, items: [...SAMPLE.items, extra] })).toBe(String(SAMPLE.needs.length + 1))
   })
 
-  it('the Requests rail entry has no badge and a plain name when nothing needs you, also when collapsed', () => {
+  it('the Inbox entry has no badge and a plain name when nothing needs you, also when collapsed', () => {
     const entry = (needs: typeof SAMPLE.needs) => {
       const { container } = render(<Console view="home" d={{ ...SAMPLE, items: [], needs }} link="offline" ageMs={null} />)
-      const a = container.querySelector('nav.nav a[href="#home"]')!
+      const a = container.querySelector('nav.sb-nav a[href="#inbox"]')!
       const open = a.getAttribute('aria-label') ?? a.textContent
-      fireEvent.click(container.querySelector('button.rail-toggle')!)
+      fireEvent.click(container.querySelector('button.sb-toggle')!)
       const seen = [open, a.getAttribute('aria-label'), !!a.querySelector('[data-needs-count]')]
       cleanup()
       localStorage.clear()
       return seen
     }
-    expect(entry([])).toEqual(['Requests', 'Requests', false])
-    expect(entry(SAMPLE.needs.slice(0, 1))).toEqual(['Requests, needs you: 1', 'Requests, needs you: 1', true])
+    expect(entry([])).toEqual(['Inbox', 'Inbox', false])
+    expect(entry(SAMPLE.needs.slice(0, 1))).toEqual(['Inbox, needs you: 1', 'Inbox, needs you: 1', true])
   })
 })
 
 describe('the Settings, Machines and Context screens only read', () => {
   it.each([
-    ['#settings', [], '[data-setting="runs"]'],
+    ['#settings', [], '[data-setting="agents"]'],
     ['#machines', ['POST /v1/slots {}', 'POST /v1/vm/toolchains {}'], '[data-slot="1"]'],
     ['#context', ['GET /v1/items/GH-101/explain.json', 'POST /v1/learn/suggestions {}'], '[data-suggestion="asf-gui"]'],
   ])('%s calls only the allowed read-only routes', async (hash, own, shown) => {
@@ -284,50 +313,16 @@ describe('Context explain reads', () => {
   })
 })
 
-describe('collapsed rail tooltips and the narrow-screen drawer', () => {
+describe('the narrow-screen drawer', () => {
   const offline = () => vi.stubGlobal('fetch', async () => { throw new Error('offline') })
-  afterEach(() => localStorage.clear())
+  const narrowScreen = () => vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 1023px)', media: q, addEventListener() {}, removeEventListener() {} }))
+  const openDrawer = (c: HTMLElement) => act(() => { fireEvent.click(c.querySelector<HTMLButtonElement>('button[aria-label="Open navigation"]')!) })
+  afterEach(() => { localStorage.clear(); document.body.style.overflow = '' })
 
-  it('when collapsed, focusing a nav link shows a tooltip with its name, and Escape hides it', () => {
+  it('below 1024 px a labelled menu button opens the sidebar as a drawer; Escape closes it and returns focus', () => {
     offline()
     localStorage.setItem('asf-console.rail', 'collapsed')
-    const { container } = render(<App />)
-    expect(container.querySelector('.shell')?.getAttribute('data-rail')).toBe('collapsed')
-    const results = container.querySelector<HTMLAnchorElement>('nav.nav a[href="#dashboard"]')!
-    expect(results.getAttribute('aria-label')).toBe('Results')
-    expect(container.querySelector('[role="tooltip"]')).toBeNull()
-    act(() => { results.focus() })
-    const tip = container.querySelector('[role="tooltip"]')!
-    expect(tip.textContent).toBe('Results')
-    expect(results.contains(tip)).toBe(true)
-    fireEvent.keyDown(results, { key: 'Escape' })
-    expect(container.querySelector('[role="tooltip"]')).toBeNull()
-    fireEvent.mouseEnter(container.querySelector('nav.nav a[href="#settings"]')!)
-    expect(container.querySelector('[role="tooltip"]')?.textContent).toBe('Settings')
-  })
-
-  it('when collapsed, focusing the theme menu trigger shows a Theme tooltip', () => {
-    offline()
-    localStorage.setItem('asf-console.rail', 'collapsed')
-    const { container } = render(<App />)
-    const trigger = container.querySelector<HTMLButtonElement>('.rail-theme button')!
-    act(() => { trigger.focus() })
-    expect(container.querySelector('.rail-theme [role="tooltip"]')?.textContent).toBe('Theme')
-  })
-
-  it('shows no tooltip while expanded', () => {
-    offline()
-    const { container } = render(<App />)
-    const results = container.querySelector<HTMLAnchorElement>('nav.nav a[href="#dashboard"]')!
-    act(() => { results.focus() })
-    expect(container.querySelector('[role="tooltip"]')).toBeNull()
-    expect(results.hasAttribute('aria-label')).toBe(false)
-  })
-
-  it('below 1024 px a labelled menu button opens the rail as a drawer; Escape closes it and returns focus', () => {
-    offline()
-    localStorage.setItem('asf-console.rail', 'collapsed')
-    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 1023px)', media: q, addEventListener() {}, removeEventListener() {} }))
+    narrowScreen()
     const { container } = render(<App />)
     const menu = container.querySelector<HTMLButtonElement>('button[aria-label="Open navigation"]')!
     expect(menu).toBeTruthy()
@@ -338,7 +333,7 @@ describe('collapsed rail tooltips and the narrow-screen drawer', () => {
     expect(rail.hasAttribute('inert')).toBe(true)
     // The saved collapse state does not apply to the drawer, and there is no collapse toggle in it.
     expect(container.querySelector('.shell')?.getAttribute('data-rail')).toBe('expanded')
-    expect(container.querySelector('.rail-toggle')).toBeNull()
+    expect(container.querySelector('.sb-toggle')).toBeNull()
 
     act(() => { menu.focus(); fireEvent.click(menu) })
     expect(menu.getAttribute('aria-expanded')).toBe('true')
@@ -352,99 +347,69 @@ describe('collapsed rail tooltips and the narrow-screen drawer', () => {
     expect(document.activeElement).toBe(menu)
     expect(localStorage.getItem('asf-console.rail')).toBe('collapsed')
 
-    // Ctrl+B opens it at this width; a click on the scrim or a nav link closes it.
+    // Ctrl+B opens it at this width; a click on the scrim or a menu entry closes it.
     act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', ctrlKey: true, bubbles: true })) })
     expect(rail.getAttribute('data-drawer')).toBe('open')
     act(() => { fireEvent.click(container.querySelector('.scrim')!) })
     expect(rail.getAttribute('data-drawer')).toBe('closed')
     act(() => { fireEvent.click(menu) })
-    act(() => { fireEvent.click(container.querySelector('nav.nav a[href="#dashboard"]')!) })
+    act(() => { fireEvent.click(container.querySelector('nav.sb-nav a[href="#dashboard"]')!) })
     expect(rail.getAttribute('data-drawer')).toBe('closed')
     expect(document.activeElement).toBe(menu)
   })
-})
 
-describe('the theme control', () => {
-  it('the strip has no Theme button; the rail footer has the theme menu above the versions', () => {
-    const { container } = render(<Console view="home" d={SAMPLE} link="offline" ageMs={null} remoteEmail="owner@example.test" />)
-    const strip = container.querySelector('header.strip')!
-    expect([...strip.querySelectorAll('button')].map(b => b.textContent)).not.toContain('Theme')
-    expect(strip.querySelector('[data-theme-menu]')).toBeNull()
-    const rail = container.querySelector('aside.rail')!
-    const menus = container.querySelectorAll('[data-theme-menu]')
-    expect(menus.length).toBe(1)
-    expect(rail.contains(menus[0])).toBe(true)
-    const order = [...rail.children].map(el => el.className)
-    // The collapse toggle stays at the very bottom of the rail, under the footer.
-    expect(order.slice(-4)).toEqual(['rail-theme', 'rail-signed-in', 'rail-foot', 'rail-btn rail-toggle'])
-    expect(menus[0].querySelector('button')?.getAttribute('aria-label')).toMatch(/^Theme: (Light|Dark|System)$/)
-  })
-
-  it('the menu stays when the API reports no versions', () => {
-    const { container } = render(<Console view="home" d={{ ...SAMPLE, versions: [] }} link="offline" ageMs={null} />)
-    expect(container.querySelector('.rail-foot')).toBeNull()
-    expect(container.querySelector('aside.rail [data-theme-menu]')).toBeTruthy()
-  })
-})
-
-describe('rail keyboard, focus and accessibility (drawer and collapsed rail)', () => {
-  const narrowScreen = () => vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 1023px)', media: q, addEventListener() {}, removeEventListener() {} }))
-  const openDrawer = (c: HTMLElement) => act(() => { fireEvent.click(c.querySelector<HTMLButtonElement>('button[aria-label="Open navigation"]')!) })
-  afterEach(() => { localStorage.clear(); document.body.style.overflow = '' })
-
-  it('Escape in the open theme menu closes only the menu; a second Escape closes the drawer', () => {
+  it('Escape in the open scope menu closes only the menu; a second Escape closes the drawer', async () => {
     narrowScreen()
     const { container } = render(<Console view="home" d={SAMPLE} link="offline" ageMs={null} />)
     openDrawer(container)
     const rail = container.querySelector('#rail')!
-    const trigger = container.querySelector<HTMLButtonElement>('.rail-theme .theme-trigger')!
-    act(() => { fireEvent.click(trigger) })
-    expect(trigger.getAttribute('aria-expanded')).toBe('true')
-    const item = container.querySelector<HTMLElement>('[role="menuitemradio"][tabindex="0"]')!
-    expect(document.activeElement).toBe(item)
-    act(() => { fireEvent.keyDown(item, { key: 'Escape' }) })
-    expect(container.querySelector('[role="menu"]')).toBeNull()
+    const trigger = container.querySelector<HTMLButtonElement>('[data-scope-trigger]')!
+    await act(async () => { fireEvent.click(trigger) })
+    const menu = document.querySelector<HTMLElement>('[data-scope-menu]')!
+    expect(menu).toBeTruthy()
+    // Tab inside the portalled menu is the menu's own: the drawer's trap does not pull focus back into the sidebar.
+    const search = menu.querySelector<HTMLElement>('[data-scope-search]')!
+    act(() => { search.focus() })
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    act(() => { search.dispatchEvent(tab) })
+    expect(tab.defaultPrevented).toBe(false)
+    expect(document.activeElement).toBe(search)
+    await act(async () => { fireEvent.keyDown(document.activeElement!, { key: 'Escape' }) })
+    expect(document.querySelector('[data-scope-menu]')).toBeNull()
     expect(rail.getAttribute('data-drawer')).toBe('open')
-    expect(document.activeElement).toBe(trigger)
-    act(() => { fireEvent.keyDown(trigger, { key: 'Escape' }) })
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
     expect(rail.getAttribute('data-drawer')).toBe('closed')
   })
 
-  it('in the collapsed rail the signed-in and version icons are labelled images, out of the tab order', () => {
-    localStorage.setItem('asf-console.rail', 'collapsed')
-    const versions = [{ label: 'harness', text: 'claude-code 2.1.336', title: 'Harness claude-code 2.1.336' }]
-    const { container } = render(<Console view="home" d={{ ...SAMPLE, versions }} link="offline" ageMs={null} remoteEmail="owner@example.test" />)
-    const signedIn = container.querySelector<HTMLElement>('.rail-signed-in .rail-icon')!
-    const version = container.querySelector<HTMLElement>('.rail-foot .rail-icon')!
-    for (const [el, name] of [[signedIn, 'Signed in as owner@example.test'], [version, 'Harness claude-code 2.1.336']] as const) {
-      expect(el.tagName).toBe('SPAN')
-      expect(el.getAttribute('role')).toBe('img')
-      expect(el.getAttribute('aria-label')).toBe(name)
-      expect(el.hasAttribute('tabindex')).toBe(false)
-      expect(el.tabIndex).toBe(-1)
+  it('picking an entry in the scope menu closes the drawer too', async () => {
+    narrowScreen()
+    const { container } = render(<Console view="home" d={SAMPLE} link="offline" ageMs={null} />)
+    const rail = container.querySelector('#rail')!
+    for (const pick of ['[data-scope-add]', '[data-scope="all"]']) {
+      openDrawer(container)
+      expect(rail.getAttribute('data-drawer')).toBe('open')
+      await act(async () => { fireEvent.click(container.querySelector<HTMLButtonElement>('[data-scope-trigger]')!) })
+      await act(async () => { fireEvent.click(document.querySelector(`[data-scope-menu] ${pick}`)!) })
+      expect(document.querySelector('[data-scope-menu]')).toBeNull()
+      expect(rail.getAttribute('data-drawer')).toBe('closed')
+      expect(container.querySelector('.main')?.hasAttribute('inert')).toBe(false)
     }
-    // A mouse still shows their tooltip.
-    fireEvent.mouseEnter(signedIn)
-    expect(signedIn.querySelector('[role="tooltip"]')?.textContent).toBe('owner@example.test')
   })
 
-  it('while the drawer is open the main content is inert and Tab cycles only over drawer elements, skipping tabindex=-1', () => {
+  it('while the drawer is open the main content is inert and Tab cycles only over drawer elements', () => {
     narrowScreen()
-    localStorage.setItem('asf-console.theme', 'light')
     const { container } = render(<Console view="home" d={{ ...SAMPLE, versions: [] }} link="offline" ageMs={null} />)
     const main = container.querySelector('.main')!
     expect(main.hasAttribute('inert')).toBe(false)
     openDrawer(container)
     expect(main.hasAttribute('inert')).toBe(true)
     const close = container.querySelector<HTMLButtonElement>('button[aria-label="Close navigation"]')!
-    // Open the theme menu: its other options carry tabindex=-1 and are the drawer's last buttons.
-    act(() => { fireEvent.click(container.querySelector<HTMLButtonElement>('.rail-theme .theme-trigger')!) })
-    const options = [...container.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
-    expect(options.map(o => o.getAttribute('tabindex'))).toEqual(['0', '-1', '-1'])
+    const theme = container.querySelector<HTMLButtonElement>('[data-theme-button]')!
     act(() => { close.focus() })
     act(() => { fireEvent.keyDown(close, { key: 'Tab', shiftKey: true }) })
-    expect(document.activeElement).toBe(options[0])
-    act(() => { fireEvent.keyDown(options[0], { key: 'Tab' }) })
+    // The theme button is the drawer's last tabbable element (nobody is signed in, so no person row).
+    expect(document.activeElement).toBe(theme)
+    act(() => { fireEvent.keyDown(theme, { key: 'Tab' }) })
     expect(document.activeElement).toBe(close)
     act(() => { fireEvent.click(close) })
     expect(main.hasAttribute('inert')).toBe(false)
@@ -464,21 +429,31 @@ describe('rail keyboard, focus and accessibility (drawer and collapsed rail)', (
     unmount()
     expect(document.body.style.overflow).toBe('scroll')
   })
+})
 
-  it('the Theme tooltip is hidden while its menu is open', () => {
+describe('the header', () => {
+  it('has the page title, the link state, Sync and New request, and no theme control', () => {
+    const { container } = render(<Console view="dashboard" d={SAMPLE} link="offline" ageMs={null} remoteEmail="owner@example.test" />)
+    const strip = container.querySelector('header.strip')!
+    expect(strip.querySelector('.crumbs')?.textContent).toBe('Dashboard · all apps')
+    expect(strip.querySelector('[data-link="offline"]')).toBeTruthy()
+    expect([...strip.querySelectorAll('button')].map(b => b.textContent)).toEqual(['Sync', 'New request'])
+    expect(strip.querySelector('[data-theme-button]')).toBeNull()
+    expect(container.querySelectorAll('[data-theme-button]')).toHaveLength(1)
+    expect(container.querySelector('aside [data-theme-button]')).toBeTruthy()
+  })
+
+  it('in the collapsed sidebar the remote person is a labelled row with a tooltip', () => {
     localStorage.setItem('asf-console.rail', 'collapsed')
-    const { container } = render(<Console view="home" d={SAMPLE} link="offline" ageMs={null} />)
-    const trigger = container.querySelector<HTMLButtonElement>('.rail-theme .theme-trigger')!
-    act(() => { trigger.focus() })
-    expect(container.querySelector('.rail-theme [role="tooltip"]')?.textContent).toBe('Theme')
-    act(() => { fireEvent.click(trigger) })
-    expect(trigger.getAttribute('aria-expanded')).toBe('true')
-    fireEvent.mouseEnter(container.querySelector('.rail-theme')!)
-    expect(container.querySelector('.rail-theme [role="tooltip"]')).toBeNull()
-    act(() => { fireEvent.keyDown(document.activeElement!, { key: 'Escape' }) })
-    expect(trigger.getAttribute('aria-expanded')).toBe('false')
-    // Escape also hides the tooltip; once the menu is closed, hovering shows it again.
-    fireEvent.mouseEnter(container.querySelector('.rail-theme')!)
-    expect(container.querySelector('.rail-theme [role="tooltip"]')?.textContent).toBe('Theme')
+    const { container } = render(<Console view="home" d={SAMPLE} link="offline" ageMs={null} remoteEmail="owner@example.test" />)
+    const me = container.querySelector<HTMLElement>('[data-person="remote"]')!
+    expect(me.getAttribute('aria-label')).toBe('owner@example.test · Signed in remotely · read-only')
+    expect(me.getAttribute('role')).toBe('img')
+    expect(me.querySelector('.sb-av')?.textContent).toBe('OW')
+    fireEvent.mouseEnter(me)
+    expect(me.querySelector('[role="tooltip"]')?.textContent).toBe('owner@example.test · Signed in remotely · read-only')
+    // Versions are not shown in the 72px rail.
+    expect(container.querySelector('[data-versions]')).toBeNull()
+    localStorage.clear()
   })
 })

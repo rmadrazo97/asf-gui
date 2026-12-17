@@ -62,7 +62,7 @@ describe('version links', () => {
   })
 })
 
-/* ---------- rail footer ---------- */
+/* ---------- the sidebar's This factory panel ---------- */
 
 const status = { kind: 'status', health: {}, paused: false, pauseReason: null, dailyRuns: { used: 1, cap: 4 }, liveStep: null, items: [], autoMerge: null } as unknown as StatusResponse
 /** The live /v1/config capture, with the core pack's git URL the factory will serve after GH-107. */
@@ -72,11 +72,11 @@ const config: ConfigResponse = {
   pack: { ref: SHA, commit: SHA, contentHash: 'sha256:0', git: GIT },
 }
 const NOW = Date.parse('2026-12-04T14:00:00Z')
-const foot = (html: string) => /<div class="rail-foot"[^>]*>(.*?)<\/div>/.exec(html)?.[1] ?? ''
+const foot = (html: string) => /<div class="sb-versions"[^>]*>(.*?)<\/div>/.exec(html)?.[1] ?? ''
 const render = (s: StatusResponse, c: ConfigResponse) =>
   renderToStaticMarkup(createElement(Console, { view: 'overview', d: toConsoleData({ status: s, config: c }, NOW), link: 'live', ageMs: 0 }))
 
-describe('rail footer', () => {
+describe('versions in the This factory panel', () => {
   it('shows no sha longer than 7 characters', () => {
     const f = foot(render(status, config))
     expect(f).toContain('>9f2c4b7</a>')
@@ -111,16 +111,18 @@ describe('rail footer', () => {
   it('shows the signed-in email for a remote request, and none on loopback', () => {
     const d = toConsoleData({ status, config }, NOW)
     const html = renderToStaticMarkup(createElement(Console, { view: 'overview', d, link: 'live', ageMs: 0, remoteEmail: 'alice@example.test' }))
-    // The email has its own labelled element, apart from the Versions footer.
-    const signedIn = /<div class="rail-signed-in" aria-label="Signed in as">(.*?)<\/div>/.exec(html)?.[1] ?? ''
-    expect(signedIn).toContain('>alice@example.test</span>')
+    // The email has its own element, apart from the versions: the person row, with initials and a read-only note.
+    const signedIn = /<div class="sb-me" data-person="remote"[^>]*>(.*?)<\/div>/.exec(html)?.[1] ?? ''
+    expect(signedIn).toContain('<b>alice@example.test</b>')
+    expect(signedIn).toContain('>AL</span>')
+    expect(signedIn).toContain('<small>Signed in remotely · read-only</small>')
     expect(foot(html)).not.toContain('@')
     expect(foot(html)).not.toBe('')
     const local = renderToStaticMarkup(createElement(Console, { view: 'overview', d, link: 'live', ageMs: 0 }))
     // Class names may hold an "@" (container queries); an address has a word on both sides of it.
     expect(html).toMatch(/\w@\w/)
     expect(local).not.toMatch(/\w@\w/)
-    expect(local).not.toContain('signed-in')
+    expect(local).not.toContain('data-person')
   })
 
   it('no longer shows the read-only door sentence; the strip has a read-only badge', () => {

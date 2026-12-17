@@ -31,7 +31,7 @@ describe('app card', () => {
   it('shows the name, repo and state, four counts, the live step, and the linked apps', () => {
     const { container } = render(<AppCard app={one('billing-api')} now={NOW} />)
     const card = container.querySelector<HTMLAnchorElement>('a.acard')!
-    expect(card.getAttribute('href')).toBe('#apps/billing-api')
+    expect(card.getAttribute('href')).toBe('#app/billing-api/inbox')
     expect(card.querySelector('.ht b')?.textContent).toBe('billing-api')
     expect(card.querySelector('.ht span')?.textContent).toBe('billing-api')
     expect(card.querySelector('[data-pill]')?.textContent).toBe('Running')
@@ -128,24 +128,28 @@ describe('the All apps page', () => {
     expect(off.querySelector('[data-not-loaded="offline"]')?.textContent).toBe("Nothing to show: the factory can't be reached.")
   })
 
-  it('#apps/<name> opens that app: its requests only, with the way back', () => {
-    const c = page({ app: 'billing-api' })
-    expect(c.querySelector('[data-app-page]')?.textContent).toContain('billing-api')
-    expect(c.querySelector('.app-crumb a')?.getAttribute('href')).toBe('#apps')
+  it('a card opens its app: #app/<name>/inbox shows its requests only, with the way back', () => {
+    const c = render(<Console view="apps" scope={{ app: 'billing-api', section: 'inbox' }} d={d} link="live" ageMs={0} now={NOW} />).container
+    expect(c.querySelector('.crumbs a')?.getAttribute('href')).toBe('#apps')
+    expect(c.querySelector('.crumbs b')?.textContent).toBe('billing-api')
     expect(c.querySelector('h1')?.textContent).toBe('Requests')
     const rows = [...c.querySelectorAll('[data-row]')].map(r => r.getAttribute('data-row'))
     expect(rows.length).toBeGreaterThan(0)
     expect(rows.every(k => k!.startsWith('BILL-'))).toBe(true)
     expect(c.textContent).toContain('factory request --app billing-api ""')
     cleanup()
-    expect(page({ app: 'nope' }).querySelector('[data-no-app="nope"]')).toBeTruthy()
+    const none = render(<Console view="apps" scope={{ app: 'nope', section: 'inbox' }} d={d} link="live" ageMs={0} now={NOW} />).container
+    expect(none.querySelector('[data-no-app="nope"]')).toBeTruthy()
   })
 
-  it('Sync posts to the console server and says what happened; a refusing factory gives the command instead', async () => {
+  it('the header Sync posts to the console server and says what happened; a refusing factory gives the command instead', async () => {
     const calls: string[] = []
     let answer: Response = new Response(JSON.stringify({ synced: false, refused: true, status: 403 }), { status: 200 })
-    const fetcher = async (url: string, init?: RequestInit) => { calls.push(`${init?.method} ${url} ${init?.body}`); return answer }
-    const c = page({ fetcher })
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => { calls.push(`${init?.method} ${url} ${init?.body}`); return answer })
+    const c = render(<Console view="apps" d={d} link="live" ageMs={0} now={NOW} />).container
+    // One Sync, in the header: the page has none of its own.
+    expect(c.querySelectorAll('[data-sync="page"]')).toHaveLength(1)
+    expect(c.querySelector('header.strip [data-sync="page"]')).toBeTruthy()
     await act(async () => { fireEvent.click(c.querySelector('[data-sync="page"]')!) })
     expect(calls).toEqual(['POST /_console/sync {}'])
     expect(c.querySelector('[data-toast]')?.textContent).toBe(SYNC_REFUSED)
@@ -217,6 +221,6 @@ describe('the add-an-app dialog', () => {
   it('Console renders All apps for the apps view', () => {
     const c = render(<Console view="apps" d={d} link="live" ageMs={0} now={NOW} />).container
     expect(c.querySelector('h1')?.textContent).toBe('All apps')
-    expect(c.querySelector('nav.nav a[aria-current="page"]')?.getAttribute('href')).toBe('#apps')
+    expect(c.querySelector('nav.sb-nav a[aria-current="page"]')?.getAttribute('href')).toBe('#apps')
   })
 })

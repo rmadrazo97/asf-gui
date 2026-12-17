@@ -317,6 +317,8 @@ export interface ConfigResponse {
   lanes: Lanes | null
   dailyRunCap: number | null
   paused?: boolean
+  /** The doors the owner's decisions may come through; `origin` says whether a policy set them or the default did. */
+  decisionDoors?: { doors: ('cli' | 'console' | 'mcp' | 'chat')[]; origin: 'default' | 'policy' }
   session?: { kitText: string; mcpUrl: string }
   /** `git`: the core pack's git URL once the factory serves it (GH-107); `ref`: its pinned tag or commit sha. */
   pack?: { ref: string; commit?: string; contentHash?: string; git?: string | null } | null

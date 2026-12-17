@@ -1,4 +1,5 @@
-import { useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { ActivityIcon, BotIcon, ContainerIcon, HeartPulseIcon, LightbulbIcon, MenuIcon, PlusIcon, RefreshCwIcon, SlidersHorizontalIcon, type LucideIcon } from 'lucide-react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { Context, type ContextReads } from './components/Context.tsx'
 import { Agents, Runs } from './AgentsRunsViews.tsx'
 import { AppsHome } from './components/AppsHome.tsx'
@@ -6,41 +7,21 @@ import { Cmd } from './components/CopyCommand.tsx'
 import { Home } from './components/Inbox.tsx'
 import { Machines, type MachinesReads } from './components/Machines.tsx'
 import { Card, Status, StatusRow } from './components/Panel.tsx'
-import { ThemeMenu } from './components/ThemeMenu.tsx'
+import { AppAgents, AppSettings, Pipeline, Security } from './components/shell/AppPages.tsx'
+import { AppSquare, NewRequestDialog } from './components/shell/NewRequestDialog.tsx'
+import { Sidebar } from './components/shell/Sidebar.tsx'
 import type { ConsoleData, Unavailable as Why } from './data.ts'
 import { ageText, createDigestCache, fetchConsoleInfo, DIGEST_REFRESH_MS, emptyLiveState, OFFLINE_FAILS, OFFLINE_MS, REFRESH_MS, startLive, toLiveView, type ConsoleInfo, type Link, type LiveState, type LiveView } from './live.ts'
 import { Metrics } from './MetricsView.tsx'
 import { toRequests } from './inbox.ts'
 import { useRail } from './rail.ts'
-import { appsRoute, itemHash, parseHash, RAIL, railEntry, resolveView, SETTINGS, type View, type ViewAlias } from './nav.ts'
+import { toApps, type AppCard } from './apps/model.ts'
+import { configFor, contextFor, machinesFor, scopeTo } from './apps/scope.ts'
+import { useSync, type SyncState } from './apps/useSync.ts'
+import { appHash, appsRoute, canonicalHash, itemHash, parseAppHash, parseHash, resolveView, SECTION_VIEW, SETTINGS, type Section, type View, type ViewAlias } from './nav.ts'
+import { useNow } from './useNow.ts'
 export type { View } from './nav.ts'
 import { offlineRange, rangeReadsOn, rangeWeeks, type RangeDays, type RangeView } from './metrics.ts'
-
-const ICONS: Record<View, ReactNode> = {
-  apps: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
-  home: <path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5" />,
-  dashboard: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
-  agents: <><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" /></>,
-  runs: <path d="M5 4l14 8-14 8z" />,
-  machines: <><path d="M3 4h18v12H3zM8 20h8M12 16v4" /></>,
-  context: <path d="M5 3h10l4 4v14H5zM15 3v4h4M8 12h8M8 16h6" />,
-  config: <><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></>,
-  health: <path d="M3 12h4l2-6 4 12 2-6h6" />,
-  settings: <><circle cx="12" cy="12" r="3" /><circle cx="12" cy="12" r="7" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" /></>,
-}
-
-/** Icons of the rail's own controls; stroke and fill come from CSS (.rail svg), like the nav icons. */
-const GLYPHS = {
-  menu: <path d="M4 6h16M4 12h16M4 18h16" />,
-  close: <path d="M6 6l12 12M18 6L6 18" />,
-  collapse: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16M16 9l-3 3 3 3" /></>,
-  expand: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16M13 9l3 3-3 3" /></>,
-  user: <><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" /></>,
-  tag: <><path d="M3 3h8l10 10-8 8L3 11z" /><circle cx="7.5" cy="7.5" r="1.5" /></>,
-}
-function Glyph({ name }: { name: keyof typeof GLYPHS }) {
-  return <svg className="glyph" viewBox="0 0 24 24" aria-hidden="true">{GLYPHS[name]}</svg>
-}
 
 /* ---------- small parts ---------- */
 /** Shown wherever the live API gives no data, instead of sample data. */
@@ -135,40 +116,55 @@ export function Health({ d }: { d: ConsoleData }) {
   </>
 }
 
-/** The way to every screen that has no rail entry of its own. */
+const SETTING_ICON: Partial<Record<View, LucideIcon>> = { agents: BotIcon, machines: ContainerIcon, context: LightbulbIcon, health: HeartPulseIcon, config: SlidersHorizontalIcon }
+
+/** Factory settings: the way to every factory-wide screen that has no menu entry of its own. */
 function Settings() {
   return <>
-    <Head title="Settings" lede="How the factory is set up and how it runs. The console only shows it." />
-    <Card>{SETTINGS.map(([id, label, what]) => (
-      <a key={id} href={`#${id}`} data-setting={id}
+    <Head title="Factory settings" lede="How the factory is set up and how it runs, across every app. The console only shows it." />
+    <Card>{SETTINGS.map(([id, label, what]) => {
+      const Icon = SETTING_ICON[id] ?? ActivityIcon
+      return <a key={id} href={`#${id}`} data-setting={id}
         className="flex items-center gap-3 px-4 py-3 border-0 border-solid border-b border-border last:border-b-0 text-inherit no-underline transition-colors hover:bg-muted">
-        <svg viewBox="0 0 24 24" className="size-4 shrink-0 fill-none stroke-current text-muted-foreground" strokeWidth={1.7} aria-hidden="true">{ICONS[id]}</svg>
+        <Icon className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.7} aria-hidden="true" />
         <span className="min-w-0">
           <span className="block font-medium text-foreground">{label}</span>
           <span className="block text-[13px] text-muted-foreground">{what}</span>
         </span>
       </a>
-    ))}</Card>
+    })}</Card>
   </>
 }
 
 /* ---------- shell ---------- */
+/** Where the hash points: a screen of the all-apps scope, or one app's section; and the open item. */
+interface Route { view: View; item: string | null; scope: { app: string; section: Section } | null }
+
+/** The route of the page's hash. An old address is first rewritten to its new one, with no history entry. */
+function readRoute(): Route {
+  const hash = location.hash.slice(1)
+  const kept = canonicalHash(hash)
+  if (kept !== hash) history.replaceState(history.state, '', `#${kept}`)
+  const one = parseAppHash(kept)
+  if (one) return { view: SECTION_VIEW[one.section] ?? 'apps', item: one.item, scope: { app: one.app, section: one.section } }
+  return { ...parseHash(kept), scope: null }
+}
+
 /**
  * The screen and the open item from the hash. `link` writes the open item back with `history.replaceState`,
  * so the URL is always a working deep link without a history entry or the hashchange scroll.
  */
-function useHashRoute(): { view: View; item: string | null; link: (item: string | null) => void } {
-  const read = () => parseHash(location.hash.slice(1))
-  const [route, setRoute] = useState(read)
+function useHashRoute(): Route & { link: (item: string | null) => void } {
+  const [route, setRoute] = useState(readRoute)
   useEffect(() => {
-    const on = () => { setRoute(read()); window.scrollTo(0, 0) }
+    const on = () => { setRoute(readRoute()); window.scrollTo(0, 0) }
     window.addEventListener('hashchange', on)
     return () => window.removeEventListener('hashchange', on)
   }, [])
   const link = useCallback((item: string | null) => {
-    const { view } = read()
-    history.replaceState(history.state, '', itemHash(view, item))
-    setRoute({ view, item })
+    const r = readRoute()
+    history.replaceState(history.state, '', r.scope ? appHash(r.scope.app, r.scope.section, item) : itemHash(r.view, item))
+    setRoute({ ...r, item })
   }, [])
   return { ...route, link }
 }
@@ -232,20 +228,23 @@ import { LOADING, useScreenReads } from './useScreenReads.ts'
 import { DecideContext, useDecideApi } from './decide.ts'
 
 export default function App() {
-  const { view, item, link } = useHashRoute()
+  const { view, item, scope, link } = useHashRoute()
   const live = useConsoleData()
   const { apiPort, email } = useConsoleInfo()
   const [range, setRange] = useRangeDigests(rangeReadsOn(view, live.link))
-  const screens = useScreenReads(view, live.link, live.d.items)
+  // In an app's scope, the Context screen checks only that app's items.
+  const items = useMemo(() => scope ? live.d.items.filter(i => i.app === scope.app) : live.d.items, [live.d.items, scope])
+  const screens = useScreenReads(view, live.link, items)
   const decide = useDecideApi(globalFetch)
-  // `#apps/add` and `#apps/<name>`: read from the hash on each render, as `link` rewrites it without a hashchange.
+  const sync = useSync(globalFetch)
+  // `#apps/add`: read from the hash on each render, as `link` rewrites it without a hashchange.
   const apps = appsRoute(location.hash.slice(1))
   const onAdd = useCallback((open: boolean) => {
     if (open) location.hash = '#apps/add'
     else if (appsRoute(location.hash.slice(1)).add) link(null)
   }, [link])
-  return <DecideContext value={decide}><Console view={view} item={item} onItem={link} {...live} apiPort={apiPort} remoteEmail={email} range={range} onRange={setRange} screens={screens}
-    apps={apps} onAdd={onAdd} /></DecideContext>
+  return <DecideContext value={decide}><Console view={view} item={item} onItem={link} scope={scope} {...live} apiPort={apiPort} remoteEmail={email} range={range} onRange={setRange} screens={screens}
+    apps={apps} onAdd={onAdd} sync={sync} /></DecideContext>
 }
 
 /** The page's fetch, stable across renders (tests stub the global one). */
@@ -256,10 +255,24 @@ const consoleHost = (): string => (typeof location !== 'undefined' ? location.ho
 
 const NO_SCREEN_READS = { machines: { slots: LOADING, toolchains: LOADING }, context: { suggestions: LOADING, explains: {} } }
 
+/** What the header says for each screen of the all-apps scope. */
+const TITLES: Record<View, string> = {
+  apps: 'All apps', home: 'Inbox · all apps', dashboard: 'Dashboard · all apps', runs: 'Runs · all apps', settings: 'Factory settings',
+  agents: 'Agents', machines: 'Machines', context: 'Context', health: 'Health', config: 'Configuration',
+}
+
+/** An app the sidebar can scope to before (or without) its card: its colour by name, nothing counted. */
+const bareApp = (id: string): AppCard => ({
+  id, repo: null, color: 'slate', related: [], state: 'idle',
+  counts: { forYou: null, running: 0, done7d: null, failed: null }, doneFloor: false, live: { kind: 'quiet', text: '' }, changedAt: null,
+})
+
 /** The whole console for one view and one live reading; pure so tests can render it. */
-export function Console({ view: asked, item = null, onItem, d, link, ageMs, loaded = true, apiPort = null, host = consoleHost(), remoteEmail = null, now, range, onRange, screens = NO_SCREEN_READS, apps, onAdd }: {
+export function Console({ view: asked, item = null, onItem, scope = null, d, link, ageMs, loaded = true, apiPort = null, host = consoleHost(), remoteEmail = null, now, range, onRange, screens = NO_SCREEN_READS, apps: appsHash, onAdd, sync: shared }: {
   view: View | ViewAlias; apiPort?: number | null
-  /** What the All apps hash opens: the add-an-app dialog (`#apps/add`) or one app (`#apps/<name>`). */
+  /** One app's section (`#app/<name>/<section>`); null: the all-apps scope. */
+  scope?: { app: string; section: Section } | null
+  /** What the All apps hash opens: the add-an-app dialog (`#apps/add`). */
   apps?: { add: boolean; app: string | null }
   /** Opens or closes the add-an-app dialog by its hash. */
   onAdd?: (open: boolean) => void
@@ -275,6 +288,8 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, load
   screens?: { machines: MachinesReads; context: ContextReads }
   /** Weekly digests for the Metrics view. */
   range?: RangeView; onRange?: (days: RangeDays) => void
+  /** The console's sync (the header's Sync button and the add-an-app dialog's); its own when not given. */
+  sync?: SyncState
 } & Omit<LiveView, 'loaded'> & { loaded?: boolean }) {
   const view = resolveView(asked)
 
@@ -295,7 +310,7 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, load
   }, [drawerOpen])
   useEffect(() => {
     if (!drawerOpen) return
-    // An Escape already handled inside the drawer (the theme menu closing) does not close the drawer too.
+    // An Escape already handled inside the drawer (the scope menu closing) does not close the drawer too.
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); setDrawerOpen(false) } }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -311,6 +326,8 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, load
   /** Keeps Tab inside the open drawer, over its tabbable elements only (tabindex=-1 is skipped). */
   const trapFocus = (e: ReactKeyboardEvent) => {
     if (!drawerOpen || e.key !== 'Tab' || !asideRef.current) return
+    // Keys from the scope menu bubble here through its portal; the menu handles its own Tab.
+    if (!asideRef.current.contains(e.target as Node)) return
     const all = [...asideRef.current.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), [tabindex]')]
       .filter(el => el.tabIndex >= 0 && el.getAttribute('tabindex') !== '-1')
     if (!all.length) return
@@ -320,104 +337,47 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, load
     else if (!e.shiftKey && (at === -1 || at === all.length - 1)) { e.preventDefault(); first.focus() }
   }
 
-  // Tooltips of the collapsed rail: one at a time, on hover or keyboard focus, hidden by Escape.
-  const [tip, setTip] = useState<string | null>(null)
-  // The Theme tooltip stays hidden while its menu is open.
-  const [themeOpen, setThemeOpen] = useState(false)
-  const tipOf = (id: string, text: string) => collapsed ? {
-    tipProps: {
-      onMouseEnter: () => setTip(id), onMouseLeave: () => setTip(t => t === id ? null : t),
-      onFocus: () => setTip(id), onBlur: () => setTip(t => t === id ? null : t),
-      onKeyDown: (e: ReactKeyboardEvent) => { if (e.key === 'Escape') setTip(null) },
-    },
-    tipEl: tip === id ? <span className="rail-tip" role="tooltip" aria-hidden="true">{text}</span> : null,
-  } : { tipProps: {}, tipEl: null }
+  const own = useSync()
+  const sync = shared ?? own
+  const [asking, setAsking] = useState(false)
 
-  // What the strip says in place of the owner, app and control repo when /v1/config has not answered;
+  // What the strip says in place of the owner and control repo when /v1/config has not answered;
   // from the config read itself, also while status has never answered.
   const settingsWhy = d.unavailable?.config
   const settings = settingsWhy === 'failed' ? "Settings can't be read: /v1/config did not answer"
     : settingsWhy === 'loading' ? 'Reading settings…' : null
 
-  const notLoaded = loaded ? undefined : DATA_TITLES[view]
+  const appNow = useNow(now)
+  const cards = useMemo(() => toApps(d, appNow), [d, appNow])
+  const app = scope ? cards.find(a => a.id === scope.app) ?? bareApp(scope.app) : null
+  const known = !!scope && cards.some(a => a.id === scope.app)
+  const scoped = useMemo(() => scope ? scopeTo(d, scope.app) : d, [d, scope])
 
-  /** How many rows need the person; 0, with no badge, also while that is not known. */
-  const needs = !d.unavailable?.['needs-you'] ? toRequests(d).needs.length : 0
-  const toggleLabel = rail.collapsed ? 'Expand sidebar' : 'Collapse sidebar'
-  const toggleTip = tipOf('toggle', toggleLabel)
+  const notLoaded = loaded ? undefined : scope ? (scope.section === 'inbox' ? 'Requests' : scope.section === 'runs' ? 'Runs' : scope.section === 'dashboard' ? 'Results' : undefined) : DATA_TITLES[view]
+
+  /** How many rows need the person; null, with no badge, while that is not known. */
+  const needs = !d.unavailable?.['needs-you'] ? toRequests(d).needs.length : null
+  /** Runs going now: their run says so, or it is the step running now. */
+  const running = d.items.filter(i => i.run === 'running' || i.key === d.raw?.liveStep?.key).length
+  const slots = screens.machines.slots.state === 'ok' && Array.isArray(screens.machines.slots.data.slots) ? screens.machines.slots.data.slots.length : null
+  const configWhy = d.unavailable?.config === 'loading' || d.unavailable?.config === 'failed' ? d.unavailable.config : undefined
+  const screenLive = loaded && link !== 'connecting'
 
   return <>
     <div className="shell" data-rail={collapsed ? 'collapsed' : 'expanded'}>
       {narrow && <div className="scrim" data-open={drawerOpen} aria-hidden="true" onClick={() => setDrawerOpen(false)} />}
-      <aside className="rail" id="rail" aria-label="Views" ref={asideRef} onKeyDown={trapFocus}
-        data-drawer={narrow ? (drawerOpen ? 'open' : 'closed') : undefined} inert={narrow && !drawerOpen}>
-        <div className="brand">
-          <div className="mark" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 13V6l4 3V6l4 3V3h4v10z" fill="var(--panel)" /></svg></div>
-          <div className="brand-text"><b>Factory Console</b><small data-console-host>{host || '—'}</small></div>
-          {narrow && <button ref={closeRef} className="rail-btn rail-close" type="button" aria-label="Close navigation" onClick={() => setDrawerOpen(false)}>
-            <Glyph name="close" />
-          </button>}
-        </div>
-        <nav className="nav">
-          {RAIL.map(([id, label]) => {
-            const { tipProps, tipEl } = tipOf(id, label)
-            return <a key={id} href={`#${id}`} aria-current={id === railEntry(view) ? 'page' : undefined}
-              aria-label={id === 'home' && needs > 0 ? `${label}, needs you: ${needs}` : collapsed ? label : undefined}
-              onClick={narrow ? () => setDrawerOpen(false) : undefined} {...tipProps}>
-              <svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[id]}</svg><span className="lbl">{label}</span>
-              {id === 'home' && needs > 0 && <span className="count" data-needs-count title="Needs you">{needs}</span>}
-              {tipEl}
-            </a>
-          })}
-        </nav>
-        {(() => {
-          const { tipProps, tipEl } = tipOf('theme', 'Theme')
-          return <div className="rail-theme" {...tipProps}><ThemeMenu onOpenChange={setThemeOpen} />{themeOpen ? null : tipEl}</div>
-        })()}
-        {remoteEmail && (collapsed
-          ? (() => {
-            const { tipProps, tipEl } = tipOf('signed-in', remoteEmail)
-            return <div className="rail-signed-in" aria-label="Signed in as">
-              <span className="rail-icon" role="img" aria-label={`Signed in as ${remoteEmail}`} {...tipProps}><Glyph name="user" />{tipEl}</span>
-            </div>
-          })()
-          : <div className="rail-signed-in" aria-label="Signed in as">
-            <span className="ver" title={`Signed in through Cloudflare Access as ${remoteEmail}`}>{remoteEmail}</span>
-          </div>)}
-        {!!d.versions?.length && <div className="rail-foot" aria-label="Versions">
-          {d.versions.map(v => {
-            if (!collapsed) return v.href
-              ? <a key={v.label} className="ver" href={v.href} target="_blank" rel="noopener noreferrer" title={v.title}>{v.text}</a>
-              : <span key={v.label} className="ver" title={v.title}>{v.text}</span>
-            const { tipProps, tipEl } = tipOf(`ver:${v.label}`, v.title)
-            return v.href
-              ? <a key={v.label} className="rail-icon" href={v.href} target="_blank" rel="noopener noreferrer" aria-label={v.title} {...tipProps}><Glyph name="tag" />{tipEl}</a>
-              : <span key={v.label} className="rail-icon" role="img" aria-label={v.title} {...tipProps}><Glyph name="tag" />{tipEl}</span>
-          })}
-        </div>}
-        {!narrow && <button className="rail-btn rail-toggle" type="button" aria-label={toggleLabel} aria-expanded={!rail.collapsed} aria-controls="rail"
-          onClick={rail.toggle} {...toggleTip.tipProps}>
-          {rail.collapsed ? <Glyph name="expand" /> : <Glyph name="collapse" />}
-          {toggleTip.tipEl}
-        </button>}
-      </aside>
+      <Sidebar rail={rail} collapsed={collapsed} asideRef={asideRef} closeRef={closeRef} onKeyDown={trapFocus}
+        apps={cards} app={app} view={view} section={scope?.section ?? null} inbox={needs} running={running}
+        link={link} slots={slots} apiPort={apiPort} versions={d.versions} remoteEmail={remoteEmail} />
       <div className="main" inert={drawerOpen}>
         <header className="strip">
-          {narrow && <button ref={menuRef} className="rail-btn menu-btn" type="button" aria-label="Open navigation"
+          {narrow && <button ref={menuRef} className="sb-icon menu-btn" type="button" aria-label="Open navigation"
             aria-expanded={drawerOpen} aria-controls="rail" onClick={() => setDrawerOpen(true)}>
-            <Glyph name="menu" />
+            <MenuIcon aria-hidden="true" />
           </button>}
-          <div className="crumbs">{settings
-            ? <span className="proj" data-settings-unavailable={settingsWhy}>{settings}</span>
-            : <><span className="proj">{d.owner}</span><span className="sep">/</span><span>{d.app}</span></>}</div>
-          {signedIn
-            ? <span className="ro" title="Signed in on this computer: the item panel can answer, accept, adjust and cancel. Kill, merge and everything else stay in your terminal." data-strip-signed-in>signed in</span>
-            : <span className="ro" title="Read-only: this console changes nothing. Accept, answer, kill and merge stay in your terminal.">read-only</span>}
-          <span className="mode" title="Seat route, your own repos only. Off locally: no microVM (every run shares one Lima VM, poc-vm), open egress (no run proxy), the claude login sits in the same VM as agent commands.">LOCAL MODE</span>
-          <span className="factory" title="The factory this console is connected to: its control repo (from /v1/config), the address this console is served on and the factory API port. Run one console per factory.">
-            {!settings && <>factory <span className="mono">{d.controlRepo}</span> · </>}console <span className="mono" data-console-host>{host || '—'}</span> · API <span className="mono">:{apiPort ?? '—'}</span>
-          </span>
-          <span className="spacer" />
+          <div className="crumbs" data-crumbs>{app
+            ? <><a href="#apps" className="proj">All apps</a><span className="sep" aria-hidden="true">/</span><AppSquare app={app} /><b>{app.id}</b></>
+            : <b>{TITLES[view]}</b>}</div>
           {link === 'live'
             ? <span className="live" data-link="live" title={`Age of the oldest data on screen. Status, needs-you and config are read every ${REFRESH_MS / 1000} s, digest every ${DIGEST_REFRESH_MS / 1000} s.`}>{ageMs === null ? 'Live' : `Live · ${ageText(ageMs)}`}</span>
             : link === 'stale'
@@ -425,6 +385,23 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, load
               : link === 'offline'
                 ? <span className="down" data-link="offline">{`Offline${loaded && ageMs !== null ? ` · Last updated ${ageText(ageMs)} ago` : ''}`}</span>
                 : <span className="sample" data-link="connecting">Connecting…</span>}
+          {signedIn
+            ? <span className="ro" title="Signed in on this computer: the item panel can answer, accept, adjust and cancel. Kill, merge and everything else stay in your terminal." data-strip-signed-in>signed in</span>
+            : <span className="ro" title="Read-only: this console changes nothing. Accept, answer, kill and merge stay in your terminal.">read-only</span>}
+          <span className="mode" title="Seat route, your own repos only. Off locally: no microVM (every run shares one Lima VM, poc-vm), open egress (no run proxy), the claude login sits in the same VM as agent commands.">LOCAL MODE</span>
+          <span className="spacer" />
+          <button type="button" className="btn btn-sync" onClick={() => { void sync.sync() }} disabled={sync.syncing} data-sync="page"
+            title="Ask the factory to read its control repo now (factory config --refresh)">
+            <RefreshCwIcon className="size-3.5" aria-hidden="true" />{sync.syncing ? 'Syncing…' : 'Sync'}
+          </button>
+          <button type="button" className="btn-dark" onClick={() => setAsking(true)} data-new-request>
+            <PlusIcon className="size-3.5" aria-hidden="true" />New request
+          </button>
+          <span className="factory" title="The factory this console is connected to: its owner and control repo (from /v1/config), the address this console is served on and the factory API port. Run one console per factory.">
+            {settings
+              ? <><span data-settings-unavailable={settingsWhy}>{settings}</span> · </>
+              : <>{d.owner} · factory <span className="mono">{d.controlRepo}</span> · </>}console <span className="mono" data-console-host>{host || '—'}</span> · API <span className="mono">:{apiPort ?? '—'}</span>
+          </span>
         </header>
         {link === 'offline' && <div className="offline" role="status" data-offline={loaded ? 'last-data' : 'never-loaded'}>
           {loaded
@@ -434,18 +411,36 @@ export function Console({ view: asked, item = null, onItem, d, link, ageMs, load
         </div>}
         <main className="page">
           {notLoaded && <NotLoaded title={notLoaded} link={link} />}
-          {view === 'apps' && <AppsHome d={d} loaded={loaded} link={link} now={now} add={apps?.add} app={apps?.app} onAdd={onAdd} />}
-          {loaded && view === 'home' && <Home d={d} now={now} link={item} onLink={onItem} loaded />}
-          {loaded && view === 'agents' && <Agents d={d} now={now} link={item} onLink={onItem} loaded />}
-          {loaded && view === 'runs' && <Runs d={d} now={now} link={item} onLink={onItem} loaded />}
-          {view === 'machines' && <Machines health={d.raw?.health} reads={screens.machines} now={now} live={loaded && link !== 'connecting'} />}
-          {view === 'context' && <Context config={d.raw?.config ?? null} items={d.items} reads={screens.context} now={now} live={loaded && link !== 'connecting'} />}
-          {loaded && view === 'config' && <Config d={d} />}
-          {loaded && view === 'health' && <Health d={d} />}
-          {view === 'settings' && <Settings />}
-          {loaded && view === 'dashboard' && <Metrics d={d} sample={false} onRange={onRange} range={link === 'offline' ? offlineRange(range ?? { days: 7, weeks: [], results: {} }) : range ?? { days: 7, weeks: [], results: {} }} />}
+          {scope && app ? <>
+            {loaded && !known && <div className="card card-b sub" data-no-app={scope.app}>No app named <span className="mono">{scope.app}</span> on this factory. <a href="#apps">See all apps</a>.</div>}
+            {loaded && scope.section === 'inbox' && <Home d={scoped} now={now} link={item} onLink={onItem} loaded />}
+            {loaded && scope.section === 'runs' && <Runs d={scoped} now={now} link={item} onLink={onItem} loaded />}
+            {loaded && scope.section === 'dashboard' && <>
+              <p className="note" data-factory-wide>Results are for the whole factory: /v1/digest has no numbers per app yet.</p>
+              <Metrics d={d} sample={false} onRange={onRange} range={link === 'offline' ? offlineRange(range ?? { days: 7, weeks: [], results: {} }) : range ?? { days: 7, weeks: [], results: {} }} />
+            </>}
+            {scope.section === 'context' && <Context config={configFor(d.raw?.config ?? null, scope.app)} items={scoped.items} reads={contextFor(screens.context, scope.app)} now={now} live={screenLive} />}
+            {scope.section === 'machines' && <Machines health={d.raw?.health} reads={machinesFor(screens.machines, scope.app)} now={now} live={screenLive} />}
+            {scope.section === 'pipeline' && <Pipeline app={scope.app} />}
+            {scope.section === 'agents' && <AppAgents app={scope.app} />}
+            {scope.section === 'settings' && <AppSettings app={scope.app} config={d.raw?.config ?? null} why={configWhy} />}
+            {scope.section === 'security' && <Security app={scope.app} config={d.raw?.config ?? null} why={configWhy} />}
+          </> : <>
+            {view === 'apps' && <AppsHome d={d} loaded={loaded} link={link} now={now} add={appsHash?.add} onAdd={onAdd} sync={sync} />}
+            {loaded && view === 'home' && <Home d={d} now={now} link={item} onLink={onItem} loaded />}
+            {loaded && view === 'agents' && <Agents d={d} now={now} link={item} onLink={onItem} loaded />}
+            {loaded && view === 'runs' && <Runs d={d} now={now} link={item} onLink={onItem} loaded />}
+            {view === 'machines' && <Machines health={d.raw?.health} reads={screens.machines} now={now} live={screenLive} />}
+            {view === 'context' && <Context config={d.raw?.config ?? null} items={d.items} reads={screens.context} now={now} live={screenLive} />}
+            {loaded && view === 'config' && <Config d={d} />}
+            {loaded && view === 'health' && <Health d={d} />}
+            {view === 'settings' && <Settings />}
+            {loaded && view === 'dashboard' && <Metrics d={d} sample={false} onRange={onRange} range={link === 'offline' ? offlineRange(range ?? { days: 7, weeks: [], results: {} }) : range ?? { days: 7, weeks: [], results: {} }} />}
+          </>}
         </main>
       </div>
     </div>
+    <NewRequestDialog open={asking} onOpenChange={setAsking} apps={cards} app={scope && known ? app : null} />
+    {sync.toast && <div className="toast" role="status" data-toast>{sync.toast}</div>}
   </>
 }
