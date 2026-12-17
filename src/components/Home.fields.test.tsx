@@ -57,7 +57,8 @@ const counts = (c: HTMLElement) => [...c.querySelectorAll('[data-group]')].map(g
 
 /** Where Home shows each old field, and the check that it does. */
 const WHERE: Record<OldField, [place: string, check: () => Promise<void>]> = {
-  // The Inbox has no command box any more (the mock): the header's New request dialog gives the same command to copy.
+  // The Inbox has no command box any more (the mock): the header's New request dialog gives the same command to copy
+  // (its CLI tab is checked in src/sidebar.test.tsx); here, that it is the same command.
   'work.request command': ['New request dialog', async () => { expect(requestText('cli', 'asf-gui', 'Fix it')).toBe(requestCommand('asf-gui').replace('""', '"Fix it"')) }],
   'work.item count': ['count of each section', async () => { expect(counts(home())).toEqual([['Needs you', '2'], ['Failed', '0'], ['Blocked', '0'], ['Working', '1'], ['Done', undefined]]) }],
   'work.items per state': ['row step, or what a needs-you row is', async () => { const c = home(); expect(['GH-11', 'GH-9'].map(k => row(c, k).querySelector('[data-label]')?.textContent)).toEqual(['Pull request to review', 'Build']) }],

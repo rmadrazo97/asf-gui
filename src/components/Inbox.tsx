@@ -7,7 +7,7 @@ import { DecideContext } from '../decide.ts'
 import type { ConsoleData, Item, Need } from '../data.ts'
 import { CMD_KEY } from '../commands.ts'
 import {
-  BULK_CAP, bulkNote, deckEntries, deckId, GROUPS, inboxCount, inboxMatches, needHeading, needIdentity, orderNeeds, selectable, toInboxGroups, type GroupId,
+  BULK_CAP, bulkNote, deckEntries, deckId, GROUPS, standInTitle, inboxCount, inboxMatches, needHeading, needIdentity, orderNeeds, selectable, toInboxGroups, type GroupId,
   type BulkResult, type InboxLine,
 } from '../inbox.ts'
 import { fetchItem, timed, toItem } from '../live.ts'
@@ -37,7 +37,7 @@ import './inbox/inbox.css'
 /** A stand-in for the detail panel, built only from a needs-you row whose request is not listed. */
 function itemForNeed(n: Need): Item {
   return {
-    key: n.key, title: n.title ?? needHeading(n), state: '', run: null, route: null, agent: null, pr: null, tier: n.tier ?? null, wait: null,
+    key: n.key, title: n.title ?? standInTitle(n.key, n)?.title ?? needHeading(n), state: '', run: null, route: null, agent: null, pr: null, tier: n.tier ?? null, wait: null,
     updated: '—', steps: null, app: n.app ?? null, updatedAt: null,
   }
 }
@@ -45,7 +45,7 @@ function itemForNeed(n: Need): Item {
 /** The same for a finished request from `history`. */
 function itemForHistory(h: HistoryRow): Item {
   return {
-    key: h.key, title: h.title ?? 'Untitled', state: h.state, run: null, route: null, agent: null, pr: null, tier: null, wait: null,
+    key: h.key, title: h.title ?? standInTitle(h.key, null)?.title ?? 'Untitled', state: h.state, run: null, route: null, agent: null, pr: null, tier: null, wait: null,
     updated: '—', steps: null, app: h.app, updatedAt: h.at, ...(h.takenBackBy ? { takenBackBy: h.takenBackBy } : {}),
   }
 }
@@ -53,6 +53,24 @@ function itemForHistory(h: HistoryRow): Item {
 /** The same for a key found only by asking `status {key}`: an old Done link. */
 function itemForStatus(key: string, r: ItemStatusResponse, now: number): Item {
   return toItem({ ...r.item, key, state: typeof r.item?.state === 'string' ? r.item.state : '' } as StatusItem, now)
+}
+
+/**
+ * The height of the shell's sticky header strip (`.strip`), kept as `--strip-h` on the Inbox, so the pane and the deck
+ * stick just under it whatever it holds (one row on all apps, two in an app); 57 px until it is measured.
+ */
+function useStripHeight(): CSSProperties | undefined {
+  const [h, setH] = useState<number | null>(null)
+  useEffect(() => {
+    const strip = document.querySelector<HTMLElement>('.strip')
+    if (!strip || typeof ResizeObserver !== 'function') return
+    const read = () => setH(Math.round(strip.getBoundingClientRect().height))
+    read()
+    const ro = new ResizeObserver(read)
+    ro.observe(strip)
+    return () => ro.disconnect()
+  }, [])
+  return h ? ({ '--strip-h': `${h}px` } as CSSProperties) : undefined
 }
 
 /** Which row is open: a request by key, or a needs-you row by its identity (see `needIdentity`). */
@@ -124,6 +142,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   reread?: () => Promise<void>
 }) {
   const now = useNow(fixedNow)
+  const stripH = useStripHeight()
   const decide = useContext(DecideContext)
   const signedIn = decide?.session?.decide === 'signed-in'
   const who = useWhoami(decide ? decide.session : null, remote, decide?.fetcher)
@@ -424,7 +443,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
 
   if (!loaded) {
     return (
-      <div className="inbox ix" data-inbox="loading">
+      <div className="inbox ix" data-inbox="loading" style={stripH}>
         {top}
         <div className="ix-body">
           <div data-not-loaded={offline ? 'offline' : 'connecting'}>
@@ -453,7 +472,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
 
   if (deck) {
     return (
-      <div className="inbox ix">
+      <div className="inbox ix" style={stripH}>
         {split(<Deck ids={deck} cards={deckCards} env={deckEnv} fetcher={fetcher} onSent={deckSent} onOpen={open} onExit={() => { refocus.current = true; setDeck(null) }}
           paneOpen={!!openItem} onClosePane={close} showApp={!app} styleOf={styleOf} app={app} now={now}
           banners={<Banners banners={banners} pauseReason={d.pauseReason} />} />)}
@@ -462,7 +481,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   }
 
   return (
-    <div className="inbox ix">
+    <div className="inbox ix" style={stripH}>
       {split(
         <div className="ix-listcol">
           {top}
