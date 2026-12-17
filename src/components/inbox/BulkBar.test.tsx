@@ -296,3 +296,30 @@ describe('keyboard in the list (PRD §4.2, AC 10)', () => {
     expect(document.activeElement).toBe(container.querySelector('[data-bulk-open="retry"]'))
   })
 })
+
+describe('the header strip (the mock)', () => {
+  it('greets the signed-in person by login, and Select all picks every row shown that can be picked, then clears them', async () => {
+    const { container } = await mount(data())
+    expect(container.querySelector('[data-inbox-top] h1')?.textContent).toMatch(/^Good (morning|afternoon|evening), example-owner$/)
+    const all = container.querySelector('[data-select-all]')!
+    expect(all.textContent).toBe('Select all')
+    await click(all)
+    expect(container.querySelector('[data-selection-lead]')?.textContent).toBe('6 selected')
+    expect(all.textContent).toBe('Clear (6)')
+    await click(all)
+    expect(container.querySelector('[data-selection-lead]')).toBeNull()
+    // With a filter on, only that group's rows.
+    await click(container.querySelector('[data-filter="failed"]'))
+    await click(container.querySelector('[data-select-all]'))
+    expect([...container.querySelectorAll<HTMLInputElement>('input[data-select]')].filter(b => b.checked).map(b => b.getAttribute('data-select'))).toEqual(['SHOP-8', 'SHOP-54'])
+  })
+
+  it('has no Select all and a neutral title for a signed-out viewer', async () => {
+    const w = world({ session: { decide: 'signed-out' } })
+    const { container } = render(<DecideContext value={w.api}><Home d={data()} now={NOW} fetcher={w.fetcher} /></DecideContext>)
+    await act(async () => {})
+    expect(container.querySelector('[data-inbox-top] h1')?.textContent).toBe('Inbox')
+    expect(container.querySelector('[data-select-all]')).toBeNull()
+    expect(container.querySelector('[data-deck-head]')?.textContent).toMatch(/^Catch up\d+$/)
+  })
+})

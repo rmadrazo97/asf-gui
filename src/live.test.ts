@@ -107,7 +107,6 @@ describe('response mapping', () => {
   it('builds the request command from config.apps[0].name, never "--app undefined"', () => {
     const d = live()
     expect(requestCommand(d.app)).toBe('factory request --app asf-gui ""')
-    expect(home(d)).toContain('factory request --app asf-gui')
     const bare = toConsoleData({ status, needs, digest, config: { ...config, apps: [] } }, NOW)
     expect(requestCommand(bare.app)).not.toContain('--app')
     expect(requestCommand(undefined)).not.toContain('undefined')
@@ -355,7 +354,7 @@ describe('response mapping', () => {
   it('still renders sample data when offline', () => {
     expect(html(Runs, { d: SAMPLE })).not.toContain('unavailable')
     expect(html(Agents, { d: SAMPLE })).not.toContain('unavailable')
-    expect(home(SAMPLE)).toContain(`factory request --app ${SAMPLE.app}`)
+    expect(home(SAMPLE)).toContain(SAMPLE.items[0].title)
   })
 
   it('formats heartbeat rows by unit', () => {

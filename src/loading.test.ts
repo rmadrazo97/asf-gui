@@ -504,7 +504,7 @@ describe('Requests', () => {
     for (const title of ['Needs you', 'Failed', 'Blocked', 'Working', 'Done']) expect(html).toContain(`<h2>${title}</h2>`)
     expect(html).not.toContain('data-chip')
     expect(html).toContain('type="search"')
-    expect(html).toContain('<h1>Requests</h1>')
+    expect(html).toContain('<h1>Inbox</h1>')
     expect(html).not.toContain('class="kv"')
     expect(html).not.toContain('<dl')
     for (const gone of ['Heartbeat', 'Pipeline', 'Activity', 'class="kpis"', 'class="flow"', 'class="feed"']) expect(html).not.toContain(gone)
@@ -524,7 +524,7 @@ describe('Requests', () => {
   it('never shows sample items when status cannot be read', async () => {
     const s = await settle(['/v1/status'])
     const html = renderToStaticMarkup(createElement(Console, { view: 'home', ...toLiveView(s, NOW) }))
-    expect(html).toContain('<h1>Requests</h1>')
+    expect(html).toContain('<h1>Inbox</h1>')
     expect(html).not.toContain('Sample data')
     expect(html).not.toContain(SAMPLE.items[0].title)
     expect(html).not.toContain(SAMPLE.merged![0].title)

@@ -132,11 +132,11 @@ describe('the All apps page', () => {
     const c = render(<Console view="apps" scope={{ app: 'billing-api', section: 'inbox' }} d={d} link="live" ageMs={0} now={NOW} />).container
     expect(c.querySelector('.crumbs a')?.getAttribute('href')).toBe('#apps')
     expect(c.querySelector('.crumbs b')?.textContent).toBe('billing-api')
-    expect(c.querySelector('h1')?.textContent).toBe('Requests')
+    expect(c.querySelector('h1')?.textContent).toBe('billing-api · Inbox')
     const rows = [...c.querySelectorAll('[data-row]')].map(r => r.getAttribute('data-row'))
     expect(rows.length).toBeGreaterThan(0)
     expect(rows.every(k => k!.startsWith('BILL-'))).toBe(true)
-    expect(c.textContent).toContain('factory request --app billing-api ""')
+    expect(c.querySelector('input[type="search"]')?.getAttribute('placeholder')).toBe('Search billing-api…')
     cleanup()
     const none = render(<Console view="apps" scope={{ app: 'nope', section: 'inbox' }} d={d} link="live" ageMs={0} now={NOW} />).container
     expect(none.querySelector('[data-no-app="nope"]')).toBeTruthy()

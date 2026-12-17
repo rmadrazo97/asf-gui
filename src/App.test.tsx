@@ -50,7 +50,7 @@ describe('the console is read-only', () => {
     expect(seen.filter(s => !s.includes(' /v1'))).toEqual(['GET /_console.json', 'GET /_console/session'])
     expect(container.querySelector('[data-sign-in], [data-decision-panel]')).toBeNull()
     expect(container.querySelector('.strip .ro')?.textContent).toBe('read-only')
-    expect(container.querySelector('.lede')?.textContent).toContain('The console is read-only')
+    expect(container.querySelector('[data-banner="signed-out"], [data-select-all]')).toBeNull()
   })
 
   it('signed in on this computer, no part of the page says the console is read-only', async () => {
@@ -175,7 +175,7 @@ describe('the sidebar and the Home addresses', () => {
     offline()
     location.hash = hash
     const { container } = render(<App />)
-    expect(container.querySelector('h1')?.textContent).toBe('Requests')
+    expect(container.querySelector('h1')?.textContent).toBe('Inbox')
     expect(container.querySelector('nav.sb-nav a[aria-current="page"]')?.getAttribute('href')).toBe('#inbox')
     expect(location.hash).toBe('#inbox')
     expect(resolveView(hash.slice(1))).toBe('home')
@@ -200,7 +200,7 @@ describe('the sidebar and the Home addresses', () => {
     expect(container.querySelector('h1')?.textContent).toBe('Health')
     for (const hash of ['#work', '#needs']) {
       await act(async () => { location.hash = hash; window.dispatchEvent(new HashChangeEvent('hashchange')) })
-      expect(container.querySelector('h1')?.textContent).toBe('Requests')
+      expect(container.querySelector('h1')?.textContent).toBe('Inbox')
     }
   })
 

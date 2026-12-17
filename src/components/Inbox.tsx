@@ -1,7 +1,5 @@
-import {
-  CircleCheckIcon, CircleXIcon, GalleryVerticalEndIcon, LoaderCircleIcon, MessageSquareIcon, OctagonPauseIcon, SearchIcon, type LucideIcon,
-} from 'lucide-react'
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { ArrowRightIcon, ChevronDownIcon, FolderIcon, SearchIcon } from 'lucide-react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import type { HistoryRow, ItemStatusResponse, StatusItem } from '../api.ts'
 import { toApps } from '../apps/model.ts'
 import { colorVars } from '../apps/view.ts'
@@ -12,7 +10,7 @@ import {
   BULK_CAP, bulkNote, deckEntries, deckId, GROUPS, inboxCount, inboxMatches, needHeading, needIdentity, orderNeeds, selectable, toInboxGroups, type GroupId,
   type BulkResult, type InboxLine,
 } from '../inbox.ts'
-import { fetchItem, requestCommand, timed, toItem } from '../live.ts'
+import { fetchItem, timed, toItem } from '../live.ts'
 import { appHash, ITEM_KEY, itemHash } from '../nav.ts'
 import { useHistory } from '../useHistory.ts'
 import { useItemDetail, type Fetch } from '../useItemDetail.ts'
@@ -21,21 +19,20 @@ import { usePanelClose } from '../usePanelClose.ts'
 import { useWhoami } from '../useWhoami.ts'
 import { decidesHere, toViewer, type Viewer } from '../viewer.ts'
 import { LoadingState } from './bui/loading-state.tsx'
-import { SegmentedControl, type Segment } from './bui/segmented-control.tsx'
 import { ShimmerBar } from './bui/shimmer.tsx'
-import { TaskRow, TaskRows } from './bui/task-rows.tsx'
-import { Cmd } from './CopyCommand.tsx'
 import { inboxBanners } from './inbox/banners.ts'
 import { Banners } from './inbox/Banners.tsx'
 import { ActionCards, type CardEnv } from './inbox/ActionCard.tsx'
 import { BulkBar } from './inbox/BulkBar.tsx'
 import { Deck, type DeckCard } from './inbox/Deck.tsx'
 import { cardNeeds } from './inbox/cards.ts'
+import { ActiveGlyph, AskGlyph, BlockedGlyph, CompleteGlyph, DeckGlyph, FailedGlyph } from './inbox/icons.tsx'
 import { InboxRow } from './inbox/InboxRow.tsx'
+import { greeting } from './inbox/look.ts'
 import { Suggestions } from './inbox/Suggestions.tsx'
 import { useSuggestions } from './inbox/useSuggestions.ts'
 import { ItemDetailPanel } from './ItemDetailPanel.tsx'
-import { Input } from './ui/input.tsx'
+import './inbox/inbox.css'
 
 /** A stand-in for the detail panel, built only from a needs-you row whose request is not listed. */
 function itemForNeed(n: Need): Item {
@@ -63,19 +60,21 @@ type Open = { type: 'item'; key: string } | { type: 'need'; id: string }
 
 type Filter = 'all' | GroupId
 
-const GROUP_ICON: Record<GroupId, LucideIcon> = {
-  needs: MessageSquareIcon, failed: CircleXIcon, blocked: OctagonPauseIcon, working: LoaderCircleIcon, done: CircleCheckIcon,
+/** Each group's mark and colour, as the mock's filters and dividers show them. */
+const GROUP_MARK: Record<GroupId, { Icon: ComponentType<{ size?: number }>; color: string }> = {
+  needs: { Icon: AskGlyph, color: 'var(--ix-blue)' }, failed: { Icon: FailedGlyph, color: 'var(--ix-red)' },
+  blocked: { Icon: BlockedGlyph, color: 'var(--ix-amber)' }, working: { Icon: ActiveGlyph, color: 'var(--ix-violet)' },
+  done: { Icon: CompleteGlyph, color: 'var(--ix-green)' },
 }
-const GROUP_TONE: Record<GroupId, string> = { needs: 'text-primary', failed: 'text-bad', blocked: 'text-warn', working: 'text-info', done: 'text-ok' }
 
 /** One group under its labelled divider: its rows, or one muted line saying why there are none. */
 function Group({ id, label, count, children, note, action }: { id: GroupId; label: string; count: string | null; children?: ReactNode; note?: ReactNode; action?: ReactNode }) {
-  const Icon = GROUP_ICON[id]
+  const { Icon, color } = GROUP_MARK[id]
   return (
     <section aria-label={label} data-group={label}>
-      <div className="inbox-divider">
-        <Icon className={`size-3.5 ${GROUP_TONE[id]}`} aria-hidden="true" /><h2>{label}</h2>
-        {count !== null && <span className="num text-xs text-faint" data-count>{count}</span>}<i />{action}
+      <div className="ix-div">
+        <span style={{ color, display: 'inline-flex' }} aria-hidden="true"><Icon size={15} /></span><h2>{label}</h2>
+        {count !== null && <span className="ix-n" data-count>{count}</span>}<i />{action}
       </div>
       {children}
       {note}
@@ -84,21 +83,22 @@ function Group({ id, label, count, children, note, action }: { id: GroupId; labe
 }
 
 const Muted = ({ children, ...data }: { children: ReactNode } & Record<`data-${string}`, string | boolean>) =>
-  <p className="px-1 py-2 text-[13px] text-faint" {...data}>{children}</p>
+  <p className="ix-muted" {...data}>{children}</p>
 
 /** Rows still loading: shimmering bars the shape of a row. */
 function Skeleton({ rows = 3 }: { rows?: number }) {
   return (
-    <TaskRows className="inbox-list" aria-hidden="true" data-skeleton>
+    <ul className="ix-rows" aria-hidden="true" data-skeleton>
       {Array.from({ length: rows }, (_, i) => (
-        <TaskRow key={i} className="grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-3 px-4 py-3.5 hover:bg-transparent">
-          <ShimmerBar className="size-5 rounded-[7px]" />
-          <span className="grid gap-2"><ShimmerBar className="w-2/5" /><ShimmerBar className="w-3/5" /></span>
-        </TaskRow>
+        <li key={i} className="ix-skel">
+          <ShimmerBar className="size-6 rounded-[7px]" />
+          <span className="grid flex-1 gap-2"><ShimmerBar className="w-2/5" /><ShimmerBar className="w-3/5" /></span>
+        </li>
       ))}
-    </TaskRows>
+    </ul>
   )
 }
+
 
 const EMPTY: Record<GroupId, string> = {
   needs: 'Nothing needs you.', failed: 'Nothing failed.', blocked: 'Nothing is blocked.', working: 'Nothing is in progress.', done: 'Nothing has finished yet.',
@@ -348,35 +348,34 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   }
 
   const banners = inboxBanners({ remote, session: decide?.session, paused: d.paused === true, needsPartial: !!d.needsPartial })
-  const segments: Segment<Filter>[] = [{ value: 'all', label: 'All' }, ...GROUPS.map(([id, label]) => ({ value: id, label, count: counts[id] }))]
+  const chips: (readonly [Filter, string])[] = [['all', 'All'], ...GROUPS]
 
   const idOf = (l: InboxLine) => (l.need ? needIdentity(l.need) : l.history ? `done ${l.key}` : l.key)
   const isOpen = (l: InboxLine) => !!openItem && (l.need ? !!openNeed && needIdentity(l.need) === needIdentity(openNeed)
     : !openNeed && l.key === openItem.key)
   const rows = (id: GroupId, lines: InboxLine[]) => lines.length > 0 && (
     // Rows with the same identity are told apart by their position among each other.
-    <TaskRows className="inbox-list">{lines.map((l, i) => (
+    <ul className="ix-rows">{lines.map((l, i) => (
       <InboxRow key={`${idOf(l)} ${lines.slice(0, i).filter(x => idOf(x) === idOf(l)).length}`} line={l} group={id} now={now} onOpen={() => open(l)}
         pending={pending.has(l.key)} refused={refused[l.key] ?? null}
         check={canSelect && selectable(l) ? { checked: chosen.includes(l.key), disabled: chosen.length >= BULK_CAP, onToggle: () => toggle(l.key) } : undefined}
         selected={isOpen(l)} showApp={!app} app={app ?? null} appStyle={l.app ? styleOf(l.app) : undefined} />
-    ))}</TaskRows>
+    ))}</ul>
   )
   const none = (id: GroupId) => (query.trim() || shownApp ? 'No requests match.' : id === 'needs' && d.needsPartial ? 'Nothing else is known to need you.' : EMPTY[id])
   const empty = (id: GroupId) => shown[id].length === 0 && <Muted data-empty>{none(id)}</Muted>
+  const catchUp = viewer.kind !== 'remote' && waiting > 0
 
   const group = (id: GroupId, label: string): ReactNode => {
     switch (id) {
-      case 'needs': return <Group key={id} id={id} label={label} count={counts.needs} action={viewer.kind !== 'remote' && waiting > 0 && (
-        <button type="button" onClick={startDeck} disabled={bulkBusy} data-deck-start className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2 py-0.5 text-xs hover:bg-muted">
-          <span className="inline-flex items-center gap-1.5 font-medium text-primary"><GalleryVerticalEndIcon className="size-3.5" aria-hidden="true" />Catch up <span className="num">{waiting}</span></span>
-        </button>
+      case 'needs': return <Group key={id} id={id} label={label} count={counts.needs} action={catchUp && (
+        <button type="button" onClick={startDeck} disabled={bulkBusy} data-deck-start className="ix-go">Catch up<ArrowRightIcon aria-hidden="true" /></button>
       )}>
         {needsWhy === 'loading' && <><Skeleton /><span className="sr-only" data-loading="needs-you">Needs you loading from /v1/needs-you…</span></>}
         {needsWhy === 'failed' && <Muted data-read-unavailable="needs-you">Needs you unavailable: /v1/needs-you did not answer.</Muted>}
         {rows(id, shown.needs)}
         {!needsWhy && empty(id)}
-        {d.needsNote && !needsWhy && <p className="px-1 pt-2 text-xs text-faint" data-needs-note>{`In total: ${d.needsNote}`}</p>}
+        {d.needsNote && !needsWhy && <p className="ix-muted text-xs" data-needs-note>{`In total: ${d.needsNote}`}</p>}
       </Group>
       case 'failed': case 'blocked': return <Group key={id} id={id} label={label} count={counts[id]}>
         {needsWhy === 'loading' && <Skeleton rows={1} />}
@@ -392,33 +391,47 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
         {read.state === 'ok' && read.stale && <Muted data-history-stale>Done may be out of date: /v1/history did not answer.</Muted>}
         {read.state === 'old' && <Muted data-history-old>The last merged requests. Older history needs a newer factory.</Muted>}
         {(read.state === 'ok' || read.state === 'old') && <>{rows(id, shown.done)}{empty(id)}</>}
-        {more && <div className="flex flex-col items-center gap-1 pt-3">
-          <button type="button" className="btn" onClick={history.loadOlder} disabled={read.more} data-load-older>{read.more ? 'Loading older…' : 'Load older'}</button>
+        {more && <div className="flex flex-col items-center gap-1">
+          <button type="button" className="ix-more" onClick={history.loadOlder} disabled={read.more} data-load-older>{read.more ? 'Loading older…' : 'Load older'}</button>
           {read.olderFailed && !read.more && <span className="text-xs text-faint" data-older-failed>Older requests could not be read.</span>}
         </div>}
       </Group>
     }
   }
 
-  const head = (
-    <div className="head">
-      <div><h1>Requests</h1><p className="lede">What needs you, what failed or is blocked, what the factory works on, and what is done. {signedIn
-        ? 'Signed in here: an item\'s pane can accept, adjust, cancel, answer, retry, close and stop, as your level allows; the rest are commands to copy.'
-        : decide?.session?.decide === 'signed-out' && !remote
-          ? 'Actions are commands to copy until you sign in on this computer.'
-          : 'The console is read-only: actions are commands to copy.'}</p></div>
-      <Cmd text={requestCommand(d.app)} max={420} />
-    </div>
+  // Select all: every row shown that can be picked, in list order, up to the cap; once some are picked, it clears them.
+  const shownLive = [...new Set(GROUPS.filter(([id]) => id !== 'done' && (filter === 'all' || filter === id)).flatMap(([id]) => shown[id]).filter(selectable).map(l => l.key))]
+  const selectAll = () => {
+    if (chosen.length) { clearSelection(); return }
+    setSelected(shownLive.slice(0, BULK_CAP)); setBulkDone(null); setRefused({})
+  }
+  const top = (
+    <header className="ix-top" data-inbox-top>
+      <h1>{app
+        ? <><span className="ix-folder" style={styleOf(app)} aria-hidden="true" />{app} · Inbox</>
+        : greeting(now, viewer.kind === 'signed-in' ? viewer.login : null) ?? 'Inbox'}</h1>
+      <span className="ix-sp" />
+      {loaded && catchUp && (
+        <button type="button" className="ix-catch" onClick={startDeck} disabled={bulkBusy} data-deck-head>
+          <DeckGlyph size={15} />Catch up<span className="ix-n">{waiting}</span>
+        </button>
+      )}
+      {loaded && canSelect && (shownLive.length > 0 || chosen.length > 0) && (
+        <button type="button" className="ix-btn" onClick={selectAll} data-select-all>{chosen.length ? `Clear (${chosen.length})` : 'Select all'}</button>
+      )}
+    </header>
   )
 
   if (!loaded) {
     return (
-      <div className="inbox grid gap-4" data-inbox="loading">
-        {head}
-        <div data-not-loaded={offline ? 'offline' : 'connecting'}>
-          {offline ? <Muted>Nothing to show: the factory can&apos;t be reached.</Muted> : <LoadingState label="Connecting to the factory…" />}
+      <div className="inbox ix" data-inbox="loading">
+        {top}
+        <div className="ix-body">
+          <div data-not-loaded={offline ? 'offline' : 'connecting'}>
+            {offline ? <Muted>Nothing to show: the factory can&apos;t be reached.</Muted> : <LoadingState label="Connecting to the factory…" />}
+          </div>
+          {!offline && <Skeleton rows={4} />}
         </div>
-        {!offline && <Skeleton rows={4} />}
       </div>
     )
   }
@@ -430,7 +443,8 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
         item={listed.find(i => i.key === openItem.key) ?? (probed?.key === openItem.key ? probed : null)} history={openHistory} env={env} />,
     }} />
   const split = (main: ReactNode) => (
-    <div className={openItem ? 'inbox-split grid items-start gap-4' : 'grid gap-4'} data-split={openItem ? 'open' : 'closed'}
+    // The open item's app colour reaches the pane's square (--c1, --c2).
+    <div className={openItem ? 'ix-split' : undefined} data-split={openItem ? 'open' : 'closed'} style={openItem?.app ? styleOf(openItem.app) : undefined}
       data-panel-size={openItem ? (expanded ? 'full' : 'normal') : undefined}>
       {main}
       {pane}
@@ -439,46 +453,61 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
 
   if (deck) {
     return (
-      <div className="inbox grid gap-4">
-        {head}
-        <Banners banners={banners} pauseReason={d.pauseReason} />
+      <div className="inbox ix">
         {split(<Deck ids={deck} cards={deckCards} env={deckEnv} fetcher={fetcher} onSent={deckSent} onOpen={open} onExit={() => { refocus.current = true; setDeck(null) }}
-          paneOpen={!!openItem} onClosePane={close} showApp={!app} styleOf={styleOf} />)}
+          paneOpen={!!openItem} onClosePane={close} showApp={!app} styleOf={styleOf} app={app} now={now}
+          banners={<Banners banners={banners} pauseReason={d.pauseReason} />} />)}
       </div>
     )
   }
 
   return (
-    <div className="inbox grid gap-4">
-      {head}
-      <Banners banners={banners} pauseReason={d.pauseReason} />
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="max-w-full overflow-x-auto"><SegmentedControl label="Show" options={segments} value={filter} onChange={setFilter} /></div>
-        <label className="relative w-full max-w-72">
-          <span className="sr-only">Search requests</span>
-          <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-faint" aria-hidden="true" />
-          <Input type="search" placeholder="Search requests" value={query} onChange={e => setQuery(e.target.value)} className="pl-8" />
-        </label>
-        {!app && apps.length > 1 && <label className="flex items-center gap-2 text-[13px] text-muted-foreground">App
-          <select value={shownApp} onChange={e => setAppFilter(e.target.value)} data-app-filter
-            className="h-9 rounded-[var(--r)] border border-solid border-border bg-card px-2 text-foreground [font:inherit]">
-            <option value="">All apps</option>
-            {apps.map(a => <option key={a} value={a}>{a}</option>)}
-          </select>
-        </label>}
-      </div>
-      {query.trim() && more && <p className="text-xs text-faint" data-search-note>Search covers the rows loaded so far: Load older under Done to search further back.</p>}
-      {(chosenRows.length > 0 || bulkDone || bulkBusy) && (
-        <div ref={bulk} className="inbox-bulk">
-          <BulkBar rows={chosenRows} viewer={viewer} now={now} note={bulkDone} onClear={clearSelection} onFinished={onBulk} onBusy={setBulkBusy} />
-        </div>
-      )}
+    <div className="inbox ix">
       {split(
-        <div ref={list} onKeyDown={onListKey} className="inbox-groups @container grid min-w-0 content-start gap-1" data-list>
-          {GROUPS.filter(([id]) => filter === 'all' || filter === id).flatMap(([id, label]) => [
-            group(id, label),
-            id === 'needs' && suggestions.length > 0 && <Suggestions key="suggestions" list={suggestions} showApp={!app} styleOf={styleOf} />,
-          ])}
+        <div className="ix-listcol">
+          {top}
+          <div className="ix-body">
+            <Banners banners={banners} pauseReason={d.pauseReason} />
+            <div role="group" aria-label="Show" className="ix-chips" data-segmented>
+              {chips.map(([id, label]) => {
+                const mark = id === 'all' ? null : GROUP_MARK[id]
+                const count = id === 'all' ? null : counts[id]
+                return (
+                  <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)} data-filter={id} className={mark ? 'ix-chip' : 'ix-chip all'}>
+                    {mark && <span className="ix-ci" style={{ color: mark.color }} aria-hidden="true"><mark.Icon size={15} /></span>}
+                    {label}{count != null && <span className="ix-n" data-filter-count>{count}</span>}
+                  </button>
+                )
+              })}
+            </div>
+            <div className="ix-find">
+              <label className="ix-search">
+                <span className="sr-only">Search requests</span>
+                <SearchIcon aria-hidden="true" />
+                <input type="search" placeholder={`Search ${app ?? 'all apps'}…`} value={query} onChange={e => setQuery(e.target.value)} />
+              </label>
+              {!app && apps.length > 1 && <label className="ix-appf">
+                <FolderIcon aria-hidden="true" /><span className="sr-only">App</span>
+                <select value={shownApp} onChange={e => setAppFilter(e.target.value)} data-app-filter>
+                  <option value="">All apps</option>
+                  {apps.map(a => <option key={a} value={a}>{a}</option>)}
+                </select>
+                <ChevronDownIcon className="ix-caret" aria-hidden="true" />
+              </label>}
+            </div>
+            {query.trim() && more && <p className="ix-note" data-search-note>Search covers the rows loaded so far: Load older under Done to search further back.</p>}
+            {(chosenRows.length > 0 || bulkDone || bulkBusy) && (
+              <div ref={bulk} className="ix-bulk">
+                <BulkBar rows={chosenRows} viewer={viewer} now={now} note={bulkDone} onClear={clearSelection} onFinished={onBulk} onBusy={setBulkBusy} />
+              </div>
+            )}
+            <div ref={list} onKeyDown={onListKey} className="ix-groups" data-list>
+              {GROUPS.filter(([id]) => filter === 'all' || filter === id).flatMap(([id, label]) => [
+                group(id, label),
+                id === 'needs' && suggestions.length > 0 && <Suggestions key="suggestions" list={suggestions} showApp={!app} styleOf={styleOf} />,
+              ])}
+            </div>
+          </div>
         </div>,
       )}
     </div>

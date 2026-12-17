@@ -140,7 +140,7 @@ describe('sidebar', () => {
   it('opens the Requests page at #home, #inbox, #overview, #work and #needs', () => {
     for (const v of ['home', 'inbox', 'overview', 'work', 'needs'] as const) {
       const out = page(v)
-      expect(out).toContain('<h1>Requests</h1>')
+      expect(out).toContain('<h1>Inbox</h1>')
       expect([...out.matchAll(/data-group="([^"]+)"/g)].map(m => m[1])).toEqual(['Needs you', 'Failed', 'Blocked', 'Working', 'Done'])
       expect(out).toContain('<a href="#inbox" class="sb-item" aria-current="page" data-nav="home"')
     }
@@ -437,7 +437,7 @@ describe('app scope: #app/<name>/<section>', () => {
   it('each section shows its screen for that app only, or its own page; no sample data in live mode', () => {
     const d = live()
     const inbox = scopedPage('asf-gui', 'inbox', d)
-    expect(inbox).toContain('<h1>Requests</h1>')
+    expect(inbox).toContain('asf-gui · Inbox</h1>')
     // One app's Inbox shows no app chips: every row is that app's.
     expect(inbox).not.toContain('data-app=')
     const apps = [...inbox.matchAll(/data-row-app="([^"]+)"/g)].map(m => m[1])
