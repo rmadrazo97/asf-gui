@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { LoaderCircleIcon, RefreshCwIcon } from 'lucide-react'
 import type { ItemBrief, ItemRun } from '../api.ts'
 import { acceptCommand, adjustAnswerCommand, adjustNoteCommand, cancelCommand, CMD_KEY, statusCommand } from '../commands.ts'
@@ -156,7 +156,10 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked: read,
   const [errors, setErrors] = useState<Record<string, Failed | null>>({})
   const [done, setDone] = useState<Record<string, string | null>>({})
   const [busy, setBusy] = useState<string | null>(null)
-  const [changed, setChanged] = useState<'refused' | 'refresh' | 'questions' | null>(null)
+  const [changed, setChanged] = useState<'refused' | 'refresh' | 'questions' | 'questions-refresh' | null>(null)
+  // The run's questions changed in the regular refresh: Send answers waits until the person says they read them.
+  const [reread, setReread] = useState(false)
+  const noteLabel = useId()
   const cancelOpenRef = useRef<HTMLButtonElement>(null)
   const cancelBoxRef = useRef<HTMLDivElement>(null)
   // Where focus goes when the cancel question opens or closes; null leaves it where it is.
@@ -207,6 +210,19 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked: read,
       if (shownKey !== refusedKey) setChanged('refresh')
     }
   }
+  // The questions on screen changed under the person in the regular refresh (not the set a 409 brought): say so, and
+  // send nothing until they say they read them. The first set, and a read without questions, are not a change.
+  const askedKey = asked.length ? JSON.stringify(asked.map(q => q.text)) : ''
+  const [lastAsked, setLastAsked] = useState(askedKey)
+  const [refusedAsked, setRefusedAsked] = useState<string | null>(null)
+  if (askedKey && lastAsked !== askedKey) {
+    setLastAsked(askedKey)
+    if (lastAsked && askedKey !== refusedAsked) {
+      setAnswerErrs([])
+      setChanged('questions-refresh')
+      setReread(true)
+    }
+  }
   const [wasLocked, setWasLocked] = useState(locked)
   if (wasLocked !== locked) {
     setWasLocked(locked)
@@ -253,6 +269,8 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked: read,
     }
     if (r.status === 409 && r.questions) {
       setChanged('questions')
+      setReread(false)
+      setRefusedAsked(JSON.stringify(runQuestions({ waitKind: 'answer', questions: r.questions } as ItemRun).map(q => q.text)))
       setAnswerErrs([])
       setFreshRun({ id: r.runId ?? null, questions: r.questions })
     }
@@ -262,6 +280,7 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked: read,
   }
 
   const sendAnswers = () => {
+    if (reread) return
     const errs = answers.map(answerProblem)
     setAnswerErrs(errs)
     if (errs.some(Boolean)) return
@@ -303,6 +322,7 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked: read,
           <p className="m-0 font-medium text-warn">This changed while you looked</p>
           <p className="m-0">
             {changed === 'questions' ? 'The questions changed since you read them, so nothing was sent. Read them again, then send.'
+              : changed === 'questions-refresh' ? 'The questions changed while you were reading them. Read them again, then send.'
               : changed === 'refused' ? 'The plan changed since you read it, so nothing was sent. Read the new plan, then confirm again.'
                 : 'The plan changed while you were reading it. Read the new plan, then confirm again.'}{' '}
             Your note and your answers to unchanged questions were kept.
@@ -317,7 +337,11 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked: read,
             <AnswerBox key={q.n} id={String(q.n)} label={<><span className="num text-muted-foreground">Q{q.n}.</span> {q.text}</>} value={answers[i]}
               error={answerErrs[i] ?? null} onChange={v => setAnswer(i, v)} />
           ))}
-          <div><Button size="sm" onClick={sendAnswers} disabled={busy !== null} data-send="answer"><Spin on={busy === 'answer'} />Send answers</Button></div>
+          {reread && <p className="m-0 text-[13px] text-warn" data-questions-changed>The questions changed. Read them again before you send.</p>}
+          <div className="flex flex-wrap gap-2">
+            {reread && <Button variant="outline" size="sm" onClick={() => setReread(false)} data-questions-read>I read them</Button>}
+            <Button size="sm" onClick={sendAnswers} disabled={busy !== null || reread} data-send="answer"><Spin on={busy === 'answer'} />Send answers</Button>
+          </div>
           <Failure id="answer" failed={errors.answer} />
           <Done id="answer" text={done.answer ?? null} />
         </Part>
@@ -372,8 +396,8 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked: read,
           )}
           {adjustShown && (
             <div className="grid gap-2" data-send-back>
-              <p className="m-0 text-[13px]">Something wrong? Send the plan back with a note:</p>
-              <ChatComposer value={note} onChange={setNote} onSend={sendBack} placeholder="Send it back to triage with a note…" hint="Triage writes the brief again with your note"
+              <p className="m-0 text-[13px]" id={noteLabel}>Something wrong? Send the plan back with a note:</p>
+              <ChatComposer labelledBy={noteLabel} value={note} onChange={setNote} onSend={sendBack} placeholder="Send it back to triage with a note…" hint="Triage writes the brief again with your note"
                 sendLabel="Send back with a note" max={2000} disabled={!seen} busy={busy !== null} invalid={!!noteErr} boxData={{ 'data-note': '' }} sendData={{ 'data-send': 'note' }} />
               {noteErr && <span role="alert" className="text-[13px] text-bad" data-error="box-note">{noteErr}</span>}
               <Failure id="note" failed={errors.note} />

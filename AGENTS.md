@@ -119,12 +119,12 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   questions an answer was made on) and `DecideContext` (the session, read when `App` starts; without it the panel is
   read-only). `src/components/SignIn.tsx` ("Sign in to decide here") and
   `src/components/DecisionPanel.tsx` (answer, accept, adjust, cancel; cancel needs a reason; an answer carries the
-  questions' digest; a 409 shows "This changed while you looked") show inside `ItemDetailPanel` only when the
+  questions' digest; a 409, or questions changed by a re-read, shows "This changed while you looked") show inside `ItemDetailPanel` only when the
   session says `signed-out` or `signed-in`. On Runs and Agents the panel (no `inbox` prop) reads neither `decisions`
   nor whoami, so with the console door closed its decisions are refused with 403; the Inbox's cards say why first.
 - Who can do what in the Inbox: `src/viewer.ts` (`toViewer` from the session, `/_console/whoami` and the remote flag;
   `why(action, viewer)` is the PRD §4.6 table, tested row by row) and `src/useWhoami.ts` (whoami on session change,
-  after each action and every 60 s, never on the 15 s tick). A disallowed action is the reason line plus the command
+  after each action and every 60 s, never on the 15 s tick; 5 s after an answer that could not be read). A disallowed action is the reason line plus the command
   to copy, never a disabled button with no word.
 - The Inbox pane (`ItemDetailPanel` with its `inbox` prop): the action cards after the steps, then
   `src/components/inbox/EventTimeline.tsx` (`toEventRows` in `src/inbox.ts`). One card per needs-you row, by kind, in

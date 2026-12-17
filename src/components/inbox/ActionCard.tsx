@@ -158,10 +158,8 @@ function FailedCard({ need, env }: { need: Need; env: CardEnv }) {
   return (
     <ApprovalCard label={`${needLabel(need.kind)} ${need.key}`} heading={need.title ?? <span className="italic text-faint">Untitled</span>} data-card={need.kind}
       strip={{ tone: 'bad', label: triage ? 'Triage failed' : 'Run failed', text: need.reason ?? undefined }}
-      footer={<>
-        {!triage && <GitHubLink url={need.prUrl} data-open-pr="">Open pull request</GitHubLink>}
-        {!triage && !need.prUrl && <GitHubLink url={need.branchUrl} data-open-branch="">Open branch</GitHubLink>}
-      </>}>
+      footer={triage ? null : need.prUrl ? <GitHubLink url={need.prUrl} data-open-pr="">Open pull request</GitHubLink>
+        : need.branchUrl ? <GitHubLink url={need.branchUrl} data-open-branch="">Open branch</GitHubLink> : null}>
       {need.noChange && (
         <div className="grid gap-0.5 text-[13px]" data-no-change>
           <span>{need.noChange.reason}</span>
@@ -211,8 +209,13 @@ function WorkingCard({ item, env }: { item: Item; env: CardEnv }) {
   )
 }
 
+/** The outcomes the lapsed card knows; a state outside them gets the card for an unknown request. */
+const LAPSES: readonly string[] = ['merged', 'cancelled', 'expired', 'taken-back', 'failed'] satisfies readonly Lapse[]
+const isLapse = (s: unknown): s is Lapse => typeof s === 'string' && LAPSES.includes(s)
+
 /** A finished request from `history`: what became of it, its pull request or the request that took it back. */
 function HistoryCard({ row, env }: { row: HistoryRow; env: CardEnv }) {
+  if (!isLapse(row.state)) return <UnknownCard need={null} itemKey={row.key} />
   const lapse: Lapse = row.state
   const by = row.takenBackBy && ITEM_KEY.test(row.takenBackBy) ? row.takenBackBy : null
   return (
@@ -221,6 +224,23 @@ function HistoryCard({ row, env }: { row: HistoryRow; env: CardEnv }) {
         footer={row.prUrl ? <GitHubLink url={row.prUrl} data-open-pr="">Open pull request</GitHubLink> : null}>
         {row.state === 'taken-back' && by ? <TakenBackText text={`Taken back by ${by}`} by={by} app={env.app ?? null} />
           : row.state === 'expired' ? 'expired' : row.title ?? <span className="italic">Untitled</span>}
+      </ApprovalExpired>
+    </div>
+  )
+}
+
+/**
+ * A finished request with no `history` row (an older factory's `status.merged`, or a row not loaded): its state, its
+ * title and its pull request.
+ */
+function EndedCard({ item, state, env }: { item: Item; state: Lapse; env: CardEnv }) {
+  const by = item.takenBackBy && ITEM_KEY.test(item.takenBackBy) ? item.takenBackBy : null
+  const untitled = !item.title?.trim() || item.title === '(no title)'
+  return (
+    <div data-card="ended">
+      <ApprovalExpired lapse={by ? 'taken-back' : state}
+        footer={item.prUrl ? <GitHubLink url={item.prUrl} data-open-pr="">Open pull request</GitHubLink> : null}>
+        {by ? <TakenBackText text={`Taken back by ${by}`} by={by} app={env.app ?? null} /> : untitled ? <span className="italic">Untitled</span> : item.title}
       </ApprovalExpired>
     </div>
   )
@@ -235,6 +255,9 @@ function UnknownCard({ need, itemKey }: { need: Need | null; itemKey: string }) 
     </ApprovalCard>
   )
 }
+
+/** The item states that end a request (the outcome card's). */
+const ENDED: ReadonlySet<string> = new Set<Lapse>(['merged', 'cancelled', 'failed'])
 
 /** One need's card, by its kind. */
 export function NeedCard({ need, env }: { need: Need; env: CardEnv }) {
@@ -264,7 +287,8 @@ export function ActionCards({ itemKey, needs, item, history, env }: {
   // Keyed by the row's identity, so a row that goes away never remounts (and empties) the cards after it.
   if (ordered.length) cards = ordered.map(n => <NeedCard key={needIdentity(n)} need={n} env={env} />)
   else if (history) cards = <HistoryCard row={history} env={env} />
-  else if (item && !['merged', 'cancelled', 'failed'].includes(item.state) && item.state) cards = <WorkingCard item={item} env={env} />
+  else if (item && ENDED.has(item.state)) cards = <EndedCard item={item} state={item.state as Lapse} env={env} />
+  else if (item?.state) cards = <WorkingCard item={item} env={env} />
   else if (ITEM_KEY.test(itemKey)) cards = <UnknownCard need={null} itemKey={itemKey} />
   else cards = null
   if (!cards) return null

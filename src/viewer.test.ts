@@ -59,6 +59,10 @@ describe('why: the viewer × action table', () => {
   it('older factory (whoami 404 or door refused): decisions are buttons (the factory decides), run control commands only', () => {
     expect(table(toViewer(ON, { viewer: 'old-factory' }, false))).toEqual(same(null, 'Needs a newer factory'))
   })
+
+  it('older factory with the console door closed: the decisions say so (with the command), run control commands only', () => {
+    expect(table(toViewer(OFF_DOOR, { viewer: 'old-factory' }, false))).toEqual(same('Decisions are off on the console', 'Needs a newer factory'))
+  })
 })
 
 describe('toViewer: precedence', () => {
@@ -87,7 +91,7 @@ describe('toViewer: precedence', () => {
 describe('why: wording only from level and owner, gating from the flags', () => {
   it('a decision needs a fresh sign-in: past signInFreshUntil the owner is asked to sign in again', () => {
     const v = toViewer(ON, signedIn({ signInFreshUntil: '2026-12-17T11:00:00.000Z' }), false)
-    expect(why('accept', v, NOW)).toEqual({ text: 'Sign in again to decide', signIn: true })
+    expect(why('accept', v, NOW)).toEqual({ text: 'Sign out, then sign in again to decide', signIn: true })
     expect(why('retry', v, NOW)).toBeNull()
   })
 

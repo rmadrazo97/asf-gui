@@ -126,6 +126,30 @@ describe('answer the questions', () => {
     for (const v of PLANTED) for (const b of raw) expect(b).not.toContain(v)
   })
 
+  it('questions changed in the regular refresh: a notice, nothing sent until the person says they read them, the answer to the same question kept', async () => {
+    const { container, rerender, sent } = harness(PARKED)
+    const QS = PARKED.run?.questions ?? []
+    const boxes = () => [...container.querySelectorAll<HTMLTextAreaElement>('[data-decide="answer"] textarea')]
+    type(boxes()[0], '8080')
+    // The same questions read again change nothing.
+    rerender(panel({ ...PARKED, run: { ...PARKED.run!, questions: QS.map(x => ({ ...x })) } }))
+    expect(container.querySelector('[data-plan-changed]')).toBeNull()
+    const newer: ItemStatusResponse = { ...PARKED, run: { ...PARKED.run!, questions: [QS[0], { n: 2, text: 'Keep #home as an alias?', recommended: 'No' }] } }
+    rerender(panel(newer))
+    const notice = q(container, '[data-plan-changed]')
+    expect(notice.getAttribute('data-plan-changed')).toBe('questions-refresh')
+    expect(notice.textContent).toContain('This changed while you looked')
+    expect(boxes().map(b => b.value)).toEqual(['8080', 'No'])
+    expect(q<HTMLButtonElement>(container, '[data-send="answer"]').disabled).toBe(true)
+    await click(q(container, '[data-send="answer"]'))
+    expect(sent).toEqual([])
+    await click(q(container, '[data-questions-read]'))
+    expect(container.querySelector('[data-questions-read]')).toBeNull()
+    await click(q(container, '[data-send="answer"]'))
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0].body.input).toEqual({ key: 'GH-98', answers: [{ n: 1, text: '8080' }, { n: 2, recommended: true }] })
+  })
+
   it('an empty or too long box shows an error next to it and sends nothing', async () => {
     const { container, sent } = harness(PARKED)
     const boxes = [...container.querySelectorAll<HTMLTextAreaElement>('[data-decide="answer"] textarea')]

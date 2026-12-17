@@ -4,6 +4,8 @@ import type { Fetch } from './useItemDetail.ts'
 
 /** whoami is read again this often, and never on the 15 s tick of the other reads. */
 export const WHOAMI_MS = 60_000
+/** A whoami that could not be read is read again this soon, not on the next 60 s tick. */
+export const WHOAMI_RETRY_MS = 5_000
 
 /** What whoami is read for: the session's state and end. A new sign-in, a sign-out or a new end reads it again. */
 const sessionKey = (s: ConsoleSession | null | undefined): string | null =>
@@ -11,7 +13,7 @@ const sessionKey = (s: ConsoleSession | null | undefined): string | null =>
 
 /**
  * Who the person here is (POST /_console/whoami), read when the session changes, every 60 s, and on `refresh` (after
- * each action). Nothing is read on the remote address, before the session is known, or while acting here is off: the
+ * each action), and 5 s after an answer that could not be read. Nothing is read on the remote address, before the session is known, or while acting here is off: the
  * viewer does not need whoami then (src/viewer.ts). An answer about an older session is dropped.
  */
 export function useWhoami(session: ConsoleSession | null | undefined, remote: boolean, f?: Fetch): { whoami: ConsoleWhoami | null; refresh: () => Promise<void> } {
@@ -22,14 +24,18 @@ export function useWhoami(session: ConsoleSession | null | undefined, remote: bo
     if (!key) return
     const go = f ?? ((i: string, init?: RequestInit) => fetch(i, init))
     let live = true
+    let retry: ReturnType<typeof setTimeout> | null = null
     const load = async () => {
       const v = await fetchWhoami(go)
-      if (live) setRead({ key, v })
+      if (!live) return
+      setRead({ key, v })
+      if (retry) clearTimeout(retry)
+      retry = v.viewer === 'unknown' ? setTimeout(() => { retry = null; void load() }, WHOAMI_RETRY_MS) : null
     }
     latest.current = load
     void load()
     const t = setInterval(() => { void load() }, WHOAMI_MS)
-    return () => { live = false; clearInterval(t); latest.current = null }
+    return () => { live = false; clearInterval(t); if (retry) clearTimeout(retry); latest.current = null }
   }, [key, f])
   const refresh = useCallback(() => latest.current?.() ?? Promise.resolve(), [])
   return { whoami: key && read?.key === key ? read.v : null, refresh }

@@ -34,12 +34,26 @@ function commandFor(action: ActAction, key: string, reason: PersonReason | null)
   }
 }
 
-/** The four reasons a person closes or cancels for, as a radio group. */
+/**
+ * The four reasons a person closes or cancels for, as a radio group: one tab stop (the picked reason, else the first),
+ * and the arrow keys move and pick, as radios do.
+ */
 export function ReasonPicker({ value, onChange, label }: { value: PersonReason | null; onChange: (r: PersonReason) => void; label: string }) {
+  const refs = useRef<(HTMLButtonElement | null)[]>([])
+  const current = value ? CLOSE_REASONS.indexOf(value) : -1
+  const keys = (e: KeyboardEvent, i: number) => {
+    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
+    if (!step) return
+    e.preventDefault()
+    const next = (i + step + CLOSE_REASONS.length) % CLOSE_REASONS.length
+    onChange(CLOSE_REASONS[next])
+    refs.current[next]?.focus()
+  }
   return (
     <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1.5" data-reason-picker>
-      {CLOSE_REASONS.map(r => (
-        <button key={r} type="button" role="radio" aria-checked={value === r} onClick={() => onChange(r)} data-reason={r}
+      {CLOSE_REASONS.map((r, i) => (
+        <button key={r} ref={el => { refs.current[i] = el }} type="button" role="radio" aria-checked={value === r} onClick={() => onChange(r)} data-reason={r}
+          tabIndex={i === (current >= 0 ? current : 0) ? 0 : -1} onKeyDown={e => keys(e, i)}
           className={`cursor-pointer rounded-full border border-solid px-2.5 py-1 text-xs [font:inherit] ${value === r ? 'border-foreground bg-foreground text-background' : 'border-border bg-card text-foreground hover:bg-muted'}`}>
           {r}
         </button>
@@ -73,11 +87,13 @@ export function RunControl({ action, itemKey, viewer, now, onSent, primary = fal
   const boxRef = useRef<HTMLDivElement>(null)
   const focus = useRef<'box' | 'button' | null>(null)
   useEffect(() => {
+    // After a confirmed action the button is disabled until the reads land: focus goes back to it once it is not.
+    if (focus.current === 'button' && busy) return
     const to = focus.current
     focus.current = null
     if (to === 'box') boxRef.current?.focus()
     if (to === 'button') openRef.current?.focus()
-  }, [open])
+  }, [open, busy])
   const show = () => { focus.current = 'box'; setOpen(true); setFailed(null); setDone(null) }
   const hide = () => { focus.current = 'button'; setOpen(false); setReason(null) }
   const keys = (e: KeyboardEvent) => {
@@ -108,6 +124,7 @@ export function RunControl({ action, itemKey, viewer, now, onSent, primary = fal
       : await sendAct(decide.fetcher, action, { key: itemKey })
     if (r.ok) {
       setDone(words.sent)
+      focus.current = 'button'
       setOpen(false)
       await onSent().catch(() => {})
       setBusy(false)

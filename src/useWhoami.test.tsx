@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ConsoleSession } from './decide.ts'
 import { WHOAMI_OWNER } from './fixtures/v1-inbox.ts'
 import { REFRESH_MS } from './live.ts'
-import { useWhoami, WHOAMI_MS } from './useWhoami.ts'
+import { useWhoami, WHOAMI_MS, WHOAMI_RETRY_MS } from './useWhoami.ts'
 
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
@@ -57,5 +57,23 @@ describe('useWhoami', () => {
     await act(async () => { await result.current.refresh() })
     expect(f).not.toHaveBeenCalled()
     expect(result.current.whoami).toBeNull()
+  })
+
+  it('reads again 5 s after an answer that could not be read, not on the next 60 s tick, and stops once it can', async () => {
+    vi.useFakeTimers()
+    let fail = 2
+    const calls: string[] = []
+    const f = vi.fn(async (url: string) => { calls.push(url); return fail-- > 0 ? new Response('{}', { status: 502 }) : owner() })
+    const { result } = renderHook(() => useWhoami(ON, false, f))
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(result.current.whoami).toEqual({ viewer: 'unknown' })
+    await act(async () => { await vi.advanceTimersByTimeAsync(WHOAMI_RETRY_MS) })
+    expect(calls).toHaveLength(2)
+    expect(result.current.whoami).toEqual({ viewer: 'unknown' })
+    await act(async () => { await vi.advanceTimersByTimeAsync(WHOAMI_RETRY_MS) })
+    expect(calls).toHaveLength(3)
+    expect(result.current.whoami).toEqual({ viewer: 'signed-in', whoami: WHOAMI_OWNER })
+    await act(async () => { await vi.advanceTimersByTimeAsync(WHOAMI_RETRY_MS * 4) })
+    expect(calls).toHaveLength(3)
   })
 })

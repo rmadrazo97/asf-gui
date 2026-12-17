@@ -8,9 +8,11 @@ import { cn } from '../../lib/utils.ts'
 /** A text box with a send button: the note that sends a brief back, or an own answer. */
 type Data = Record<`data-${string}`, string>
 
-export function ChatComposer({ value, onChange, onSend, placeholder, hint, sendLabel, max, disabled = false, busy = false, invalid = false, boxData, sendData, ...data }: {
+export function ChatComposer({ value, onChange, onSend, placeholder, labelledBy, hint, sendLabel, max, disabled = false, busy = false, invalid = false, boxData, sendData, ...data }: {
   value: string; onChange: (v: string) => void; onSend: () => void
   placeholder: string
+  /** The id of the visible sentence that names the box; without one, the placeholder names it. */
+  labelledBy?: string
   /** Under the box, left of the button. */
   hint?: ReactNode
   /** The send button's accessible name. */
@@ -27,7 +29,7 @@ export function ChatComposer({ value, onChange, onSend, placeholder, hint, sendL
   return (
     <div className={cn('grid gap-1 rounded-[calc(var(--r)+2px)] border border-solid bg-card p-2 focus-within:border-ring', invalid ? 'border-bad' : 'border-border')} {...data}>
       <textarea value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} rows={2} disabled={disabled} aria-invalid={invalid || undefined}
-        aria-label={placeholder}
+        aria-labelledby={labelledBy} aria-label={labelledBy ? undefined : placeholder}
         onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !disabled && !busy) { e.preventDefault(); onSend() } }}
         className="w-full min-w-0 resize-y border-0 bg-transparent px-1.5 py-1 text-sm text-foreground outline-none placeholder:text-faint [font:inherit]" {...boxData} />
       <div className="flex items-center gap-2 pl-1.5">

@@ -26,8 +26,8 @@ export type Viewer =
   | { kind: 'unknown' }
   /** Signed in, but the factory refused whoami (not on the people list): its message. */
   | { kind: 'no-access'; message: string }
-  /** The factory has no whoami yet (404, or its door refused it). */
-  | { kind: 'old-factory' }
+  /** The factory has no whoami yet (404, or its door refused it); `decisions` is the session's. */
+  | { kind: 'old-factory'; decisions: 'on' | 'off' }
   | {
     kind: 'signed-in'; login: string | null; level: Level | null; owner: boolean; canDecide: boolean; canAct: boolean
     /** Whether the factory takes the four decisions from the console (the session's `decisions`). */
@@ -60,7 +60,7 @@ export function toViewer(session: ConsoleSession | null | undefined, whoami: Con
   switch (whoami.viewer) {
     case 'remote': return { kind: 'remote' }
     case 'unknown': return { kind: 'unknown' }
-    case 'old-factory': return { kind: 'old-factory' }
+    case 'old-factory': return { kind: 'old-factory', decisions: session.decisions === 'off' ? 'off' : 'on' }
     case 'no-access': return { kind: 'no-access', message: whoami.message }
     case 'signed-out': return { kind: 'signed-out' }
     case 'signed-in': {
@@ -92,8 +92,10 @@ export function why(action: Action, v: Viewer, now: number = Date.now()): Why | 
     case 'signed-out': return { text: 'Sign in to act', signIn: true }
     case 'unknown': return { text: 'Could not check your access' }
     case 'no-access': return { text: v.message || 'The factory does not know you' }
-    // An older factory decides as before; its run control is commands only.
-    case 'old-factory': return decide ? null : { text: 'Needs a newer factory' }
+    // An older factory decides as before (unless the console door is closed); its run control is commands only.
+    case 'old-factory':
+      if (!decide) return { text: 'Needs a newer factory' }
+      return v.decisions === 'off' ? { text: 'Decisions are off on the console' } : null
     case 'signed-in': break
   }
   if (!decide) {
@@ -105,7 +107,8 @@ export function why(action: Action, v: Viewer, now: number = Date.now()): Why | 
   if (v.canDecide && v.decisions === 'on' && !stale) return null
   if (!v.owner) return { text: 'Only the owner decides this' }
   if (v.decisions === 'off') return { text: 'Decisions are off on the console' }
-  if (stale) return { text: 'Sign in again to decide', signIn: true }
+  // The pane's Sign out is the way to a new sign-in.
+  if (stale) return { text: 'Sign out, then sign in again to decide', signIn: true }
   // The owner, the door open, a fresh sign-in, and still the factory says no: its door list leaves the console out.
   return { text: 'Decisions are off on the console' }
 }

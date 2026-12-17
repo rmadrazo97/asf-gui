@@ -101,6 +101,30 @@ describe('a card for every kind (AC 3)', () => {
     expect(q<HTMLAnchorElement>(back.container, '[data-taken-back-by]').getAttribute('href')).toBe('#inbox/SHOP-13')
   })
 
+  it('a finished request with no history row (an older factory\'s status.merged) shows its outcome, title and pull request', () => {
+    const merged: Item = { ...working, key: 'SHOP-12', title: 'Add a sitemap', state: 'merged', run: null, pr: 12, prUrl: 'https://github.com/example/shop/pull/12', plain: undefined, progress: undefined }
+    const { container } = harness({ item: merged, history: null, viewer: OLD })
+    expect(q(container, '[data-card="ended"] [data-lapse="merged"]').textContent).toContain('Add a sitemap')
+    expect(q<HTMLAnchorElement>(container, '[data-open-pr]').href).toBe('https://github.com/example/shop/pull/12')
+    expect(container.querySelector('[data-card="unknown"]')).toBeNull()
+    cleanup()
+    const failed = harness({ item: { ...merged, state: 'failed', prUrl: null, title: '(no title)' } })
+    expect(q(failed.container, '[data-lapse="failed"]').textContent).toContain('Untitled')
+    expect(failed.container.querySelector('[data-open-pr]')).toBeNull()
+  })
+
+  it('a history row in a state the console does not know gets the unknown card, not an error', () => {
+    const { container } = harness({ history: { ...HISTORY_ROWS.merged, state: 'archived' as HistoryRow['state'] } })
+    expect(q(container, '[data-card="unknown"]')).toBeTruthy()
+    expect(codes(container)).toEqual(['factory status SHOP-12'])
+  })
+
+  it('a card with no link draws no empty footer row', () => {
+    const { container } = harness({ needs: [need(FAILED_TRIAGE)] })
+    expect(q(container, '[data-card="failed-triage"]')).toBeTruthy()
+    expect(container.querySelector('.min-h-12')).toBeNull()
+  })
+
   it('an unknown kind shows its text and factory status <KEY>', () => {
     const n = need({ kind: 'something-new', key: 'SHOP-60', note: 'x' })
     const { container } = harness({ needs: [n] })
@@ -196,6 +220,8 @@ describe('run control (AC 4)', () => {
     await act(async () => { land() })
     expect(q<HTMLButtonElement>(container, '[data-act-open="retry"]').disabled).toBe(false)
     expect(q(container, '[data-act-done="retry"]').textContent).toBe('Retry sent.')
+    // Focus goes back to the button once the reads have landed, not to the page.
+    expect(document.activeElement).toBe(q(container, '[data-act-open="retry"]'))
   })
 
   it('Stop asks "Stop <KEY>?", sends kill {key} only, and keeps factory kill <KEY> on screen; Escape closes only the confirm', async () => {
@@ -221,6 +247,12 @@ describe('run control (AC 4)', () => {
     expect(q<HTMLButtonElement>(container, '[data-act-send="close"]').disabled).toBe(true)
     await click(q(container, '[data-act-confirm] [data-reason="duplicate"]'))
     expect(q(container, '[data-act-confirm] [data-reason="duplicate"]').getAttribute('aria-checked')).toBe('true')
+    // One tab stop, the picked reason; the arrow keys move and pick.
+    expect([...container.querySelectorAll('[data-act-confirm] [data-reason]')].map(r => r.getAttribute('tabindex'))).toEqual(['-1', '-1', '0', '-1'])
+    await act(async () => { fireEvent.keyDown(q(container, '[data-act-confirm] [data-reason="duplicate"]'), { key: 'ArrowRight' }) })
+    expect(q(container, '[data-act-confirm] [data-reason="later"]').getAttribute('aria-checked')).toBe('true')
+    expect(document.activeElement).toBe(q(container, '[data-act-confirm] [data-reason="later"]'))
+    await act(async () => { fireEvent.keyDown(q(container, '[data-act-confirm] [data-reason="later"]'), { key: 'ArrowLeft' }) })
     await click(q(container, '[data-act-send="close"]'))
     expect(sent.map(s => s.body)).toEqual([{ action: 'close', input: { key: 'SHOP-30', reason: 'duplicate' } }])
   })
@@ -283,6 +315,13 @@ describe('who can act (PRD §4.6) on the cards', () => {
     const { container } = harness({ needs: [need(FAILED_TRIAGE)], viewer: { kind: 'remote' } })
     expect(q(container, '[data-why-text]').textContent).toBe('View only on the remote address')
     expect(container.querySelector('[data-sign-in-cta]')).toBeNull()
+  })
+
+  it('an older factory with the console door closed: decisions say so with the command', () => {
+    const { container } = harness({ needs: [need(BRIEF)], viewer: toViewer({ ...ON, decisions: 'off' }, { viewer: 'old-factory' }, false), detail: ok(draftOf('SHOP-25')) })
+    expect(container.querySelector('[data-decision-panel]')).toBeNull()
+    expect(q(container, '[data-why-text]').textContent).toBe('Decisions are off on the console')
+    expect(codes(container)).toContain('factory accept SHOP-25')
   })
 
   it('an older factory (AC 15): the owner decides as before, run control is a command', () => {
