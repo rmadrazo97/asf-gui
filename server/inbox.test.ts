@@ -305,7 +305,7 @@ describe('POST /_console/whoami', () => {
       await whoami(p, { cookie })
       expect(asked()).toBe(3)
       // A refused act drops it too.
-      world.act = { status: 422, body: { error: { code: 'refused', message: 'needs build level', rule: 'level' } } }
+      world.act = { status: 422, body: { error: { code: 'refused', message: 'your level does not allow this action', rule: 'level-too-low' } } }
       await go(p, 'POST', '/_console/act', { body: { action: 'retry', input: { key: KEY } }, headers: { cookie } })
       await whoami(p, { cookie })
       expect(asked()).toBe(4)
@@ -333,8 +333,8 @@ describe('POST /_console/whoami', () => {
   })
 
   it.each([
-    ['refused (not on the people list)', { status: 422, body: { error: { code: 'refused', message: 'octo-builder is not on the people list', rule: 'not-a-member' } } },
-      { viewer: 'no-access', message: 'octo-builder is not on the people list' }],
+    ['refused (not on the people list)', { status: 422, body: { error: { code: 'refused', message: 'you hold no level in this factory', rule: 'not-a-member' } } },
+      { viewer: 'no-access', message: 'you hold no level in this factory' }],
     ['unavailable', { status: 503, body: { error: { code: 'unavailable', message: 'GitHub could not be reached' } } }, { viewer: 'unknown' }],
     ['a 502', { status: 502, body: { error: 'bad gateway' } }, { viewer: 'unknown' }],
     ['a malformed answer', { status: 200, body: { login: 'x' } }, { viewer: 'unknown' }],
@@ -450,7 +450,7 @@ describe('POST /_console/act', () => {
 
   it('a refusal comes back with the factory status and message unchanged', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
-    const refusal = { error: { code: 'refused', message: 'retry needs build level', rule: 'level' } }
+    const refusal = { error: { code: 'refused', message: 'your level does not allow this action', rule: 'level-too-low' } }
     fresh({ act: { status: 422, body: refusal } })
     const p = await start()
     try {

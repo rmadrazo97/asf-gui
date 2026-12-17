@@ -27,7 +27,10 @@ export const SESSION_OFF: ConsoleSession = { decide: 'off' }
 export interface SeenPlan { version: number; sha256: string }
 /** The questions an answer was made on: the run's id and `questionsDigest` of the questions as shown. */
 export interface SeenQuestions { runId: string; questionsSha256: string }
-/** What a decision was made on; `answer` alone may carry the questions too. */
+/**
+ * What a decision was made on; `answer` alone may carry the questions too. Send the plan pair whenever the item
+ * has a brief: the server compares it first, and a missing plan on an item with a brief is 409 `plan changed`.
+ */
 export type Seen = SeenPlan | SeenQuestions | (SeenPlan & SeenQuestions)
 
 export type DecideAction = 'answer' | 'accept' | 'adjust' | 'cancel'
@@ -182,7 +185,7 @@ export async function fetchWhoami(f: Fetch): Promise<ConsoleWhoami> {
 }
 
 /**
- * The sha256 (hex) of a run's questions as shown: the JSON array of their texts, in order. The console
+ * Async (Web Crypto). The sha256 (hex) of a run's questions as shown: the JSON array of their texts, in order. The console
  * server compares it with the live questions before an answer (server/decide.ts questionsSha256).
  */
 export async function questionsDigest(questions: readonly Pick<RunQuestion, 'text'>[]): Promise<string> {

@@ -1,8 +1,8 @@
 // The browser's Inbox calls to the console server: the session's `decisions`, whoami, act and the questions digest.
 import { describe, expect, it } from 'vitest'
-import type { WhoamiView } from './api.ts'
-import { fetchSession, fetchWhoami, questionsDigest, sendAct, sendDecision } from './decide.ts'
-import type { Fetch } from './useItemDetail.ts'
+import type { WhoamiView } from '../src/api.ts'
+import { fetchSession, fetchWhoami, questionsDigest, sendAct, sendDecision } from '../src/decide.ts'
+import type { Fetch } from '../src/useItemDetail.ts'
 
 interface Sent { url: string; init?: RequestInit }
 const answering = (status: number, body: unknown, sent: Sent[] = []): Fetch => async (url, init) => {
@@ -53,10 +53,10 @@ describe('fetchWhoami', () => {
 describe('sendAct', () => {
   it('POSTs {action, input} to /_console/act and passes a refusal message on unchanged', async () => {
     const sent: Sent[] = []
-    const r = await sendAct(answering(422, { error: { code: 'refused', message: 'retry needs build level', rule: 'level' } }, sent), 'close', { key: 'GH-98', reason: 'duplicate' })
+    const r = await sendAct(answering(422, { error: { code: 'refused', message: 'your level does not allow this action', rule: 'level-too-low' } }, sent), 'close', { key: 'GH-98', reason: 'duplicate' })
     expect(sent[0].url).toBe('/_console/act')
     expect(JSON.parse(String(sent[0].init?.body))).toEqual({ action: 'close', input: { key: 'GH-98', reason: 'duplicate' } })
-    expect(r).toEqual({ ok: false, status: 422, message: 'retry needs build level' })
+    expect(r).toEqual({ ok: false, status: 422, message: 'your level does not allow this action' })
   })
 })
 

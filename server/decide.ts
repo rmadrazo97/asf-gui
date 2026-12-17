@@ -245,7 +245,7 @@ export function createDecide(opts: DecideOptions): Decide {
 
   const prune = (now: number) => {
     for (const [id, p] of pending) if (now >= p.expiresAt) { retire(p.deviceCode, now + SESSION_MS); pending.delete(id) }
-    for (const [id, s] of sessions) if (now >= s.expiresAt) sessions.delete(id)
+    for (const [id, s] of sessions) if (now >= s.expiresAt) { sessions.delete(id); whoamiCache.delete(id) }
     for (const [v, until] of retired) if (now >= until) retired.delete(v)
   }
   const endFlow = (id: string) => {
