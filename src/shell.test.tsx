@@ -20,6 +20,9 @@ describe('the header: one row with the title, the health pill, Sync and New requ
   it('the pill says how the factory is, then what needs you and what runs; off a live link it says only the link', () => {
     expect(healthWord('live', [ok], 0, true)).toBe('Healthy')
     expect(healthWord('live', [ok, bad], 0, true)).toBe('Needs attention')
+    // Paused (status.paused) is never Healthy.
+    expect(healthWord('live', [ok], 0, true, true)).toBe('Paused')
+    expect(healthWord('offline', [ok], 40_000, true, true)).toBe('Offline · Last updated 40 s ago')
     expect(healthWord('stale', [ok], 40_000, true)).toBe('Out of date · Last updated 40 s ago')
     expect(healthWord('offline', [ok], 40_000, true)).toBe('Offline · Last updated 40 s ago')
     expect(healthWord('offline', [], null, false)).toBe('Offline')

@@ -17,9 +17,11 @@ const LINK_TITLE: Record<Link, string> = {
  * console's address and API port, and the versions. The detail is in the page while closed (hidden), so it stays
  * readable to tests and assistive tech that list the page.
  */
-export function HealthPill({ link, ageMs, loaded, health, needs, running, signedIn, owner, controlRepo, settings, settingsWhy, host, apiPort, versions }: {
+export function HealthPill({ link, ageMs, loaded, health, paused = false, needs, running, signedIn, owner, controlRepo, settings, settingsWhy, host, apiPort, versions }: {
   link: Link; ageMs: number | null; loaded: boolean
   health: readonly HealthLine[]
+  /** The factory is paused (status.paused): the pill never says Healthy then. */
+  paused?: boolean
   /** Rows that need the person; null while that is not known. */
   needs: number | null
   running: number
@@ -45,8 +47,8 @@ export function HealthPill({ link, ageMs, loaded, health, needs, running, signed
     return () => { document.removeEventListener('pointerdown', away); window.removeEventListener('keydown', key); window.removeEventListener('hashchange', moved) }
   }, [open])
 
-  const word = healthWord(link, health, ageMs, loaded)
-  const tone = link === 'live' ? (word === 'Healthy' ? 'ok' : 'bad') : link === 'stale' ? 'warn' : link === 'offline' ? 'bad' : 'mute'
+  const word = healthWord(link, health, ageMs, loaded, paused)
+  const tone = link === 'live' ? (word === 'Healthy' ? 'ok' : word === 'Paused' ? 'warn' : 'bad') : link === 'stale' ? 'warn' : link === 'offline' ? 'bad' : 'mute'
   const linkText = link === 'live' ? (ageMs === null ? 'Live' : `Live · ${ageText(ageMs)}`) : word
   return (
     <div className="hp" ref={box}>

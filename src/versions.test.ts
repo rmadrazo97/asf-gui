@@ -76,7 +76,7 @@ const foot = (html: string) => /<div class="hp-versions"[^>]*>(.*?)<\/div>/.exec
 const render = (s: StatusResponse, c: ConfigResponse) =>
   renderToStaticMarkup(createElement(Console, { view: 'overview', d: toConsoleData({ status: s, config: c }, NOW), link: 'live', ageMs: 0 }))
 
-describe('versions in the This factory panel', () => {
+describe("versions in the health pill's detail", () => {
   it('shows no sha longer than 7 characters', () => {
     const f = foot(render(status, config))
     expect(f).toContain('>9f2c4b7</a>')

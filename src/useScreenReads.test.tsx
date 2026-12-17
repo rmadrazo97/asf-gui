@@ -127,7 +127,7 @@ describe('useScreenReads: the sidebar slot count on the other screens', () => {
   beforeEach(() => { vi.useFakeTimers({ now: NOW }) })
   afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
-  function Shell({ view, link }: { view: 'home' | 'settings'; link: Link }) {
+  function Shell({ view, link }: { view: 'settings'; link: Link }) {
     return <Console view={view} d={d} link={link} ageMs={null} apiPort={7461} screens={useScreenReads(view, link, items)} />
   }
 
@@ -143,6 +143,19 @@ describe('useScreenReads: the sidebar slot count on the other screens', () => {
     await tick(REFRESH_MS)
     expect(ctl.calls).toEqual(['/v1/slots'])
     await tick(SLOTS_MS - REFRESH_MS)
+    expect(ctl.calls).toEqual(['/v1/slots', '/v1/slots'])
+  })
+
+  it('a failed slots read is tried again on the next REFRESH_MS tick, not a minute later', async () => {
+    const ctl = stub()
+    ctl.mode = 'fail'
+    render(<Shell view="settings" link="live" />)
+    await tick(0)
+    expect(ctl.calls).toEqual(['/v1/slots'])
+    ctl.mode = 'ok'
+    await tick(REFRESH_MS)
+    expect(ctl.calls).toEqual(['/v1/slots', '/v1/slots'])
+    await tick(REFRESH_MS)
     expect(ctl.calls).toEqual(['/v1/slots', '/v1/slots'])
   })
 })

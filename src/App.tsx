@@ -397,7 +397,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
           <div className="crumbs" data-crumbs>{app
             ? <><a href="#apps" className="proj">All apps</a><span className="sep" aria-hidden="true">/</span><b>{app.id}</b></>
             : <b>{TITLES[view]}</b>}</div>
-          <HealthPill link={link} ageMs={ageMs} loaded={loaded} health={d.health} needs={needs} running={running} signedIn={signedIn}
+          <HealthPill link={link} ageMs={ageMs} loaded={loaded} health={d.health} paused={d.paused} needs={needs} running={running} signedIn={signedIn}
             owner={d.owner} controlRepo={d.controlRepo} settings={settings} settingsWhy={settingsWhy === 'loading' || settingsWhy === 'failed' ? settingsWhy : undefined}
             host={host} apiPort={apiPort} versions={d.versions} />
           <span className="spacer" />

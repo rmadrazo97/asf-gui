@@ -2,11 +2,12 @@
 import type { HealthLine } from './data.ts'
 import { ageText, type Link } from './live.ts'
 
-/** What the pill says first: how the factory is, or how the link to it is when it is not live. */
-export function healthWord(link: Link, health: readonly HealthLine[], ageMs: number | null, loaded: boolean): string {
+/** What the pill says first: how the factory is (paused, a failing check, or healthy), or how the link is when not live. */
+export function healthWord(link: Link, health: readonly HealthLine[], ageMs: number | null, loaded: boolean, paused = false): string {
   if (link === 'connecting') return 'Connecting…'
   if (link === 'offline') return `Offline${loaded && ageMs !== null ? ` · Last updated ${ageText(ageMs)} ago` : ''}`
   if (link === 'stale') return `Out of date${ageMs === null ? '' : ` · Last updated ${ageText(ageMs)} ago`}`
+  if (paused) return 'Paused'
   return health.some(h => h.tone === 'bad') ? 'Needs attention' : 'Healthy'
 }
 
