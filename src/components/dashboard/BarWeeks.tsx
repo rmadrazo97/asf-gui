@@ -1,6 +1,7 @@
 // Bars per ISO week (PRD §4.2, Overview): the current week dark, each value in a pill above its bar.
 // A null week has no bar and a "—" with the reason; a quiet week is a hollow dashed bar titled "4-week window".
-import { axisShown, DASH, formatValue, pointTitle, r1, scaleTop } from './chart.ts'
+// Above 13 weeks there are no pills, so the other weeks are drawn in a fill that reaches 3:1 on the panel.
+import { axisShown, BAR_FILL_UNLABELLED, DASH, formatValue, pointTitle, r1, scaleTop } from './chart.ts'
 import type { BarWeeksProps } from './types.ts'
 
 const W = 900
@@ -41,7 +42,7 @@ export function BarWeeks({ title, points, unit, current }: BarWeeksProps) {
             ? <rect x={r1(cx - bw / 2)} y={r1(H - bh)} width={r1(bw)} height={bh} rx={r1(Math.min(14, bw / 2))}
                 fill="var(--panel)" stroke="var(--muted)" strokeWidth={1.5} strokeDasharray="4 3" />
             : <rect x={r1(cx - bw / 2)} y={r1(H - bh)} width={r1(bw)} height={bh} rx={r1(Math.min(14, bw / 2))}
-                fill={now ? 'var(--fg)' : 'var(--line)'} />}
+                fill={now ? 'var(--fg)' : pills ? 'var(--line)' : `var(--${BAR_FILL_UNLABELLED})`} />}
           {pills && <g data-pill>
             <rect x={r1(cx - pw / 2)} y={r1(H - bh - 28)} width={r1(pw)} height={22} rx={11} fill="var(--panel)"
               stroke={now ? 'var(--fg)' : 'var(--line)'} strokeWidth={now ? 1.5 : 1} />

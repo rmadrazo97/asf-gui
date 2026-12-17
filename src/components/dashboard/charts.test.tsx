@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { BarList } from './BarList.tsx'
 import { BarWeeks } from './BarWeeks.tsx'
-import { axisShown, formatValue, scaleTop, xAt } from './chart.ts'
+import { axisShown, axisTicks, formatValue, scaleTop, xAt } from './chart.ts'
 import { KpiCard } from './KpiCard.tsx'
 import { LineWeeks } from './LineWeeks.tsx'
 import { Spark } from './Spark.tsx'
@@ -22,6 +22,11 @@ const finite = (html: string) => {
   return html
 }
 const doc = (html: string) => new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html').body
+const num = (el: Element, attr: string) => Number(el.getAttribute(attr))
+/** The y-axis labels of a chart, bottom to top. */
+const tickLabels = (b: HTMLElement) => [...b.querySelectorAll('[data-tick]')].map(t => t.getAttribute('data-tick'))
+/** The y of each tick label's gridline, bottom to top. */
+const tickYs = (b: HTMLElement) => [...b.querySelectorAll('[data-tick] line')].map(l => num(l, 'y1'))
 
 describe('chart helpers', () => {
   it('formats each unit; ratio is 0..1 and percent is 0..100', () => {
@@ -44,6 +49,35 @@ describe('chart helpers', () => {
     expect(Array.from({ length: 26 }, (_, i) => axisShown(i, 26)).filter(Boolean)).toHaveLength(13)
     expect(axisShown(25, 26)).toBe(true)
   })
+
+  it('puts the axis ticks on a 1/2/5 step, whole for counts and percents, topped by the first tick over the max', () => {
+    const labels = (values: number[], unit: Parameters<typeof formatValue>[1]) => axisTicks(values, unit).ticks.map(v => formatValue(v, unit))
+    expect(labels([0.02], 'ratio')).toEqual(['0%', '1%', '2%'])
+    expect(labels([0.03], 'ratio')).toEqual(['0%', '1%', '2%', '3%'])
+    expect(labels([0.07], 'ratio')).toEqual(['0%', '2%', '4%', '6%', '8%'])
+    expect(labels([0.25, 0.18], 'ratio')).toEqual(['0%', '10%', '20%', '30%'])
+    expect(labels([1], 'count')).toEqual(['0', '1'])
+    expect(labels([3, 4, 6], 'count')).toEqual(['0', '2', '4', '6'])
+    expect(labels([31, 28], 'hours')).toEqual(['0 h', '10 h', '20 h', '30 h', '40 h'])
+    expect(labels([0.3], 'hours')).toEqual(['0 h', '0.1 h', '0.2 h', '0.3 h'])
+    expect(labels([6.1], 'usd')).toEqual(['$0.00', '$2.00', '$4.00', '$6.00', '$8.00'])
+    expect(labels([0.004], 'usd')).toEqual(['$0.00', '$0.01'])
+    expect(axisTicks([6], 'count').top).toBe(6)
+    expect(axisTicks([0, 0], 'ratio')).toEqual({ ticks: [0], top: 1 })
+    expect(axisTicks([], 'count')).toEqual({ ticks: [0], top: 1 })
+  })
+
+  it('writes distinct labels and covers the max, whatever the max', () => {
+    for (const unit of ['count', 'usd', 'hours', 'minutes', 'percent', 'ratio'] as const) {
+      for (const max of [0.001, 0.004, 0.02, 0.07, 0.5, 1, 1.5, 3, 7, 9.9, 10, 13, 99, 101, 250, 1234]) {
+        const { ticks, top } = axisTicks([max], unit)
+        const text = ticks.map(v => formatValue(v, unit))
+        expect(new Set(text).size, `${unit} ${max}: ${text}`).toBe(text.length)
+        expect(top, `${unit} ${max}`).toBeGreaterThanOrEqual(max)
+        expect(ticks.length, `${unit} ${max}`).toBeLessThanOrEqual(6)
+      }
+    }
+  })
 })
 
 describe('BarWeeks', () => {
@@ -57,6 +91,16 @@ describe('BarWeeks', () => {
     expect(b.querySelector('[data-week="Oct 27"] > rect')!.getAttribute('fill')).toBe('var(--line)')
     expect([...b.querySelectorAll('[data-pill] text')].map(t => t.textContent)).toEqual(['3', '4', '0', '6'])
     expect(b.querySelector('[data-week="Nov 10"] title')!.textContent).toBe('Merged, Nov 10: 0')
+  })
+
+  it('draws bar heights in proportion to the values, and no height for a 0 week', () => {
+    const b = doc(renderToStaticMarkup(<BarWeeks title="Merged" unit="count" points={weeks([3, 4, 0, 6])} />))
+    const h = [...b.querySelectorAll('[data-week] > rect')].map(r => num(r, 'height'))
+    expect(h[2]).toBe(0)
+    expect(h[0] / h[3]).toBeCloseTo(3 / 6, 2)
+    expect(h[1] / h[3]).toBeCloseTo(4 / 6, 2)
+    // Every bar stands on the same baseline.
+    expect(new Set([...b.querySelectorAll('[data-week] > rect')].map(r => num(r, 'y') + num(r, 'height'))).size).toBe(1)
   })
 
   it('marks another current week when asked', () => {
@@ -90,6 +134,9 @@ describe('BarWeeks', () => {
     const b = doc(finite(renderToStaticMarkup(<BarWeeks title="Merged" unit="count" points={points} />)))
     expect(b.querySelectorAll('[data-pill]')).toHaveLength(0)
     expect(b.querySelector('[data-week="W26"] title')!.textContent).toBe('Merged, W26: 25')
+    // With no pills the bar is the only mark: the other weeks take a fill that reaches 3:1 on the panel.
+    expect(b.querySelector('[data-week="W1"] > rect')!.getAttribute('fill')).toBe('var(--faint)')
+    expect(b.querySelector('[data-week="W26"] > rect')!.getAttribute('fill')).toBe('var(--fg)')
   })
 
   it('says so for empty data, and draws all-null and all-zero weeks without NaN', () => {
@@ -109,6 +156,37 @@ describe('LineWeeks', () => {
     expect([...b.querySelectorAll('[data-segment]')].map(s => s.getAttribute('data-segment'))).toEqual(['week', 'week'])
     expect(b.querySelector('[data-week="Nov 3"] title')!.textContent).toBe('Request to live, Nov 3: 28 h')
     expect(b.querySelector('[data-area]')).toBeNull()
+  })
+
+  it('places the points by value and writes the axis ticks on their own gridlines', () => {
+    const b = doc(renderToStaticMarkup(<LineWeeks title="Request to live" unit="hours" points={weeks([31, 28, 26, 35])} />))
+    const cy = [...b.querySelectorAll('circle')].map(c => num(c, 'cy'))
+    // Higher values sit higher (smaller y): 35 > 31 > 28 > 26.
+    expect(cy[3]).toBeLessThan(cy[0])
+    expect(cy[0]).toBeLessThan(cy[1])
+    expect(cy[1]).toBeLessThan(cy[2])
+    expect(tickLabels(b)).toEqual(['0 h', '10 h', '20 h', '30 h', '40 h'])
+    const ys = tickYs(b)
+    // The 30 h gridline sits between the 28 h and 31 h points, the 40 h one (the top) above them all.
+    expect(ys[3]).toBeGreaterThan(cy[0])
+    expect(ys[3]).toBeLessThan(cy[1])
+    expect(ys[4]).toBeLessThan(cy[3])
+    // Equal steps: the gridlines are evenly spaced.
+    expect(ys[0] - ys[1]).toBeCloseTo(ys[3] - ys[4], 0)
+  })
+
+  it('writes small rates as whole, distinct percents and an all-zero line on the 0 baseline only', () => {
+    const small = doc(renderToStaticMarkup(<LineWeeks title="Change fail rate" unit="ratio" points={weeks([0, 0.02, 0.01])} />))
+    expect(tickLabels(small)).toEqual(['0%', '1%', '2%'])
+    const cy = [...small.querySelectorAll('circle')].map(c => num(c, 'cy'))
+    expect(cy[0]).toBe(tickYs(small)[0])
+    expect(cy[1]).toBe(tickYs(small)[2])
+    expect(cy[2]).toBe(tickYs(small)[1])
+    for (const unit of ['ratio', 'count'] as const) {
+      const zeros = doc(finite(renderToStaticMarkup(<LineWeeks title="Change fail rate" unit={unit} points={weeks([0, 0, 0])} />)))
+      expect(tickLabels(zeros)).toEqual([unit === 'ratio' ? '0%' : '0'])
+      for (const c of zeros.querySelectorAll('circle')) expect(num(c, 'cy')).toBe(tickYs(zeros)[0])
+    }
   })
 
   it('draws quiet points hollow and dashed, titled "4-week window", joined by dashed lines (not a gap)', () => {
@@ -173,6 +251,22 @@ describe('StackWeeks', () => {
     expect(gap.querySelector('title')!.textContent).toBe('Spend, Dec 8: — not reported by this factory')
   })
 
+  it('stacks each band on the one below, up to the total, on whole ticks', () => {
+    const b = doc(renderToStaticMarkup(<StackWeeks title="Spend" unit="usd" series={series} weeks={[{ label: 'Dec 15', values: [6, 3, 1] }]} />))
+    const rects = [...b.querySelectorAll('rect[data-band]')]
+    expect(rects.map(r => r.getAttribute('data-band'))).toEqual(['Model A', 'Model B', 'No model'])
+    // Band j starts where band j-1 ends: no gap, no overlap.
+    expect(num(rects[1], 'y') + num(rects[1], 'height')).toBeCloseTo(num(rects[0], 'y'), 1)
+    expect(num(rects[2], 'y') + num(rects[2], 'height')).toBeCloseTo(num(rects[1], 'y'), 1)
+    const h = rects.map(r => num(r, 'height'))
+    expect(h[0] / h[1]).toBeCloseTo(2, 1)
+    expect(h[0] / h[2]).toBeCloseTo(6, 0)
+    // The top of the stack is the total: $10.00, the top tick here.
+    expect(tickLabels(b)).toEqual(['$0.00', '$5.00', '$10.00'])
+    expect(num(rects[2], 'y')).toBeCloseTo(tickYs(b)[2], 1)
+    expect(num(rects[0], 'y') + h[0]).toBeCloseTo(tickYs(b)[0], 1)
+  })
+
   it('says so for empty and all-null data, and draws all zeros without NaN', () => {
     expect(renderToStaticMarkup(<StackWeeks title="Spend" unit="usd" series={series} weeks={[]} />)).toContain('data-chart-empty')
     expect(renderToStaticMarkup(<StackWeeks title="Spend" unit="usd" series={[]} weeks={[{ label: 'Dec 15', values: [] }]} />)).toContain('data-chart-empty')
@@ -190,6 +284,14 @@ describe('Spark', () => {
     expect(b.querySelectorAll('path')).toHaveLength(1)
     expect(b.querySelectorAll('circle')).toHaveLength(2)
     expect(b.querySelector('path')!.getAttribute('stroke')).toBe('var(--info)')
+  })
+
+  it('puts the lowest value at the bottom and the highest at the top', () => {
+    const b = doc(renderToStaticMarkup(<Spark title="x" values={[30, 34, 28, 31]} />))
+    const ys = b.querySelector('path')!.getAttribute('d')!.split(/[ML]/).filter(Boolean).map(p => Number(p.split(',')[1]))
+    expect(ys[2]).toBe(25)
+    expect(ys[1]).toBe(3)
+    expect(ys[0]).toBeGreaterThan(ys[3])
   })
 
   it('shows "—" when nothing was reported, and a flat line without NaN', () => {
@@ -211,6 +313,18 @@ describe('BarList', () => {
     expect((rows[1].querySelector('[data-bar]') as HTMLElement).style.width).toBe('50%')
     expect(rows[0].textContent).toBe('example/web$60.00 · $3.33/change')
     expect((rows[1].querySelector('[data-bar]') as HTMLElement).style.background).toBe('var(--warn)')
+  })
+
+  it('sizes the tracks once on the list, so every row has the same bar track whatever its value text', () => {
+    const b = doc(renderToStaticMarkup(<BarList title="Spend by app" unit="usd" rows={[
+      { label: 'example/web', value: 60, sub: '$3.33/change' }, { label: 'example/api', value: 30 }, { label: 'example/docs', value: null },
+    ]} />))
+    expect(b.querySelector('ul')!.className).toContain('grid-cols-[minmax(0,150px)_1fr_auto]')
+    for (const li of b.querySelectorAll('li')) {
+      expect(li.className).toContain('grid-cols-subgrid')
+      expect(li.className).toContain('col-span-3')
+      expect(li.className).not.toMatch(/grid-cols-\[/)
+    }
   })
 
   it('shows a null row as "—" with its reason and no bar, never 0', () => {
@@ -236,7 +350,9 @@ describe('KpiCard', () => {
     expect(b.querySelector('[data-kpi-value]')!.textContent).toBe('$3.10')
     const d = b.querySelector('[data-delta]')!
     expect(d.getAttribute('data-delta')).toBe('good')
-    expect(d.textContent).toBe('18%')
+    // The direction and whether it is good are in the text too, not only in the icon and the colour.
+    expect(d.textContent).toBe('down 18%, better')
+    expect(d.querySelector('.sr-only')!.textContent).toBe('down ')
     expect(d.className).toContain('text-ok')
     expect(d.querySelector('svg')!.getAttribute('class')).toContain('lucide-arrow-down')
     expect(b.textContent).toContain('vs previous 6 weeks')
@@ -253,9 +369,11 @@ describe('KpiCard', () => {
     expect(bad.getAttribute('data-delta')).toBe('bad')
     expect(bad.className).toContain('text-bad')
     expect(bad.querySelector('svg')!.getAttribute('class')).toContain('lucide-arrow-up')
+    expect(bad.textContent).toBe('up 40%, worse')
     const flat = doc(renderToStaticMarkup(<KpiCard label="Merged" value={7} unit="count" source="Factory digest"
       delta={{ percent: 0.3, good: true, versus: 'vs previous 6 weeks' }} />)).querySelector('[data-delta]')!
     expect(flat.getAttribute('data-delta')).toBe('flat')
+    expect(flat.textContent).toBe('flat 0%')
   })
 
   it('shows no badge for a change from a zero half (an infinite or undefined percent)', () => {

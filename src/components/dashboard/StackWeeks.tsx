@@ -1,6 +1,6 @@
 // Stacked areas per ISO week with a legend (PRD §4.2, Spend by model). The bands stack in `series` order. A week
 // that was not reported is a gap in every band, with a "—" and its reason; a lone reported week is a stacked bar.
-import { axisShown, DASH, formatValue, NOT_REPORTED, r1, runs, scaleTop, TONE_VAR, xAt } from './chart.ts'
+import { axisShown, axisTicks, DASH, formatValue, NOT_REPORTED, r1, runs, TONE_VAR, xAt } from './chart.ts'
 import type { StackWeeksProps } from './types.ts'
 
 const W = 900
@@ -30,18 +30,17 @@ export function StackWeeks({ title, series, weeks, unit }: StackWeeksProps) {
     const reason = weeks.find(w => w.reason)?.reason ?? 'not reported for these weeks'
     return <>{legend}<p className="m-0 text-[13px] text-muted-foreground" data-chart-null>{DASH} {reason}</p></>
   }
-  const top = scaleTop(totals)
+  const { ticks, top } = axisTicks(totals, unit)
   const x = (i: number) => r1(xAt(i, n, LEFT, RIGHT))
   const y = (v: number) => r1(TOP + H - 20 - (v / top) * (H - 20))
   const base = y(0)
   const below = (i: number, j: number) => j === 0 ? 0 : tops[i]![j - 1]
   const bands = runs(tops, t => t !== null)
   const colW = (RIGHT - LEFT) / Math.max(1, n - 1)
-  const grid = [0, 0.25, 0.5, 0.75, 1].map(f => (top / 1.15) * f)
   return <>
     {legend}
     <svg viewBox={`0 0 ${W} ${H + 22}`} role="img" aria-label={title} className="block h-auto w-full" data-chart="stack">
-      {grid.map((v, i) => <g key={i}>
+      {ticks.map((v, i) => <g key={i} data-tick={formatValue(v, unit)}>
         <line x1={LEFT} x2={RIGHT} y1={y(v)} y2={y(v)} stroke="var(--line)" />
         <text x={LEFT - 8} y={y(v) + 4} textAnchor="end" fontSize={11.5} fill="var(--faint)">{formatValue(v, unit)}</text>
       </g>)}

@@ -13,7 +13,9 @@ function DeltaBadge({ d }: { d: KpiDelta }) {
   return (
     <span data-delta={tone} className={cn('num inline-flex items-center gap-0.5 rounded-md px-1.5 text-xs font-semibold',
       tone === 'good' ? 'bg-ok-soft text-ok' : tone === 'bad' ? 'bg-bad-soft text-bad' : 'bg-muted text-muted-foreground')}>
-      <Icon aria-hidden="true" className="size-3" />{Math.abs(pct)}%
+      <Icon aria-hidden="true" className="size-3" />
+      <span className="sr-only">{pct > 0 ? 'up ' : pct < 0 ? 'down ' : 'flat '}</span>{Math.abs(pct)}%
+      {tone !== 'flat' && <span className="sr-only">{tone === 'good' ? ', better' : ', worse'}</span>}
     </span>
   )
 }

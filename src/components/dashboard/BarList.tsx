@@ -9,11 +9,12 @@ export function BarList({ title, rows, unit, empty = 'Nothing in this period.' }
   if (rows.length === 0) return <p className="m-0 text-[13px] text-muted-foreground" data-chart-empty>{empty}</p>
   const max = Math.max(0, ...rows.flatMap(r => r.value === null ? [] : [r.value]))
   return (
-    <ul aria-label={title} className="m-0 grid list-none gap-3 p-0" data-chart="bar-list">
+    // The tracks are on the list and each row is a subgrid, so the bar track is as wide in every row whatever its value text.
+    <ul aria-label={title} className="m-0 grid list-none grid-cols-[minmax(0,150px)_1fr_auto] gap-x-3.5 gap-y-3 p-0" data-chart="bar-list">
       {rows.map((r, i) => {
         const pct = r.value === null || max <= 0 ? 0 : Math.max(0, Math.min(100, (r.value / max) * 100))
         return <li key={`${i}-${r.label}`} data-row={r.label} data-null={r.value === null || undefined}
-          className="grid grid-cols-[minmax(0,150px)_1fr_auto] items-center gap-3.5 text-[13.5px]">
+          className="col-span-3 grid grid-cols-subgrid items-center text-[13.5px]">
           <span className="truncate text-foreground">{r.label}</span>
           <span aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-muted">
             {r.value !== null && <b className="block h-full rounded-full" data-bar style={{ width: `${Math.round(pct * 10) / 10}%`, background: TONE_VAR[r.tone ?? CYCLE[i % CYCLE.length]] }} />}
