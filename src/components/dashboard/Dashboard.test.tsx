@@ -168,6 +168,11 @@ describe('cards (AC 2, 5, 6, 7, 9)', () => {
     expect(why.textContent).toContain('— shown only to the sole owner, or with three or more reviewers')
     expect(why.querySelectorAll('[data-source]')).toHaveLength(2)
     expect(c.querySelector('[data-chart="line"]')).toBeNull()
+    expect(why.querySelector('[data-all-apps]')).toBeNull()
+    cleanup()
+    // With an app picked, the two factory-wide numbers still say "all apps".
+    const one = screen(all(peopleHiddenWeek), { tab: 'autonomy', app: 'shop' })
+    expect(one.querySelector('[data-autonomy-why] [data-all-apps]')).toBeTruthy()
     cleanup()
     const drawn = screen(all(), { tab: 'autonomy' })
     expect(drawn.querySelector('[data-autonomy-why]')).toBeNull()

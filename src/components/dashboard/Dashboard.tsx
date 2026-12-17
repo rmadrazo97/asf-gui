@@ -109,7 +109,10 @@ function Skeleton() {
 function AutonomyWhy({ why, cards }: { why: string; cards: readonly Card[] }) {
   return (
     <section className={box} data-autonomy-why>
-      <h2 className="m-0 text-[15px] font-semibold text-foreground">Times you were needed and waiting share</h2>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <h2 className="m-0 text-[15px] font-semibold text-foreground">Times you were needed and waiting share</h2>
+        {cards.some(c => c.allApps) && <AllAppsChip />}
+      </div>
       <p className="m-0 text-[13px] text-muted-foreground">{DASH} {why}</p>
       <div className="flex flex-wrap gap-1.5">{cards.map(c => { const s = sourceOf(c.source.chip); return <SourceChip key={c.id} source={s.source} detail={s.detail} /> })}</div>
     </section>
