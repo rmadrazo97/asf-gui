@@ -5,7 +5,7 @@ import {
   type BlockedRow, type CiCheckHealth, type ConfigResponse, type DigestResponse, type ExplainView, type ItemStatusResponse, type FailedRunRow, type HandOver, type HealthCheck, type LocalModeHealth, type HeartbeatRow,
   type Level, type NeedsYouResponse, type NeedsYouRow, type NoChange, type RunPrRow, type SessionBranchRow, type StatusItem, type StatusResponse,
 } from './api.ts'
-import { currentWeekOf, exportSummary, toMetrics, type WeekResult } from './metrics.ts'
+import { currentWeekOf, exportSummary, toObservability, type WeekResult } from './metrics.ts'
 import { ITEM_KEY as LINK_KEY } from './nav.ts'
 import { factoryVersionOf, versionItems } from './versions.ts'
 import { toAgentCards, toRunViews } from './runs.ts'
@@ -378,7 +378,7 @@ export function toConsoleData(
     runs: null, agents: null, events: null, files: null, modules: null,
     needsPartial: needs.forgeUnavailable === true,
     needsNote: totals.length ? totals.join(' · ') : undefined,
-    metrics: toMetrics(status, n, unavailable['needs-you'] ?? 'failed'),
+    metrics: { obs: toObservability(status, n) },
     runList: Array.isArray(status.items) ? runList : null,
     agentCards: toAgentCards(status, c, runList, now),
     raw: { health: status.health, config: c ?? null, liveStep: status.liveStep ?? null, dailyRuns: status.dailyRuns ?? null },

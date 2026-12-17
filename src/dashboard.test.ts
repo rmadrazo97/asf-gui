@@ -133,6 +133,39 @@ describe('the cards of every tab (PRD 4.2)', () => {
   })
 })
 
+describe('where the old Results and Metrics tiles went (PRD 4.5, AC 12)', () => {
+  const m = toDashboard(all(), STATUS, null)
+  /** Each old tile or weekly chart: the cards that show it now, as `tab/id`, and the field they read. */
+  const MOVED: [old: string, cards: string[], chip: string][] = [
+    ['Results: times a person was needed', ['overview/timesNeeded', 'autonomy/timesNeededLine'], 'digest · results.timesNeeded'],
+    ['Results: from request to live', ['overview/hoursToLive', 'speed/hoursToLive', 'speed/hoursLine'], 'digest · results.hoursToLive'],
+    ['Results: waiting for a person', ['overview/waitingSplit', 'autonomy/waitingLine'], 'digest · results.waitingShare'],
+    // Heartbeat row 1 was the old count; the Dashboard counts merges in the week (a slot until the field is served).
+    ['Merged this week, weekly merged chart', ['overview/merged', 'overview/mergedWeeks'], 'digest · window.mergedInWeek'],
+    ['Change fail rate', ['quality/failRate', 'quality/failRateLine'], 'digest · heartbeat 3'],
+    ['Weekly lead time chart', ['speed/hoursLine'], 'digest · results.hoursToLive'],
+    ['Weekly merge rate chart', ['speed/mergeRate'], 'digest · heartbeat 5'],
+    ['Weekly cost chart', ['spend/costLine', 'spend/costPerMerged', 'overview/costPerMerged'], 'digest · heartbeat 6'],
+    ['Weekly gate refusals chart', ['quality/refusals'], 'digest · refusals'],
+    ['Runs today vs cap', ['spend/runsToday'], 'status · dailyRuns'],
+  ]
+
+  it('every old tile and weekly chart has a card that reads the same field', () => {
+    for (const [old, cards, chip] of MOVED) {
+      for (const at of cards) {
+        const [tab, id] = at.split('/') as [(typeof TABS)[number], string]
+        expect(card(m, tab, id), `${old} → ${at}`).toBeTruthy()
+        expect(card(m, tab, id).source.chip, `${old} → ${at}`).toBe(chip)
+      }
+    }
+  })
+
+  it('live steps, sessions, open items and active agents are dropped here (they live on Home and Runs)', () => {
+    const titles = TABS.flatMap(t => m.tabs[t].map(c => c.title))
+    for (const gone of [/live step/i, /session/i, /open item/i, /active agent/i]) expect(titles.filter(x => gone.test(x))).toEqual([])
+  })
+})
+
 describe('quiet weeks (window.weeks 4)', () => {
   const v = periodOf(12, (w, i) => ok(i === 0 || i === 3 ? quietWeek(w) : digestWeek(w)))
   const m = toDashboard(v, STATUS, null)

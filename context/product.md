@@ -41,9 +41,10 @@ Rail screens:
 - **Requests** (`#home`; aliases `#requests`, and the old hashes `#inbox`, `#overview`, `#work`,
   `#needs`): requests in three sections, Needs you, Working and Live. Each row shows the factory's
   own sentence and percentage. Any row opens the item detail panel with the exact CLI command to copy.
-- **Results** (`#dashboard`; aliases `#results`, and the old hash `#metrics`): the three result
-  numbers from `/v1/digest`, KPI tiles, weekly charts over 7, 30 or 90 days, and an Observability card
-  for Langfuse export (`src/MetricsView.tsx`, `src/metrics.ts`).
+- **Dashboard** (`#dashboard`, `#app/<id>/dashboard`; aliases `#results`, and the old hash `#metrics`):
+  five tabs (Overview, Spend, Speed, Autonomy, Quality) of cards from `/v1/digest` over 4, 12 or 26
+  weeks and `/v1/status`, and an Observability card for Langfuse export at the bottom of Overview
+  (`src/dashboard.ts`, `src/components/dashboard/`).
 - **Settings** (`#settings`): a list of the screens behind it, each with one line on what it shows
   (`SETTINGS` in `src/nav.ts`, `Settings` in `src/App.tsx`).
 

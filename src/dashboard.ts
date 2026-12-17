@@ -73,7 +73,7 @@ const inPeriod = (dg: DigestResponse) => (fourWeekWindow(dg) ? ' in the last 4 w
 
 type ResultField = 'timesNeeded' | 'hoursToLive' | 'waitingShare'
 
-/** `results.<field>`; the reasons for null are the Results page's (`resultsView`), in its order. */
+/** `results.<field>`; the reasons for null are the old Results page's, in its order. */
 const fromResults = (field: ResultField): Reader => ({
   read(dg) {
     const r = dg.results && typeof dg.results === 'object' ? dg.results : null

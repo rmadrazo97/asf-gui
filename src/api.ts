@@ -459,8 +459,8 @@ export interface HeartbeatRow {
 }
 
 /**
- * The three numbers of the Results page, over the `merged` requests of the digest's window. Null: not known, or
- * hidden by the factory's rules; never to be shown as zero.
+ * The three result numbers (the Dashboard's Overview and Autonomy cards), over the `merged` requests of the digest's
+ * window. Null: not known, or hidden by the factory's rules; never to be shown as zero.
  */
 export interface DigestResults {
   merged: number

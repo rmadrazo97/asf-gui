@@ -104,7 +104,8 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   `segmented-control`, the app picker on the shared Popover, whose entries only change the hash; skeletons on
   `loading-state`; the Observability card at the bottom of Overview; the Planned strip), the hand-SVG charts, and
   `cards.ts`, which maps the card models onto the charts' props. App.tsx reads the period (`usePeriodDigests`) and
-  holds the tab, so picking an app keeps it. `src/MetricsView.tsx` (the old Results page) stays until C2c, unrendered.
+  holds the tab, so picking an app keeps it. The old Results page is gone; `src/metrics.ts` keeps the helpers it shared
+  (ISO weeks, `rangeReadsOn`, `offlineRange`, `WeekResult`, `safeOrigin`, `exportSummary`, the Observability model).
 - `src/data.ts`: view types and **sample data** (tests and the sample modes only; the console never shows it in place of live data).
 - `src/api.ts`: `/v1` response types mirrored from `@asf/api`; `src/live.ts`: read status, needs-you and config every 15 s and digest every 60 s, each on its own
   and map them onto the views. A read with no answer in 12 s (digest 32 s) fails. A failed read keeps the last real data,
