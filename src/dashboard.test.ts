@@ -13,7 +13,7 @@ import {
 import { LIVE_STATUS } from './fixtures/v1-live.ts'
 import { stackProps } from './components/dashboard/cards.ts'
 import { createDigestCache, DIGEST_PARALLEL, DIGEST_REFRESH_MS } from './live.ts'
-import { offlineRange, weeksEnding, type WeekResult } from './metrics.ts'
+import { offlineRange, weekLabel, weeksEnding, type WeekResult } from './metrics.ts'
 
 const NOW = Date.parse('2026-12-04T14:00:00Z') // Friday of 2026-W49
 const STATUS = LIVE_STATUS as StatusResponse
@@ -197,7 +197,10 @@ describe('quiet weeks (window.weeks 4)', () => {
   it('are hollow dashed points with the tooltip "4-week window", never a gap or a weekly value', () => {
     const line = card<LineCard>(m, 'speed', 'hoursLine')
     expect(line.points.map(p => p.week)).toEqual(weeksEnding(NOW, 12))
-    expect(m.labels).toEqual(weeksEnding(NOW, 12).map(w => w.slice(5)))
+    // Each week is labelled by its Monday, as the mock's axis: 2026-W49 starts on Monday 30 November.
+    expect(m.labels).toEqual(weeksEnding(NOW, 12).map(weekLabel))
+    expect(m.labels.slice(-2)).toEqual(['Nov 23', 'Nov 30'])
+    expect(line.points.map(p => p.label)).toEqual(m.labels)
     const quiet = line.points.filter(p => p.quiet)
     expect(quiet.map(p => p.week)).toEqual(['2026-W46', '2026-W49'])
     for (const p of quiet) expect(p).toMatchObject({ value: 6.25, tip: QUIET_TIP })

@@ -5,7 +5,7 @@
 // split by app; a factory that sends none of them in any week answered gets a slot that says "not reported by this factory".
 import type { DigestResponse, StatusResponse, StepKind } from './api.ts'
 import type { DigestCache } from './live.ts'
-import { fourWeekWindow, heartbeatRow, weeksEnding, type WeekResult } from './metrics.ts'
+import { fourWeekWindow, heartbeatRow, weekLabel, weeksEnding, type WeekResult } from './metrics.ts'
 
 const num = (x: unknown): number | null => (typeof x === 'number' && Number.isFinite(x) ? x : null)
 const str = (x: unknown): string | null => (typeof x === 'string' && x.trim() ? x : null)
@@ -189,7 +189,11 @@ export interface Point { week: string; label: string; value: number | null; quie
 export interface LineCard extends CardBase { kind: 'line'; unit: Unit; good: Good; points: Point[]; reported: boolean }
 
 /** Waiting for a person against everything else, this week. */
-export interface SplitCard extends CardBase { kind: 'split'; waiting: number | null; rest: number | null; reason: string | null; when: string }
+export interface SplitCard extends CardBase {
+  kind: 'split'; waiting: number | null; rest: number | null; reason: string | null; when: string
+  /** The oldest week of the period's own waiting share, for "11 weeks ago: 58% waiting"; null unless it is a strict-week value. */
+  ago: { weeks: number; waiting: number } | null
+}
 
 /** `sub`: a second value after the main one, e.g. "$3.10/change". */
 export interface BarRow { label: string; value: number; sub?: string }
@@ -215,7 +219,7 @@ export type Card = KpiCard | LineCard | SplitCard | BarListCard | WeekBarsCard |
 
 export interface DashboardModel {
   period: Period
-  /** Week labels, oldest first ("W49"). */
+  /** Week labels, oldest first: each week's Monday ("Dec 7"). */
   labels: string[]
   tabs: Record<Tab, Card[]>
   /** Weeks failed, loading or not read; empty when every week answered. */
@@ -352,7 +356,7 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
   const line = (id: string, title: string, m: Metric): LineCard => {
     const points = weeks.map(w => {
       const c = cellOf(v.results[w], m.pick)
-      return { week: w, label: w.slice(5), value: c.value, quiet: c.quiet, reason: c.reason, tip: c.reason ?? (c.quiet ? QUIET_TIP : w) }
+      return { week: w, label: weekLabel(w), value: c.value, quiet: c.quiet, reason: c.reason, tip: c.reason ?? (c.quiet ? QUIET_TIP : w) }
     }).reverse()
     return { ...base(id, title, m.source, m.notes), kind: 'line', unit: m.unit, good: m.good, points, reported: points.some(p => p.value !== null) }
   }
@@ -360,7 +364,7 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
     ({ ...base(id, title, N(field), notes), kind: 'slot', reason: NOT_REPORTED })
 
   const runsToday = (): KpiCard => {
-    const card = { ...base('runsToday', 'Runs today vs cap', S('dailyRuns')), kind: 'kpi' as const, unit: 'count' as const, when: 'today', delta: null }
+    const card = { ...base('runsToday', 'Runs today', S('dailyRuns')), kind: 'kpi' as const, unit: 'count' as const, when: 'today', delta: null }
     const used = num(status?.dailyRuns?.used), cap = num(status?.dailyRuns?.cap)
     if (used === null || cap === null) {
       return { ...card, value: null, text: '—', reason: status ? 'dailyRuns not reported by /v1/status' : '/v1/status did not answer' }
@@ -372,8 +376,10 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
 
   const split = (): SplitCard => {
     const c = cellOf(newest, WAITING.pick)
-    return { ...base('waitingSplit', 'Waiting for a person / everything else', WAITING.source), kind: 'split',
-      waiting: c.value, rest: c.value === null ? null : 1 - c.value, reason: c.reason, when: c.quiet ? 'last 4 weeks' : 'this week' }
+    const old = weeks.length > 1 ? cellOf(v.results[weeks[weeks.length - 1]], WAITING.pick) : null
+    return { ...base('waitingSplit', 'Where the time goes', WAITING.source), kind: 'split',
+      waiting: c.value, rest: c.value === null ? null : 1 - c.value, reason: c.reason, when: c.quiet ? 'last 4 weeks' : 'this week',
+      ago: old && old.value !== null && !old.quiet && weeks.length > 1 ? { weeks: weeks.length - 1, waiting: old.value } : null }
   }
 
   // Refusals are the week's own in every answer, so the period's are summed per check (quiet weeks included).
@@ -399,7 +405,7 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
   /* N cards (PRD 8.1). A field that no answered week carries makes the card a slot; a week without it is null. */
   const nf = nFields(app)
   const answered = weeks.flatMap(w => { const x = v.results[w]; return x?.state === 'ok' ? [x.data] : [] })
-  const label = (w: string) => w.slice(5)
+  const label = weekLabel
   /** The card, or its slot when no answered week has the field `has` looks for. */
   const orSlot = <C extends Card>(has: (dg: DigestResponse) => unknown, id: string, title: string, field: string, notes: string[], make: () => C): C | SlotCard =>
     answered.length > 0 && answered.every(dg => has(dg) === null) ? slot(id, title, field, notes) : make()
@@ -456,15 +462,15 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
     })
 
   const mergedField = app === null ? 'window.mergedInWeek' : 'ended'
-  const mergedWeeks = () => orSlot(nf.merged, 'mergedWeeks', 'Merged per week', mergedField, [], (): WeekBarsCard => {
+  const mergedWeeks = () => orSlot(nf.merged, 'mergedWeeks', 'Merged changes per week', mergedField, [], (): WeekBarsCard => {
     const points = weeks.map(w => {
       const c = nCell(v.results[w], nf.merged)
       return { week: w, label: label(w), value: c.value, quiet: false, reason: c.reason, tip: c.reason ?? w }
     }).reverse()
-    return { ...base('mergedWeeks', 'Merged per week', N(mergedField)), kind: 'weekBars', unit: 'count', points }
+    return { ...base('mergedWeeks', 'Merged changes per week', N(mergedField)), kind: 'weekBars', unit: 'count', points }
   })
 
-  const spendByModel = () => orSlot(nf.spendRows, 'spendByModel', 'Spend per week by model', 'spend', [LIST_PRICE], (): StackCard => {
+  const spendByModel = () => orSlot(nf.spendRows, 'spendByModel', 'Spend per week, by model', 'spend', [LIST_PRICE], (): StackCard => {
     const per = weeks.map(w => {
       const x = v.results[w]
       const rows = x?.state === 'ok' ? nf.spendRows(x.data) : null
@@ -489,7 +495,7 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
     }
     const points = per.map(p => ({ week: p.week, label: label(p.week), values: p.rows === null ? null : valuesOf(p.by), reason: p.reason })).reverse()
     const reported = per.some(p => p.rows !== null)
-    return { ...base('spendByModel', 'Spend per week by model', N('spend'), [LIST_PRICE]), kind: 'stack', unit: 'usd', series, weeks: points,
+    return { ...base('spendByModel', 'Spend per week, by model', N('spend'), [LIST_PRICE]), kind: 'stack', unit: 'usd', series, weeks: points,
       reason: !reported ? (per.find(p => p.reason !== null && p.reason !== 'loading')?.reason ?? 'loading') : series.length === 0 ? 'no model spend in the period' : null }
   })
 
@@ -523,7 +529,7 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
       reason: reported === 0 ? whyNone(cs) : rows.length === 0 ? 'no model spend in the period' : null }
   })
 
-  const stepTable = () => orSlot(nf.steps, 'stepTable', 'Median minutes per step kind', 'steps', [], (): StepTableCard => {
+  const stepTable = () => orSlot(nf.steps, 'stepTable', 'Time per step', 'steps', [], (): StepTableCard => {
     const cs = weeks.map(w => nCell(v.results[w], dg => (nf.steps(dg) === null ? null : 0)))
     const seen = new Set<string>(answered.flatMap(dg => (nf.steps(dg) ?? []).filter(r => (num(r.count) ?? 0) > 0).map(r => String(r.kind))))
     const rows = STEP_KINDS.filter(k => seen.has(k)).map((kind): StepRow => {
@@ -533,7 +539,7 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
       return { kind, count, median: now.value, reason: now.reason, medians }
     })
     const reported = cs.some(c => c.value !== null)
-    return { ...base('stepTable', 'Median minutes per step kind', N('steps')), kind: 'steps', rows, when: 'this week',
+    return { ...base('stepTable', 'Time per step', N('steps')), kind: 'steps', rows, when: 'this week',
       reason: !reported ? whyNone(cs) : rows.length === 0 ? 'no step ended in the period' : null }
   })
 
@@ -554,21 +560,21 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
       runsToday(),
       spendByModel(),
       spendByApp(),
-      sumBy('spendByStep', 'Spend by step kind', 'spend', nf.spendRows, 'stepKind', 'usd', 'usd', 'no model spend in the period', [LIST_PRICE]),
+      sumBy('spendByStep', 'Spend by step', 'spend', nf.spendRows, 'stepKind', 'usd', 'usd', 'no model spend in the period', [LIST_PRICE]),
       line('costLine', 'Cost per merged change', COST),
     ],
     speed: [
       kpi('hoursToLive', 'Request to live', HOURS_TO_LIVE),
       kpi('mergeRate', 'Merge rate', MERGE_RATE),
-      weekKpi('buildMedian', 'Build step median', 'steps', dg => stepMedian(nf.steps(dg), 'build'), nf.steps, 'minutes', 'mean', 'down'),
+      weekKpi('buildMedian', 'Build step', 'steps', dg => stepMedian(nf.steps(dg), 'build'), nf.steps, 'minutes', 'mean', 'down'),
       // Steps run is neither good nor bad, so it has no coloured delta.
       sumKpi('stepsRun', 'Steps run', 'steps', dg => { const r = nf.steps(dg); return r === null ? null : total(r.map(x => num(x.count) ?? 0)) }, 'count', null),
       line('hoursLine', 'Request to live', HOURS_TO_LIVE),
       stepTable(),
     ],
     autonomy: [
-      line('timesNeededLine', 'Times you were needed', TIMES_NEEDED),
-      line('waitingLine', 'Waiting share', WAITING),
+      line('timesNeededLine', 'Times you were needed per merged change', TIMES_NEEDED),
+      line('waitingLine', 'Waiting for a person', WAITING),
     ],
     quality: [
       kpi('failRate', 'Change fail rate', FAIL_RATE),
@@ -596,5 +602,5 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
     ...(unreachable ? [`${plural(unreachable)} not read: the factory can't be reached`] : []),
   ].join(' · ')
 
-  return { period, labels: [...weeks].reverse().map(w => w.slice(5)), tabs, caption, failed, loading, autonomyWhy }
+  return { period, labels: [...weeks].reverse().map(weekLabel), tabs, caption, failed, loading, autonomyWhy }
 }
