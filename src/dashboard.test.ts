@@ -164,7 +164,8 @@ describe('null is "not reported", with the reason, never 0 (PRD 4.4, AC 7)', () 
       expect(card<KpiCard>(m, t, id)).toMatchObject({ value: null, text: '—', reason: 'too few merged changes', when: 'last 4 weeks' })
     expect(card<KpiCard>(m, 'quality', 'gateTrips')).toMatchObject({ value: null, text: '—', reason: 'not measured' })
     expect(card<LineCard>(m, 'speed', 'hoursLine')).toMatchObject({ reported: false })
-    expect(card<LineCard>(m, 'speed', 'hoursLine').points.every(p => p.value === null && p.reason === 'too few merged changes')).toBe(true)
+    // A null point says why, even from a 4-week answer: the tip is the reason, not "4-week window".
+    expect(card<LineCard>(m, 'speed', 'hoursLine').points.every(p => p.value === null && p.quiet && p.tip === 'too few merged changes')).toBe(true)
   })
 
   it('the numbers about people are hidden: the Autonomy tab says why instead of drawing', () => {

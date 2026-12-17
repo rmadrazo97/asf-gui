@@ -54,9 +54,9 @@ export type Cell = { value: number; quiet: boolean; reason: null } | { value: nu
 const missing = (reason: string, quiet = false): Cell => ({ value: null, quiet, reason })
 
 /** How one digest field is read; a 4-week answer marks the value quiet. */
-interface Pick { read: (dg: DigestResponse) => Cell }
+interface Reader { read: (dg: DigestResponse) => Cell }
 
-function cellOf(w: WeekResult | undefined, pick: Pick): Cell {
+function cellOf(w: WeekResult | undefined, pick: Reader): Cell {
   if (!w || w.state === 'loading') return missing('loading')
   if (w.state === 'failed') return missing('the factory did not answer for this week')
   if (w.state === 'unreachable') return missing("the factory can't be reached")
@@ -70,7 +70,7 @@ const inPeriod = (dg: DigestResponse) => (fourWeekWindow(dg) ? ' in the last 4 w
 type ResultField = 'timesNeeded' | 'hoursToLive' | 'waitingShare'
 
 /** `results.<field>`; the reasons for null are the Results page's (`resultsView`), in its order. */
-const fromResults = (field: ResultField): Pick => ({
+const fromResults = (field: ResultField): Reader => ({
   read(dg) {
     const r = dg.results && typeof dg.results === 'object' ? dg.results : null
     if (!r) return missing(NOT_REPORTED)
@@ -88,7 +88,7 @@ const fromResults = (field: ResultField): Pick => ({
 })
 
 /** The factory-wide heartbeat row `n` (rates 0..1). */
-const fromHeartbeat = (n: number): Pick => ({
+const fromHeartbeat = (n: number): Reader => ({
   read(dg) {
     const row = heartbeatRow(dg, n, false)
     if (!row) return missing('not reported by /v1/digest')
@@ -213,7 +213,7 @@ const N = (field: string): Source => ({ chip: `digest · ${field}`, scope: 'app'
 const S = (field: string): Source => ({ chip: `status · ${field}`, scope: 'factory' })
 
 /** A D metric: one read, its unit, its good direction and how its halves compare. */
-interface Metric { pick: Pick; unit: Unit; good: Good; agg: 'sum' | 'mean'; source: Source; notes?: string[] }
+interface Metric { pick: Reader; unit: Unit; good: Good; agg: 'sum' | 'mean'; source: Source; notes?: string[] }
 
 const HOURS_TO_LIVE: Metric = { pick: fromResults('hoursToLive'), unit: 'hours', good: 'down', agg: 'mean', source: D('results.hoursToLive') }
 const TIMES_NEEDED: Metric = { pick: fromResults('timesNeeded'), unit: 'times', good: 'down', agg: 'mean', source: D('results.timesNeeded') }
@@ -251,7 +251,7 @@ export function toDashboard(v: PeriodView, status: StatusResponse | null, app: s
   const line = (id: string, title: string, m: Metric): LineCard => {
     const points = weeks.map(w => {
       const c = cellOf(v.results[w], m.pick)
-      return { week: w, label: w.slice(5), value: c.value, quiet: c.quiet, reason: c.reason, tip: c.quiet ? QUIET_TIP : c.reason ?? w }
+      return { week: w, label: w.slice(5), value: c.value, quiet: c.quiet, reason: c.reason, tip: c.reason ?? (c.quiet ? QUIET_TIP : w) }
     }).reverse()
     return { ...base(id, title, m.source, m.notes), kind: 'line', unit: m.unit, good: m.good, points, reported: points.some(p => p.value !== null) }
   }
