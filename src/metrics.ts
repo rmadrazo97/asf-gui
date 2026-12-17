@@ -46,12 +46,9 @@ export const fourWeekWindow = (dg: DigestResponse | null | undefined): boolean =
 
 /* ---------- the Dashboard period's reads ---------- */
 
-/**
- * The Dashboard period reads digests only while the Dashboard is shown and the factory is live (or only out of date).
- * `view` is the resolved screen: the old `#metrics` and `#results` hashes arrive here as `dashboard`.
- */
+/** The Dashboard period reads digests only while the Dashboard (or its old `metrics` name) is shown and the factory is live (or only out of date). */
 export const rangeReadsOn = (view: string, link: 'connecting' | 'live' | 'stale' | 'offline'): boolean =>
-  view === 'dashboard' && (link === 'live' || link === 'stale')
+  (view === 'dashboard' || view === 'metrics') && (link === 'live' || link === 'stale')
 
 /** `unreachable`: not read because the console is offline (no digest is read then). */
 export type WeekResult = { state: 'loading' } | { state: 'failed' } | { state: 'unreachable' } | { state: 'ok'; data: DigestResponse }

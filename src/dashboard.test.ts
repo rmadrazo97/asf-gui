@@ -150,7 +150,7 @@ describe('where the old Results and Metrics tiles went (PRD 4.5, AC 12)', () => 
     ['Runs today vs cap', ['spend/runsToday'], 'status · dailyRuns'],
   ]
 
-  it('every old tile and weekly chart has a card that reads the same field', () => {
+  it('every old tile and weekly chart has a card where 4.5 says, and the card names its field', () => {
     for (const [old, cards, chip] of MOVED) {
       for (const at of cards) {
         const [tab, id] = at.split('/') as [(typeof TABS)[number], string]

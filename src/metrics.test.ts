@@ -322,11 +322,11 @@ describe('range loading', () => {
     expect(calls).toHaveLength(6)
   })
 
-  it('period reads run only on the Dashboard while live', () => {
-    expect(rangeReadsOn('dashboard', 'live')).toBe(true)
-    expect(rangeReadsOn('dashboard', 'offline')).toBe(false)
-    expect(rangeReadsOn('dashboard', 'connecting')).toBe(false)
-    expect(rangeReadsOn('home', 'live')).toBe(false)
+  it('range reads run only on the Metrics view while live', () => {
+    expect(rangeReadsOn('metrics', 'live')).toBe(true)
+    expect(rangeReadsOn('metrics', 'offline')).toBe(false)
+    expect(rangeReadsOn('metrics', 'connecting')).toBe(false)
+    expect(rangeReadsOn('overview', 'live')).toBe(false)
   })
 
   it('keeps at most 4 reads in flight', async () => {
