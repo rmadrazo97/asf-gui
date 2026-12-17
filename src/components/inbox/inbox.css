@@ -22,6 +22,8 @@
   --ix-warm: #fffbeb; --ix-warm-line: #fde68a; --ix-warm-fg: #92400e;
   --ix-catch-a: #eef2ff; --ix-catch-b: #fdf2f8; --ix-catch-line: #e0e7ff; --ix-catch-fg: #3730a3; --ix-catch-n: #4f46e5;
   --ix-link: #2563eb;
+  /* Badge text on the tints: darker than the icon tints, 4.5:1 or more at 11.5px (the mock's .kd colours). */
+  --ix-violet-ink: #7c3aed; --ix-blue-ink: #2563eb; --ix-red-ink: #b91c1c; --ix-green-ink: #15803d;
   --ix-ban-view: #f1f5f9; --ix-ban-view-line: #e2e8f0; --ix-ban-view-fg: #334155;
   --ix-ban-sign: #eff6ff; --ix-ban-sign-line: #bfdbfe; --ix-ban-sign-fg: #1e3a8a;
   --ix-ban-err: #fef2f2; --ix-ban-err-line: #fecaca; --ix-ban-err-fg: #991b1b;
@@ -37,6 +39,7 @@
   --ix-warm: #2a2310; --ix-warm-line: #4a3d12; --ix-warm-fg: #fde68a;
   --ix-catch-a: #1b1f3a; --ix-catch-b: #2a1726; --ix-catch-line: #2f3566; --ix-catch-fg: #c7d2fe; --ix-catch-n: #6366f1;
   --ix-link: #6b9cff;
+  --ix-violet-ink: #c084fc; --ix-blue-ink: #6ea2ff; --ix-red-ink: #f87171; --ix-green-ink: #4ade80;
   --ix-ban-view: #1e2530; --ix-ban-view-line: #334155; --ix-ban-view-fg: #cbd5e1;
   --ix-ban-sign: #172036; --ix-ban-sign-line: #1e3a8a; --ix-ban-sign-fg: #bfdbfe;
   --ix-ban-err: #2a1414; --ix-ban-err-line: #4a1d1d; --ix-ban-err-fg: #fecaca;
@@ -45,10 +48,12 @@
 
 /* The page wrapper gives the Inbox its whole width: the strip runs edge to edge, the column centres itself. */
 .page:has(> .ix), .page:has(> * > .ix) { padding: 0; max-width: none; gap: 0; }
+/* Anything beside it on the page (an unknown app, the not-loaded card) keeps the page's inset. */
+.page:has(> .ix) > :not(.ix), .page:has(> * > .ix) > :not(:has(> .ix)) { margin: 16px 24px 0; }
 
 /* ---------- header strip ---------- */
 .ix-top { display: flex; align-items: center; gap: 10px; min-height: 64px; padding: 12px 24px; border-bottom: 1px solid var(--line); background: var(--bg); }
-.ix-top h1 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: 600; letter-spacing: 0; }
+.ix-top h1 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: 700; letter-spacing: 0; }
 .ix-top .ix-sp { flex: 1; }
 .ix-top .ix-count { color: var(--faint); font-size: 14px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .ix-btn { display: inline-flex; align-items: center; gap: 7px; height: 34px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); border-radius: 10px; padding: 0 12px; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
@@ -92,7 +97,7 @@
 /* search, and the app filter beside it */
 .ix-find { display: flex; gap: 10px; align-items: stretch; margin: 6px 0 18px; }
 .ix-search { flex: 1; display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); background: var(--panel); border-radius: 12px; padding: 0 16px; min-height: 50px; color: var(--faint); }
-.ix-search:focus-within { border-color: color-mix(in srgb, var(--ix-blue) 60%, var(--line)); }
+.ix-search:focus-within { border-color: color-mix(in srgb, var(--ix-blue) 60%, var(--line)); outline: 2px solid var(--accent); outline-offset: 2px; }
 .ix-search svg { width: 18px; height: 18px; flex: none; }
 .ix-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: 15px; padding: 12px 0; }
 .ix-search input::placeholder { color: var(--faint); }
@@ -107,7 +112,7 @@
 /* group dividers */
 .ix-div { display: flex; align-items: center; gap: 8px; margin: 22px 0 6px; padding: 0 4px; }
 .ix-groups > section:first-child .ix-div { margin-top: 4px; }
-.ix-div h2 { margin: 0; font-size: 13px; font-weight: 600; }
+.ix-div h2 { margin: 0; font-size: 13px; font-weight: 700; }
 .ix-div .ix-n { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .ix-div > i { flex: 1; height: 1px; background: var(--line); }
 .ix-div > svg { width: 15px; height: 15px; flex: none; }
@@ -164,7 +169,8 @@ a.ix-tag:hover { border-color: var(--ix-chip-on-line); }
 .ix-folder::before { content: ""; position: absolute; left: 0; top: -2px; width: 6px; height: 3px; border-radius: 2px 2px 0 0; background: inherit; filter: brightness(.85); }
 .ix-top .ix-folder { width: 18px; height: 14px; border-radius: 3px 3px 4px 4px; }
 .ix-top .ix-folder::before { top: -3px; width: 8px; height: 5px; }
-.ix-cmdc { display: inline-flex; align-items: center; gap: 6px; }
+.ix-cmdc { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; }
+.ix-cmdc .ix-snip { flex: 1; min-width: 0; }
 .ix-snip { margin: 0; font: 12px var(--font-mono); background: var(--ix-ci); border-radius: 7px; padding: 4px 8px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg); }
 .ix-more { display: block; margin: 12px auto; border: 1px solid var(--line); border-radius: 10px; padding: 7px 14px; background: var(--panel); color: var(--fg); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
 .ix-more:disabled { opacity: .5; cursor: default; }
@@ -173,7 +179,8 @@ a.ix-tag:hover { border-color: var(--ix-chip-on-line); }
 .ix-skel { display: flex; gap: 12px; padding: 12px 14px; }
 
 /* ---------- the selection bar ---------- */
-.ix-bulk { position: sticky; top: 64px; z-index: 3; margin-bottom: 10px; }
+/* Sticky under the shell's strip, opaque, so the why line and the confirm never print over the rows behind them. */
+.ix-bulk { position: sticky; top: var(--strip-h, 57px); z-index: 3; margin: 0 -4px 10px; padding: 8px 4px; background: var(--bg); }
 .ix-bulk [data-bulk-bar] { width: 100%; background: var(--ix-bulk); color: #fff; border-radius: 12px; padding: 6px 8px 6px 6px; box-shadow: none; gap: 8px; }
 .ix-bulk [data-bulk-bar] [data-selection-lead] { font-size: 14px; font-weight: 700; color: #fff; margin-right: auto; }
 .ix-bulk [data-bulk-bar] > span[aria-hidden="true"] { display: none; }
@@ -214,9 +221,10 @@ a.ix-tag:hover { border-color: var(--ix-chip-on-line); }
 .ix-c3h .ix-dot { width: 8px; height: 8px; border-radius: 99px; background: var(--ix-blue); }
 .ix-c3h .ix-dot.bad { background: var(--ix-red); }
 .ix-c3k { margin-top: 16px; font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.ix-kd { display: inline-flex; align-items: center; font-size: 11.5px; font-weight: 600; border-radius: 6px; padding: 1px 7px; background: var(--ix-violet-soft); color: var(--ix-violet); }
-.ix-kd[data-tone="q"] { background: var(--ix-blue-soft); color: var(--ix-blue); }
-.ix-kd[data-tone="f"] { background: var(--ix-red-soft); color: var(--ix-red); }
+.ix-kd { display: inline-flex; align-items: center; font-size: 11.5px; font-weight: 600; border-radius: 6px; padding: 1px 7px; background: var(--ix-violet-soft); color: var(--ix-violet-ink); }
+.ix-kd[data-tone="q"] { background: var(--ix-blue-soft); color: var(--ix-blue-ink); }
+.ix-kd[data-tone="f"] { background: var(--ix-red-soft); color: var(--ix-red-ink); }
+.ix-kd[data-tone="d"] { background: var(--ix-green-soft); color: var(--ix-green-ink); }
 .ix-kd[data-tone="b"] { background: var(--ix-amber-soft); color: var(--ix-warm-fg); }
 .ix-kd[data-tone="r"] { background: var(--ix-grey-soft); color: var(--ix-grey); }
 .ix-c3t { font-size: 26px; font-weight: 600; letter-spacing: -.025em; line-height: 1.2; margin: 6px 0 14px; }
@@ -285,3 +293,8 @@ a.ix-tag:hover { border-color: var(--ix-chip-on-line); }
 .ix-c3b [data-cards] section > div { padding-left: 0; padding-right: 0; }
 .ix-c3b [data-cards] section > div:first-child { padding-top: 0; }
 .ix-c3b [data-cards] section > div:last-child { padding-bottom: 0; }
+/* The card's kind line already names the request: the action card's own title goes (its expiry stays, right-aligned),
+   and the decision boxes inside lose their border, as in the mock. */
+.ix-c3b [data-cards] section > div:first-child > h3 { display: none; }
+.ix-c3b [data-cards] section > div:first-child:has(> h3):not(:has(> span)) { display: none; }
+.ix-c3b [data-decide] { border: 0; border-radius: 0; padding: 0; }

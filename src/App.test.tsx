@@ -50,7 +50,10 @@ describe('the console is read-only', () => {
     expect(seen.filter(s => !s.includes(' /v1'))).toEqual(['GET /_console.json', 'GET /_console/session'])
     expect(container.querySelector('[data-sign-in], [data-decision-panel]')).toBeNull()
     expect(container.querySelector('.strip .ro')?.textContent).toBe('read-only')
-    expect(container.querySelector('[data-banner="signed-out"], [data-select-all]')).toBeNull()
+    // Read-only on the Inbox: the pane says why for each action and gives its command; no row can be picked.
+    expect(container.querySelector('[data-panel] [data-why] [data-why-text]')?.textContent).toBeTruthy()
+    expect([...container.querySelectorAll('[data-panel] [data-why-command] code')].map(c => c.textContent)).toContain('factory accept GH-101')
+    expect(container.querySelector('[data-banner="signed-out"], [data-select-all], [data-select]')).toBeNull()
   })
 
   it('signed in on this computer, no part of the page says the console is read-only', async () => {

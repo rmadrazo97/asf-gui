@@ -43,6 +43,9 @@ export function InboxRow({ line, group, now, selected, onOpen, showApp, appStyle
   const click = (e: MouseEvent) => { if (!(e.target as Element).closest('a, input')) onOpen() }
   // "Untitled" only when the row has no title, branch or key: then the key-less row says so softly.
   const none = untitled && !keyTitle && title === 'Untitled'
+  // An agent-raised row says so once, on its chip; the sentence leads its line.
+  const raised = need?.kind === 'raised'
+  const short = expiry ? expiryShort(expiry.text) : ''
   return (
     // Closing the panel hands focus back to this row's title button (usePanelClose).
     <li onClick={click} data-row={key} data-row-app={app ?? undefined} data-need={need?.kind} data-done={history?.state} aria-current={selected ? 'true' : undefined}
@@ -54,7 +57,7 @@ export function InboxRow({ line, group, now, selected, onOpen, showApp, appStyle
       </span>
       <span className="ix-m">
         <span className="ix-tt">
-          <button type="button" data-title data-untitled={untitled || undefined} aria-label={none ? `Untitled ${key}` : undefined}>
+          <button type="button" data-title data-untitled={untitled || undefined} aria-label={none ? `Untitled ${key}` : undefined} title={none ? undefined : title}>
             <span className={none ? 'ix-t none' : 'ix-t'}>{title}</span>
           </button>
           <span className="ix-w">
@@ -63,9 +66,9 @@ export function InboxRow({ line, group, now, selected, onOpen, showApp, appStyle
           </span>
         </span>
         <span className="ix-d">
-          <span className="ix-label" data-label>{label}</span>
-          {sentence && <> · <span data-sentence>{takenBackBy ? <TakenBackText text={sentence} by={takenBackBy} app={scope} /> : sentence}</span></>}
-          {!sentence && item && !history && <> · <span className="text-faint" data-unavailable>No sentence from the factory</span></>}
+          {!raised && <span className="ix-label" data-label>{label}</span>}
+          {sentence && <>{raised ? '' : ' · '}<span data-sentence>{takenBackBy ? <TakenBackText text={sentence} by={takenBackBy} app={scope} /> : sentence}</span></>}
+          {!sentence && item && !history && <>{raised ? '' : ' · '}<span className="text-faint" data-unavailable>No sentence from the factory</span></>}
           {percent !== null && <> · <span className="num" data-percent title="Steps finished, out of six">{`${percent}%`}</span></>}
         </span>
         {ask && <span className="ix-ask" data-ask>{ask}</span>}
@@ -74,10 +77,9 @@ export function InboxRow({ line, group, now, selected, onOpen, showApp, appStyle
         <span className="ix-tags">
           {showApp && app && <AppTag app={app} style={appStyle} />}
           {key !== '—' && !keyTitle && <span className="ix-tag mono" data-request-key>{key}</span>}
-          {need?.kind === 'raised' && <span className="ix-tag bot" data-raised>Agent-raised</span>}
-          {expiry && <span className={expiry.soon ? 'ix-tag soon' : 'ix-tag warm'} data-expires={expiry.soon ? 'soon' : 'later'} title={expiry.text} aria-label={expiry.text}>
-            <ClockGlyph size={11} />{expiryShort(expiry.text)}</span>}
-          {history && history.state !== 'merged' && <span className="ix-tag end" data-end>{label}</span>}
+          {raised && <span className="ix-tag bot" data-raised data-label>{label}</span>}
+          {expiry && <span className={expiry.soon ? 'ix-tag soon' : 'ix-tag warm'} data-expires={expiry.soon ? 'soon' : 'later'} title={expiry.text}>
+            <ClockGlyph size={11} /><span className="sr-only">{expiry.text.slice(0, expiry.text.length - short.length)}</span>{short}</span>}
           {history?.prUrl && (pr
             ? <a href={pr} target="_blank" rel={EXTERNAL_REL} className="ix-tag" data-pr-link>Pull request ↗</a>
             : <span className="ix-tag" data-pr-text>Pull request</span>)}
