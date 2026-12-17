@@ -124,9 +124,9 @@ repository does not explain a word fully, the entry says **Unclear**.
 - **Explain / `explain.json`**: an item's explanation from `GET /v1/items/<KEY>/explain.json`, shown
   as a diagram (`src/components/DiagramView.tsx`).
 - **Digest**: weekly numbers from `/v1/digest` (`{week: "YYYY-Www"}`), including `results` and
-  `heartbeat` rows; feeds the Results screen, `#dashboard` (`src/metrics.ts`, `docs/api/README.md`).
-- **Observability / Langfuse export**: the Results screen card built from `health.export`
-  (`{on, backlog, oldestAgeSeconds}`) (`src/MetricsView.tsx`, `docs/api/README.md`).
+  `heartbeat` rows; feeds the Dashboard, `#dashboard` (`src/dashboard.ts`, `docs/api/README.md`).
+- **Observability / Langfuse export**: the Dashboard card built from `health.export`
+  (`{on, backlog, oldestAgeSeconds}`) (`src/components/dashboard/Observability.tsx`, `docs/api/README.md`).
 
 ## Display words
 

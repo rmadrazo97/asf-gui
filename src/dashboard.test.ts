@@ -123,6 +123,11 @@ describe('the cards of every tab (PRD 4.2)', () => {
     expect(card<KpiCard>(m, 'spend', 'runsToday')).toMatchObject({ value: 12, text: '12/1000', when: 'today', delta: null, cap: { cap: 1000, ratio: 0.012, tone: 'ok' } })
     const full = toDashboard(all(), { ...STATUS, dailyRuns: { used: 10, cap: 10 } }, null)
     expect(card<KpiCard>(full, 'spend', 'runsToday').cap).toEqual({ cap: 10, ratio: 1, tone: 'bad' })
+    const at = (used: number, cap: number) => card<KpiCard>(toDashboard(all(), { ...STATUS, dailyRuns: { used, cap } }, null), 'spend', 'runsToday')
+    expect(at(7, 10).cap).toEqual({ cap: 10, ratio: 0.7, tone: 'ok' })
+    expect(at(8, 10).cap).toEqual({ cap: 10, ratio: 0.8, tone: 'warn' })
+    expect(at(12, 10)).toMatchObject({ value: 12, text: '12/10', cap: { cap: 10, ratio: 1, tone: 'bad' } })
+    expect(card<KpiCard>(toDashboard(all(), {} as StatusResponse, null), 'spend', 'runsToday')).toMatchObject({ value: null, text: '—', reason: 'dailyRuns not reported by /v1/status' })
     expect(card<KpiCard>(toDashboard(all(), null, null), 'spend', 'runsToday')).toMatchObject({ value: null, text: '—', reason: '/v1/status did not answer' })
   })
 
@@ -130,6 +135,39 @@ describe('the cards of every tab (PRD 4.2)', () => {
     expect(card<BarListCard>(m, 'quality', 'refusals')).toMatchObject({ kind: 'bars', rows: [{ label: 'ci-check', value: 24 }, { label: 'lockfile-check', value: 12 }], reason: null })
     const none = toDashboard(periodOf(12, w => ok(digestWeek(w, { refusals: [] }))), STATUS, null)
     expect(card<BarListCard>(none, 'quality', 'refusals')).toMatchObject({ rows: [], reason: 'no refusals in the period' })
+  })
+})
+
+describe('where the old Results and Metrics tiles went (PRD 4.5, AC 12)', () => {
+  const m = toDashboard(all(), STATUS, null)
+  /** Each old tile or weekly chart: the cards that show it now, as `tab/id`, and the field they read. */
+  const MOVED: [old: string, cards: string[], chip: string][] = [
+    ['Results: times a person was needed', ['overview/timesNeeded', 'autonomy/timesNeededLine'], 'digest · results.timesNeeded'],
+    ['Results: from request to live', ['overview/hoursToLive', 'speed/hoursToLive', 'speed/hoursLine'], 'digest · results.hoursToLive'],
+    ['Results: waiting for a person', ['overview/waitingSplit', 'autonomy/waitingLine'], 'digest · results.waitingShare'],
+    // Heartbeat row 1 was the old count; the Dashboard counts merges in the week (a slot until the field is served).
+    ['Merged this week, weekly merged chart', ['overview/merged', 'overview/mergedWeeks'], 'digest · window.mergedInWeek'],
+    ['Change fail rate', ['quality/failRate', 'quality/failRateLine'], 'digest · heartbeat 3'],
+    ['Weekly lead time chart', ['speed/hoursLine'], 'digest · results.hoursToLive'],
+    ['Weekly merge rate chart', ['speed/mergeRate'], 'digest · heartbeat 5'],
+    ['Weekly cost chart', ['spend/costLine', 'spend/costPerMerged', 'overview/costPerMerged'], 'digest · heartbeat 6'],
+    ['Weekly gate refusals chart', ['quality/refusals'], 'digest · refusals'],
+    ['Runs today vs cap', ['spend/runsToday'], 'status · dailyRuns'],
+  ]
+
+  it('every old tile and weekly chart has a card where 4.5 says, and the card names its field', () => {
+    for (const [old, cards, chip] of MOVED) {
+      for (const at of cards) {
+        const [tab, id] = at.split('/') as [(typeof TABS)[number], string]
+        expect(card(m, tab, id), `${old} → ${at}`).toBeTruthy()
+        expect(card(m, tab, id).source.chip, `${old} → ${at}`).toBe(chip)
+      }
+    }
+  })
+
+  it('live steps, sessions, open items and active agents are dropped here (they live on Home and Runs)', () => {
+    const titles = TABS.flatMap(t => m.tabs[t].map(c => c.title))
+    for (const gone of [/live step/i, /session/i, /open item/i, /active agent/i]) expect(titles.filter(x => gone.test(x))).toEqual([])
   })
 })
 
