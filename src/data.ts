@@ -4,7 +4,7 @@ import type { AgentCard, RunView } from './runs.ts';
 
 import { versionItems, type VersionItem } from './versions.ts';
 
-import type { ConfigResponse, HandOver, LiveStep, Plain, Progress } from './api.ts';
+import type { BlockedRow, ConfigResponse, HandOver, Level, LiveStep, NoChange, Plain, Progress } from './api.ts';
 
 export type ItemState = 'created' | 'triaged' | 'queued' | 'running' | 'in_review' | 'merged' | 'failed' | 'cancelled';
 export type RunState = 'queued' | 'running' | 'waiting' | 'done' | 'failed' | 'cancelled';
@@ -33,7 +33,30 @@ export interface Need { kind: string; key: string; text: string; cmd: string; se
   /** The request's title and the factory's hand-over (ready, or why a person must decide), when it sends them. */
   title?: string | null; handOver?: HandOver;
   /** Why a failed run failed (failed-run rows), as the factory says it. */
-  reason?: string | null }
+  reason?: string | null;
+  /*
+   * The row's own fields, typed, each present only when the factory sends it on this kind (docs/api/v1-schemas.json).
+   * `title` above is absent when the row has none (question, raised, blocked and level-wait may leave it out); never
+   * filled from `text`.
+   */
+  /** The row's id, unique in one needs-you answer. */
+  id?: string;
+  /** When the wait ends by itself (brief, question, raised, blocked, level-wait; run-pr when it has one). */
+  expiresAt?: string;
+  /** The run the row is about (run-pr, failed-run, question, blocked, level-wait). */
+  runId?: string;
+  /** A brief: false while the factory cannot accept this plan yet. */
+  acceptable?: boolean;
+  /** A blocked run: what blocked it, and the masked reason when the step gave one. */
+  blocker?: BlockedRow['blocker'];
+  /** A level-wait row: the level its person no longer holds. */
+  levelNeeded?: Level;
+  /** The pull request (run-pr, failed-run, session-pr, session-review) or branch (failed-run, session-branch), when there is one. */
+  prUrl?: string; branchUrl?: string;
+  /** A run pull request that conflicts with its base (`needs: "conflict"`). */
+  conflict?: boolean;
+  /** A failed run that made no change: why, and the way on. */
+  noChange?: NoChange }
 export interface RunRow { id: string; key: string; agent: string; step: string; state: RunState; took: string; cost: string; isolation: string; egress: string }
 export interface Agent { name: string; does: string; state: 'idle' | 'running' | 'waiting' | 'scheduled'; note: string }
 export interface Heart { label: string; value: string; note: string; trend: number[] | null }

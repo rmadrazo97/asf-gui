@@ -1,11 +1,14 @@
 import { createElement, type ComponentType } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import type { ConfigResponse, DigestResponse, NeedsYouResponse, StatusItem, StatusResponse } from './api.ts'
+import type { ConfigResponse, DigestResponse, NeedsYouResponse, NeedsYouRow, StatusItem, StatusResponse } from './api.ts'
 import { Agents, Runs } from './AgentsRunsViews.tsx'
 import { Config, Health } from './App.tsx'
 import { Home } from './components/Inbox.tsx'
 import { SAMPLE, type ConsoleData } from './data.ts'
+import {
+  BARE_ROWS, BLOCKED, BRIEF, FAILED_RUN_NO_CHANGE, FAILED_TRIAGE, FULL_ROWS, LEVEL_WAIT, QUESTION, RAISED, RUN_PR_CONFLICT, SESSION_BRANCH, SESSION_PR, SESSION_REVIEW,
+} from './fixtures/v1-inbox.ts'
 import {
   ago, duration, fetchExplain, fetchItem, fetchLive, heartValue, REFRESH_MS, requestCommand, toBudgetNeeds, toConsoleData, toHealth, toHeart, toItem, toNeed,
 } from './live.ts'
@@ -61,6 +64,7 @@ const needs: NeedsYouResponse = {
   openSessionPrs: 1,
   sessionLane: { maxOpenPRs: 2 },
   raisedTotal: 0,
+  forgeUnavailable: false,
 }
 
 const digest: DigestResponse = {
@@ -239,6 +243,90 @@ describe('response mapping', () => {
     expect(toBudgetNeeds(['Daily runs 9/10 used', '', 3])).toEqual([{ kind: 'budget', key: '—', text: 'Daily runs 9/10 used', cmd: 'factory status', sev: 'warn' }])
     const d = toConsoleData({ status, needs: { ...needs, budget: ['Daily runs 9/10 used'] }, digest, config }, NOW)
     expect(d.needs.map(n => n.kind)).toEqual(['run-pr', 'failed-run', 'session-branch', 'brand-new-kind', 'budget'])
+  })
+
+  it('fills each known row\'s typed fields from the schema-shaped rows, and keeps the text and command', () => {
+    const [brief, question, raised, blocked, levelWait, failedTriage, sessionPr, sessionReview] = FULL_ROWS.map(toNeed)
+    const run = QUESTION.runId, expiresAt = QUESTION.expiresAt
+    expect(brief).toMatchObject({ id: BRIEF.id, title: 'Add a dark theme', expiresAt, acceptable: false, assumptionCount: 1,
+      text: 'Accept the brief for "Add a dark theme"', cmd: 'factory accept SHOP-25' })
+    expect(question).toMatchObject({ id: QUESTION.id, title: 'Cache the price list', runId: run, expiresAt,
+      text: '2 questions parked: answer in your terminal', cmd: 'factory answer SHOP-20' })
+    expect(raised).toMatchObject({ id: RAISED.id, title: 'Pin the base image', expiresAt, cmd: 'factory accept SHOP-30' })
+    expect(blocked).toEqual({
+      kind: 'blocked', key: 'SHOP-40', app: 'shop', sev: 'bad', id: BLOCKED.id, title: 'Move the checkout to the new API', runId: run, expiresAt,
+      blocker: { kind: 'missing-access', reason: 'The step cannot read the payments repo.' },
+      facts: ['shop', `run ${run}`, `expires ${expiresAt}`],
+      text: 'Blocked (missing-access): The step cannot read the payments repo.', cmd: 'factory kill SHOP-40',
+    })
+    expect(levelWait).toEqual({
+      kind: 'level-wait', key: 'SHOP-41', app: 'shop', sev: 'warn', id: LEVEL_WAIT.id, title: 'Ship the search page', runId: run, expiresAt,
+      levelNeeded: 'build', facts: ['shop', `run ${run}`, `expires ${expiresAt}`],
+      text: 'Waiting: its person no longer holds build', cmd: 'factory status SHOP-41',
+    })
+    expect(failedTriage).toEqual({ kind: 'failed-triage', key: 'SHOP-54', app: 'shop', sev: 'bad', id: FAILED_TRIAGE.id, facts: ['shop'],
+      text: 'Triage failed: harness', cmd: 'factory status SHOP-54' })
+    expect(sessionPr).toMatchObject({ key: 'SHOP-33', id: SESSION_PR.id, title: 'Strip the port from links', prUrl: SESSION_PR.prUrl,
+      text: 'Session pull request #33: Strip the port from links', cmd: 'gh pr view 33' })
+    expect(sessionReview).toMatchObject({ key: 'SHOP-34', id: SESSION_REVIEW.id, title: 'Tidy the order emails', prUrl: SESSION_REVIEW.prUrl,
+      text: 'Review session pull request #34: Tidy the order emails', cmd: 'gh pr view 34' })
+    // No title on failed-triage; nothing else a row does not carry.
+    expect(failedTriage).not.toHaveProperty('title')
+    expect(sessionPr).not.toHaveProperty('runId')
+  })
+
+  it('leaves a title out when the row has none, and never fills it from the text', () => {
+    const bare = BARE_ROWS.map(toNeed)
+    for (const n of bare.filter(n => ['question', 'raised', 'blocked', 'level-wait'].includes(n.kind))) expect(n).not.toHaveProperty('title')
+    const blocked = bare.find(n => n.kind === 'blocked')!
+    expect(blocked).toMatchObject({ blocker: { kind: 'other' }, text: 'Blocked (other)' })
+    expect(blocked.blocker).not.toHaveProperty('reason')
+    expect(bare.find(n => n.kind === 'raised')).not.toHaveProperty('expiresAt')
+    expect(bare.find(n => n.kind === 'brief')).toMatchObject({ acceptable: true })
+    // A session pull request with no request key is keyed by its branch, as before.
+    expect(bare.find(n => n.kind === 'session-pr')).toMatchObject({ key: 'session/no-key', title: 'Rename the env file' })
+  })
+
+  it('reads a run pull request\'s conflict and expiry, and a failed run\'s branch and no-change', () => {
+    const pr = toNeed(RUN_PR_CONFLICT as NeedsYouRow)
+    expect(pr).toMatchObject({ kind: 'run-pr', id: RUN_PR_CONFLICT.id, runId: RUN_PR_CONFLICT.runId, conflict: true, expiresAt: RUN_PR_CONFLICT.expiresAt,
+      prUrl: RUN_PR_CONFLICT.prUrl, tier: 'full-review', title: 'Map the API layer', text: 'Review pull request #42: Map the API layer', cmd: 'gh pr view 42' })
+    expect(toNeed({ ...RUN_PR_CONFLICT, needs: undefined } as NeedsYouRow)).not.toHaveProperty('conflict')
+    const failed = toNeed(FAILED_RUN_NO_CHANGE as NeedsYouRow)
+    expect(failed).toMatchObject({ branchUrl: FAILED_RUN_NO_CHANGE.branchUrl, noChange: { reason: 'The fix was already on main.', next: 'close' }, reason: 'no-change' })
+    expect(failed).not.toHaveProperty('prUrl')
+  })
+
+  it('keeps a link only when it is an https://github.com/ URL, and builds the kill command only from a request key', () => {
+    for (const bad of ['javascript:alert(1)', 'http://github.com/example/shop/pull/42', 'https://github.com.evil.test/x', 'not a url']) {
+      expect(toNeed({ ...RUN_PR_CONFLICT, prUrl: bad } as NeedsYouRow)).not.toHaveProperty('prUrl')
+      expect(toNeed({ ...FAILED_RUN_NO_CHANGE, branchUrl: bad } as NeedsYouRow)).not.toHaveProperty('branchUrl')
+    }
+    expect(toNeed({ ...BLOCKED, key: 'SHOP-40; rm -rf ~' } as NeedsYouRow).cmd).toBe('factory status')
+    expect(toNeed({ ...BLOCKED, key: '--all' } as NeedsYouRow).cmd).toBe('factory status')
+  })
+
+  it('keys a session branch with no request by its branch, with its id and link', () => {
+    expect(toNeed(SESSION_BRANCH)).toEqual({
+      kind: 'session-branch', key: 'session/try-it', app: 'shop', sev: 'warn', id: SESSION_BRANCH.id, branchUrl: SESSION_BRANCH.branchUrl,
+      facts: ['shop'], text: 'Session branch session/try-it has no pull request', cmd: 'git log --oneline session/try-it',
+    })
+  })
+
+  it('drops a typed field the factory sent malformed, and fills none for an unknown kind', () => {
+    const of = (row: object) => toNeed(row as NeedsYouRow)
+    expect(of({ ...BLOCKED, blocker: { kind: 'stuck', reason: 'x' } })).not.toHaveProperty('blocker')
+    expect(of({ ...BLOCKED, blocker: { kind: 'stuck' } }).text).toBe('Blocked')
+    expect(of({ ...LEVEL_WAIT, levelNeeded: 'admin' })).toMatchObject({ text: 'Waiting for a level' })
+    expect(of({ ...LEVEL_WAIT, levelNeeded: 'admin' })).not.toHaveProperty('levelNeeded')
+    expect(of({ ...BRIEF, acceptable: 'no', expiresAt: 'soon' })).not.toHaveProperty('acceptable')
+    expect(of({ ...BRIEF, expiresAt: 'soon' })).not.toHaveProperty('expiresAt')
+    expect(of({ ...FAILED_RUN_NO_CHANGE, noChange: { reason: 3, next: 'close' } })).not.toHaveProperty('noChange')
+    expect(of({ ...QUESTION, title: '  ' })).not.toHaveProperty('title')
+    expect(of({ kind: 'deploy-key', id: 'd', key: 'SHOP-1', title: 'New', expiresAt: QUESTION.expiresAt })).toEqual({
+      kind: 'deploy-key', key: 'SHOP-1', sev: 'warn', app: null, text: 'deploy-key', cmd: 'factory status',
+      facts: ['id d', `title New`, `expiresAt ${QUESTION.expiresAt}`],
+    })
   })
 
   it('shows route, agent, steps, runs, agents, events, config text and modules as unavailable, never sample data', () => {

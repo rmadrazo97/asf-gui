@@ -3,6 +3,8 @@
 // nested fields the console does not depend on are optional, so a missing field degrades to "—"
 // instead of breaking a view. The live API carries no route, agent, steps, run list, agents,
 // event feed, config file text or modules: the console shows those as unavailable in Live mode.
+// The Inbox's shapes (the needs-you rows by kind, whoami, history and the run control's retry, close and kill) are
+// typed exactly as docs/api/v1-schemas.json lists them: optional only where the schema does not require a field.
 
 /* ---------- /v1/status ---------- */
 
@@ -168,6 +170,8 @@ export interface RunPrRow {
   autoMergeBlockers?: string[] | null
   /** Absent while the factory still works on the change, or from an older factory. */
   handOver?: HandOver
+  /** When the run's wait ends by itself; absent when it does not. */
+  expiresAt?: string
 }
 
 export interface FailedRunRow {
@@ -189,6 +193,8 @@ export interface FailedRunRow {
   traceId?: string | null
   /** Always `decision` here: a failed run is never ready. */
   handOver?: HandOver
+  /** A run that ended with no change: why (as the step said it, or null) and what to do next. */
+  noChange?: NoChange
 }
 
 export interface SessionBranchRow {
@@ -203,6 +209,134 @@ export interface SessionBranchRow {
   updatedAt?: string | null
 }
 
+/** The ways a run or a triage ends, as the factory names them (needs-you `failed-run` / `failed-triage`, history). */
+export type RunEndReason =
+  | 'limit' | 'preflight' | 'checks' | 'harness' | 'forbidden-path' | 'hidden-text' | 'interrupted' | 'ci-check' | 'sandbox'
+  | 'expired' | 'killed' | 'closed' | 'isolation-unavailable' | 'proxy-lost' | 'budget' | 'route-changed' | 'review'
+  | 'no-change' | 'blocked-prerequisite'
+
+/** failed-run `noChange`: the step's reason (null when it gave none) and the way on. */
+export interface NoChange { reason: string | null; next: 'retry-later' | 'answer' | 'close' }
+
+/** A person's level in the factory (people list), highest first. */
+export type Level = 'ship' | 'build' | 'propose'
+
+/*
+ * The rows below are exactly as docs/api/v1-schemas.json lists them (needs-you `rows`): a field is optional here only
+ * where the schema does not require it. `title` is optional on question, raised, blocked and level-wait (a private or
+ * unaccepted agent item's title is shown only on the CLI and the console door), and there is none on failed-triage.
+ */
+
+/** A draft brief that waits for the owner to accept it. */
+export interface BriefRow {
+  kind: 'brief'
+  id: string
+  key: string
+  app: string
+  title: string
+  route: 'direct' | 'brief' | 'spec' | 'program' | 'onboard'
+  /** False while the factory cannot accept this plan yet. */
+  acceptable: boolean
+  version: number
+  acceptanceCount: number
+  questionCount: number
+  /** Absent when there are none, never 0. */
+  assumptionCount?: number
+  expiresAt: string
+}
+
+/** Questions parked on a run; the text is read with `status {key}`, never here. */
+export interface QuestionRow {
+  kind: 'question'
+  id: string
+  key: string
+  app: string
+  runId: string
+  title?: string
+  count: number
+  expiresAt: string
+}
+
+/** An item an agent raised, waiting for a person to accept or close it. */
+export interface RaisedRow {
+  kind: 'raised'
+  id: string
+  key: string
+  app: string
+  raisedBy: string
+  evidence: 'checked'
+  occurrences: number
+  title?: string
+  expiresAt?: string
+}
+
+/** A run whose step reported a blocker: it ends by `factory kill` or its expiry. */
+export interface BlockedRow {
+  kind: 'blocked'
+  id: string
+  key: string
+  app: string
+  runId: string
+  title?: string
+  /** `reason` is masked by the factory; absent when the step gave none. */
+  blocker: { kind: 'rule-conflict' | 'missing-access' | 'other'; reason?: string }
+  expiresAt: string
+}
+
+/** A run that waits because its person no longer holds the level it needs. */
+export interface LevelWaitRow {
+  kind: 'level-wait'
+  id: string
+  key: string
+  app: string
+  runId: string
+  title?: string
+  levelNeeded: Level
+  expiresAt: string
+}
+
+/** A triage that failed: no run and no brief; `retry` runs triage again. */
+export interface FailedTriageRow {
+  kind: 'failed-triage'
+  id: string
+  key: string
+  app: string
+  reason: RunEndReason
+}
+
+/** A review brief on a session's pull request. */
+export interface ReviewBrief { verdict: 'pass' | 'concerns' | 'fail'; url: string }
+
+/** An open pull request from one of your own sessions. `key` is null when the branch names no request. */
+export interface SessionPrRow {
+  kind: 'session-pr'
+  id: string
+  app: string
+  key: string | null
+  prNumber: number
+  prUrl: string
+  branch: string
+  title: string
+  states: ('draft' | 'in_review' | 'changes_requested' | 'checks_red' | 'base_conflict' | 'approved' | 'waiting_slot')[]
+  sharedFiles: { path: string; prNumbers: number[] }[]
+  slot?: { ahead: number; max: number }
+  reviewBrief?: ReviewBrief
+}
+
+/** A session's pull request whose review brief is ready for you. */
+export interface SessionReviewRow {
+  kind: 'session-review'
+  id: string
+  app: string
+  key: string
+  prNumber: number
+  prUrl: string
+  branch: string
+  title: string
+  headSha: string
+  reviewBrief: ReviewBrief
+}
+
 /** Any other kind the factory may add later; shown generically. */
 export interface OtherNeedRow {
   kind: string
@@ -210,7 +344,9 @@ export interface OtherNeedRow {
   [field: string]: unknown
 }
 
-export type NeedsYouRow = RunPrRow | FailedRunRow | SessionBranchRow | OtherNeedRow
+export type NeedsYouRow =
+  | RunPrRow | FailedRunRow | SessionBranchRow | BriefRow | QuestionRow | RaisedRow | BlockedRow | LevelWaitRow | FailedTriageRow
+  | SessionPrRow | SessionReviewRow | OtherNeedRow
 
 export interface NeedsYouResponse {
   rows: NeedsYouRow[]
@@ -218,12 +354,87 @@ export interface NeedsYouResponse {
   openSessionPrs: number
   sessionLane: unknown
   raisedTotal: number
-  forgeUnavailable?: boolean
+  /** True when GitHub could not be read: rows that need it may be missing. */
+  forgeUnavailable: boolean
   raisedUnverified?: number
   raisedPending?: number
   raisedPrivate?: number
   /** Budget lines the owner should see (at most 8 strings). */
   budget?: unknown[]
+}
+
+/* ---------- POST /v1/whoami ---------- */
+
+/** whoami on the console door: the console server sends `signedInAt` once its GitHub sign-in finished. */
+export interface WhoamiInput { signedInAt?: string }
+
+/**
+ * Who the caller is on this door. `login` null: nobody is signed in (reads run at the owner's level, every change is
+ * refused). `level` null: no level was read. `canDecide`: accept, adjust, cancel and answer on this door now.
+ * `canAct`: the run control (retry, close, kill and the rest). `signInFreshUntil`: the end of the 8-hour window a
+ * console decision needs, when `signedInAt` was sent.
+ */
+export interface WhoamiView {
+  login: string | null
+  level: Level | null
+  owner: boolean
+  canDecide: boolean
+  canAct: boolean
+  signInFreshUntil?: string
+  decisionDoors: ('cli' | 'console' | 'mcp' | 'chat')[]
+}
+
+/* ---------- POST /v1/history ---------- */
+
+/** How a request finished. */
+export type HistoryState = 'merged' | 'taken-back' | 'cancelled' | 'expired' | 'failed'
+
+/** `states`: all five when absent; `before`: the `next` of the page before; `limit` at most 100. */
+export interface HistoryInput {
+  app?: string
+  states?: HistoryState[]
+  before?: string
+  limit?: number
+}
+
+/** One finished request. `title` is null when the door may not show it (an agent item's, off the CLI and console). */
+export interface HistoryRow {
+  key: string
+  app: string
+  title: string | null
+  state: HistoryState
+  reason: RunEndReason | null
+  actor: string | null
+  at: string
+  prUrl: string | null
+  /** The request whose merged undo took this one back (state `taken-back`). */
+  takenBackBy?: string
+}
+
+/** A page of finished requests, the most recently finished first; `next` is null on the last page. */
+export interface HistoryView {
+  items: HistoryRow[]
+  next: string | null
+}
+
+/* ---------- run control on the console door: POST /v1/retry, /v1/close, /v1/kill ---------- */
+/* These change things. Nothing sends them yet; from Inbox PR A2 only the console server will, for a local signed-in request. */
+
+export interface RetryInput { key: string }
+/** A new run (`queued`, or `waiting` when a parked run verifies again), or triage again after a failed triage (`created`). */
+export type RetryOutput = { key: string; runId: string; state: 'queued' | 'waiting' } | { key: string; state: 'created' }
+
+/** Why a person closes an agent's raised item; `later` blocks its key for 14 days, the others for 90. */
+export type CloseReason = 'wrong' | 'not-worth-it' | 'duplicate' | 'later'
+export interface CloseInput { key: string; reason: CloseReason }
+export interface CloseOutput { key: string; state: 'cancelled'; reason: CloseReason }
+
+/** The schema's kill input is `{key} | {app} | {all: true}`; the console sends `{key}` only, never an app or everything. */
+export interface KillInput { key: string }
+export interface KillOutput {
+  cancelled: { key: string; runId: string }[]
+  paused: boolean
+  killedLiveStep: boolean
 }
 
 /* ---------- /v1/digest ---------- */
@@ -439,8 +650,8 @@ export interface ExplainView {
 }
 
 /*
- * The three actions below are read-only actions of @asf/api (they are in docs/api/v1-schemas.json, which lists
- * only non-mutating actions). They feed the Machines and Context screens. Every field is optional here so a
+ * The three actions below are read-only actions of @asf/api (they are in `actions` of docs/api/v1-schemas.json, the
+ * read-only part). They feed the Machines and Context screens. Every field is optional here so a
  * field the factory leaves out shows as "not reported" instead of breaking the screen.
  */
 

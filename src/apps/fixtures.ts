@@ -36,7 +36,7 @@ export const NEEDS = {
     { kind: 'run-pr', id: 'run-pr:1', key: 'DOCS-1', app: 'docs-site', runId: 'e8d97272-8c7d-405a-972f-40b9ec1a6ac3', title: 'Search page',
       prNumber: 7, prUrl: 'https://github.com/acme/docs-site/pull/7', tier: 'full-review', tierReasons: [], state: 'waiting', waitKind: 'review' },
   ],
-  briefsTotal: 0, openSessionPrs: 0, sessionLane: null, raisedTotal: 0,
+  briefsTotal: 0, openSessionPrs: 0, sessionLane: null, raisedTotal: 0, forgeUnavailable: false,
 } satisfies NeedsYouResponse
 
 const app = (name: string, extra: Record<string, unknown> = {}) => ({

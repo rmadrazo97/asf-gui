@@ -68,7 +68,7 @@ export function needIdentity(n: Need): string {
 /** Needs-you kinds in the order the Requests page lists them; kinds the console does not know come last. */
 export const NEED_KINDS: readonly (readonly [string, string])[] = [
   ['brief', 'Brief to accept'], ['question', 'Questions'], ['run-pr', 'Pull request to review'],
-  ['failed-run', 'Failed run'], ['failed-triage', 'Failed triage'],
+  ['failed-run', 'Failed run'], ['failed-triage', 'Failed triage'], ['blocked', 'Blocked'], ['level-wait', 'Waiting for a level'],
   ['session-pr', 'Session'], ['session-review', 'Session'], ['session-branch', 'Session'],
   ['raised', 'Agent-raised'], ['budget', 'Budget'],
 ]
@@ -86,6 +86,17 @@ export function needLabel(kind: string): string {
 /** A needs-you row's kind in words, and the review tier for a pull request. */
 export function needSentence(n: Pick<Need, 'kind' | 'tier'>): string {
   return n.tier ? `${needLabel(n.kind)} · tier ${n.tier}` : needLabel(n.kind)
+}
+
+/** The kinds whose title the Requests page has shown since before the Inbox's typed fields. */
+const TITLE_SHOWN = new Set(['run-pr', 'failed-run'])
+
+/**
+ * What the Requests page calls a needs-you row with no listed request: its title on a run pull request or a failed
+ * run, else its text (a session's text names its pull request). The Inbox screen (B1) shows `title` on every kind.
+ */
+export function needHeading(n: Pick<Need, 'kind' | 'title' | 'text'>): string {
+  return (TITLE_SHOWN.has(n.kind) ? n.title : null) ?? n.text
 }
 
 /** Needs-you rows in the order the page lists them; the sort is stable. */
@@ -133,7 +144,7 @@ function toLine(item: Item | null, need: Need | null): RequestLine {
   const takenBackBy = item?.takenBackBy ?? null
   return {
     key: item?.key ?? need?.key ?? '—', app: item?.app ?? need?.app ?? null, item, need,
-    title: item ? (item.title && item.title !== '(no title)' ? item.title : item.key) : need?.title ?? need?.text ?? '—',
+    title: item ? (item.title && item.title !== '(no title)' ? item.title : item.key) : (need ? needHeading(need) : '—'),
     label: takenBackBy ? 'Taken back' : (given && HAND_OVER_LABEL[given.state]) ?? (need ? needLabel(need.kind) : step ? STEP_LABEL[step] ?? step : item?.state ? item.state.replaceAll('_', ' ') : '—'),
     ask: item && need && ASIDE.has(need.kind) ? need.text : null,
     sentence: item?.plain?.text ?? given?.reason ?? null,

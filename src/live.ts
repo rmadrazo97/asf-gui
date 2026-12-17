@@ -2,8 +2,8 @@
 // read-only responses onto the console's view data. Pure mapping lives here so it can be tested.
 import {
   HEALTH_COMPONENTS,
-  type CiCheckHealth, type ConfigResponse, type DigestResponse, type ExplainView, type ItemStatusResponse, type FailedRunRow, type HandOver, type HealthCheck, type LocalModeHealth, type HeartbeatRow,
-  type NeedsYouResponse, type NeedsYouRow, type RunPrRow, type SessionBranchRow, type StatusItem, type StatusResponse,
+  type BlockedRow, type CiCheckHealth, type ConfigResponse, type DigestResponse, type ExplainView, type ItemStatusResponse, type FailedRunRow, type HandOver, type HealthCheck, type LocalModeHealth, type HeartbeatRow,
+  type Level, type NeedsYouResponse, type NeedsYouRow, type NoChange, type RunPrRow, type SessionBranchRow, type StatusItem, type StatusResponse,
 } from './api.ts'
 import { currentWeekOf, exportSummary, toMetrics, type WeekResult } from './metrics.ts'
 import { ITEM_KEY as LINK_KEY } from './nav.ts'
@@ -98,17 +98,61 @@ const isRunPr = (r: NeedsYouRow): r is RunPrRow => r.kind === 'run-pr'
 const isFailedRun = (r: NeedsYouRow): r is FailedRunRow => r.kind === 'failed-run'
 const isSessionBranch = (r: NeedsYouRow): r is SessionBranchRow => r.kind === 'session-branch'
 
+/** Needs-you kinds of docs/api/v1-schemas.json whose typed fields `toNeed` fills; any other kind is shown generically. */
+const KNOWN_KINDS = new Set(['brief', 'run-pr', 'failed-run', 'question', 'failed-triage', 'session-pr', 'session-review', 'session-branch', 'raised', 'blocked', 'level-wait'])
+/** The kinds whose title the schema lists (run-pr and failed-run set theirs on their own). */
+const TITLED = new Set(['brief', 'question', 'raised', 'blocked', 'level-wait', 'session-pr', 'session-review'])
+const BLOCKER_KINDS: readonly string[] = ['rule-conflict', 'missing-access', 'other'] satisfies BlockedRow['blocker']['kind'][]
+const LEVELS: readonly string[] = ['ship', 'build', 'propose'] satisfies Level[]
+const NO_CHANGE_NEXT: readonly string[] = ['retry-later', 'answer', 'close'] satisfies NoChange['next'][]
+/** A GitHub link as PRD §9 allows one: an https://github.com/ URL, else nothing. */
+const githubUrl = (x: unknown): string | null => {
+  const v = str(x)
+  if (!v) return null
+  try { const u = new URL(v); return u.protocol === 'https:' && u.hostname === 'github.com' ? v : null } catch { return null }
+}
+const record = (x: unknown): Record<string, unknown> | null => (x && typeof x === 'object' && !Array.isArray(x) ? x as Record<string, unknown> : null)
+
+/**
+ * A known row's typed fields (`Need`), each kept only when the factory sent it with the schema's shape; a missing or
+ * malformed one is left out, never filled in. `title` stays absent when the row has none.
+ */
+export function needFields(r: NeedsYouRow): Partial<Need> {
+  if (!KNOWN_KINDS.has(r.kind)) return {}
+  const o = r as Record<string, unknown>
+  const id = str(o.id), title = str(o.title), runId = str(o.runId), prUrl = githubUrl(o.prUrl), branchUrl = githubUrl(o.branchUrl)
+  const expiresAt = str(o.expiresAt) && ms(o.expiresAt as string) !== null ? o.expiresAt as string : null
+  const blocker = r.kind === 'blocked' ? record(o.blocker) : null
+  const noChange = r.kind === 'failed-run' ? record(o.noChange) : null
+  return {
+    ...(id ? { id } : {}),
+    ...(title && TITLED.has(r.kind) ? { title } : {}),
+    ...(expiresAt ? { expiresAt } : {}),
+    ...(runId ? { runId } : {}),
+    ...(r.kind === 'brief' && typeof o.acceptable === 'boolean' ? { acceptable: o.acceptable } : {}),
+    ...(blocker && typeof blocker.kind === 'string' && BLOCKER_KINDS.includes(blocker.kind)
+      ? { blocker: { kind: blocker.kind as BlockedRow['blocker']['kind'], ...(str(blocker.reason) ? { reason: blocker.reason as string } : {}) } } : {}),
+    ...(r.kind === 'level-wait' && typeof o.levelNeeded === 'string' && LEVELS.includes(o.levelNeeded) ? { levelNeeded: o.levelNeeded as Level } : {}),
+    ...(prUrl ? { prUrl } : {}),
+    ...(branchUrl ? { branchUrl } : {}),
+    ...(r.kind === 'run-pr' && o.needs === 'conflict' ? { conflict: true } : {}),
+    ...(noChange && typeof noChange.next === 'string' && NO_CHANGE_NEXT.includes(noChange.next) && (noChange.reason === null || typeof noChange.reason === 'string')
+      ? { noChange: { reason: noChange.reason, next: noChange.next as NoChange['next'] } } : {}),
+  }
+}
+
 /** Maps one /v1/needs-you row; kinds the console does not know render generically. */
 export function toNeed(r: NeedsYouRow): Need {
   const key = str(r.key) ?? '—'
   const app = str(r.app)
+  const typed = needFields(r)
   if (isRunPr(r)) {
     const pr = num(r.prNumber)
     const facts = [str(r.app), str(r.tier) && `tier ${r.tier}`, str(r.prUrl),
       typeof r.wouldAutoMerge === 'boolean' ? (r.wouldAutoMerge ? 'would auto-merge' : 'no auto-merge') : null,
       arr(r.autoMergeBlockers).length ? `blockers: ${arr(r.autoMergeBlockers).join(', ')}` : null].filter((x): x is string => !!x)
     return {
-      kind: r.kind, key, sev: 'accent', facts, app, tier: str(r.tier),
+      ...typed, kind: r.kind, key, sev: 'accent', facts, app, tier: str(r.tier),
       text: `Review pull request${pr ? ` #${pr}` : ''}${str(r.title) ? `: ${r.title}` : ''}`,
       cmd: pr ? `gh pr view ${pr}` : `factory status ${key}`,
       title: str(r.title), ...handOverOf(r.handOver),
@@ -117,7 +161,7 @@ export function toNeed(r: NeedsYouRow): Need {
   if (isFailedRun(r)) {
     const facts = [str(r.app), str(r.step) && `step ${r.step}`, str(r.runId) && `run ${r.runId}`, str(r.failedAt)].filter((x): x is string => !!x)
     return {
-      kind: r.kind, key, sev: 'bad', facts, app,
+      ...typed, kind: r.kind, key, sev: 'bad', facts, app,
       text: `Run failed${str(r.reason) ? `: ${r.reason}` : ''}${str(r.title) ? ` · ${r.title}` : ''}`,
       cmd: `factory status ${key}`,
       title: str(r.title), reason: str(r.reason), ...handOverOf(r.handOver),
@@ -128,7 +172,7 @@ export function toNeed(r: NeedsYouRow): Need {
     const facts = [str(r.app), pr ? `PR #${pr}` : null, str(r.prUrl)].filter((x): x is string => !!x)
     const branch = str(r.branch)
     return {
-      kind: r.kind, key: str(r.key) ?? branch ?? '—', sev: 'warn', facts, app,
+      ...typed, kind: r.kind, key: str(r.key) ?? branch ?? '—', sev: 'warn', facts, app,
       text: `Session branch${branch ? ` ${branch}` : ''}${pr ? ` has pull request #${pr}` : ' has no pull request'}`,
       cmd: pr ? `gh pr view ${pr}` : branch ? `git log --oneline ${branch}` : 'factory status',
     }
@@ -140,7 +184,7 @@ export function toNeed(r: NeedsYouRow): Need {
   const positive = (n: unknown) => (typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : null)
   switch (r.kind) {
     case 'brief': return {
-      kind: r.kind, key, sev: 'warn', app, assumptionCount: positive(o.assumptionCount) ?? undefined,
+      ...typed, kind: r.kind, key, sev: 'warn', app, assumptionCount: positive(o.assumptionCount) ?? undefined,
       facts: list(app, str(o.route) && `route ${o.route}`, count(positive(o.questionCount), 'question', 'questions'),
         count(positive(o.assumptionCount), 'assumption', 'assumptions'),
         count(o.acceptanceCount, 'criterion', 'criteria'), o.acceptable === false && 'not acceptable yet', str(o.expiresAt) && `expires ${o.expiresAt}`),
@@ -148,13 +192,13 @@ export function toNeed(r: NeedsYouRow): Need {
       cmd: key !== '—' ? `factory accept ${key}` : 'factory status',
     }
     case 'question': return {
-      kind: r.kind, key, sev: 'warn', app,
+      ...typed, kind: r.kind, key, sev: 'warn', app,
       facts: list(app, str(o.runId) && `run ${o.runId}`, str(o.expiresAt) && `expires ${o.expiresAt}`),
       text: `${count(o.count, 'question', 'questions') ?? 'Questions'} parked: answer in your terminal`,
       cmd: key !== '—' ? `factory answer ${key}` : 'factory status',
     }
     case 'raised': return {
-      kind: r.kind, key, sev: 'bad', app,
+      ...typed, kind: r.kind, key, sev: 'bad', app,
       facts: list(app, str(o.raisedBy) && `raised by ${o.raisedBy}`, str(o.evidence) && `evidence ${o.evidence}`, count(o.occurrences, 'occurrence', 'occurrences')),
       text: `Agent-raised${str(o.raisedBy) ? ` by ${o.raisedBy}` : ''}${str(o.evidence) ? ` · evidence ${o.evidence}` : ''}`,
       cmd: key !== '—' ? `factory accept ${key}` : 'factory status',
@@ -164,15 +208,31 @@ export function toNeed(r: NeedsYouRow): Need {
       const branch = str(o.branch)
       const states = arr(o.states as string[] | null).filter(x => typeof x === 'string')
       return {
-        kind: r.kind, key: str(r.key) ?? branch ?? '—', sev: 'warn', app,
+        ...typed, kind: r.kind, key: str(r.key) ?? branch ?? '—', sev: 'warn', app,
         facts: list(app, branch && `branch ${branch}`, states.length ? states.join(', ') : null, str(o.prUrl)),
         text: `${r.kind === 'session-review' ? 'Review session pull request' : 'Session pull request'}${pr ? ` #${pr}` : ''}${str(o.title) ? `: ${o.title}` : ''}`,
         cmd: pr ? `gh pr view ${pr}` : branch ? `git log --oneline ${branch}` : 'factory status',
       }
     }
     case 'failed-triage': return {
-      kind: r.kind, key, sev: 'bad', app, facts: list(app),
+      ...typed, kind: r.kind, key, sev: 'bad', app, facts: list(app),
       text: `Triage failed${str(o.reason) ? `: ${o.reason}` : ''}`,
+      cmd: key !== '—' ? `factory status ${key}` : 'factory status',
+    }
+    // The CLI's words for these two (`factory needs-you`): a blocked run ends by `factory kill` or its expiry.
+    case 'blocked': {
+      const b = typed.blocker
+      return {
+        ...typed, kind: r.kind, key, sev: 'bad', app,
+        facts: list(app, str(o.runId) && `run ${o.runId}`, typed.expiresAt && `expires ${typed.expiresAt}`),
+        text: `Blocked${b ? ` (${b.kind})${b.reason ? `: ${b.reason}` : ''}` : ''}`,
+        cmd: LINK_KEY.test(key) ? `factory kill ${key}` : 'factory status',
+      }
+    }
+    case 'level-wait': return {
+      ...typed, kind: r.kind, key, sev: 'warn', app,
+      facts: list(app, str(o.runId) && `run ${o.runId}`, typed.expiresAt && `expires ${typed.expiresAt}`),
+      text: typed.levelNeeded ? `Waiting: its person no longer holds ${typed.levelNeeded}` : 'Waiting for a level',
       cmd: key !== '—' ? `factory status ${key}` : 'factory status',
     }
   }
