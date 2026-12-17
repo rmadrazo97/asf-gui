@@ -187,7 +187,7 @@ a.ix-tag:hover { border-color: var(--ix-chip-on-line); }
 /* ---------- split: the list and the pane ---------- */
 .ix-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
 .ix-split > [data-list], .ix-split > .ix-listcol { min-width: 0; }
-.ix-split > .inbox-panel { position: sticky; top: 57px; max-height: calc(100vh - 57px); overflow: auto; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: var(--panel); box-shadow: none; animation: ix-slide .3s cubic-bezier(.2, .8, .2, 1); }
+.ix-split > .inbox-panel { position: sticky; top: var(--strip-h, 57px); max-height: calc(100vh - var(--strip-h, 57px)); overflow: auto; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: var(--panel); box-shadow: none; animation: ix-slide .3s cubic-bezier(.2, .8, .2, 1); }
 .ix-split[data-panel-size="full"] { grid-template-columns: minmax(0, 1fr); }
 @keyframes ix-slide { from { opacity: 0; transform: translateX(24px); } }
 @media (prefers-reduced-motion: reduce) { .ix-split > .inbox-panel { animation: none; } }
@@ -198,7 +198,7 @@ a.ix-tag:hover { border-color: var(--ix-chip-on-line); }
 }
 
 /* ---------- the Catch up deck ---------- */
-.ix-deckw { display: grid; grid-template-columns: minmax(0, 1fr) 340px; min-height: calc(100vh - 57px); }
+.ix-deckw { display: grid; grid-template-columns: minmax(0, 1fr) 340px; min-height: calc(100vh - var(--strip-h, 57px)); }
 .ix-deckmain { display: flex; flex-direction: column; min-width: 0; background: radial-gradient(1200px 500px at 50% 30%, var(--panel), var(--bg)); }
 .ix-deckmain .ix-top { position: static; }
 .ix-stage { width: min(640px, 100%); margin: 0 auto; padding: 24px 20px 40px; display: grid; gap: 12px; }

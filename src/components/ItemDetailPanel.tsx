@@ -9,6 +9,7 @@ import { Cmd } from './CopyCommand.tsx'
 import { DecisionPanel } from './DecisionPanel.tsx'
 import { DiagramView } from './DiagramView.tsx'
 import { EventTimeline } from './inbox/EventTimeline.tsx'
+import { markOf } from './inbox/look.ts'
 import { BriefQuestionCard, QuestionCard } from './QuestionCard.tsx'
 import { SignIn } from './SignIn.tsx'
 import { StepTimeline } from './StepTimeline.tsx'
@@ -161,7 +162,7 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
             </Button>
             <span className="ix-sq" aria-hidden="true" />
             <h2 className="min-w-0 truncate text-[15px] font-semibold leading-snug" title={title}>{title}</h2>
-            {need && <span className="ix-kd shrink-0" data-pane-kind>{needLabel(need.kind)}</span>}
+            {need && <span className="ix-kd shrink-0" data-tone={markOf({ need, item: null, history: null }, 'needs').tone} data-pane-kind>{needLabel(need.kind)}</span>}
             <span className="flex-1" />
             {inbox.runHref && (
               <a href={inbox.runHref} className="ix-btn ix-btn-sm" data-run-details>Run details<ArrowUpRightIcon aria-hidden="true" /></a>
