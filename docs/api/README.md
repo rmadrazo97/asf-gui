@@ -5,7 +5,7 @@
 - `decisions`: the owner's four decisions on the console door (`accept`, `adjust`, `answer`, `cancel`), with the proof the console's server has to send: `nonce`, `userToken` and `signedInAt`. The schemas list `nonce` and `signedInAt` as optional, but on the console door the factory refuses a decision without them.
 - `runControl`: `retry`, `close` and `kill` on the console door. They change things too; the factory checks the signed-in person's level (the user token goes in the `x-asf-user-token` header, never in the body). `kill`'s input is `{key} | {app} | {all: true}`, and the console sends `{key}` only. `close` needs a `reason`.
 
-Only the console server sends the `decisions` and `runControl` actions (`server/decide.ts`), for a local signed-in request; the browser never calls them directly. The file is generated from `@asf/api` in the factory repo (`core/packages/api/src/actions.ts`, `explain.ts`), at the commit named in its `$comment`.
+Only the console server sends the `decisions` (`server/decide.ts`), for a local signed-in request; the browser never calls them directly. The `runControl` actions are vendored ahead of the console server's `/_console/act` (Inbox PR A2): nothing sends them yet, and when something does it will be that server, never the browser. The file is generated from `@asf/api` in the factory repo (`core/packages/api/src/actions.ts`, `explain.ts`), at the commit named in its `$comment`.
 
 **Never guess a field.** Before reading a field of a `/v1` answer, find it here. If it is not here, the factory does not send it: show "unavailable", or ask for the factory to serve it.
 

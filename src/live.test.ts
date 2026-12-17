@@ -7,7 +7,7 @@ import { Config, Health } from './App.tsx'
 import { Home } from './components/Inbox.tsx'
 import { SAMPLE, type ConsoleData } from './data.ts'
 import {
-  BARE_ROWS, BLOCKED, BRIEF, FAILED_RUN_NO_CHANGE, FAILED_TRIAGE, FULL_ROWS, LEVEL_WAIT, QUESTION, RAISED, RUN_PR_CONFLICT, SESSION_PR, SESSION_REVIEW,
+  BARE_ROWS, BLOCKED, BRIEF, FAILED_RUN_NO_CHANGE, FAILED_TRIAGE, FULL_ROWS, LEVEL_WAIT, QUESTION, RAISED, RUN_PR_CONFLICT, SESSION_BRANCH, SESSION_PR, SESSION_REVIEW,
 } from './fixtures/v1-inbox.ts'
 import {
   ago, duration, fetchExplain, fetchItem, fetchLive, heartValue, REFRESH_MS, requestCommand, toBudgetNeeds, toConsoleData, toHealth, toHeart, toItem, toNeed,
@@ -295,6 +295,13 @@ describe('response mapping', () => {
     const failed = toNeed(FAILED_RUN_NO_CHANGE as NeedsYouRow)
     expect(failed).toMatchObject({ branchUrl: FAILED_RUN_NO_CHANGE.branchUrl, noChange: { reason: 'The fix was already on main.', next: 'close' }, reason: 'no-change' })
     expect(failed).not.toHaveProperty('prUrl')
+  })
+
+  it('keys a session branch with no request by its branch, with its id and link', () => {
+    expect(toNeed(SESSION_BRANCH)).toEqual({
+      kind: 'session-branch', key: 'session/try-it', app: 'shop', sev: 'warn', id: SESSION_BRANCH.id, branchUrl: SESSION_BRANCH.branchUrl,
+      facts: ['shop'], text: 'Session branch session/try-it has no pull request', cmd: 'git log --oneline session/try-it',
+    })
   })
 
   it('drops a typed field the factory sent malformed, and fills none for an unknown kind', () => {

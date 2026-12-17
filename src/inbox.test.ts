@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { SAMPLE, type Item, type Need } from './data.ts'
 import { GH100, GH101, GH102, GH103, GH98 } from './fixtures.ts'
-import { briefAssumptions, briefQuestions, lineMatches, parseBriefQuestion, runQuestions, stateSentence, toRequests, toTimeline, validDoc, waitOf } from './inbox.ts'
+import type { NeedsYouRow } from './api.ts'
+import { FULL_ROWS, RUN_PR_CONFLICT } from './fixtures/v1-inbox.ts'
+import { briefAssumptions, briefQuestions, lineMatches, needHeading, parseBriefQuestion, runQuestions, stateSentence, toRequests, toTimeline, validDoc, waitOf } from './inbox.ts'
+import { toNeed } from './live.ts'
 
 const row = (state: string, wait: string | null = null, pr: number | null = null) => ({ state, wait, pr })
 
@@ -51,6 +54,18 @@ describe('toRequests', () => {
     listed('GH-5', { state: 'in_review', wait: 'review', pr: 42 }),
   ]
   const d = { items, needs: [need('run-pr', 'GH-2', { handOver: READY, tier: 'full-review' }), need('brief', 'GH-9')], merged: [listed('GH-7', says('Merged', 'nobody', 'live', 100))] }
+
+  it('heads a row with no listed request as before: the title on a pull request or failed run, else the text', () => {
+    const needs = [...FULL_ROWS, RUN_PR_CONFLICT as NeedsYouRow].map(toNeed)
+    const lines = toRequests({ items: [], needs, merged: [] }).needs
+    const heading = (kind: string) => lines.find(l => l.need?.kind === kind)!.title
+    expect(heading('session-pr')).toBe('Session pull request #33: Strip the port from links')
+    expect(heading('session-review')).toBe('Review session pull request #34: Tidy the order emails')
+    expect(heading('brief')).toBe('Accept the brief for "Add a dark theme"')
+    expect(heading('blocked')).toBe('Blocked (missing-access): The step cannot read the payments repo.')
+    expect(heading('run-pr')).toBe('Map the API layer')
+    expect(needHeading({ kind: 'failed-run', title: null, text: 'Run failed: checks' })).toBe('Run failed: checks')
+  })
 
   it('lists every request once: a person acts next, the factory does, or it is merged', () => {
     const r = toRequests(d)

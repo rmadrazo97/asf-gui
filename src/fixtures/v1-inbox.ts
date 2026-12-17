@@ -3,7 +3,7 @@
 // row may have and `BARE_ROWS` only the ones the schema requires, so `src/api.test.ts` can prove the types match it.
 import type {
   BlockedRow, BriefRow, CloseInput, CloseOutput, FailedTriageRow, HistoryRow, HistoryView, KillInput, KillOutput,
-  LevelWaitRow, NoChange, QuestionRow, RaisedRow, RetryInput, RetryOutput, ReviewBrief, SessionPrRow, SessionReviewRow, WhoamiView,
+  LevelWaitRow, NoChange, SessionBranchRow, QuestionRow, RaisedRow, RetryInput, RetryOutput, ReviewBrief, SessionPrRow, SessionReviewRow, WhoamiView,
 } from '../api.ts'
 
 const RUN = '0b9f6a52-3c1d-4e8f-9a7b-2c4d6e8f0a1b'
@@ -54,6 +54,12 @@ export const FAILED_RUN_NO_CHANGE = {
   kind: 'failed-run', id: `failed-run:${RUN}`, key: 'SHOP-8', app: 'shop', runId: RUN, title: 'Fix the cart total', reason: 'no-change',
   branch: 'run/SHOP-8', branchUrl: 'https://github.com/example/shop/tree/run/SHOP-8', prNumber: null, prUrl: null, noChange: NO_CHANGE,
 }
+
+/** A session branch with no pull request and no request key (every field the schema lists). */
+export const SESSION_BRANCH = {
+  kind: 'session-branch', id: 'session-branch:shop:session/try-it', app: 'shop', key: null, branch: 'session/try-it',
+  branchUrl: 'https://github.com/example/shop/tree/session/try-it',
+} satisfies SessionBranchRow
 
 /** Every new or widened row kind with all its fields. */
 export const FULL_ROWS = [BRIEF, QUESTION, RAISED, BLOCKED, LEVEL_WAIT, FAILED_TRIAGE, SESSION_PR, SESSION_REVIEW] as const

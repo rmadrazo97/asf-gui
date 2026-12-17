@@ -7,7 +7,7 @@ import type {
 } from './api.ts'
 import {
   BARE_ROWS, BLOCKED, CLOSE_IN, CLOSE_OUT, FAILED_RUN_NO_CHANGE, FAILED_TRIAGE, FULL_ROWS, HISTORY_PAGE, HISTORY_ROWS, KILL_IN, KILL_OUT, LEVEL_WAIT,
-  RETRY_IN, RETRY_OUT, RETRY_TRIAGE_OUT, RUN_PR_CONFLICT, WHOAMI_OWNER, WHOAMI_SIGNED_OUT,
+  RETRY_IN, RETRY_OUT, RETRY_TRIAGE_OUT, RUN_PR_CONFLICT, SESSION_BRANCH, WHOAMI_OWNER, WHOAMI_SIGNED_OUT,
 } from './fixtures/v1-inbox.ts'
 
 /** The parts of a JSON Schema these tests read. */
@@ -136,7 +136,7 @@ describe('the Inbox types are the schema, field for field', () => {
     expect(sorted(Object.keys(row))).toEqual(sorted(Object.keys(rowSchema(kind).properties!)))
   })
 
-  it.each(BARE_ROWS.map(r => [r.kind, r] as const))('a %s row: the fields the type requires are the ones the schema requires', (kind, row) => {
+  it.each(BARE_ROWS.map(r => [r.kind, r] as const))('a %s row: the fixture with only the fields the schema requires fits it and type-checks', (kind, row) => {
     expect(misfits(rowSchema(kind), row)).toEqual([])
     expect(sorted(Object.keys(row))).toEqual(sorted(rowSchema(kind).required!))
   })
@@ -152,8 +152,10 @@ describe('the Inbox types are the schema, field for field', () => {
     expectTypeOf<BriefRow['title']>().toEqualTypeOf<string>()
   })
 
-  it('a conflicting run pull request and a failed run with no change fit their rows', () => {
+  it('a conflicting run pull request, a failed run with no change and a session branch fit their rows', () => {
     expect(misfits(rowSchema('run-pr'), RUN_PR_CONFLICT)).toEqual([])
+    expect(misfits(rowSchema('session-branch'), SESSION_BRANCH)).toEqual([])
+    expect(sorted(Object.keys(SESSION_BRANCH))).toEqual(sorted(Object.keys(rowSchema('session-branch').properties!)))
     expect(misfits(rowSchema('failed-run'), FAILED_RUN_NO_CHANGE)).toEqual([])
     expect(rowSchema('run-pr').required).not.toContain('expiresAt')
     expectTypeOf<RunPrRow['expiresAt']>().toEqualTypeOf<string | undefined>()

@@ -2,7 +2,7 @@ import { SearchIcon } from 'lucide-react'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { DecideContext } from '../decide.ts'
 import type { ConsoleData, Item, Need } from '../data.ts'
-import { lineMatches, needIdentity, orderNeeds, toRequests, type RequestLine } from '../inbox.ts'
+import { lineMatches, needHeading, needIdentity, orderNeeds, toRequests, type RequestLine } from '../inbox.ts'
 import { requestCommand } from '../live.ts'
 import { useItemDetail, type Fetch } from '../useItemDetail.ts'
 import { useNow } from '../useNow.ts'
@@ -15,7 +15,7 @@ import { Input } from './ui/input.tsx'
 /** A stand-in for the detail panel, built only from a needs-you row whose request is not listed. */
 function itemForNeed(n: Need): Item {
   return {
-    key: n.key, title: n.title ?? n.text, state: '', run: null, route: null, agent: null, pr: null, tier: n.tier ?? null, wait: null,
+    key: n.key, title: needHeading(n), state: '', run: null, route: null, agent: null, pr: null, tier: n.tier ?? null, wait: null,
     updated: '—', steps: null, app: n.app ?? null, updatedAt: null,
   }
 }
