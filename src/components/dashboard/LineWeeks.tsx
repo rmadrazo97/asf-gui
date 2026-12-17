@@ -6,11 +6,11 @@ import type { LineWeeksProps } from './types.ts'
 
 const W = 900
 const H = 170
-const LEFT = 48
-const RIGHT = W - 12
+const LEFT = 44
+const RIGHT = W - 24
 const TOP = 10
 
-export function LineWeeks({ title, points, unit, tone = 'accent', area = false }: LineWeeksProps) {
+export function LineWeeks({ title, points, unit, tone = 'violet', area = false }: LineWeeksProps) {
   const n = points.length
   if (n === 0) return <p className="m-0 text-[13px] text-muted-foreground" data-chart-empty>No weeks to draw.</p>
   const values = points.flatMap(p => p.value === null ? [] : [p.value])
@@ -48,12 +48,12 @@ export function LineWeeks({ title, points, unit, tone = 'accent', area = false }
           </text>
         }
         return p.quiet
-          ? <circle key={i} cx={x(i)} cy={y(p.value)} r={4} fill="var(--panel)" stroke="var(--muted)" strokeWidth={1.6}
+          ? <circle key={i} cx={x(i)} cy={y(p.value)} r={4} fill="var(--panel)" stroke="var(--d-quiet)" strokeWidth={1.6}
               strokeDasharray="2 2" data-week={p.label} data-quiet><title>{tip}</title></circle>
           : <circle key={i} cx={x(i)} cy={y(p.value)} r={3.2} fill={color} stroke="var(--panel)" strokeWidth={1.5}
               data-week={p.label}><title>{tip}</title></circle>
       })}
-      {points.map((p, i) => axisShown(i, n) && (
+      {points.map((p, i) => axisShown(i, n, 7) && (
         <text key={i} x={x(i)} y={H + 18} textAnchor="middle" fontSize={11.5} fill="var(--faint)">{p.label}</text>
       ))}
     </svg>

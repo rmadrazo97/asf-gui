@@ -3,6 +3,8 @@ import type { ChartTone, Unit, WeekPoint } from './types.ts'
 
 export const TONE_VAR: Record<ChartTone, string> = {
   accent: 'var(--accent)', info: 'var(--info)', ok: 'var(--ok)', warn: 'var(--warn)', bad: 'var(--bad)', muted: 'var(--muted)',
+  violet: 'var(--d-violet)', blue: 'var(--d-blue)', orange: 'var(--d-orange)', green: 'var(--d-green)', red: 'var(--d-red)',
+  pink: 'var(--d-pink)', grey: 'var(--d-grey)', silver: 'var(--d-silver)', slate: 'var(--d-slate)', ink: 'var(--d-ink)',
 }
 
 /**
@@ -76,9 +78,12 @@ export function xAt(i: number, n: number, left: number, right: number): number {
   return n <= 1 ? (left + right) / 2 : left + (i * (right - left)) / (n - 1)
 }
 
-/** Whether week i's axis label is written: all up to 13 weeks, then every k-th, always the last. */
-export function axisShown(i: number, n: number): boolean {
-  const step = Math.ceil(n / 13)
+/**
+ * Whether week i's axis label is written: every week up to `most` (13 for bars), then every k-th, always the last.
+ * Lines take `most` 7, so 12 weeks label every other week as the mock does.
+ */
+export function axisShown(i: number, n: number, most = 13): boolean {
+  const step = Math.ceil(n / most)
   return (n - 1 - i) % step === 0
 }
 

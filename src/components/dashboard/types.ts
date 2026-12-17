@@ -4,8 +4,12 @@
 /** How a value is written. `ratio` is 0..1 (the digest's `heartbeat`), `percent` is 0..100 (`heartbeats[]`): never mix them. */
 export type Unit = 'count' | 'usd' | 'hours' | 'minutes' | 'percent' | 'ratio'
 
-/** A series colour, one of the console's tokens (src/styles.css), so light and dark both work. */
+/**
+ * A series colour: one of the console's tokens (src/styles.css), or one of the mock's chart colours, which
+ * ./dashboard.css sets on the page for light and dark.
+ */
 export type ChartTone = 'accent' | 'info' | 'ok' | 'warn' | 'bad' | 'muted'
+  | 'violet' | 'blue' | 'orange' | 'green' | 'red' | 'pink' | 'grey' | 'silver' | 'slate' | 'ink'
 
 /** One ISO week of one series. */
 export interface WeekPoint {
@@ -123,6 +127,8 @@ export interface KpiCardProps {
   unit: Unit
   /** Written small after the value, e.g. "/ 20 cap". */
   of?: string
+  /** A bar under the value for a used/cap pair (Runs today), 0..1; it takes the note's line. */
+  meter?: { ratio: number; tone?: ChartTone }
   reason?: string
   delta?: KpiDelta | null
   /** One line under the value, e.g. "list price, not a bill" or "last 4 weeks". */

@@ -45,35 +45,43 @@ describe('tabs and filters (AC 1)', () => {
     }
   })
 
-  it('the pill buttons carry their own reset and the picked one\'s colour sits on the label, outside .inbox too', () => {
+  it('the pill tabs carry their own reset, the picked one ink-filled, and each label\'s colour sits on the label', () => {
     // jsdom applies no stylesheet, so this checks the classes: preflight is off and the unlayered
     // `button { color: inherit }` in styles.css beats any colour utility on the button itself.
-    const c = screen(all())
-    for (const label of ['Dashboard tab', 'Period']) {
-      for (const b of c.querySelectorAll<HTMLElement>(`[aria-label="${label}"] button`)) {
-        expect(b.className.split(' '), label).toEqual(expect.arrayContaining(['border-0', 'bg-transparent']))
-        expect(b.className, label).not.toMatch(/\btext-(foreground|muted-foreground)\b/)
-        const picked = b.getAttribute('aria-pressed') === 'true'
-        expect(b.querySelector('[data-segment-label]')!.className.split(' ')).toContain(picked ? 'text-foreground' : 'text-muted-foreground')
-      }
+    const c = screen(all(), { tab: 'spend' })
+    for (const b of c.querySelectorAll<HTMLElement>('[aria-label="Dashboard tab"] button')) {
+      const picked = b.getAttribute('aria-pressed') === 'true'
+      expect(b.className.split(' ')).toEqual(expect.arrayContaining(['border-0', picked ? 'bg-[var(--d-ink)]' : 'bg-transparent']))
+      expect(b.className).not.toMatch(/\btext-(foreground|muted-foreground|background)\b/)
+      expect(b.querySelector('[data-segment-label]')!.className.split(' ')).toContain(picked ? 'text-background' : 'text-muted-foreground')
     }
+    expect(c.querySelector('[aria-label="Dashboard tab"] [aria-pressed="true"]')?.textContent).toBe('Spend')
   })
 
-  it('the period picker offers 4, 12 and 26 weeks and says which one is shown', () => {
+  it('the period dropdown says the weeks shown and offers 4, 12 and 26 weeks', async () => {
     const picked: Period[] = []
     const c = screen(all(), { onPeriod: p => picked.push(p) })
-    const group = c.querySelector('[role="group"][aria-label="Period"]')!
-    expect([...group.querySelectorAll('button')].map(b => b.textContent)).toEqual(['4 weeks', '12 weeks', '26 weeks'])
-    expect(group.querySelector('[aria-pressed="true"]')?.textContent).toBe('12 weeks')
-    act(() => { fireEvent.click(group.querySelector('[data-filter="26"]')!) })
-    act(() => { fireEvent.click(group.querySelector('[data-filter="4"]')!) })
+    const trigger = c.querySelector<HTMLElement>('[data-period-picker]')!
+    expect(trigger.textContent).toBe('Last 12 weeks')
+    await act(async () => { fireEvent.click(trigger) })
+    const group = document.querySelector('[role="group"][aria-label="Period"]')!
+    expect([...group.querySelectorAll('button')].map(b => b.textContent)).toEqual(['Last 4 weeks', 'Last 12 weeks', 'Last 26 weeks'])
+    expect(group.querySelector('[aria-pressed="true"]')?.textContent).toBe('Last 12 weeks')
+    // The period shown is not read again; another closes the menu and is passed up.
+    await act(async () => { fireEvent.click(group.querySelector('[data-period="12"]')!) })
+    await act(async () => { fireEvent.click(trigger) })
+    await act(async () => { fireEvent.click(document.querySelector('[data-period="26"]')!) })
+    expect(document.querySelector('[data-period-menu]')).toBeNull()
+    await act(async () => { fireEvent.click(trigger) })
+    await act(async () => { fireEvent.click(document.querySelector('[data-period="4"]')!) })
     expect(picked).toEqual([26, 4])
   })
 
   it('the app picker only changes the hash: all apps, then each app at #app/<id>/dashboard', async () => {
     const c = screen(all(), { app: 'shop' })
     const trigger = c.querySelector<HTMLElement>('[data-app-picker]')!
-    expect(trigger.textContent).toBe('shop')
+    expect(trigger.textContent).toBe('App · shop')
+    expect(screen(all()).querySelector('[data-app-picker]')?.textContent).toBe('App · All')
     await act(async () => { fireEvent.click(trigger) })
     const entries = [...document.querySelectorAll<HTMLAnchorElement>('[data-app-menu] a')]
     expect(entries.map(a => [a.getAttribute('href'), a.textContent])).toEqual([['#dashboard', 'All apps'], ['#app/shop/dashboard', 'shop'], ['#app/blog/dashboard', 'blog']])
@@ -113,14 +121,15 @@ describe('cards (AC 2, 5, 6, 7, 9)', () => {
   it('the cards come in the fixed order of PRD 4.2, and the Observability card is at the bottom of Overview only', () => {
     const c = screen(all())
     const body = c.querySelector('[data-tab-body]')!
-    const obs = [...c.querySelectorAll('h2')].find(h => h.textContent === 'Observability')!
+    const obs = c.querySelector('[data-obs]')!
+    expect(obs.querySelector('h2')?.textContent).toBe('Observability')
     expect(obs).toBeTruthy()
     expect(body.compareDocumentPosition(obs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(obs.compareDocumentPosition(c.querySelector('[data-planned]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     cleanup()
     for (const t of TABS.filter(x => x !== 'overview')) {
       const o = screen(all(), { tab: t })
-      expect([...o.querySelectorAll('h2')].some(h => h.textContent === 'Observability'), t).toBe(false)
+      expect(o.querySelector('[data-obs]'), t).toBeNull()
       cleanup()
     }
   })
@@ -140,7 +149,7 @@ describe('cards (AC 2, 5, 6, 7, 9)', () => {
     }
     expect(m.tabs.overview.filter(x => x.kind === 'slot').every(x => !x.allApps)).toBe(true)
     // The Observability card's runs and export have no app: with one picked it says "all apps" too.
-    const obsOf = (c: HTMLElement) => [...c.querySelectorAll('h2')].find(h => h.textContent === 'Observability')!.closest('section')!
+    const obsOf = (c: HTMLElement) => c.querySelector<HTMLElement>('[data-obs]')!
     expect(obsOf(screen(view, { app: 'shop' })).querySelector('[data-all-apps]')).not.toBeNull()
     cleanup()
     expect(obsOf(screen(view)).querySelector('[data-all-apps]')).toBeNull()
@@ -173,8 +182,8 @@ describe('cards (AC 2, 5, 6, 7, 9)', () => {
     expect(times.querySelector('[data-kpi-reason]')?.textContent).toBe('shown only to the sole owner, or with three or more reviewers')
     expect(times.querySelector('[data-kpi-value]')?.textContent).not.toContain('0')
     const split = cardEl(c, 'waitingSplit')
-    expect([...split.querySelectorAll('[data-null]')]).toHaveLength(2)
-    expect(split.querySelectorAll('[data-bar]')).toHaveLength(0)
+    expect(split.querySelector('[data-split-null]')?.textContent).toBe('— shown only to the sole owner, or with three or more reviewers')
+    expect(split.querySelectorAll('[data-split], [data-part]')).toHaveLength(0)
     cleanup()
     const counts = screen(all(countsOnlyWeek), { tab: 'speed' })
     expect(cardEl(counts, 'hoursToLive').querySelector('[data-kpi-reason]')?.textContent).toBe('too few merged changes')
@@ -215,7 +224,7 @@ describe('cards (AC 2, 5, 6, 7, 9)', () => {
     cleanup()
     const spend = screen(all(), { tab: 'spend' })
     for (const id of ['costLine', 'spendByModel', 'spendByApp', 'spendByStep']) {
-      expect(cardEl(spend, id).querySelector('[data-card-note]')?.textContent, id).toContain(LIST_PRICE)
+      expect(cardEl(spend, id).querySelector('[data-card-note]')?.textContent?.toLowerCase(), id).toContain(LIST_PRICE)
     }
     for (const id of ['spendPeriod', 'spendWeek']) expect(cardEl(spend, id).querySelector('[data-help]')?.getAttribute('title'), id).toContain(LIST_PRICE)
     expect(cardEl(spend, 'runsToday').querySelector('[data-kpi-value]')?.textContent).toBe('4 / 20 cap')
@@ -227,8 +236,11 @@ describe('cards (AC 2, 5, 6, 7, 9)', () => {
     const quiet = cardEl(c, 'hoursLine').querySelectorAll('circle[data-quiet]')
     expect(quiet).toHaveLength(1)
     expect(quiet[0].querySelector('title')?.textContent).toContain('4-week window')
-    expect(cardEl(c, 'hoursToLive').querySelector('[data-kpi-note]')?.textContent).toMatch(/^(· )?last 4 weeks$/)
+    expect(cardEl(c, 'hoursToLive').querySelector('[data-kpi-note]')?.textContent).toBe('median, last 4 weeks')
+    expect(cardEl(c, 'mergeRate').querySelector('[data-kpi-note]')?.textContent).toBe('last 4 weeks · of PRs merged within 30 days')
     expect(cardEl(c, 'mergeRate').querySelector('[data-help]')?.getAttribute('title')).toContain(MERGE_RATE_NOTE)
+    cleanup()
+    expect(cardEl(screen(all(), { tab: 'speed' }), 'hoursToLive').querySelector('[data-kpi-note]')?.textContent).toBe('median, this week')
   })
 
   it('the delta badge is a percent of the older half, hidden from a zero half, flat as 0', () => {
@@ -255,7 +267,9 @@ describe('the N cards with the new digest fields (PRD 8.1)', () => {
   it('Overview: changes merged, merged per week as bars with the current week dark, and how requests ended', () => {
     const c = screen(all(fieldsWeek))
     expect(cardEl(c, 'merged').querySelector('[data-kpi-value]')?.textContent).toBe('144')
-    expect(cardEl(c, 'merged').querySelector('[data-kpi-note]')?.textContent).toContain('last 12 weeks')
+    // Every week reported and a change badge: the line says what the badge compares, as the mock's Changes merged.
+    expect(cardEl(c, 'merged').querySelector('[data-kpi-note]')).toBeNull()
+    expect(cardEl(c, 'merged').querySelector('[data-kpi-versus]')?.textContent).toBe('vs previous 6 weeks')
     const bars = cardEl(c, 'mergedWeeks').querySelector('[data-chart="bars"]')!
     expect(bars.querySelectorAll('[data-week]')).toHaveLength(12)
     expect(bars.querySelectorAll('[data-quiet]')).toHaveLength(0)
@@ -309,6 +323,81 @@ describe('the N cards with the new digest fields (PRD 8.1)', () => {
   })
 })
 
+describe('the mock\'s look (specs/dashboard: the approved mock)', () => {
+  const waiting = (share: (i: number) => number) => periodOf(12, (w, i) => ok(digestWeek(w, { results: { ...RESULTS, waitingShare: share(i) } })))
+  const RESULTS = { merged: 12, timesNeeded: 1.5, hoursToLive: 6.25 }
+
+  it('each chart card has its subtitle and its source chip in the header, beside the title', () => {
+    const c = screen(all(fieldsWeek))
+    const head = cardEl(c, 'mergedWeeks').querySelector('header')!
+    expect(head.querySelector('h2')?.textContent).toBe('Merged changes per week')
+    expect(head.querySelector('[data-card-note]')?.textContent).toBe('Merges inside each week. This week is the dark bar.')
+    expect(head.querySelector('[data-source]')?.textContent).toBe('Factory digest')
+    expect(cardEl(c, 'endings').querySelector('[data-card-note]')?.textContent).toBe('Last 12 weeks · endings, not distinct requests')
+    // No lede paragraph under the title; the period is a dropdown on the right of the filter row.
+    expect(c.querySelector('.lede')).toBeNull()
+    expect(c.querySelector('[data-filters]')?.lastElementChild?.hasAttribute('data-period-picker')).toBe(true)
+  })
+
+  it('every KPI has its "?" with the field it reads', () => {
+    for (const t of TABS) {
+      const c = screen(all(fieldsWeek), { tab: t })
+      for (const k of c.querySelectorAll('[data-kpis] [data-kpi]')) expect(k.querySelector('[data-help]')?.getAttribute('title'), `${t}/${k.getAttribute('data-kpi')}`).toMatch(/Read from \/v1\/(digest|status)/)
+      cleanup()
+    }
+  })
+
+  it('where the time goes: a striped waiting part and an ink part, and the oldest week\'s own share', () => {
+    const c = screen(waiting(i => (i === 0 ? 0.31 : i === 11 ? 0.58 : 0.4)))
+    const split = cardEl(c, 'waitingSplit')
+    expect(split.querySelector('[data-card-note]')?.textContent).toBe('From request to live, this week')
+    const parts = [...split.querySelectorAll<HTMLElement>('[data-part]')]
+    expect(parts.map(p => [p.getAttribute('data-part'), p.className.split(' ')[0], p.style.width, p.textContent])).toEqual([
+      ['waiting', 'd-wait', '31%', '31%Waiting for a person'], ['rest', 'd-rest', '69%', '69%Everything else'],
+    ])
+    expect(split.querySelector('[data-when]')?.textContent).toBe('Everything else includes the factory working, CI and the queue. 11 weeks ago: 58% waiting.')
+    cleanup()
+    // A narrow part keeps its words in the caption; a quiet oldest week has no week of its own to compare.
+    const narrow = screen(periodOf(12, (w, i) => ok(i === 11 ? quietWeek(w) : digestWeek(w, { results: { ...RESULTS, waitingShare: 0.05 } }))))
+    const n = cardEl(narrow, 'waitingSplit')
+    expect(n.querySelector('[data-part="waiting"]')?.textContent).toBe('')
+    expect(n.querySelector('[data-when]')?.textContent).toBe('Waiting for a person 5%. Everything else includes the factory working, CI and the queue.')
+  })
+
+  it('bar lists take the mock\'s colours: endings by state, refusals red first', () => {
+    const c = screen(all(fieldsWeek))
+    const fills = (id: string) => [...cardEl(c, id).querySelectorAll<HTMLElement>('[data-bar]')].map(b => b.style.background)
+    expect(fills('endings')).toEqual(['var(--d-green)', 'var(--d-grey)', 'var(--d-silver)', 'var(--d-red)'].slice(0, fills('endings').length))
+    cleanup()
+    const q = screen(all(fieldsWeek), { tab: 'quality' })
+    expect((q.querySelector('[data-card="refusals"] [data-bar]') as HTMLElement).style.background).toBe('var(--d-red)')
+  })
+
+  it('Autonomy writes this week\'s value big over each line, "last 4 weeks" from a quiet answer', () => {
+    const c = screen(all(), { tab: 'autonomy' })
+    expect(cardEl(c, 'timesNeededLine').querySelector('[data-big]')?.textContent).toBe('1.5')
+    expect(cardEl(c, 'waitingLine').querySelector('[data-big]')?.textContent).toBe('40%')
+    cleanup()
+    const q = screen(periodOf(12, (w, i) => ok(i === 0 ? quietWeek(w) : digestWeek(w))), { tab: 'autonomy' })
+    expect(cardEl(q, 'timesNeededLine').querySelector('[data-big]')?.textContent).toMatch(/last 4 weeks$/)
+  })
+
+  it('the steps table has the mock\'s three columns, its trend named for the period', () => {
+    const c = screen(all(fieldsWeek), { tab: 'speed' })
+    const table = cardEl(c, 'stepTable').querySelector('table')!
+    expect(table.className).toBe('d-steps')
+    expect([...table.querySelectorAll('th')].map(th => th.textContent)).toEqual(['Step', 'Median', '12-week trend'])
+    expect(table.querySelector('[data-row="build"] td')?.textContent).toBe('Build')
+    expect(table.querySelector('[data-row="build"] td')?.getAttribute('title')).toMatch(/^build: \d+ steps run in the period$/)
+  })
+
+  it('the Planned card and the export card are the mock\'s cards', () => {
+    const c = screen(all())
+    expect(c.querySelector('[data-planned] h2')?.textContent).toBe('Planned, not drawn yet')
+    expect(c.querySelector('[data-obs] header [data-source]')?.textContent).toBe('Factory status')
+  })
+})
+
 describe('states (PRD 4.4)', () => {
   it('nothing read yet: a loading line and skeleton cards, no numbers', () => {
     const c = screen(periodOf(12, () => undefined))
@@ -342,7 +431,7 @@ describe('states (PRD 4.4)', () => {
   it('the Planned strip lists what is not drawn and why', () => {
     const c = screen(all(), { tab: 'quality' })
     const items = [...c.querySelectorAll('[data-planned] [data-planned-item]')].map(li => li.textContent)
-    expect(items).toEqual(PLANNED.map(p => `${p.what}: ${p.why}`))
+    expect(items).toEqual(PLANNED.map(p => `${p.what} (${p.why})`))
     expect(items.join(' ')).toContain('inv-74')
   })
 })
@@ -380,7 +469,7 @@ describe('reads (AC 11)', () => {
     act(() => { fireEvent.click(container.querySelector('[aria-label="Dashboard tab"] [data-filter="spend"]')!) })
     act(() => { location.hash = '#app/shop/dashboard'; window.dispatchEvent(new HashChangeEvent('hashchange')) })
     expect(container.querySelector('[data-view="dashboard"]')?.getAttribute('data-tab')).toBe('spend')
-    expect(container.querySelector('[data-app-picker]')?.textContent).toBe('shop')
+    expect(container.querySelector('[data-app-picker]')?.textContent).toBe('App · shop')
 
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
     expect(weeks.slice(12)).toContain(periodWeeks(12, NOW)[0])

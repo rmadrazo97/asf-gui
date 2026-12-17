@@ -3,7 +3,8 @@
 import { DASH, formatValue, NOT_REPORTED, TONE_VAR } from './chart.ts'
 import type { BarListProps, ChartTone } from './types.ts'
 
-const CYCLE: ChartTone[] = ['accent', 'ok', 'info', 'warn', 'bad']
+/** The mock's default bar colours, in row order. */
+const CYCLE: ChartTone[] = ['violet', 'green', 'blue', 'orange', 'pink']
 
 export function BarList({ title, rows, unit, empty = 'Nothing in this period.' }: BarListProps) {
   if (rows.length === 0) return <p className="m-0 text-[13px] text-muted-foreground" data-chart-empty>{empty}</p>
@@ -14,14 +15,14 @@ export function BarList({ title, rows, unit, empty = 'Nothing in this period.' }
       {rows.map((r, i) => {
         const pct = r.value === null || max <= 0 ? 0 : Math.max(0, Math.min(100, (r.value / max) * 100))
         return <li key={`${i}-${r.label}`} data-row={r.label} data-null={r.value === null || undefined}
-          className="col-span-3 grid grid-cols-subgrid items-center text-[13.5px]">
+          className="col-span-3 grid grid-cols-subgrid items-center text-[13.5px] leading-5">
           <span className="truncate text-foreground">{r.label}</span>
-          <span aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-muted">
+          <span aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-[var(--d-track,var(--sunk))]">
             {r.value !== null && <b className="block h-full rounded-full" data-bar style={{ width: `${Math.round(pct * 10) / 10}%`, background: TONE_VAR[r.tone ?? CYCLE[i % CYCLE.length]] }} />}
           </span>
           {r.value === null
             ? <span className="text-faint" title={r.reason ?? NOT_REPORTED}>{DASH} <small className="text-xs">{r.reason ?? NOT_REPORTED}</small></span>
-            : <span className="num font-semibold text-foreground">{formatValue(r.value, unit)}{r.sub && <small className="font-medium text-faint"> · {r.sub}</small>}</span>}
+            : <span className="num text-right font-semibold text-foreground">{formatValue(r.value, unit)}{r.sub && <small className="text-xs font-medium text-faint"> · {r.sub}</small>}</span>}
         </li>
       })}
     </ul>

@@ -90,8 +90,8 @@ describe('BarWeeks', () => {
     expect(b.querySelectorAll('[data-week]')).toHaveLength(4)
     const current = b.querySelector('[data-current]')!
     expect(current.getAttribute('data-week')).toBe('Nov 17')
-    expect(current.querySelector(':scope > rect')!.getAttribute('fill')).toBe('var(--fg)')
-    expect(b.querySelector('[data-week="Oct 27"] > rect')!.getAttribute('fill')).toBe('var(--line)')
+    expect(current.querySelector(':scope > rect')!.getAttribute('fill')).toBe('var(--d-ink)')
+    expect(b.querySelector('[data-week="Oct 27"] > rect')!.getAttribute('fill')).toBe('var(--sunk)')
     expect([...b.querySelectorAll('[data-pill] text')].map(t => t.textContent)).toEqual(['3', '4', '0', '6'])
     expect(b.querySelector('[data-week="Nov 10"] title')!.textContent).toBe('Merged, Nov 10: 0')
   })
@@ -139,7 +139,7 @@ describe('BarWeeks', () => {
     expect(b.querySelector('[data-week="W26"] title')!.textContent).toBe('Merged, W26: 25')
     // With no pills the bar is the only mark: the other weeks take a fill that reaches 3:1 on the panel.
     expect(b.querySelector('[data-week="W1"] > rect')!.getAttribute('fill')).toBe('var(--faint)')
-    expect(b.querySelector('[data-week="W26"] > rect')!.getAttribute('fill')).toBe('var(--fg)')
+    expect(b.querySelector('[data-week="W26"] > rect')!.getAttribute('fill')).toBe('var(--d-ink)')
   })
 
   it('says so for empty data, and draws all-null and all-zero weeks without NaN', () => {
@@ -356,10 +356,13 @@ describe('KpiCard', () => {
     // The direction and whether it is good are in the text too, not only in the icon and the colour.
     expect(d.textContent).toBe('down 18%, better')
     expect(d.querySelector('.sr-only')!.textContent).toBe('down ')
-    expect(d.className).toContain('text-ok')
+    expect(d.className).toContain('text-[var(--d-up)]')
+    expect(d.getAttribute('title')).toBe('vs previous 6 weeks')
     expect(d.querySelector('svg')!.getAttribute('class')).toContain('lucide-arrow-down')
     expect(b.textContent).toContain('vs previous 6 weeks')
-    expect(b.querySelector('[data-kpi-note]')!.textContent).toBe('· list price, not a bill')
+    // The card's own note takes the line after the badge (the mock's); the comparison stays in the text for screen readers.
+    expect(b.querySelector('[data-kpi-note]')!.textContent).toBe('list price, not a bill')
+    expect(b.querySelector('[data-kpi-versus]')).toBeNull()
     expect(b.querySelector('[data-source]')!.getAttribute('title')).toBe('Factory digest: heartbeat 6')
     expect(b.querySelector('[data-help]')!.getAttribute('title')).toBe('Harness-reported cost / merges')
     expect(b.querySelector('[data-all-apps]')).toBeNull()
@@ -370,13 +373,29 @@ describe('KpiCard', () => {
     const bad = doc(renderToStaticMarkup(<KpiCard label="Failed runs" value={7} unit="count" source="Factory digest"
       delta={{ percent: 40, good: false, versus: 'vs previous 2 weeks' }} />)).querySelector('[data-delta]')!
     expect(bad.getAttribute('data-delta')).toBe('bad')
-    expect(bad.className).toContain('text-bad')
+    expect(bad.className).toContain('text-[var(--d-down)]')
     expect(bad.querySelector('svg')!.getAttribute('class')).toContain('lucide-arrow-up')
     expect(bad.textContent).toBe('up 40%, worse')
     const flat = doc(renderToStaticMarkup(<KpiCard label="Merged" value={7} unit="count" source="Factory digest"
       delta={{ percent: 0.3, good: true, versus: 'vs previous 6 weeks' }} />)).querySelector('[data-delta]')!
     expect(flat.getAttribute('data-delta')).toBe('flat')
     expect(flat.textContent).toBe('flat 0%')
+  })
+
+  it('with no note of its own, the line after the badge says what it compares', () => {
+    const b = doc(renderToStaticMarkup(<KpiCard label="Changes merged" value={89} unit="count" source="Factory digest"
+      delta={{ percent: 107, good: true, versus: 'vs previous 6 weeks' }} />))
+    expect(b.querySelector('[data-kpi-versus]')!.textContent).toBe('vs previous 6 weeks')
+    expect(b.querySelector('[data-kpi-note]')).toBeNull()
+  })
+
+  it('a used/cap pair draws a meter in place of the note', () => {
+    const b = doc(renderToStaticMarkup(<KpiCard label="Runs today" value={7} unit="count" of="/ 20 cap" meter={{ ratio: 0.35 }} note="today" source="Factory status" />))
+    expect(b.querySelector('[data-kpi-value]')!.textContent).toBe('7 / 20 cap')
+    expect((b.querySelector('[data-meter] b') as HTMLElement).style.width).toBe('35%')
+    expect(b.querySelector('[data-kpi-note]')).toBeNull()
+    const none = doc(renderToStaticMarkup(<KpiCard label="Runs today" value={null} unit="count" meter={{ ratio: 0 }} reason="/v1/status did not answer" source="Factory status" />))
+    expect(none.querySelector('[data-meter]')).toBeNull()
   })
 
   it('shows no badge for a change from a zero half (an infinite or undefined percent)', () => {
