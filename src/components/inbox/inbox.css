@@ -53,6 +53,9 @@
 
 /* ---------- header strip ---------- */
 .ix-top { display: flex; align-items: center; gap: 10px; min-height: 64px; padding: 12px 24px; border-bottom: 1px solid var(--line); background: var(--bg); }
+/* In the list the strip stays under the shell's header while the rows scroll (the mock's), so Catch up and Select all
+   stay in reach; the selection bar sticks under its 64 px. Narrow, where the strip wraps, it scrolls away as before. */
+.ix-listcol > .ix-top { position: sticky; top: var(--strip-h, 57px); z-index: 4; }
 .ix-top h1 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: 700; letter-spacing: 0; }
 .ix-top .ix-sp { flex: 1; }
 .ix-top .ix-count { color: var(--faint); font-size: 14px; font-weight: 400; font-variant-numeric: tabular-nums; }
@@ -180,7 +183,7 @@ a.ix-tag:hover { border-color: var(--ix-chip-on-line); }
 
 /* ---------- the selection bar ---------- */
 /* Sticky under the shell's strip, opaque, so the why line and the confirm never print over the rows behind them. */
-.ix-bulk { position: sticky; top: var(--strip-h, 57px); z-index: 3; margin: 0 -4px 10px; padding: 8px 4px; background: var(--bg); }
+.ix-bulk { position: sticky; top: calc(var(--strip-h, 57px) + 64px); z-index: 3; margin: 0 -4px 10px; padding: 8px 4px; background: var(--bg); }
 .ix-bulk [data-bulk-bar] { width: 100%; background: var(--ix-bulk); color: #fff; border-radius: 12px; padding: 6px 8px 6px 6px; box-shadow: none; gap: 8px; }
 .ix-bulk [data-bulk-bar] [data-selection-lead] { font-size: 14px; font-weight: 700; color: #fff; margin-right: auto; }
 .ix-bulk [data-bulk-bar] > span[aria-hidden="true"] { display: none; }
@@ -260,6 +263,8 @@ a.ix-tag:hover { border-color: var(--ix-chip-on-line); }
 
 @media (max-width: 760px) {
   .ix-top { padding: 10px 16px; flex-wrap: wrap; }
+  .ix-listcol > .ix-top { position: static; }
+  .ix-bulk { top: var(--strip-h, 57px); }
   .ix-body { padding: 18px 16px 48px; }
   .ix-find { flex-wrap: wrap; }
   .ix-appf { width: 100%; }
@@ -282,6 +287,8 @@ a.ix-tag:hover { border-color: var(--ix-chip-on-line); }
 .ix-pask { margin-top: 4px; }
 .ix-ask-bubble { margin: 0 0 0 12%; overflow: hidden; background: var(--ix-ci); border-radius: 16px; padding: 12px 16px; color: var(--fg); }
 .ix-asktime { margin: 0; text-align: right; }
+.ix-more-link { margin-top: 6px; border: 0; background: none; padding: 0; font: inherit; font-size: 13px; font-weight: 500; color: var(--ix-link); cursor: pointer; }
+.ix-more-link:hover { text-decoration: underline; }
 .ix .inbox-panel h3 { letter-spacing: .05em; }
 @media (max-width: 1100px) { .ix .inbox-panel { border-left: 0; } }
 
@@ -298,3 +305,5 @@ a.ix-tag:hover { border-color: var(--ix-chip-on-line); }
 .ix-c3b [data-cards] section > div:first-child > h3 { display: none; }
 .ix-c3b [data-cards] section > div:first-child:has(> h3):not(:has(> span)) { display: none; }
 .ix-c3b [data-decide] { border: 0; border-radius: 0; padding: 0; }
+/* In the deck the card has no border to tuck behind: the strip is a band of its own above the card's lines. */
+.ix-c3b [data-cards] [data-strip] { margin: 0 0 8px; border-radius: 8px; padding-bottom: 4px; }

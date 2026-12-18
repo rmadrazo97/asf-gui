@@ -195,7 +195,7 @@ describe('response mapping', () => {
 
   it('renders needs-you rows by kind, and unknown kinds generically', () => {
     const [pr, failed, session, other] = needs.rows.map(toNeed)
-    expect(pr).toMatchObject({ kind: 'run-pr', key: 'GH-17', sev: 'accent', text: 'Review pull request #42: Map the API layer', cmd: 'gh pr view 42' })
+    expect(pr).toMatchObject({ kind: 'run-pr', key: 'GH-17', sev: 'accent', text: 'Review pull request #42: Map the API layer', cmd: 'gh pr view https://github.com/example/asf-gui/pull/42' })
     expect(pr.facts).toContain('tier full-review')
     expect(failed).toMatchObject({ kind: 'failed-run', key: 'GH-8', sev: 'bad', text: 'Run failed: checks', cmd: 'factory status GH-8' })
     expect(failed.facts).toEqual(['asf-gui', 'step verify', 'run r-9'])
@@ -204,7 +204,7 @@ describe('response mapping', () => {
     expect(other.facts).toEqual(['note something new', 'count 2'])
 
     const d = live()
-    expect(d.needsNote).toBe('2 briefs · 0 raised · 1 open session PRs')
+    expect(d.needsNote).toBe('2 briefs · 1 open session PR')
     const out = home(d)
     // A row about a listed request shows the request's title and says what the row is, also when the factory sends no sentence.
     expect(out).toContain('Map the API layer')
@@ -228,8 +228,8 @@ describe('response mapping', () => {
       ['brief', 'GH-25', 'Accept the brief for "Merge Work into Home"', 'factory accept GH-25'],
       ['question', 'GH-20', '2 questions parked: answer in your terminal', 'factory answer GH-20'],
       ['raised', 'GH-30', 'Agent-raised by security:scanner · evidence checked', 'factory accept GH-30'],
-      ['session-pr', 'session/strip', 'Session pull request #33: Strip port', 'gh pr view 33'],
-      ['session-review', 'session/review', 'Review session pull request #34: Review me', 'gh pr view 34'],
+      ['session-pr', 'session/strip', 'Session pull request #33: Strip port', 'gh pr view https://github.com/example/asf-gui/pull/33'],
+      ['session-review', 'session/review', 'Review session pull request #34: Review me', 'gh pr view https://github.com/example/asf-gui/pull/34'],
       ['failed-triage', 'GH-31', 'Triage failed: limit', 'factory status GH-31'],
     ])
     expect(toNeed(rows[0]).facts).toEqual(['asf-gui', 'route brief', '1 question', '8 criteria', 'expires 2026-12-18T15:00:00Z'])
@@ -270,9 +270,9 @@ describe('response mapping', () => {
     expect(failedTriage).toEqual({ kind: 'failed-triage', key: 'SHOP-54', app: 'shop', sev: 'bad', id: FAILED_TRIAGE.id, facts: ['shop'],
       text: 'Triage failed: harness', cmd: 'factory status SHOP-54' })
     expect(sessionPr).toMatchObject({ key: 'SHOP-33', id: SESSION_PR.id, title: 'Strip the port from links', prUrl: SESSION_PR.prUrl,
-      text: 'Session pull request #33: Strip the port from links', cmd: 'gh pr view 33' })
+      text: 'Session pull request #33: Strip the port from links', cmd: `gh pr view ${SESSION_PR.prUrl}` })
     expect(sessionReview).toMatchObject({ key: 'SHOP-34', id: SESSION_REVIEW.id, title: 'Tidy the order emails', prUrl: SESSION_REVIEW.prUrl,
-      text: 'Review session pull request #34: Tidy the order emails', cmd: 'gh pr view 34' })
+      text: 'Review session pull request #34: Tidy the order emails', cmd: `gh pr view ${SESSION_REVIEW.prUrl}` })
     // No title on failed-triage; nothing else a row does not carry.
     expect(failedTriage).not.toHaveProperty('title')
     expect(sessionPr).not.toHaveProperty('runId')
@@ -293,7 +293,7 @@ describe('response mapping', () => {
   it('reads a run pull request\'s conflict and expiry, and a failed run\'s branch and no-change', () => {
     const pr = toNeed(RUN_PR_CONFLICT as NeedsYouRow)
     expect(pr).toMatchObject({ kind: 'run-pr', id: RUN_PR_CONFLICT.id, runId: RUN_PR_CONFLICT.runId, conflict: true, expiresAt: RUN_PR_CONFLICT.expiresAt,
-      prUrl: RUN_PR_CONFLICT.prUrl, tier: 'full-review', title: 'Map the API layer', text: 'Review pull request #42: Map the API layer', cmd: 'gh pr view 42' })
+      prUrl: RUN_PR_CONFLICT.prUrl, tier: 'full-review', title: 'Map the API layer', text: 'Review pull request #42: Map the API layer', cmd: `gh pr view ${RUN_PR_CONFLICT.prUrl}` })
     expect(toNeed({ ...RUN_PR_CONFLICT, needs: undefined } as NeedsYouRow)).not.toHaveProperty('conflict')
     const failed = toNeed(FAILED_RUN_NO_CHANGE as NeedsYouRow)
     expect(failed).toMatchObject({ branchUrl: FAILED_RUN_NO_CHANGE.branchUrl, noChange: { reason: 'The fix was already on main.', next: 'close' }, reason: 'no-change' })
@@ -312,7 +312,7 @@ describe('response mapping', () => {
   it('keys a session branch with no request by its branch, with its id and link', () => {
     expect(toNeed(SESSION_BRANCH)).toEqual({
       kind: 'session-branch', key: 'session/try-it', app: 'shop', sev: 'warn', id: SESSION_BRANCH.id, branchUrl: SESSION_BRANCH.branchUrl,
-      facts: ['shop'], text: 'Session branch session/try-it has no pull request', cmd: 'git log --oneline session/try-it',
+      facts: ['shop'], text: 'Session branch session/try-it has no pull request', cmd: 'git log --oneline origin/session/try-it',
     })
   })
 
@@ -368,7 +368,12 @@ describe('response mapping', () => {
 
   it('formats times', () => {
     expect(ago(minAgo(0.5), NOW)).toBe('just now')
-    expect(ago(minAgo(60 * 30), NOW)).toBe('yesterday')
+    // Days count by the local calendar: the 16th is "2 days ago" on the 18th, even under 48 h later.
+    const local = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).toISOString()
+    expect(ago(local(16, 14, 19), Date.parse(local(18, 0, 38)))).toBe('2 days ago')
+    expect(ago(local(17, 1), Date.parse(local(18, 9)))).toBe('yesterday')
+    expect(ago(local(17, 23), Date.parse(local(18, 23, 30)))).toBe('yesterday')
+    expect(ago(local(17, 9), Date.parse(local(18, 8)))).toBe('23 h ago')
     expect(ago(minAgo(60 * 24 * 3), NOW)).toBe('3 days ago')
     expect(ago('nonsense', NOW)).toBe('—')
     expect(duration(minAgo(90), minAgo(0), NOW)).toBe('1.5 h')

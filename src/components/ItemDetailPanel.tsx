@@ -2,7 +2,7 @@ import { ArrowLeftIcon, ArrowUpRightIcon, ChevronDownIcon, Maximize2Icon, Minimi
 import { useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { acceptCommand, adjustAnswerCommand, adjustNoteCommand, answerAllCommand, itemCommand, safeCommand } from '../commands.ts'
 import type { Item, Need, StepMark } from '../data.ts'
-import { briefAssumptions, briefQuestions, needLabel, waitText, needSentence, runQuestions, stateSentence, toTimeline, waitOf } from '../inbox.ts'
+import { briefAssumptions, briefQuestions, expiryTag, needLabel, waitText, needSentence, runQuestions, stateSentence, toTimeline, waitOf } from '../inbox.ts'
 import { ageText, ago, type ExplainState, type ItemDetail } from '../live.ts'
 import { DecideContext } from '../decide.ts'
 import { Cmd } from './CopyCommand.tsx'
@@ -34,6 +34,13 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 
 const DOT: Record<StepMark, string> = { ok: 'ok', run: 'run', bad: 'bad', todo: '' }
+/** A needs-you fact as words: "expires <time>" as the cards say it ("expires in 12 days"); any other fact as sent. */
+function readableFact(f: string, now: number): string {
+  const m = /^expires (\S+)$/.exec(f)
+  return (m && expiryTag(m[1], now)?.text) || f
+}
+/** A request longer than this shows its first lines and a Show all in the Inbox pane. */
+const LONG_INTENT = 280
 
 export interface ItemDetailPanelProps {
   item: Item
@@ -53,7 +60,7 @@ export interface ItemDetailPanelProps {
    * `deciding`: a card shows the decision panel itself, so the read-only questions and accept sections are left out.
    * The cards hold the sign-in, so the panel's own "Decide here" section is left out too.
    */
-  inbox?: { cards: ReactNode; runHref: string | null; deciding: boolean }
+  inbox?: { cards: ReactNode; runHref: string | null; deciding: boolean; done?: { label: string; tone: string } | null }
 }
 
 /** The right-hand panel for one item: description, details, diagram, step timeline, questions and the accept command. */
@@ -103,6 +110,13 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
   // The service takes answers with a first accept only, and a note on a draft only.
   const adjustShown = state === 'triaged' && brief?.status === 'draft'
   const pending = detail.state === 'loading'
+  // The plan's "Done when" list, shown read-only beside the assumptions while the brief waits for an accept.
+  const acceptance = wait === 'accept' && Array.isArray(brief?.acceptance) ? brief.acceptance.filter((a): a is string => typeof a === 'string' && !!a.trim()) : []
+  // The pane's request: in full, or its first lines with a Show all when it is long.
+  const [whole, setWhole] = useState(false)
+  const long = (intent?.length ?? 0) > LONG_INTENT
+  // A failed triage never ran: the line says so, not "Run failed".
+  const sentence = need?.kind === 'failed-triage' ? 'Triage failed and needs your attention' : state ? stateSentence({ state, wait, pr }, paused) : need ? needSentence(need) : ''
   // The last good read stays on screen after a failed one, marked out of date with its age.
   const stale = detail.state === 'ok' && detail.stale === true
   const staleAt = detail.state === 'ok' ? detail.at : undefined
@@ -162,7 +176,8 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
             </Button>
             <span className="ix-sq" aria-hidden="true" />
             <h2 className="min-w-0 truncate text-[15px] font-semibold leading-snug" title={title}>{title}</h2>
-            {need && <span className="ix-kd shrink-0" data-tone={markOf({ need, item: null, history: null }, 'needs').tone} data-pane-kind>{needLabel(need.kind)}</span>}
+            {need ? <span className="ix-kd shrink-0" data-tone={markOf({ need, item: null, history: null }, 'needs').tone} data-pane-kind>{needLabel(need.kind)}</span>
+              : inbox.done && <span className="ix-kd shrink-0" data-tone={inbox.done.tone} data-pane-kind>{inbox.done.label}</span>}
             <span className="flex-1" />
             {inbox.runHref && (
               <a href={inbox.runHref} className="ix-btn ix-btn-sm" data-run-details>Run details<ArrowUpRightIcon aria-hidden="true" /></a>
@@ -179,11 +194,16 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
       ) : header}
       {inbox && (
         <div className="ix-pask grid gap-1.5">
-          <div className="ix-ask-bubble"><p className="m-0 line-clamp-4 text-[14px]" data-description>{pending ? 'Loading…' : intent ?? 'Description unavailable'}</p></div>
+          <div className="ix-ask-bubble">
+            <p className={`m-0 whitespace-pre-wrap text-[14px] ${long && !whole ? 'line-clamp-4' : ''}`} data-description>{pending ? 'Loading…' : intent ?? 'Description unavailable'}</p>
+            {!pending && long && (
+              <button type="button" className="ix-more-link" onClick={() => setWhole(w => !w)} aria-expanded={whole} data-description-toggle>{whole ? 'Show less' : 'Show all'}</button>
+            )}
+          </div>
           <p className="ix-asktime text-xs text-faint" data-pane-line>
             <span className="mono">{item.key}</span>
             {item.app && <> · <span data-pane-app>{item.app}</span></>}
-            {' · '}{item.takenBackBy && item.plain ? <TakenBackText text={item.plain.text} by={item.takenBackBy} /> : state ? stateSentence({ state, wait, pr }, paused) : need ? needSentence(need) : ''}
+            {' · '}{item.takenBackBy && item.plain ? <TakenBackText text={item.plain.text} by={item.takenBackBy} /> : sentence}
           </p>
           {stale && <p className="text-xs text-muted-foreground" data-detail-stale>
             <span className="stale">{`Out of date${staleAt === undefined ? '' : ` · Last updated ${ageText(Math.max(0, now - staleAt))} ago`}`}</span>
@@ -209,15 +229,23 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
           <Field label="Reason"><span className="mono">{reason ?? '—'}</span></Field>
           <Field label="Updated">{item.updatedAt ? ago(item.updatedAt, now) : item.updated}</Field>
           {item.facts?.map(([k, v]) => <Field key={k} label={k}><span className="mono">{v}</span></Field>)}
+          {/* On the Inbox the needs-you row's own words and its exact command sit here, out of the pane's way (the card
+              above already carries what to do). */}
+          {inbox && need && <>
+            <Field label="Needs you"><span data-need-detail={need.kind}>{need.text}</span></Field>
+            <Field label="Kind">{needLabel(need.kind)}{need.tier ? ` · tier ${need.tier}` : ''}</Field>
+            {!!need.facts?.length && <Field label="Facts"><span data-need-facts>{need.facts.map(f => readableFact(f, now)).join(' · ')}</span></Field>}
+          </>}
+          {inbox && <Field label="Command"><div className="min-w-0" data-row-command><Cmd text={command} /></div></Field>}
         </CollapsibleContent>
       </Collapsible>
 
-      {need && (
+      {need && !inbox && (
         <Section title="Needs you">
           <div className="grid gap-1 text-[13px]" data-need-detail={need.kind}>
             <span className="flex items-center gap-2"><span className="sev self-stretch" style={{ background: `var(--${need.sev})` }} aria-hidden="true" /><span>{need.text}</span></span>
-            <span className="text-muted-foreground"><span className="tag">{need.key}</span> {needLabel(need.kind)} <span className="mono">({need.kind})</span>{need.tier ? ` · tier ${need.tier}` : ''}</span>
-            {!!need.facts?.length && <span className="text-muted-foreground" data-need-facts>{need.facts.join(' · ')}</span>}
+            <span className="text-muted-foreground"><span className="tag">{need.key}</span> {needLabel(need.kind)}{need.tier ? ` · tier ${need.tier}` : ''}</span>
+            {!!need.facts?.length && <span className="text-muted-foreground" data-need-facts>{need.facts.map(f => readableFact(f, now)).join(' · ')}</span>}
           </div>
           {need.kind === 'raised' && <p className="note">Agent-raised items show no title here by design. Read the brief in your terminal (or on the accept page, if you switch it on) before accepting.</p>}
         </Section>
@@ -234,6 +262,14 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
           ) : <StepTimeline phases={phases} />}
       </Section>
       {inbox?.cards && <Section title="Act">{inbox.cards}</Section>}
+      {inbox && need?.kind === 'raised' && <p className="note">Agent-raised items show no title here by design. Read the brief in your terminal (or on the accept page, if you switch it on) before accepting.</p>}
+      {inbox && readOnly && acceptance.length > 0 && (
+        <Section title="Done when">
+          <ul className="m-0 grid list-disc gap-1 pl-5 text-[13px]" data-acceptance>
+            {acceptance.map((a, i) => <li key={i} className="min-w-0 break-words">{a}</li>)}
+          </ul>
+        </Section>
+      )}
       {!data && readOnly && !!need?.assumptionCount && (
         <Section title="What we assumed">
           <p className="text-[13px] text-muted-foreground" data-assumptions-unavailable={pending ? undefined : ''}>
@@ -254,7 +290,7 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
           )}
         </Section>
       )}
-      {!readOnly ? null : pending ? <Section title="Questions"><p className="text-[13px] text-muted-foreground">Loading…</p></Section>
+      {!readOnly || (inbox && !asked.length && !inBrief.length) ? null : pending ? <Section title="Questions"><p className="text-[13px] text-muted-foreground">Loading…</p></Section>
         : !data ? <Section title="Questions"><p className="text-[13px] text-muted-foreground" data-questions-unavailable>Questions unavailable</p></Section>
           : asked.length ? (
             <Section title="Questions">
@@ -274,13 +310,14 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
               )}
             </Section>
           ) : <Section title="Questions"><p className="text-[13px] text-muted-foreground">No open questions</p></Section>}
-      {readOnly && wait === 'accept' && (
+      {readOnly && !inbox && wait === 'accept' && (
         <Section title="Accept">
           <p className="text-[13px] text-muted-foreground">A brief is waiting for your accept. Read it, then accept it in your terminal.</p>
           <div data-row-command={acceptShown ? '' : undefined}><Cmd text={acceptCommand(item.key)} /></div>
         </Section>
       )}
-      {!commandShown && (
+      {/* On the Inbox the cards carry every command (PRD 4.5); this section would repeat one. */}
+      {!commandShown && !inbox && (
         <Section title="Command">
           <p className="text-[13px] text-muted-foreground">The exact command for this row. Copy it and run it in your terminal.</p>
           <div data-row-command><Cmd text={command} /></div>
@@ -310,7 +347,7 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
       <p className="note">{inbox
         ? (signedIn
           ? 'Actions above go to the factory with your GitHub sign-in. Undo, replay and takeover are commands to copy.'
-          : 'Copy a command and run it in your own terminal, or sign in on this computer to act here.')
+          : 'Copy a command and run it in your own terminal.')
         : signedIn
           ? 'Decisions above go to the factory with your GitHub sign-in. Everything else is a command to copy and run in your own terminal.'
           : 'The console is read-only: copy a command and run it in your own terminal.'}</p>

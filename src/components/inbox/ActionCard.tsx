@@ -4,7 +4,7 @@ import type { HistoryRow } from '../../api.ts'
 import { mergeCommand, safeCommand, statusCommand } from '../../commands.ts'
 import { DecideContext } from '../../decide.ts'
 import type { Item, Need } from '../../data.ts'
-import { ACTIVE_RUN, expiryTag, needIdentity, needLabel, orderNeeds, runQuestions } from '../../inbox.ts'
+import { ACTIVE_RUN, expiryTag, needIdentity, needLabel, orderNeeds, runQuestions, standInTitle } from '../../inbox.ts'
 import { cn } from '../../lib/utils.ts'
 import { EXTERNAL_REL, githubHref } from '../../links.ts'
 import type { ItemDetail } from '../../live.ts'
@@ -45,6 +45,11 @@ function GitHubLink({ url, children, ...data }: { url: string | null | undefined
       {children}<ExternalLinkIcon className="size-3" aria-hidden="true" />
     </a>
   )
+}
+
+/** A card's heading: the row's title, else what names it (a session's branch, else the key; PRD 4.7), else "Untitled". */
+function headingOf(need: Need): ReactNode {
+  return need.title ?? standInTitle(need.key, need)?.title ?? <span className="italic text-faint">Untitled</span>
 }
 
 /** "expires in 3 h", in red under 24 h. */
@@ -94,7 +99,7 @@ function BriefCard({ need, env }: { need: Need; env: CardEnv }) {
   const strip: CardStrip | null = need.acceptable === false ? { tone: 'warn', label: 'Not acceptable yet', text: 'The factory cannot accept this plan yet' }
     : raised ? { tone: 'neutral', label: 'Agent-raised', text: need.text } : null
   return (
-    <ApprovalCard label={`${needLabel(need.kind)} ${need.key}`} heading={need.title ?? <span className="italic text-faint">Untitled</span>}
+    <ApprovalCard label={`${needLabel(need.kind)} ${need.key}`} heading={headingOf(need)}
       aside={<Expiry at={need.expiresAt} now={env.now} />} strip={strip} data-card={need.kind}>
       {raised && env.detail.state === 'ok' && !drafted
         ? <p className="m-0 text-[13px] text-muted-foreground" data-not-drafted>Triage has not drafted a plan yet</p>
@@ -123,11 +128,11 @@ function QuestionCardShell({ need, env }: { need: Need; env: CardEnv }) {
 function RunPrCard({ need, env }: { need: Need; env: CardEnv }) {
   const merge = mergeCommand(need.prUrl)
   return (
-    <ApprovalCard label={`Pull request ${need.key}`} heading={need.title ?? <span className="italic text-faint">Untitled</span>}
+    <ApprovalCard label={`Pull request ${need.key}`} heading={headingOf(need)}
       aside={<Expiry at={need.expiresAt} now={env.now} />} data-card="run-pr"
       strip={need.conflict ? { tone: 'bad', label: 'Conflict', text: 'Merge the base branch and push' } : null}
       footer={<GitHubLink url={need.prUrl} data-open-pr="">Open pull request</GitHubLink>}>
-      {need.handOver?.reason && <p className="m-0 text-[13px]" data-hand-over>Handed to you: {need.handOver.reason}</p>}
+      {need.handOver?.reason && <p className="m-0 min-w-0 text-[13px] [overflow-wrap:anywhere]" data-hand-over>{need.handOver.reason}</p>}
       {need.tier && (
         <p className="m-0 text-[13px] text-muted-foreground" data-tier>
           Tier <span className="mono text-foreground">{need.tier}</span>
@@ -135,7 +140,7 @@ function RunPrCard({ need, env }: { need: Need; env: CardEnv }) {
         </p>
       )}
       <p className="m-0 text-[13px] text-muted-foreground">Merging is yours, on GitHub.</p>
-      {merge && <div data-merge-command><Cmd text={merge} /></div>}
+      {merge && <div className="min-w-0" data-merge-command><Cmd text={merge} /></div>}
     </ApprovalCard>
   )
 }
@@ -156,7 +161,7 @@ function SessionCard({ need, env }: { need: Need; env: CardEnv }) {
 function FailedCard({ need, env }: { need: Need; env: CardEnv }) {
   const triage = need.kind === 'failed-triage'
   return (
-    <ApprovalCard label={`${needLabel(need.kind)} ${need.key}`} heading={need.title ?? <span className="italic text-faint">Untitled</span>} data-card={need.kind}
+    <ApprovalCard label={`${needLabel(need.kind)} ${need.key}`} heading={headingOf(need)} data-card={need.kind}
       strip={{ tone: 'bad', label: triage ? 'Triage failed' : 'Run failed', text: need.reason ?? undefined }}
       footer={triage ? null : need.prUrl ? <GitHubLink url={need.prUrl} data-open-pr="">Open pull request</GitHubLink>
         : need.branchUrl ? <GitHubLink url={need.branchUrl} data-open-branch="">Open branch</GitHubLink> : null}>
@@ -180,7 +185,7 @@ function BlockedCard({ need, env }: { need: Need; env: CardEnv }) {
     ? { tone: 'warn', label: 'Blocked', text: need.blocker ? <><span className="mono">{need.blocker.kind}</span>{need.blocker.reason ? `: ${need.blocker.reason}` : ''}</> : undefined }
     : { tone: 'warn', label: 'Waiting for a level', text: need.levelNeeded ? `Needs ${need.levelNeeded} level` : undefined }
   return (
-    <ApprovalCard label={`${needLabel(need.kind)} ${need.key}`} heading={need.title ?? <span className="italic text-faint">Untitled</span>} data-card={need.kind}
+    <ApprovalCard label={`${needLabel(need.kind)} ${need.key}`} heading={headingOf(need)} data-card={need.kind}
       aside={<Expiry at={need.expiresAt} now={env.now} />} strip={strip}>
       <p className="m-0 text-[13px] text-muted-foreground" data-ends-by-expiry>
         {blocked ? 'It ends when you stop it, or when it expires.' : 'It goes on once a person with that level accepts it, or ends when it expires.'}
@@ -198,12 +203,16 @@ function WorkingCard({ item, env }: { item: Item; env: CardEnv }) {
   const step = item.progress?.step
   const current = step ? STEPS.findIndex(([id]) => id === step) : -1
   const run = item.run && ACTIVE_RUN.has(item.run)
+  // It waits on a person but has no needs-you row (one not read yet, or none): where it stands comes first, so Stop is
+  // never the only thing offered; Stop stays for a run that is going (PRD 4.5, working item).
+  const onPerson = item.plain?.who === 'owner' || item.plain?.who === 'requester'
   return (
     <ApprovalCard label={`Working ${item.key}`} data-card="working">
       <ThinkingState heading={item.plain?.text ?? (current >= 0 ? `Step ${current + 1} of 6` : 'In progress')} steps={STEPS.map(([, w]) => w)}
         current={current} percent={item.progress?.percent ?? null} active={item.run === 'running'} />
+      {onPerson && <div data-card-command><Cmd text={statusCommand(item.key)} /></div>}
       {run ? <RunControl action="kill" itemKey={item.key} viewer={env.viewer} now={env.now} onSent={env.onSent} />
-        : <p className="m-0 text-[13px] text-muted-foreground">Nothing needed from you right now.</p>}
+        : !onPerson && <p className="m-0 text-[13px] text-muted-foreground">Nothing needed from you right now.</p>}
     </ApprovalCard>
   )
 }
@@ -255,6 +264,9 @@ function UnknownCard({ need, itemKey }: { need: Need | null; itemKey: string }) 
   )
 }
 
+/** The kinds whose card has an action signing in allows (Decide or Act in PRD 4.5). */
+const GATED: ReadonlySet<string> = new Set(['brief', 'raised', 'question', 'failed-run', 'failed-triage', 'blocked', 'level-wait'])
+
 /** The item states that end a request (the outcome card's). */
 const ENDED: ReadonlySet<string> = new Set<Lapse>(['merged', 'cancelled', 'failed'])
 
@@ -291,9 +303,13 @@ export function ActionCards({ itemKey, needs, item, history, env }: {
   else if (ITEM_KEY.test(itemKey)) cards = <UnknownCard need={null} itemKey={itemKey} />
   else cards = null
   if (!cards) return null
+  // Signing in unlocks something only on a card with a decision or a run control (PRD 4.5): never on a pull request,
+  // a session or a finished request, whose actions are GitHub's or a command.
+  const gated = ordered.length ? ordered.some(n => GATED.has(n.kind))
+    : !history && !!item && !ENDED.has(item.state) && !!item.run && ACTIVE_RUN.has(item.run)
   return (
     <div className="grid gap-3" data-cards>
-      {env.viewer.kind === 'signed-out' && decide?.session && (
+      {gated && env.viewer.kind === 'signed-out' && decide?.session && (
         <div className="grid gap-1.5" data-sign-in-cta>
           <SignIn session={decide.session} fetcher={decide.fetcher} onChange={decide.reload} flow={decide.flow} />
         </div>

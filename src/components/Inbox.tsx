@@ -118,6 +118,9 @@ function Skeleton({ rows = 3 }: { rows?: number }) {
 }
 
 
+/** The pane's badge for a finished request, by its history state. */
+const DONE_BADGE: Record<string, string> = { merged: 'Merged', cancelled: 'Cancelled', expired: 'Expired', 'taken-back': 'Taken back' }
+
 const EMPTY: Record<GroupId, string> = {
   needs: 'Nothing needs you.', failed: 'Nothing failed.', blocked: 'Nothing is blocked.', working: 'Nothing is in progress.', done: 'Nothing has finished yet.',
 }
@@ -284,7 +287,12 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   }, [reread, reloadHistory, refreshWho])
   const onSent = useCallback(() => (openKey ? afterAction([openKey], reloadDetail) : Promise.resolve()), [openKey, afterAction, reloadDetail])
   const env: CardEnv = { viewer, now, detail, onSent, onReload: reloadDetail, app }
-  const runHref = openKey && ITEM_KEY.test(openKey) ? (app ? appHash(app, 'runs', openKey) : itemHash('runs', openKey)) : null
+  // Run details only for a request the Runs screen lists: any other key lands on the bare list there.
+  const runListed = !!openKey && !!d.runList?.some(r => r.key === openKey)
+  const runHref = openKey && ITEM_KEY.test(openKey) && runListed ? (app ? appHash(app, 'runs', openKey) : itemHash('runs', openKey)) : null
+  // A finished request's pane names what became of it, beside the title.
+  const doneState = openHistory?.state ?? (openItem && !openNeed && (openItem.state === 'merged' || openItem.state === 'cancelled') ? openItem.state : null)
+  const done = doneState && DONE_BADGE[doneState] ? { label: DONE_BADGE[doneState], tone: doneState === 'merged' ? 'd' : 'r' } : null
 
   // Selection: live rows only (Needs you, Failed, Blocked, Working) with a request key; never for remote or signed-out
   // viewers, nor where run control is commands only (no console server, acting off, an older factory).
@@ -383,7 +391,8 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   )
   const none = (id: GroupId) => (query.trim() || shownApp ? 'No requests match.' : id === 'needs' && d.needsPartial ? 'Nothing else is known to need you.' : EMPTY[id])
   const empty = (id: GroupId) => shown[id].length === 0 && <Muted data-empty>{none(id)}</Muted>
-  const catchUp = viewer.kind !== 'remote' && waiting > 0
+  // Catch up waits for needs-you: without it the deck would hold only the status items, with the wrong cards.
+  const catchUp = viewer.kind !== 'remote' && !needsWhy && waiting > 0
 
   const group = (id: GroupId, label: string): ReactNode => {
     switch (id) {
@@ -392,9 +401,11 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
       )}>
         {needsWhy === 'loading' && <><Skeleton /><span className="sr-only" data-loading="needs-you">Needs you loading from /v1/needs-you…</span></>}
         {needsWhy === 'failed' && <Muted data-read-unavailable="needs-you">Needs you unavailable: /v1/needs-you did not answer.</Muted>}
-        {rows(id, shown.needs)}
+        {/* While needs-you loads, only skeletons: the status items alone would show with the wrong marks, then change. */}
+        {needsWhy !== 'loading' && rows(id, shown.needs)}
         {!needsWhy && empty(id)}
-        {d.needsNote && !needsWhy && <p className="ix-muted text-xs" data-needs-note>{`In total: ${d.needsNote}`}</p>}
+        {/* Factory-wide totals: not in one app's scope, where they would count other apps' rows. */}
+        {d.needsNote && !needsWhy && !app && !shownApp && <p className="ix-muted text-xs" data-needs-note>{`In total: ${d.needsNote}`}</p>}
       </Group>
       case 'failed': case 'blocked': return <Group key={id} id={id} label={label} count={counts[id]}>
         {needsWhy === 'loading' && <Skeleton rows={1} />}
@@ -457,7 +468,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
 
   const pane = openItem && <ItemDetailPanel item={openItem} need={openNeed} detail={detail} explain={explain} paused={d.paused === true} now={now} onClose={onClose}
     expanded={expanded} onExpand={onExpand} inbox={{
-      runHref, deciding: decidesHere(cardNeeds(openItem, openNeeds, detail), viewer, now),
+      runHref, done, deciding: decidesHere(cardNeeds(openItem, openNeeds, detail), viewer, now),
       cards: <ActionCards key={openItem.key} itemKey={openItem.key} needs={cardNeeds(openItem, openNeeds, detail)}
         item={listed.find(i => i.key === openItem.key) ?? (probed?.key === openItem.key ? probed : null)} history={openHistory} env={env} />,
     }} />

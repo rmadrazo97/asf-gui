@@ -96,7 +96,7 @@ describe('toRequests', () => {
       expect([l.sentence, l.percent, l.back]).toEqual([l.item.plain?.text ?? null, l.item.progress?.percent ?? null, l.item.progress?.back ?? null])
     }
     expect(r.working[0]).toMatchObject({ label: 'Build', sentence: 'Fixing the change: the tests failed', percent: 33, back: 'Back to Build: the tests failed' })
-    expect(r.needs[1]).toMatchObject({ label: 'Ready for you', title: 'Title of GH-2', percent: 66 })
+    expect(r.needs[1]).toMatchObject({ label: 'Pull request to review', title: 'Title of GH-2', percent: 66 })
   })
 
   it('makes up nothing for a request the factory says nothing about', () => {
@@ -109,7 +109,7 @@ describe('toRequests', () => {
   it('a failed request is only a needs-you row: its hand-over says why, or else the row says what it is', () => {
     const reason = "Needs the owner's decision: the tests still fail after the last fix"
     const of = (over: Partial<Need>) => toRequests({ items: [], merged: null, needs: [need('failed-run', 'GH-8', { text: 'Run failed: checks', title: 'CI fix', ...over })] }).needs[0]
-    expect(of({ handOver: { state: 'decision', reason } })).toMatchObject({ label: 'Needs your decision', title: 'CI fix', sentence: reason, percent: null })
+    expect(of({ handOver: { state: 'decision', reason } })).toMatchObject({ label: 'Failed run', title: 'CI fix', sentence: reason, percent: null })
     expect(of({})).toMatchObject({ label: 'Failed run', title: 'CI fix', sentence: null })
     expect(of({ title: null })).toMatchObject({ title: 'Run failed: checks' })
   })
@@ -122,7 +122,7 @@ describe('toRequests', () => {
 
   it('search matches the key, title, app, step, sentence and the facts of the needs-you row', () => {
     const [, ready] = toRequests({ ...d, needs: [need('brief', 'GH-9'), need('run-pr', 'GH-2', { handOver: READY, facts: ['tier full-review'] })] }).needs
-    for (const q of ['', '  ', 'gh-2', ' TITLE of ', 'ASF-GUI', 'ready for you', 'to approve', 'full-review']) expect(lineMatches(ready, q), q).toBe(true)
+    for (const q of ['', '  ', 'gh-2', ' TITLE of ', 'ASF-GUI', 'pull request to review', 'to approve', 'full-review']) expect(lineMatches(ready, q), q).toBe(true)
     expect(lineMatches(ready, 'merged')).toBe(false)
   })
 })
