@@ -159,43 +159,65 @@ export function redact(text: string, token: string | null | readonly (string | n
   return redactSecrets(text, Array.isArray(token) ? token : [token as string | null])
 }
 
+/** Logged, never sent, when the browser closed its request before the factory answered (nginx's "client closed request"). */
+export const CLIENT_CLOSED = 499
+
 /**
  * Forwards one allowed action with `token`. A POST's body was already read and checked by the POST guard.
  * A 401 to `token` is asked once more with `fallback` when there is one (a console key the factory no longer takes).
+ * When the browser goes away first, the factory read is aborted too and the request is logged as 499, not 502.
  */
 async function forward(res: ServerResponse, path: string, opts: ProxyOptions, token: string | null, secrets: readonly string[], method: 'POST' | 'GET' = 'POST', body: Buffer | null = null, fallback: string | null = null): Promise<number> {
   if (!token) {
     send(res, 503, JSON.stringify({ error: 'no factory API token on this machine' }))
     return 503
   }
+  // The browser's request closing before the answer is sent aborts the factory read as well.
+  const gone = new AbortController()
+  const onClose = () => { if (!res.writableEnded) gone.abort() }
+  if (res.destroyed) return CLIENT_CLOSED
+  res.once('close', onClose)
+  const signal = AbortSignal.any([AbortSignal.timeout(upstreamTimeoutMs(path)), gone.signal])
   let upstream: Response
+  let raw: string
   try {
-    // Only content-type and our own Authorization go upstream; no browser header is passed on.
-    // A GET carries no body and no content-type.
-    upstream = await (opts.fetch ?? fetch)(`${opts.upstream ?? FACTORY_API}${path}`, method === 'POST'
-      ? {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${token}` },
-        body: body?.length ? body : '{}',
-        signal: AbortSignal.timeout(upstreamTimeoutMs(path)),
-        redirect: 'error',
-      }
-      : {
-        method: 'GET',
-        headers: { accept: 'application/json', authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(upstreamTimeoutMs(path)),
-        redirect: 'error',
-      })
-  } catch {
-    send(res, 502, JSON.stringify({ error: 'factory unreachable' }))
-    return 502
-  }
-  if (upstream.status === 401 && fallback && fallback !== token) {
-    await upstream.body?.cancel()
-    return forward(res, path, opts, fallback, secrets, method, body)
+    try {
+      // Only content-type and our own Authorization go upstream; no browser header is passed on.
+      // A GET carries no body and no content-type.
+      upstream = await (opts.fetch ?? fetch)(`${opts.upstream ?? FACTORY_API}${path}`, method === 'POST'
+        ? {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${token}` },
+          body: body?.length ? body : '{}',
+          signal,
+          redirect: 'error',
+        }
+        : {
+          method: 'GET',
+          headers: { accept: 'application/json', authorization: `Bearer ${token}` },
+          signal,
+          redirect: 'error',
+        })
+    } catch {
+      if (gone.signal.aborted) return CLIENT_CLOSED
+      send(res, 502, JSON.stringify({ error: 'factory unreachable' }))
+      return 502
+    }
+    if (upstream.status === 401 && fallback && fallback !== token) {
+      await upstream.body?.cancel()
+      if (gone.signal.aborted) return CLIENT_CLOSED
+      return forward(res, path, opts, fallback, secrets, method, body)
+    }
+    try {
+      raw = await upstream.text()
+    } catch (e) {
+      if (gone.signal.aborted) return CLIENT_CLOSED
+      throw e
+    }
+  } finally {
+    res.off('close', onClose)
   }
   // The decision nonce stays on the server: the console's own decide route reads it with the console key.
-  const raw = await upstream.text()
   const text = redact(path === '/v1/status' ? stripNonce(raw) : raw, [token, ...secrets])
   // Only the status and a fixed content type come back; no upstream header is passed on.
   send(res, upstream.status, text)

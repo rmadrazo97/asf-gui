@@ -214,6 +214,29 @@ describe('upstream timeout', () => {
       spy.mockRestore()
     }
   })
+
+  it('aborts the factory read when the browser closes its request first, and logs it as 499, not 502', async () => {
+    let upstreamSignal: AbortSignal | undefined
+    let asked!: () => void
+    const reached = new Promise<void>(ok => { asked = ok })
+    const slow: typeof fetch = (_input, init) => new Promise((_ok, fail) => {
+      upstreamSignal = init?.signal ?? undefined
+      upstreamSignal?.addEventListener('abort', () => fail(upstreamSignal?.reason))
+      asked()
+    })
+    await withProxy(async (port, logs) => {
+      const req = request({ socketPath: port, method: 'POST', path: '/v1/digest', headers: { host: '127.0.0.1:5174', ...PAGE_POST } })
+      req.on('error', () => {})
+      req.end('{}')
+      await reached
+      expect(upstreamSignal?.aborted).toBe(false)
+      req.destroy()
+      await vi.waitFor(() => expect(upstreamSignal?.aborted).toBe(true))
+      // The timeout did not fire: the browser's close aborted the read.
+      expect((upstreamSignal?.reason as Error | undefined)?.name).not.toBe('TimeoutError')
+      await vi.waitFor(() => expect(logs).toEqual(['POST /v1/digest 499']))
+    }, TOKEN, slow)
+  })
 })
 
 describe('static app', () => {
