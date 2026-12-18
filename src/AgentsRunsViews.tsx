@@ -204,9 +204,11 @@ function HistoryFoot({ history }: { history: History | null }) {
  * The Runs screen body, controlled and hook-free: rows, query, open run and its detail come from props, so tests can
  * drive it. `history` null: finished runs come from status's last merged requests only.
  */
-export function RunsBody({ runs, history = null, merged = null, query, onQuery, openKey, onOpen, now, paused = false,
+export function RunsBody({ runs, history = null, merged = null, items = [], query, onQuery, openKey, onOpen, now, paused = false,
   open = { detail: { state: 'loading' }, explain: { state: 'loading' } }, app = null, styleOf = NO_STYLE, foot = null, notice = null }: {
   runs: RunView[]; history?: readonly HistoryRow[] | null; merged?: readonly Item[] | null
+  /** Status's open items: a history row whose key is one of them with no run is left out. */
+  items?: readonly Item[]
   query: RunQuery; onQuery: (q: RunQuery) => void; openKey: string | null; onOpen: (key: string | null) => void
   now: number; paused?: boolean; open?: OpenDetail
   /** One app's Runs (its runs only, no App column or filter); null: every app's. */
@@ -217,7 +219,7 @@ export function RunsBody({ runs, history = null, merged = null, query, onQuery, 
   /** The missing-run notice, under the heading. */
   notice?: ReactNode
 }) {
-  const rows = toRunTable(runs, history, merged)
+  const rows = toRunTable(runs, history, merged, items)
   const shown = queryRuns(rows, query)
   const row = openKey ? rows.find(r => r.key === openKey) : undefined
   return (
@@ -251,7 +253,7 @@ export function Runs({ d, initial, now: fixedNow, fetcher, link = null, onLink, 
   const history = useHistory(app, loaded && runs !== null, fetcher, RUN_HISTORY_STATES)
   const read = history.read
   const historyRows = read.state === 'ok' ? read.rows : null
-  const rows = useMemo(() => (runs ? toRunTable(runs, historyRows, d.merged) : null), [runs, historyRows, d.merged])
+  const rows = useMemo(() => (runs ? toRunTable(runs, historyRows, d.merged, d.items) : null), [runs, historyRows, d.merged, d.items])
   // A key is known missing only once history has answered: before that a finished run's row may still be on its way.
   const [openKey, setOpen, missing, dismiss] = useLinkedOpen(initial?.open ?? null, link, onLink,
     loaded && rows !== null && read.state !== 'loading' ? key => rows.some(r => r.key === key) : null)
@@ -266,7 +268,7 @@ export function Runs({ d, initial, now: fixedNow, fetcher, link = null, onLink, 
         {missing && <MissingRun runKey={missing} older={false} onClose={dismiss} />}
         <section className="card"><div className="card-b sub" data-unavailable>Run list {NA}: /v1/status gave no items.</div></section>
       </>
-      : <RunsBody runs={runs} history={historyRows} merged={d.merged} query={query} onQuery={setQuery} openKey={openKey} onOpen={setOpen}
+      : <RunsBody runs={runs} history={historyRows} merged={d.merged} items={d.items} query={query} onQuery={setQuery} openKey={openKey} onOpen={setOpen}
         notice={missing && !rows?.some(r => r.key === missing) ? <MissingRun runKey={missing} older={read.state === 'ok' && !!read.next} onClose={dismiss} /> : null}
         now={now} paused={d.paused === true} open={open} app={app} styleOf={styleOf} foot={history} />}
   </>

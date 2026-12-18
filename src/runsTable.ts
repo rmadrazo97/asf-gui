@@ -1,6 +1,8 @@
-// The Runs table (the approved Runs mock): one row per request with a run, from what the factory serves. Open runs
-// come from /v1/status (`items`), finished ones from /v1/history; a key in both shows once, as status has it. Pure, so it
-// can be tested. A field the factory does not send for a row stays null and shows as "—", never a guess.
+// The Runs table (the approved Runs mock), from what the factory serves. Open runs come from /v1/status (`items` with a
+// run), finished requests from /v1/history; a key in both shows once, as status has it, and a key status lists with no
+// run is left out. A history row carries no run field, so a finished request that never ran (a draft that expired, a
+// request cancelled before its run) still shows: history rows are finished requests, which may never have run. Pure,
+// so it can be tested. A field the factory does not send for a row stays null and shows as "—", never a guess.
 import type { HistoryRow, HistoryState } from './api.ts'
 import type { Item } from './data.ts'
 import { standInTitle } from './inbox.ts'
@@ -134,14 +136,20 @@ function fromMerged(m: Item): RunTableRow {
 }
 
 /**
- * The table's rows: every status run, then each history row whose key status does not list. With no history (`null`:
- * not read yet, failed, or an older factory), status's last merged requests stand in for the finished ones.
+ * The table's rows: every status run, then each history row whose key status does not list. A history row whose key
+ * status lists with no run (`items`, an open item whose `run` is null, such as a failed triage) is left out, and so is
+ * one in a state this console does not know. With no history (`null`: not read yet, failed, or an older factory),
+ * status's last merged requests stand in for the finished ones.
  */
-export function toRunTable(runs: readonly RunView[], history: readonly HistoryRow[] | null, merged: readonly Item[] | null): RunTableRow[] {
+export function toRunTable(runs: readonly RunView[], history: readonly HistoryRow[] | null, merged: readonly Item[] | null,
+  items: readonly Item[] = []): RunTableRow[] {
   const rows = runs.map(fromRun)
   const seen = new Set(rows.map(r => r.key))
+  for (const i of items) if (i.run === null) seen.add(i.key)
   const add = (r: RunTableRow) => { if (!seen.has(r.key)) { seen.add(r.key); rows.push(r) } }
-  if (history) for (const h of history) add(fromHistory(h, merged?.find(m => m.key === h.key)))
+  if (history) {
+    for (const h of history) if (RUN_HISTORY_STATES.includes(h.state)) add(fromHistory(h, merged?.find(m => m.key === h.key)))
+  }
   else for (const m of merged ?? []) if (m.state === 'merged') add(fromMerged(m))
   return rows
 }

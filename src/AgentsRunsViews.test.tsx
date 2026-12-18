@@ -161,3 +161,53 @@ describe('item deep links (#<screen>/<KEY>)', () => {
     })
   }
 })
+
+describe('a deep link to a finished run waits for history', () => {
+  // /v1/history is held back until the test answers it, with or without the linked key.
+  const held = () => {
+    let answer: (keys: string[]) => void = () => {}
+    const history = new Promise<string[]>(r => { answer = r })
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const body = typeof init?.body === 'string' ? init.body : ''
+      if (url === '/v1/history') {
+        const keys = await history
+        const items = keys.map(key => ({ key, app: 'asf-gui', title: `Title of ${key}`, state: 'cancelled', reason: null, actor: 'owner', at: '2026-12-09T10:00:00.000Z', prUrl: null }))
+        return new Response(JSON.stringify({ items, next: null }), { status: 200 })
+      }
+      if (url === '/v1/status' && body.includes('"key"')) return new Response('{"error":{"code":"not-found"}}', { status: 404 })
+      if (url === '/v1/status') return new Response(JSON.stringify(LIVE_STATUS), { status: 200 })
+      if (url === '/v1/config') return new Response(JSON.stringify(LIVE_CONFIG), { status: 200 })
+      if (url === '/v1/needs-you') return new Response(JSON.stringify(LIVE_NEEDS), { status: 200 })
+      if (url.endsWith('/explain.json')) return new Response('{"error":"not found"}', { status: 404 })
+      if (url === '/_console.json') return new Response('{"apiPort":7461}', { status: 200 })
+      return new Response('{}', { status: 200 })
+    })
+    return (keys: string[]) => act(async () => { answer(keys) })
+  }
+
+  it('keeps the key while history is pending, then opens the panel when history lists it', async () => {
+    const answer = held()
+    location.hash = '#runs/GH-80'
+    const { container } = render(<App />)
+    await vi.waitFor(() => expect(container.querySelector('[data-row="GH-102"]')).toBeTruthy())
+    expect(location.hash).toBe('#runs/GH-80')
+    expect(container.querySelector('[data-run-missing]')).toBeNull()
+    await answer(['GH-80'])
+    await vi.waitFor(() => expect(container.querySelector('[data-panel="GH-80"]')).toBeTruthy())
+    expect(location.hash).toBe('#runs/GH-80')
+    expect(container.querySelector('[data-run-missing]')).toBeNull()
+  })
+
+  it('keeps the key while history is pending, then drops it and says so when history does not list it', async () => {
+    const answer = held()
+    location.hash = '#runs/GH-80'
+    const { container } = render(<App />)
+    await vi.waitFor(() => expect(container.querySelector('[data-row="GH-102"]')).toBeTruthy())
+    expect(location.hash).toBe('#runs/GH-80')
+    expect(container.querySelector('[data-run-missing]')).toBeNull()
+    await answer([])
+    await vi.waitFor(() => expect(location.hash).toBe('#runs'))
+    expect(container.querySelector('[data-run-missing="GH-80"]')).toBeTruthy()
+    expect(container.querySelector('[data-panel]')).toBeNull()
+  })
+})

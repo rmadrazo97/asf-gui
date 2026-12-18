@@ -1,7 +1,7 @@
 /* The Runs table (the approved Runs mock): a count and a search, pill chips for the run states, a borderless table
    with a hairline under each row, and coloured state marks. Neutrals come from the shell's tokens (styles.css); only the
    state colours are set here, for light and for dark. When the table is 720 px wide or less, each row stacks: the
-   request on its first line, the other columns after it. Unlayered, like styles.css; every rule is scoped under `.rt`
+   request on its first line, the other columns after it, and the header gives way to a Sort select and filter chips. Unlayered, like styles.css; every rule is scoped under `.rt`
    (or `.rt-pop`, the portalled filter popover). */
 
 .rt, .rt-pop {
@@ -40,6 +40,13 @@
 .rt-chip:hover { border-color: var(--faint); }
 .rt-chip.on { background: var(--fg); color: var(--bg); border-color: var(--fg); }
 .rt-chip.rt-x { padding: 4px 8px; }
+.rt-chip b { font-weight: 600; margin-left: 4px; }
+.rt-chip > svg + span { margin-left: 5px; }
+
+/* The sort and the column filters for a narrow table, whose header is hidden; shown only then. */
+.rt-narrow { display: none; gap: 8px; flex-wrap: wrap; }
+.rt-sortsel { gap: 6px; cursor: default; }
+.rt-sortsel select { border: 0; background: none; font: inherit; color: inherit; padding: 0; cursor: pointer; }
 
 .rt-table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .rt-table th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line); padding: 6px 10px; white-space: nowrap; }
@@ -102,7 +109,9 @@
   .rt-search { margin-left: 0; flex: 1 1 100%; }
   .rt-search input { width: 100%; }
   .rt-table, .rt-table tbody { display: block; }
-  .rt-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* The header is hidden (and out of the tab order); .rt-narrow has its sort and filters. */
+  .rt-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; visibility: hidden; }
+  .rt-narrow { display: flex; }
   .rt-table tbody tr[data-run] { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 6px 10px 34px; border-bottom: 1px solid var(--line); }
   .rt-table tbody tr[data-run] td { display: block; width: auto; padding: 0; border: 0; background: none; font-size: 12.5px; }
   .rt-table tbody tr[data-run]:hover, .rt-table tbody tr.sel { background: var(--rt-hover); }

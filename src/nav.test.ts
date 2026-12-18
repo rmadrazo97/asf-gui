@@ -263,7 +263,7 @@ const cell = (out: string, key: string, f: string) => {
 }
 
 describe('Runs (#runs)', () => {
-  it('lists only real runs, newest first; items with no run stay in the Inbox', () => {
+  it('lists the open items with a run, newest first; open items with no run stay in the Inbox', () => {
     const out = page('runs')
     expect(rowKeys(out)).toEqual(['GH-102', 'GH-100', 'GH-98', 'ASF-6', 'ASF-8'])
     expect(NO_RUN).toHaveLength(10)
@@ -342,6 +342,24 @@ describe('Runs (#runs)', () => {
     expect(toRunTable(runsOf(), [], [merged]).map(r => r.key)).not.toContain('GH-91')
   })
 
+  it('leaves out a history row whose key status lists with no run, and one in a state it does not know', () => {
+    const items = live().items
+    const noRun = NO_RUN[0]
+    expect(items.find(i => i.key === noRun)?.run).toBeNull()
+    const history = [
+      hist({ key: noRun, state: 'failed', reason: 'checks' }),
+      hist({ key: 'GH-81', state: 'paused' as HistoryRow['state'] }),
+      hist({ key: 'GH-82', state: 'expired' }),
+    ]
+    const keys = toRunTable(runsOf(), history, null, items).map(r => r.key)
+    expect(keys).not.toContain(noRun)
+    expect(keys).not.toContain('GH-81')
+    // History carries no run field: a finished request status no longer lists shows, run or not.
+    expect(keys).toContain('GH-82')
+    expect(() => body({ history, items })).not.toThrow()
+    expect(rowKeys(body({ history, items }))).not.toContain('GH-81')
+  })
+
   it('narrows the rows by state, app, who asked and the search, and sorts by any column', () => {
     const rows = toRunTable(runsOf(withFinished()), null, null)
     const keys = (q: Partial<RunQuery>) => queryRuns(rows, { ...EMPTY_QUERY, ...q }).map(r => r.key)
@@ -406,6 +424,25 @@ describe('Runs (#runs)', () => {
     expect(out).not.toContain('data-col="app"')
     expect(out).not.toContain('data-f="app"')
     expect(body()).toContain('data-col="app"')
+  })
+
+  it('has a Sort select, an order button and the State, App and By filters for a narrow table, whose header is hidden', () => {
+    const rows = toRunTable(runsOf(withFinished()), null, null)
+    const onQuery = vi.fn()
+    const props = { rows, shown: rows, query: EMPTY_QUERY, onQuery, openKey: null, onOpen: () => {}, now: NOW, app: null as string | null, hrefOf: (k: string) => k, styleOf: () => ({}) }
+    const tree = RunsTable(props)
+    const prop = (k: string) => (e: ReactElement) => (e.props as Record<string, unknown>)[k] !== undefined
+    const sel = find(tree, prop('data-runs-sort'))!
+    ;(sel.props as { onChange: (e: unknown) => void }).onChange({ target: { value: 'spend' } })
+    expect(onQuery.mock.calls[0][0]).toMatchObject({ sort: 'spend', dir: 1 })
+    ;(find(tree, prop('data-runs-dir'))!.props as { onClick: () => void }).onClick()
+    expect(onQuery.mock.calls[1][0]).toMatchObject({ sort: 'at', dir: -1 })
+    const out = html(tree)
+    for (const k of ['status', 'app', 'origin']) expect(out).toContain(`data-narrow-filter="${k}"`)
+    for (const l of ['State', 'Request', 'App', 'Step', 'PR', 'By', 'Spend', 'Updated']) expect(out).toContain(`>${l}</option>`)
+    const one = html(createElement(RunsTable, { ...props, app: 'asf-gui' }))
+    expect(one).not.toContain('data-narrow-filter="app"')
+    expect(one).not.toContain('>App</option>')
   })
 
   it('says the run list is unavailable when /v1/status gave no items, never sample runs', () => {

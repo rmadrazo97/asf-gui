@@ -100,11 +100,14 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   CLI commands shown to copy: `src/commands.ts`; the open item's reads: `src/useItemDetail.ts`.
 - `src/AgentsRunsViews.tsx`: Agents and Runs screens; the detail is `ItemDetailPanel`. Agents rows are `ItemRow`;
   `src/runs.ts` maps /v1 status and config onto them. Runs is the table of the Runs mock
-  (`src/components/runs/RunsTable.tsx`, `runs.css`): open runs from `status.items`, finished ones from `history` (all
-  five states, Load older), `status.merged` standing in while history is unread or missing; `src/runsTable.ts` builds
-  the rows, filters and sort. A column the factory does not fill for a row shows "—" (history has no origin, spend or
-  step). A Runs link to a key not in the list (known only once history has answered) leaves the URL and says so,
-  never a silent drop. At 720 px and below each row stacks: the request, then the other columns under it.
+  (`src/components/runs/RunsTable.tsx`, `runs.css`): open runs from `status.items` with a run, finished requests from
+  `history` (all five states, Load older), `status.merged` standing in while history is unread or missing;
+  `src/runsTable.ts` builds the rows, filters and sort. History rows carry no run field, so a finished request that
+  never ran still shows; one status lists with no run, or in an unknown state, is left out. A column the factory does
+  not fill for a row shows "—" (history has no origin, spend or step). A Runs link to a key not in the list (known only
+  once history has answered) leaves the URL and says so, never a silent drop. At 720 px and below each row stacks (the
+  request, then the other columns under it), and the hidden header's sort and State, App and By filters move to a
+  Sort select and filter chips above the rows.
 - `src/fixtures/v1-live.ts`: live `/v1` captures (status, config, needs-you), typed with `satisfies`; tests
   build on them, never on invented shapes. `src/fixtures.ts`: item-status and explain fixtures for the Inbox.
   `src/fixtures/v1-digest.ts`: weekly digest answers (made-up values, the schema's shapes; `api.test.ts` checks them);

@@ -39,6 +39,36 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 type Toggle<T> = { values: readonly T[]; on: ReadonlySet<T>; label: (v: T) => ReactNode; set: (next: Set<T>) => void }
 
+/** A filter of checkboxes in a popover: a column's (State, App, By), and the same in the narrow controls. */
+function FilterPop<T extends string>({ k, label, filter, text = false }: { k: SortKey; label: string; filter: Toggle<T>; text?: boolean }) {
+  if (filter.values.length === 0) return null
+  const n = filter.on.size
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button type="button" className={`${text ? 'rt-chip' : 'rt-fb'}${n ? ' on' : ''}`} aria-label={`Filter ${label}`} title={`Filter ${label}`}
+          data-filter={text ? undefined : k} data-narrow-filter={text ? k : undefined}>
+          <FilterIcon size={13} aria-hidden="true" />{text && <span>{label}</span>}{n > 0 && <b>{n}</b>}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="rt-pop" data-filter-pop={text ? undefined : k} data-narrow-filter-pop={text ? k : undefined}>
+        {filter.values.map(v => (
+          <label key={v}>
+            <input type="checkbox" checked={filter.on.has(v)} onChange={e => {
+              const next = new Set(filter.on)
+              if (e.target.checked) next.add(v)
+              else next.delete(v)
+              filter.set(next)
+            }} />
+            {filter.label(v)}
+          </label>
+        ))}
+        <button type="button" className="btn rt-pop-clear" onClick={() => filter.set(new Set())}>Clear</button>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 /** A column header: its sort button, and for State, App and By a filter popover of checkboxes. */
 function Head<T extends string>({ k, label, query, onQuery, filter, className, srLabel }: {
   k: SortKey; label: string; query: RunQuery; onQuery: (q: RunQuery) => void; filter?: Toggle<T>; className?: string; srLabel?: boolean
@@ -46,40 +76,19 @@ function Head<T extends string>({ k, label, query, onQuery, filter, className, s
   const on = query.sort === k
   const sort = () => onQuery({ ...query, sort: k, dir: on ? (query.dir === 1 ? -1 : 1) : 1 })
   const Arrow = query.dir === 1 ? ArrowUpIcon : ArrowDownIcon
-  const n = filter?.on.size ?? 0
   return (
     <th scope="col" className={className} aria-sort={on ? (query.dir === 1 ? 'ascending' : 'descending') : undefined} data-col={k}>
       <span className="rt-h">
         <button type="button" className={on ? 'rt-sort on' : 'rt-sort'} onClick={sort} data-sort={k}>
           {srLabel ? <span className="sr-only">{label}</span> : label}{on && <Arrow size={12} aria-hidden="true" />}
         </button>
-        {filter && filter.values.length > 0 && (
-          <Popover>
-            <PopoverTrigger asChild>
-              <button type="button" className={n ? 'rt-fb on' : 'rt-fb'} aria-label={`Filter ${label}`} title={`Filter ${label}`} data-filter={k}>
-                <FilterIcon size={13} aria-hidden="true" />{n > 0 && <b>{n}</b>}
-              </button>
-            </PopoverTrigger>
-            <PopoverContent className="rt-pop" data-filter-pop={k}>
-              {filter.values.map(v => (
-                <label key={v}>
-                  <input type="checkbox" checked={filter.on.has(v)} onChange={e => {
-                    const next = new Set(filter.on)
-                    if (e.target.checked) next.add(v)
-                    else next.delete(v)
-                    filter.set(next)
-                  }} />
-                  {filter.label(v)}
-                </label>
-              ))}
-              <button type="button" className="btn rt-pop-clear" onClick={() => filter.set(new Set())}>Clear</button>
-            </PopoverContent>
-          </Popover>
-        )}
+        {filter && <FilterPop k={k} label={label} filter={filter} />}
       </span>
     </th>
   )
 }
+
+const SORT_LABEL: Record<SortKey, string> = { status: 'State', title: 'Request', app: 'App', step: 'Step', pr: 'PR', origin: 'By', spend: 'Spend', at: 'Updated' }
 
 export interface RunsTableProps {
   /** The table's rows before the filters; `queryRuns` gives `shown`. */
@@ -123,6 +132,11 @@ export function RunsTable({ rows, shown, query, onQuery, openKey, onOpen, now, a
     onOpen(key)
   }
   const cols = app === null ? 8 : 7
+  const byState: Toggle<RunStatus> = { values: statuses, on: query.status, label: s => <><StatusMark status={s} size={14} />{STATUS_LABEL[s]}</>, set: status => onQuery({ ...query, status }) }
+  const byApp: Toggle<string> = { values: apps, on: query.app, label: a => <><i className="rt-dot" style={styleOf(a)} />{a}</>, set: a => onQuery({ ...query, app: a }) }
+  const byOrigin: Toggle<'person' | 'agent'> = { values: origins, on: query.origin, label: o => WHO[o], set: origin => onQuery({ ...query, origin }) }
+  const sortKeys = (Object.keys(SORT_LABEL) as SortKey[]).filter(k => app === null || k !== 'app')
+  const Arrow = query.dir === 1 ? ArrowUpIcon : ArrowDownIcon
   return (
     <div className="rt" data-runs-table>
       <div className="rt-head">
@@ -143,18 +157,31 @@ export function RunsTable({ rows, shown, query, onQuery, openKey, onOpen, now, a
             onClick={() => quick(s)} data-chip={s}>{STATUS_LABEL[s]}</button>
         ))}
       </div>
+      {/* When the table is narrow its header is hidden: the sort and the column filters are here instead. */}
+      <div className="rt-narrow" data-runs-narrow>
+        <label className="rt-chip rt-sortsel">
+          <span>Sort</span>
+          <select value={query.sort} onChange={e => onQuery({ ...query, sort: e.target.value as SortKey, dir: 1 })} aria-label="Sort by" data-runs-sort>
+            {sortKeys.map(k => <option key={k} value={k}>{SORT_LABEL[k]}</option>)}
+          </select>
+        </label>
+        <button type="button" className="rt-chip rt-x" onClick={() => onQuery({ ...query, dir: query.dir === 1 ? -1 : 1 })}
+          aria-label={query.dir === 1 ? 'Reverse the order' : 'Back to the usual order'} title="Reverse the order" aria-pressed={query.dir === -1} data-runs-dir>
+          <Arrow size={14} aria-hidden="true" />
+        </button>
+        <FilterPop k="status" label="State" filter={byState} text />
+        {app === null && <FilterPop k="app" label="App" filter={byApp} text />}
+        <FilterPop k="origin" label="By" filter={byOrigin} text />
+      </div>
       <table className="rt-table">
         <thead>
           <tr>
-            <Head k="status" label="State" srLabel className="c-st" query={query} onQuery={onQuery}
-              filter={{ values: statuses, on: query.status, label: s => <><StatusMark status={s} size={14} />{STATUS_LABEL[s]}</>, set: status => onQuery({ ...query, status }) }} />
+            <Head k="status" label="State" srLabel className="c-st" query={query} onQuery={onQuery} filter={byState} />
             <Head k="title" label="Request" className="c-title" query={query} onQuery={onQuery} />
-            {app === null && <Head k="app" label="App" className="c-app" query={query} onQuery={onQuery}
-              filter={{ values: apps, on: query.app, label: a => <><i className="rt-dot" style={styleOf(a)} />{a}</>, set: a => onQuery({ ...query, app: a }) }} />}
+            {app === null && <Head k="app" label="App" className="c-app" query={query} onQuery={onQuery} filter={byApp} />}
             <Head k="step" label="Step" className="c-step" query={query} onQuery={onQuery} />
             <Head k="pr" label="PR" className="c-pr" query={query} onQuery={onQuery} />
-            <Head k="origin" label="By" className="c-by" query={query} onQuery={onQuery}
-              filter={{ values: origins, on: query.origin, label: o => WHO[o], set: origin => onQuery({ ...query, origin }) }} />
+            <Head k="origin" label="By" className="c-by" query={query} onQuery={onQuery} filter={byOrigin} />
             <Head k="spend" label="Spend" className="c-spend" query={query} onQuery={onQuery} />
             <Head k="at" label="Updated" className="c-at" query={query} onQuery={onQuery} />
           </tr>
