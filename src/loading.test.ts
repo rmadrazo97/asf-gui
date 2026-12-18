@@ -243,6 +243,29 @@ describe('refresh timers', () => {
     expect(toLiveView(state, Date.now()).link).toBe('live')
     stop()
   })
+
+  it('a needs-you read slower than 12 s but within the proxy\'s 30 s still lands, and the page stays live', async () => {
+    let needsCalls = 0
+    const aborted: string[] = []
+    const f = (url: string, init?: RequestInit) => {
+      if (url !== '/v1/needs-you') return Promise.resolve(new Response(JSON.stringify(BODIES[url]), { status: 200 }))
+      needsCalls++
+      init?.signal?.addEventListener('abort', () => aborted.push(url))
+      return new Promise<Response>(ok => setTimeout(() => ok(new Response(JSON.stringify(needs), { status: 200 })), 20_000))
+    }
+    let state = emptyLiveState()
+    const stop = startLive(s => { state = s }, f)
+    await vi.advanceTimersByTimeAsync(19_999)
+    expect(state['needs-you'].state).toBe('loading')
+    expect(toLiveView(state, Date.now()).link).toBe('live')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(state['needs-you']).toMatchObject({ state: 'ok', fails: 0 })
+    expect(toLiveView(state, Date.now()).link).toBe('live')
+    // The 15 s tick did not start a second read while the first was in flight, and nothing was aborted.
+    expect(needsCalls).toBe(1)
+    expect(aborted).toEqual([])
+    stop()
+  })
 })
 
 describe('failed reads keep the last real data', () => {
