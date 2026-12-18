@@ -77,6 +77,10 @@ export interface BarListRow {
   value: number | null
   /** A second value after the main one, e.g. "$3.10/change". */
   sub?: string
+  /** The words shown for the row when they differ from `label`, which stays the row's key (e.g. a factory code). */
+  text?: string
+  /** The row's tooltip, e.g. the factory's code behind a plain label. */
+  hint?: string
   tone?: ChartTone
   reason?: string
 }
@@ -143,4 +147,6 @@ export interface KpiCardProps {
   newField?: boolean
   /** The '?' tooltip. */
   help?: string
+  /** Dollars in whole dollars, as the period totals are written (cents stay for per-change costs). */
+  whole?: boolean
 }

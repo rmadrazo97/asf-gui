@@ -7,7 +7,7 @@ import { CheckIcon, ChevronDownIcon } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 import {
   type BarListCard, type Card, type DailyRuns, type LineCard, type Period, type PeriodView, PERIODS, type SlotCard, type SplitCard, type StackCard,
-  type StepTableCard, type Tab, TABS, toDashboard, type WeekBarsCard,
+  type StepTableCard, type Tab, TABS, toDashboard, type WeekBarsCard, MIN_MERGES_FOR_RATIO,
 } from '../../dashboard.ts'
 import type { Observability } from '../../data.ts'
 import type { Link } from '../../live.ts'
@@ -46,12 +46,12 @@ export function CardHead({ title, chips, sub, source }: { title: string; chips?:
   )
 }
 
-/** A chart card: the header, then the chart. */
-function ChartCard({ c, period, wide, children }: { c: Card; period: number; wide?: boolean; children: ReactNode }) {
+/** A chart card: the header, then the chart. `reported`: the weeks that answered, for the summed cards' subtitles. */
+function ChartCard({ c, period, reported, wide, children }: { c: Card; period: number; reported: number; wide?: boolean; children: ReactNode }) {
   const { source, detail } = sourceOf(c.source.chip)
   return (
     <section className={cn(CARD, wide && 'min-[1000px]:col-span-2')} data-card={c.id} data-kind={c.kind}>
-      <CardHead title={c.title} sub={subtitleOf(c, period)} source={<SourceChip source={source} detail={detail} />}
+      <CardHead title={c.title} sub={subtitleOf(c, period, reported)} source={<SourceChip source={source} detail={detail} />}
         chips={<>{c.kind === 'slot' && <NewFieldChip />}{c.allApps && <AllAppsChip />}</>} />
       {children}
     </section>
@@ -99,39 +99,41 @@ function Big({ c, size }: { c: LineCard; size: 'lg' | 'md' }) {
   </div>
 }
 
-function Chart({ c, period }: { c: Card; period: number }) {
+function Chart({ c, period, reported }: { c: Card; period: number; reported: number }) {
   switch (c.kind) {
     case 'line': {
       const l = c as LineCard
       const line = <LineWeeks title={c.title} points={linePoints(l)} unit={UNIT[l.unit]} tone={LINE_TONE[c.id] ?? 'violet'} area={LINE_AREA.has(c.id)} />
       const big = c.id === 'timesNeededLine' ? 'lg' : c.id === 'waitingLine' ? 'md' : null
-      return <ChartCard c={c} period={period} wide>{big && <Big c={l} size={big} />}{line}</ChartCard>
+      return <ChartCard c={c} period={period} reported={reported} wide>{big && <Big c={l} size={big} />}{line}</ChartCard>
     }
     case 'split':
-      return <ChartCard c={c} period={period}><Split s={c as SplitCard} /></ChartCard>
+      return <ChartCard c={c} period={period} reported={reported}><Split s={c as SplitCard} /></ChartCard>
     case 'bars': {
       const b = c as BarListCard
-      return <ChartCard c={c} period={period}><div className="mt-1.5"><BarList title={c.title} rows={barRows(b)} unit={UNIT[b.unit]} empty={b.reason ?? undefined} /></div></ChartCard>
+      return <ChartCard c={c} period={period} reported={reported}><div className="mt-1.5"><BarList title={c.title} rows={barRows(b)} unit={UNIT[b.unit]} empty={b.reason ?? undefined} /></div>
+        {c.id === 'spendByApp' && b.rows.some(r => r.sub) && <p className={NOTE} data-per-change>Per merged change for apps with {MIN_MERGES_FOR_RATIO} or more merges in the period.</p>}
+      </ChartCard>
     }
     case 'weekBars': {
       const b = c as WeekBarsCard
-      return <ChartCard c={c} period={period} wide><BarWeeks title={c.title} points={linePoints(b)} unit={UNIT[b.unit]} /></ChartCard>
+      return <ChartCard c={c} period={period} reported={reported} wide><BarWeeks title={c.title} points={linePoints(b)} unit={UNIT[b.unit]} /></ChartCard>
     }
     case 'stack': {
       const st = c as StackCard
-      return <ChartCard c={c} period={period} wide>{st.series.length === 0
+      return <ChartCard c={c} period={period} reported={reported} wide>{st.series.length === 0
         ? <p className="text-[13px] text-muted-foreground" data-chart-empty>{DASH} {st.reason ?? 'no model spend in the period'}</p>
         : <StackWeeks {...stackProps(st)} />}</ChartCard>
     }
     case 'steps': {
       const t = c as StepTableCard
-      return <ChartCard c={c} period={period} wide>
+      return <ChartCard c={c} period={period} reported={reported} wide>
         <StepTable title={c.title} rows={stepRows(t.rows)} empty={t.reason ?? undefined} trend={`${period}-week trend`} tones={STEP_TONE} />
         {t.rows.length > 0 && <p className={NOTE}>Wall time of the step, not time in the queue. Sparklines use their own scale.</p>}
       </ChartCard>
     }
     case 'slot':
-      return <ChartCard c={c} period={period} wide={c.id === 'mergedWeeks' || c.id === 'spendByModel' || c.id === 'stepTable' || c.id === 'costLine'}><Slot c={c} /></ChartCard>
+      return <ChartCard c={c} period={period} reported={reported} wide={c.id === 'mergedWeeks' || c.id === 'spendByModel' || c.id === 'stepTable' || c.id === 'costLine'}><Slot c={c} /></ChartCard>
     default:
       return null
   }
@@ -267,7 +269,9 @@ export function Dashboard({ view, status, app, apps, obs, link, onPeriod, tab: s
       <div className="mb-1 flex flex-wrap items-center gap-2 text-[13px] font-medium" data-filters>
         <AppPicker app={app} apps={apps} />
         <span className="flex-1" />
-        {(link === 'stale' || link === 'offline') && answered && <span className="stale" data-out-of-date>Out of date</span>}
+        {/* Out of date only when the factory is offline (PRD 4.4). A stale link can be a slow needs-you read, which this page
+            does not use; a week that failed says so in the caption. */}
+        {link === 'offline' && answered && <span className="stale" data-out-of-date>Out of date</span>}
         {m.caption && <span className="text-[12.5px] font-normal text-muted-foreground" data-caption>{m.caption}</span>}
         <PeriodPicker period={view.period} onPeriod={onPeriod} />
       </div>
@@ -282,7 +286,7 @@ export function Dashboard({ view, status, app, apps, obs, link, onPeriod, tab: s
           </div>}
           {tab === 'autonomy' && m.autonomyWhy
             ? <AutonomyWhy why={m.autonomyWhy} cards={charts} />
-            : charts.length > 0 && <div className="grid gap-3.5 min-[1000px]:grid-cols-2" data-charts>{charts.map(c => <Chart key={c.id} c={c} period={view.period} />)}</div>}
+            : charts.length > 0 && <div className="grid gap-3.5 min-[1000px]:grid-cols-2" data-charts>{charts.map(c => <Chart key={c.id} c={c} period={view.period} reported={m.answered} />)}</div>}
         </div>}
       {tab === 'overview' && <ObsCard o={obs} sample={false} allApps={app !== null} />}
       <Planned />

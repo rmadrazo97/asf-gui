@@ -13,7 +13,9 @@ import {
 import { LIVE_STATUS } from './fixtures/v1-live.ts'
 import { stackProps } from './components/dashboard/cards.ts'
 import { createDigestCache, DIGEST_PARALLEL, DIGEST_REFRESH_MS } from './live.ts'
-import { offlineRange, weekLabel, weeksEnding, type WeekResult } from './metrics.ts'
+import { offlineRange, weekLabel, weekMonday, weeksEnding, type WeekResult } from './metrics.ts'
+import { BEFORE_INSTALL, preInstallWeeks } from './dashboard.ts'
+import { digestWindow } from './fixtures/v1-digest.ts'
 
 const NOW = Date.parse('2026-12-04T14:00:00Z') // Friday of 2026-W49
 const STATUS = LIVE_STATUS as StatusResponse
@@ -375,11 +377,12 @@ describe('the N cards (PRD 4.2, 8.1)', () => {
     for (const t of TABS) for (const c of shop.tabs[t]) if (c.source.scope === 'app') expect(c.allApps, c.id).toBe(false)
   })
 
-  it('spend by app compares the apps, so with one picked it lists them all and says "all apps" (PRD 4.2 n/a, AC 5)', () => {
+  it('spend by app compares the apps, so with one picked it lists them all and says "every app", not "all apps" (PRD 4.2 n/a, AC 5)', () => {
     const picked = card<BarListCard>(shop, 'spend', 'spendByApp')
-    expect(picked).toMatchObject({ allApps: true, source: { chip: 'digest · spend', scope: 'factory' } })
+    // It is the per-app split, so the chip whose tooltip says "no per-app split" would be untrue on it.
+    expect(picked).toMatchObject({ allApps: false, everyApp: true, source: { chip: 'digest · spend' } })
     expect(picked.rows).toEqual(card<BarListCard>(m, 'spend', 'spendByApp').rows)
-    expect(card<BarListCard>(m, 'spend', 'spendByApp').allApps).toBe(false)
+    expect(card<BarListCard>(m, 'spend', 'spendByApp')).toMatchObject({ allApps: false, everyApp: false })
   })
 
   describe('deltas colour by the metric\'s good direction (PRD 4.3, AC 8)', () => {
@@ -603,5 +606,44 @@ describe('the N cards (PRD 4.2, 8.1)', () => {
     const loading = toDashboard(periodOf(12, () => ({ state: 'loading' })), STATUS, null)
     expect(card<KpiCard>(loading, 'overview', 'merged')).toMatchObject({ kind: 'kpi', value: null, reason: 'loading' })
     expect(card<BarListCard>(loading, 'quality', 'failReasons')).toMatchObject({ kind: 'bars', reason: 'loading' })
+  })
+})
+
+describe('weeks before the factory was installed (window.early)', () => {
+  // The newest 4 weeks (W46..W49) have work; the 8 before them are empty answers. Every answer is early, as on a
+  // factory installed in W46: no run-log row before Monday of W49 minus 3 weeks (Nov 9), so W38..W45 predate it.
+  const early = (w: string) => ({ window: { ...digestWindow(w, { early: true }) } })
+  const installed = (i: number, w: string) => (i < 4 ? withFields(digestWeek(w, early(w))) : digestWeek(w, early(w)))
+  const v = periodOf(12, (w, i) => ok(installed(i, w)))
+  const m = toDashboard(v, STATUS, null)
+
+  it('marks the empty weeks that ended by the newest early week\'s Monday minus 3 weeks', () => {
+    expect([...preInstallWeeks(v)].sort()).toEqual(v.weeks.slice(4).sort())
+    expect(weekMonday('2026-W49')! - 3 * 7 * 86_400_000).toBe(Date.parse('2026-11-09T00:00:00Z'))
+  })
+
+  it('draws them as "—" with that reason, not as 0, and the period KPIs still cover the whole period', () => {
+    const bars = card<WeekBarsCard>(m, 'overview', 'mergedWeeks').points
+    expect(bars.slice(0, 8).every(p => p.value === null && p.reason === BEFORE_INSTALL)).toBe(true)
+    expect(bars.slice(8).map(p => p.value)).toEqual([12, 12, 12, 12])
+    expect(card<KpiCard>(m, 'overview', 'merged')).toMatchObject({ value: 48, when: 'last 12 weeks' })
+    expect(card<StackCard>(m, 'spend', 'spendByModel').weeks[0]).toMatchObject({ values: null, reason: BEFORE_INSTALL })
+    expect(card<LineCard>(m, 'speed', 'hoursLine').points[0]).toMatchObject({ value: null, reason: BEFORE_INSTALL })
+  })
+
+  it('never marks a week with work in it, a week that did not answer, or anything when no answer is early', () => {
+    const busy = periodOf(12, (w, i) => (i === 10 ? ok(withFields(digestWeek(w, early(w)))) : i === 11 ? { state: 'failed' } : ok(installed(i, w))))
+    const pre = preInstallWeeks(busy)
+    expect(pre.has(busy.weeks[10])).toBe(false)
+    expect(pre.has(busy.weeks[11])).toBe(false)
+    expect(pre.size).toBe(6)
+    expect(preInstallWeeks(periodOf(12, (w, i) => ok(i < 4 ? fieldsWeek(w) : digestWeek(w)))).size).toBe(0)
+  })
+
+  it('a 4-week answer bounds from its own week, not from the window\'s first Monday', () => {
+    const quiet = periodOf(12, (w, i) => ok(i === 0
+      ? withFields(digestWeek(w, { window: digestWindow(w, { weeks: 4, early: true }) }))
+      : i < 4 ? withFields(digestWeek(w)) : digestWeek(w)))
+    expect(preInstallWeeks(quiet).size).toBe(8)
   })
 })

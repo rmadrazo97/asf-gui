@@ -4,7 +4,7 @@
 // the line when the card has no note of its own.
 import { ArrowDownIcon, ArrowUpIcon, MinusIcon } from 'lucide-react'
 import { cn } from '../../lib/utils.ts'
-import { DASH, formatValue, NOT_REPORTED, TONE_VAR } from './chart.ts'
+import { DASH, formatValue, NOT_REPORTED, TONE_VAR, wholeDollars } from './chart.ts'
 import { AllAppsChip, Help, NewFieldChip, SourceChip } from './chips.tsx'
 import type { KpiCardProps, KpiDelta } from './types.ts'
 
@@ -22,21 +22,25 @@ function DeltaBadge({ d }: { d: KpiDelta }) {
   )
 }
 
-export function KpiCard({ label, value, unit, of, meter, reason, delta, note, source, sourceDetail, allApps, newField, help }: KpiCardProps) {
+export function KpiCard({ label, value, unit, of, meter, reason, delta, note, source, sourceDetail, allApps, newField, help, whole }: KpiCardProps) {
   // No badge for a null value, nor for a change from a half that summed to 0 (an infinite or undefined percent).
   const shown = value !== null && delta && Number.isFinite(delta.percent) ? delta : null
   return (
-    <section data-kpi={label} className="relative grid content-start gap-1.5 rounded-[18px] border border-solid border-border bg-card px-5 py-[18px]">
-      <div className="flex flex-wrap items-center gap-1.5 text-[13px] leading-[19px] text-muted-foreground">
-        <span>{label}</span>
-        {newField && <NewFieldChip />}
-        {allApps && <AllAppsChip />}
-        {help && <Help text={help} />}
+    // The label row takes the spare height, so the values of a strip stay level when one label wraps to two lines.
+    <section data-kpi={label} className="relative grid grid-rows-[1fr_auto_auto_auto] gap-1.5 rounded-[18px] border border-solid border-border bg-card px-5 py-[18px]">
+      <div className="flex items-start gap-1.5 self-start text-[13px] leading-[19px] text-muted-foreground" data-kpi-label>
+        <span className="min-w-0">{label}</span>
+        {/* The chips and the '?' stay together after the label: the label wraps, they never drop onto a line alone. */}
+        {(newField || allApps || help) && <span className="inline-flex h-[19px] shrink-0 items-center gap-1.5" data-kpi-marks>
+          {newField && <NewFieldChip />}
+          {allApps && <AllAppsChip />}
+          {help && <Help text={help} />}
+        </span>}
       </div>
       {value === null
         ? <div className="text-[32px] font-[650] leading-[1.1] tracking-[-.02em] text-faint" data-kpi-value="null" title={reason ?? NOT_REPORTED}>{DASH}</div>
         : <div className="num text-[32px] font-[650] leading-[1.1] tracking-[-.02em] text-foreground" data-kpi-value>
-            {formatValue(value, unit)}{of && <span className="text-base font-medium tracking-normal text-faint"> {of}</span>}
+            {whole && unit === 'usd' ? wholeDollars(value) : formatValue(value, unit)}{of && <span className="text-base font-medium tracking-normal text-faint"> {of}</span>}
           </div>}
       <div className="flex min-h-[18px] flex-wrap items-center gap-1.5 text-[12.5px] leading-[18px] text-muted-foreground">
         {value === null && <span data-kpi-reason>{reason ?? NOT_REPORTED}</span>}
