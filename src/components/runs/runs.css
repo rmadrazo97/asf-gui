@@ -47,6 +47,7 @@
 .rt-narrow { display: none; gap: 8px; flex-wrap: wrap; }
 .rt-sortsel { gap: 6px; cursor: default; }
 .rt-sortsel select { border: 0; background: none; font: inherit; color: inherit; padding: 0; cursor: pointer; }
+.rt-sortsel option { background: var(--panel); color: var(--fg); }
 
 .rt-table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .rt-table th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line); padding: 6px 10px; white-space: nowrap; }
