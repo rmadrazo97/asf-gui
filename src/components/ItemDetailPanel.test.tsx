@@ -151,7 +151,7 @@ describe('ItemDetailPanel', () => {
 })
 
 describe('ItemDetailPanel expand button', () => {
-  const LIVE = toConsoleData({ status: LIVE_STATUS, needs: LIVE_NEEDS, digest: null, config: LIVE_CONFIG }, NOW)
+  const LIVE = toConsoleData({ status: LIVE_STATUS, needs: LIVE_NEEDS, config: LIVE_CONFIG }, NOW)
   const never = () => new Promise<Response>(() => {})
   const expand = (c: HTMLElement) => c.querySelector<HTMLButtonElement>('[data-panel-expand]')!
 
@@ -210,7 +210,7 @@ describe('ItemDetailPanel expand button', () => {
 })
 
 describe('panel review follow-ups (GH-138)', () => {
-  const LIVE = toConsoleData({ status: LIVE_STATUS, needs: LIVE_NEEDS, digest: null, config: LIVE_CONFIG }, NOW)
+  const LIVE = toConsoleData({ status: LIVE_STATUS, needs: LIVE_NEEDS, config: LIVE_CONFIG }, NOW)
   // Agents lists a lane's recent outcomes; give the development lane the fixture runs so its rows open the panel.
   const AGENTS = { ...LIVE, agentCards: LIVE.agentCards!.map(c => (c.id === 'development' ? { ...c, outcomes: LIVE.runList! } : c)) }
   const never = () => new Promise<Response>(() => {})
@@ -260,7 +260,7 @@ describe('panel review follow-ups (GH-138)', () => {
   describe('a deep link to a key not in the loaded list', () => {
     const MORE = toConsoleData({
       status: { ...LIVE_STATUS, items: [...LIVE_STATUS.items, { ...LIVE_STATUS.items.find(i => i.key === 'GH-102')!, key: 'GH-9999' }] },
-      needs: LIVE_NEEDS, digest: null, config: LIVE_CONFIG,
+      needs: LIVE_NEEDS, config: LIVE_CONFIG,
     }, NOW)
     type D = typeof LIVE
     const fail = async () => new Response('{}', { status: 500 })

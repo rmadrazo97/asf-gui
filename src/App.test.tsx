@@ -10,6 +10,7 @@ import { GH101 } from './fixtures.ts'
 import { WHOAMI_OWNER } from './fixtures/v1-inbox.ts'
 import { resolveView } from './nav.ts'
 import { toLiveView, type LiveState } from './live.ts'
+import { currentWeekOf } from './metrics.ts'
 import type { StatusResponse } from './api.ts'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); location.hash = '' })
@@ -40,7 +41,7 @@ describe('the console is read-only', () => {
     const v1 = [...new Set(seen.filter(s => s.includes(' /v1')))].sort()
     expect(v1).toEqual([
       'GET /v1/items/GH-101/explain.json',
-      'POST /v1/config {}', 'POST /v1/digest {}',
+      'POST /v1/config {}',
       // The Inbox's own reads: Done's finished requests and the suggestions.
       'POST /v1/history {"states":["merged","taken-back","cancelled","expired"],"limit":50}', 'POST /v1/learn/suggestions {}',
       // The sidebar's slot count (This factory panel), read on every screen.
@@ -94,7 +95,7 @@ describe('an open item through failed reads', () => {
     const t = Date.now()
     const ok = { state: 'ok' as const, data: {}, at: t, fails: 0 }
     const status = { kind: 'status', paused: false, items: [item] } as unknown as StatusResponse
-    const live: LiveState = { status: { ...ok, data: status }, 'needs-you': ok as never, config: ok as never, digest: ok as never }
+    const live: LiveState = { status: { ...ok, data: status }, 'needs-you': ok as never, config: ok as never }
     const failed = (fails: number): LiveState => ({ ...live, status: { ...live.status, state: 'failed', fails } })
     vi.stubGlobal('fetch', async () => { throw new Error('offline') })
     const onItem = vi.fn()
@@ -120,7 +121,7 @@ describe('an open item through failed reads', () => {
     const t = Date.now()
     const ok = { state: 'ok' as const, data: {}, at: t, fails: 0 }
     const status = { kind: 'status', paused: false, items: [item] } as unknown as StatusResponse
-    const live: LiveState = { status: { ...ok, data: status }, 'needs-you': ok as never, config: ok as never, digest: ok as never }
+    const live: LiveState = { status: { ...ok, data: status }, 'needs-you': ok as never, config: ok as never }
     const failed = (fails: number): LiveState => ({ ...live, status: { ...live.status, state: 'failed', fails } })
     vi.stubGlobal('fetch', async () => { throw new Error('offline') })
     const onItem = vi.fn()
@@ -285,7 +286,7 @@ describe('the Settings, Machines and Context screens only read', () => {
     // The sidebar's slot count is read on every screen once the factory answers (the Machines screen reads it too).
     await vi.waitFor(() => expect(seen).toContain('POST /v1/slots {}'))
     const v1 = [...new Set(seen.filter(s => s.includes(' /v1')))].sort()
-    expect(v1).toEqual([...new Set([...own, 'POST /v1/config {}', 'POST /v1/digest {}', 'POST /v1/needs-you {}', 'POST /v1/slots {}', 'POST /v1/status {}'])].sort())
+    expect(v1).toEqual([...new Set([...own, 'POST /v1/config {}', 'POST /v1/needs-you {}', 'POST /v1/slots {}', 'POST /v1/status {}'])].sort())
     expect(seen.filter(s => !s.includes(' /v1'))).toEqual(['GET /_console.json', 'GET /_console/session'])
   })
 })
@@ -473,5 +474,40 @@ describe('the header', () => {
     fireEvent.focus(mode)
     expect(mode.querySelector('[role="tooltip"]')?.textContent).toBe('Local mode')
     localStorage.clear()
+  })
+})
+
+describe('/v1/digest is read only where it is shown', () => {
+  const record = (seen: string[]) => vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    const body = typeof init?.body === 'string' ? init.body : ''
+    seen.push(`${init?.method ?? 'GET'} ${url} ${body}`.trim())
+    if (url === '/v1/status' && !body.includes('"key"')) return new Response(JSON.stringify({ kind: 'status', paused: false, items: [item] }), { status: 200 })
+    if (url === '/v1/digest') return new Response(JSON.stringify({ heartbeat: [] }), { status: 200 })
+    if (url.endsWith('/explain.json')) return new Response('{"error":"not found"}', { status: 404 })
+    return new Response('{}', { status: 200 })
+  })
+
+  it.each(['#inbox', '#runs'])('%s never reads the digest', async hash => {
+    const seen: string[] = []
+    record(seen)
+    location.hash = hash
+    render(<App />)
+    await vi.waitFor(() => expect(seen).toContain('POST /v1/needs-you {}'))
+    await vi.waitFor(() => expect(seen).toContain('POST /v1/slots {}'))
+    expect(seen.filter(s => s.includes('/v1/digest'))).toEqual([])
+  })
+
+  it('the Dashboard reads the current week once, by its week, and never with an empty body', async () => {
+    const seen: string[] = []
+    record(seen)
+    location.hash = '#dashboard'
+    render(<App />)
+    const digests = () => seen.filter(s => s.startsWith('POST /v1/digest'))
+    // The default period is 12 weeks: each is read once.
+    await vi.waitFor(() => expect(digests()).toHaveLength(12))
+    const current = `POST /v1/digest {"week":"${currentWeekOf(Date.now())}"}`
+    expect(digests().filter(s => s === current)).toHaveLength(1)
+    expect(digests()).not.toContain('POST /v1/digest {}')
+    expect(new Set(digests()).size).toBe(12)
   })
 })

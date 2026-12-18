@@ -1,8 +1,8 @@
-// Reads the live factory through the local proxy (/v1, same origin) and maps the four
-// read-only responses onto the console's view data. Pure mapping lives here so it can be tested.
+// Reads the live factory through the local proxy (/v1, same origin) and maps the three
+// read-only responses every screen needs (status, needs-you, config) onto the console's view data. Pure mapping lives here so it can be tested.
 import {
   HEALTH_COMPONENTS,
-  type BlockedRow, type CiCheckHealth, type ConfigResponse, type DigestResponse, type ExplainView, type ItemStatusResponse, type FailedRunRow, type HandOver, type HealthCheck, type LocalModeHealth, type HeartbeatRow,
+  type BlockedRow, type CiCheckHealth, type ConfigResponse, type DigestResponse, type ExplainView, type ItemStatusResponse, type FailedRunRow, type HandOver, type HealthCheck, type LocalModeHealth,
   type Level, type NeedsYouResponse, type NeedsYouRow, type NoChange, type RunPrRow, type SessionBranchRow, type StatusItem, type StatusResponse,
 } from './api.ts'
 import { prAddress } from './commands.ts'
@@ -10,12 +10,16 @@ import { currentWeekOf, exportSummary, toObservability, type WeekResult } from '
 import { ITEM_KEY as LINK_KEY } from './nav.ts'
 import { factoryVersionOf, versionItems } from './versions.ts'
 import { toAgentCards, toRunViews } from './runs.ts'
-import { type ConsoleData, type Heart, type HealthLine, type Item, type Need, type Tone, type Unavailable } from './data.ts'
+import { type ConsoleData, type HealthLine, type Item, type Need, type Tone, type Unavailable } from './data.ts'
 
-/** Status, needs-you and config are read every 15 s; digest, which can take 5-10 s, every 60 s. */
+/** Status, needs-you and config are read every 15 s on every screen. */
 export const REFRESH_MS = 15_000
+/**
+ * The Dashboard reads /v1/digest, one ISO week at a time (`createDigestCache`), and re-reads the current week every 60 s.
+ * No other screen shows the digest, so the live loop never reads it.
+ */
 export const DIGEST_REFRESH_MS = 60_000
-export const ACTIONS = ['status', 'needs-you', 'digest', 'config'] as const
+export const ACTIONS = ['status', 'needs-you', 'config'] as const
 
 const arr = <T>(x: T[] | null | undefined): T[] => (Array.isArray(x) ? x : [])
 const str = (x: unknown): string | null => (typeof x === 'string' && x.trim() ? x : null)
@@ -262,23 +266,6 @@ export function toBudgetNeeds(lines: unknown): Need[] {
     .map(text => ({ kind: 'budget', key: '—', text, cmd: 'factory status', sev: 'warn' }))
 }
 
-export function heartValue(h: HeartbeatRow): string {
-  const v = h.value
-  if (v == null || !Number.isFinite(v)) return '—'
-  switch (h.unit) {
-    case 'hours': return `${v.toFixed(1)} h`
-    case 'percent': return `${Math.round(v)}%`
-    case 'usd': return `$${v.toFixed(2)}`
-    default: return String(v)
-  }
-}
-
-export function toHeart(h: HeartbeatRow): Heart {
-  const trend = arr(h.trend).filter(n => Number.isFinite(n))
-  const note = h.note ?? (h.value == null ? 'not measured' : h.events != null ? `${h.events} events` : '')
-  return { label: h.label ?? h.metric ?? (h.n != null ? `#${h.n}` : '—'), value: heartValue(h), note, trend: trend.length > 1 ? trend : null }
-}
-
 /** Tone for a health status word; unknown words stay neutral. */
 export function statusTone(status: string): Tone {
   switch (status.toLowerCase()) {
@@ -336,27 +323,23 @@ export function repoName(r: unknown): string {
 export interface LiveResponses {
   status: StatusResponse
   needs: NeedsYouResponse
-  digest: DigestResponse
   config: ConfigResponse
 }
 
-/** Status is required; a missing (null) needs-you, digest or config marks only its own panels unavailable. */
+/** Status is required; a missing (null) needs-you or config marks only its own panels unavailable. */
 export interface PartialResponses {
   status: StatusResponse
   needs?: NeedsYouResponse | null
-  digest?: DigestResponse | null
   config?: ConfigResponse | null
 }
 
 export function toConsoleData(
-  { status, needs: n, digest: dg, config: c }: PartialResponses, now: number, why: Unavailable = {},
+  { status, needs: n, config: c }: PartialResponses, now: number, why: Unavailable = {},
 ): ConsoleData {
   const unavailable: Unavailable = {}
   if (!n) unavailable['needs-you'] = why['needs-you'] ?? 'failed'
-  if (!dg) unavailable.digest = why.digest ?? 'failed'
   if (!c) unavailable.config = why.config ?? 'failed'
   const needs = n ?? ({} as NeedsYouResponse)
-  const digest = dg ?? ({} as DigestResponse)
   const config = c ?? ({} as ConfigResponse)
   const runList = toRunViews(status, now)
   const runs = status.dailyRuns
@@ -386,7 +369,6 @@ export function toConsoleData(
     items: arr(status.items).map(r => toItem(r, now)),
     merged: Array.isArray(status.merged) ? status.merged.map(r => toItem(r, now)) : null,
     needs: [...arr(needs.rows).filter(r => r && typeof r === 'object').map(toNeed), ...toBudgetNeeds(needs.budget)],
-    heart: arr(digest.heartbeat).map(toHeart),
     health: toHealth(status.health),
     // Not in the live API: shown as unavailable, never filled with sample data.
     runs: null, agents: null, events: null, files: null, modules: null,
@@ -402,7 +384,7 @@ export function toConsoleData(
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>
 
-async function call<T>(f: Fetch, action: (typeof ACTIONS)[number], signal?: AbortSignal, body = '{}'): Promise<T> {
+async function call<T>(f: Fetch, action: (typeof ACTIONS)[number] | 'digest', signal?: AbortSignal, body = '{}'): Promise<T> {
   const res = await f(`/v1/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal })
   if (!res.ok) throw new Error(`/v1/${action}: HTTP ${res.status}`)
   const json: unknown = await res.json()
@@ -588,22 +570,21 @@ export async function fetchExplain(key: string, f: Fetch = fetch, signal?: Abort
   }
 }
 
-/** Calls the four read-only actions; throws when the factory (or the proxy) can't be reached. */
+/** Calls the three read-only actions every screen needs; throws when the factory (or the proxy) can't be reached. */
 export async function fetchLive(f: Fetch = fetch, now = Date.now(), signal?: AbortSignal): Promise<ConsoleData> {
-  const [status, needs, digest, config] = await Promise.all([
+  const [status, needs, config] = await Promise.all([
     call<StatusResponse>(f, 'status', signal),
     call<NeedsYouResponse>(f, 'needs-you', signal),
-    call<DigestResponse>(f, 'digest', signal),
     call<ConfigResponse>(f, 'config', signal),
   ])
-  return toConsoleData({ status, needs, digest, config }, now)
+  return toConsoleData({ status, needs, config }, now)
 }
 
 /* ---------- independent loading ---------- */
 
 export type ReadAction = (typeof ACTIONS)[number]
 export const INTERVAL_MS: Readonly<Record<ReadAction, number>> = {
-  status: REFRESH_MS, 'needs-you': REFRESH_MS, config: REFRESH_MS, digest: DIGEST_REFRESH_MS,
+  status: REFRESH_MS, 'needs-you': REFRESH_MS, config: REFRESH_MS,
 }
 
 /** A read with no answer within this time counts as failed: just above the console server's default limit (10 s). */
@@ -614,7 +595,7 @@ export const READ_TIMEOUT_MS = 12_000
  */
 export const DIGEST_TIMEOUT_MS = 32_000
 export const TIMEOUT_MS: Readonly<Record<ReadAction, number>> = {
-  status: READ_TIMEOUT_MS, 'needs-you': DIGEST_TIMEOUT_MS, config: READ_TIMEOUT_MS, digest: DIGEST_TIMEOUT_MS,
+  status: READ_TIMEOUT_MS, 'needs-you': DIGEST_TIMEOUT_MS, config: READ_TIMEOUT_MS,
 }
 /** The console says offline only after this many failed status reads in a row ... */
 export const OFFLINE_FAILS = 3
@@ -630,11 +611,10 @@ export interface LiveState {
   status: Slot<StatusResponse>
   'needs-you': Slot<NeedsYouResponse>
   config: Slot<ConfigResponse>
-  digest: Slot<DigestResponse>
 }
 
 const loading = <T>(): Slot<T> => ({ state: 'loading', data: null, at: null, fails: 0 })
-export const emptyLiveState = (): LiveState => ({ status: loading(), 'needs-you': loading(), config: loading(), digest: loading() })
+export const emptyLiveState = (): LiveState => ({ status: loading(), 'needs-you': loading(), config: loading() })
 
 /** What `startLive` returns: call it to stop; `read` reads some actions again at once (after an action here). */
 export interface LiveHandle {
@@ -720,8 +700,8 @@ export interface LiveView { d: ConsoleData; link: Link; ageMs: number | null; lo
 /** What the console holds before any status read has answered: nothing, and never sample data. */
 export const NO_DATA: ConsoleData = {
   owner: '—', app: '—', paused: false, pack: '—', harness: '—', dailyRuns: '—', applied: '—', controlRepo: '—',
-  items: [], merged: null, needs: [], runs: null, agents: null, events: null, heart: [], health: [], files: null, modules: null,
-  runList: null, agentCards: null, unavailable: { 'needs-you': 'loading', digest: 'loading', config: 'loading' },
+  items: [], merged: null, needs: [], runs: null, agents: null, events: null, health: [], files: null, modules: null,
+  runList: null, agentCards: null, unavailable: { 'needs-you': 'loading', config: 'loading' },
 }
 
 /** The factory is offline: OFFLINE_FAILS status reads failed in a row, or none answered for OFFLINE_MS. */
@@ -742,7 +722,7 @@ function notLoaded(config: Slot<ConfigResponse>): ConsoleData {
     app: str(arr(c.apps)[0]?.name) ?? '—',
     applied: str(c.appliedCommit)?.slice(0, 12) ?? '—',
     controlRepo: repoName(c.controlRepo),
-    unavailable: { 'needs-you': 'loading', digest: 'loading' },
+    unavailable: { 'needs-you': 'loading' },
   }
 }
 
@@ -750,15 +730,14 @@ function notLoaded(config: Slot<ConfigResponse>): ConsoleData {
  * The last real data, marked stale or offline when reads fail; never sample data. Offline follows the status
  * read alone (the heartbeat). A failed status, needs-you or config read makes the page out of date, with the
  * age of the oldest part that failed (none when that part has never answered), until that part's next good
- * read. A read still in flight changes nothing. A failed digest read keeps its last data and does not change
- * the badge.
+ * read. A read still in flight changes nothing.
  */
 export function toLiveView(s: LiveState, now: number): LiveView {
   if (!s.status.data) return { d: notLoaded(s.config), link: (s.status.fails ?? 0) > 0 ? 'offline' : 'connecting', ageMs: null, loaded: false }
   const why = (slot: Slot<unknown>) => (slot.state === 'loading' ? 'loading' : 'failed') as 'loading' | 'failed'
   const d = toConsoleData(
-    { status: s.status.data, needs: s['needs-you'].data, digest: s.digest.data, config: s.config.data }, now,
-    { 'needs-you': why(s['needs-you']), digest: why(s.digest), config: why(s.config) },
+    { status: s.status.data, needs: s['needs-you'].data, config: s.config.data }, now,
+    { 'needs-you': why(s['needs-you']), config: why(s.config) },
   )
   if (isOffline(s.status, now)) return { d, link: 'offline', ageMs: ageOf([s.status], now), loaded: true }
   const failed = [s.status, s['needs-you'], s.config].filter(slot => slot.state === 'failed')

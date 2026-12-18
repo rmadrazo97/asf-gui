@@ -27,7 +27,7 @@ const status = (over: Partial<StatusResponse> = {}): StatusResponse => ({ ...STA
 const withFinished = (s: StatusResponse = STATUS): StatusResponse => ({ ...s, items: [...s.items, MERGED, FAILED] })
 
 const live = (s: StatusResponse = STATUS, c: ConfigResponse | null = CONFIG): ConsoleData =>
-  toConsoleData({ status: s, needs: LIVE_NEEDS, digest: null, config: c }, NOW)
+  toConsoleData({ status: s, needs: LIVE_NEEDS, config: c }, NOW)
 const page = (view: View | ViewAlias, d: ConsoleData = live()) => renderToStaticMarkup(createElement(Console, { view, d, link: 'live', ageMs: 0, now: NOW }))
 const html = (el: ReactElement) => renderToStaticMarkup(el)
 const rowKeys = (out: string) => [...out.matchAll(/data-run="([^"]+)"/g)].map(m => m[1])

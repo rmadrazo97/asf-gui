@@ -1,7 +1,7 @@
 import { createElement, type ComponentType } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import type { ConfigResponse, DigestResponse, NeedsYouResponse, NeedsYouRow, StatusItem, StatusResponse } from './api.ts'
+import type { ConfigResponse, NeedsYouResponse, NeedsYouRow, StatusItem, StatusResponse } from './api.ts'
 import { Agents, Runs } from './AgentsRunsViews.tsx'
 import { Config, Health } from './App.tsx'
 import { Home } from './components/Inbox.tsx'
@@ -10,7 +10,7 @@ import {
   BARE_ROWS, BLOCKED, BRIEF, FAILED_RUN_NO_CHANGE, FAILED_TRIAGE, FULL_ROWS, LEVEL_WAIT, QUESTION, RAISED, RUN_PR_CONFLICT, SESSION_BRANCH, SESSION_PR, SESSION_REVIEW,
 } from './fixtures/v1-inbox.ts'
 import {
-  ago, duration, fetchExplain, fetchItem, fetchLive, heartValue, REFRESH_MS, requestCommand, toBudgetNeeds, toConsoleData, toHealth, toHeart, toItem, toNeed,
+  ago, duration, fetchExplain, fetchItem, fetchLive, REFRESH_MS, requestCommand, toBudgetNeeds, toConsoleData, toHealth, toItem, toNeed,
 } from './live.ts'
 import { fetchApiPort, fetchConsoleInfo, repoName } from './live.ts'
 
@@ -67,17 +67,6 @@ const needs: NeedsYouResponse = {
   forgeUnavailable: false,
 }
 
-const digest: DigestResponse = {
-  window: { from: '2026-11-27T14:00:00Z', to: '2026-12-04T14:00:00Z' },
-  heartbeat: [
-    { metric: 'lead time, median', value: 3.42, unit: 'hours', events: 9, trend: [6, 5, 3.4] },
-    { metric: 'merge rate', value: 75, unit: 'percent', note: '8 events', trend: [75] },
-    { metric: 'health-gate trips', value: null, unit: 'count', trend: null },
-  ],
-  localMode: true,
-  spendUsd: 4.2,
-}
-
 const config: ConfigResponse = {
   controlRepo: { owner: 'example', name: 'factory-control' },
   owner: { login: 'example-owner' },
@@ -92,7 +81,7 @@ const config: ConfigResponse = {
   sandbox: null,
 }
 
-const live = (): ConsoleData => toConsoleData({ status, needs, digest, config }, NOW)
+const live = (): ConsoleData => toConsoleData({ status, needs, config }, NOW)
 const html = <P extends object>(c: ComponentType<P>, props: P) => renderToStaticMarkup(createElement(c, props))
 const home = (d: ConsoleData) => html(Home, { d, now: NOW })
 
@@ -101,13 +90,13 @@ describe('response mapping', () => {
     expect(live()).toMatchObject({
       owner: 'example-owner', app: 'asf-gui', pack: 'v0.8.0', harness: '2.1.336', dailyRuns: '3/12', applied: '4c1e9a07b2d3', paused: false,
     })
-    expect(toConsoleData({ status: { ...status, paused: true }, needs, digest, config }, NOW).paused).toBe(true)
+    expect(toConsoleData({ status: { ...status, paused: true }, needs, config }, NOW).paused).toBe(true)
   })
 
   it('builds the request command from config.apps[0].name, never "--app undefined"', () => {
     const d = live()
     expect(requestCommand(d.app)).toBe('factory request --app asf-gui ""')
-    const bare = toConsoleData({ status, needs, digest, config: { ...config, apps: [] } }, NOW)
+    const bare = toConsoleData({ status, needs, config: { ...config, apps: [] } }, NOW)
     expect(requestCommand(bare.app)).not.toContain('--app')
     expect(requestCommand(undefined)).not.toContain('undefined')
   })
@@ -155,7 +144,7 @@ describe('response mapping', () => {
     }
     const reason = 'Needs a decision: the tests still fail after the last fix'
     const n: NeedsYouResponse = { ...needs, rows: [{ kind: 'failed-run', key: 'GH-8', app: 'asf-gui', title: 'Broken lint', reason: 'checks', handOver: { state: 'decision', reason } }] }
-    const d = toConsoleData({ status: s, needs: n, digest, config }, NOW)
+    const d = toConsoleData({ status: s, needs: n, config }, NOW)
     const out = home(d)
     // Merged requests reach the page's data; Done shows them from `history`, or from here on an older factory (Inbox.test.tsx).
     expect(d.merged?.map(i => [i.key, i.plain?.text, i.progress?.percent])).toEqual([['GH-19', 'Merged', 100]])
@@ -184,7 +173,7 @@ describe('response mapping', () => {
   it('says so when the factory does not list merged requests, or could not read every needs-you row', () => {
     expect(live()).toMatchObject({ merged: null, needsPartial: false })
     expect(home(live())).not.toContain('data-banner="github-partial"')
-    const d = toConsoleData({ status: { ...status, items: [], merged: [] }, needs: { ...needs, rows: [], forgeUnavailable: true }, digest, config }, NOW)
+    const d = toConsoleData({ status: { ...status, items: [], merged: [] }, needs: { ...needs, rows: [], forgeUnavailable: true }, config }, NOW)
     const out = home(d)
     expect(out).toContain('Nothing is in progress.')
     expect(out).toContain('data-banner="github-partial"')
@@ -244,7 +233,7 @@ describe('response mapping', () => {
       expect(counting({ questionCount: bad }).facts).toEqual(['asf-gui', 'route brief', '8 criteria', 'expires 2026-12-18T15:00:00Z'])
     }
     expect(toBudgetNeeds(['Daily runs 9/10 used', '', 3])).toEqual([{ kind: 'budget', key: '—', text: 'Daily runs 9/10 used', cmd: 'factory status', sev: 'warn' }])
-    const d = toConsoleData({ status, needs: { ...needs, budget: ['Daily runs 9/10 used'] }, digest, config }, NOW)
+    const d = toConsoleData({ status, needs: { ...needs, budget: ['Daily runs 9/10 used'] }, config }, NOW)
     expect(d.needs.map(n => n.kind)).toEqual(['run-pr', 'failed-run', 'session-branch', 'brand-new-kind', 'budget'])
   })
 
@@ -338,7 +327,7 @@ describe('response mapping', () => {
     expect(d.items.every(i => i.route === null && i.agent === null && i.steps === null)).toBe(true)
 
     // Without /v1/config the Agents screen says unavailable, never "no agents".
-    expect(html(Agents, { d: toConsoleData({ status, needs, digest, config: null }, NOW) })).toContain('Agents unavailable')
+    expect(html(Agents, { d: toConsoleData({ status, needs, config: null }, NOW) })).toContain('Agents unavailable')
     expect(html(Config, { d })).toContain('Config file text unavailable')
     expect(html(Config, { d })).toContain('Modules unavailable')
 
@@ -355,15 +344,6 @@ describe('response mapping', () => {
     expect(html(Runs, { d: SAMPLE })).not.toContain('unavailable')
     expect(html(Agents, { d: SAMPLE })).not.toContain('unavailable')
     expect(home(SAMPLE)).toContain(SAMPLE.items[0].title)
-  })
-
-  it('formats heartbeat rows by unit', () => {
-    expect(toHeart(digest.heartbeat[0])).toEqual({ label: 'lead time, median', value: '3.4 h', note: '9 events', trend: [6, 5, 3.4] })
-    // A one-point trend can't draw a line.
-    expect(toHeart(digest.heartbeat[1])).toEqual({ label: 'merge rate', value: '75%', note: '8 events', trend: null })
-    expect(toHeart(digest.heartbeat[2])).toEqual({ label: 'health-gate trips', value: '—', note: 'not measured', trend: null })
-    expect(heartValue({ metric: 'cost', value: 1.375, unit: 'usd' })).toBe('$1.38')
-    expect(live().heart).toHaveLength(3)
   })
 
   it('formats times', () => {
@@ -383,25 +363,25 @@ describe('response mapping', () => {
   it('tolerates missing fields', () => {
     const d = toConsoleData({
       status: {} as unknown as StatusResponse, needs: {} as unknown as NeedsYouResponse,
-      digest: {} as unknown as DigestResponse, config: {} as unknown as ConfigResponse,
+      config: {} as unknown as ConfigResponse,
     }, NOW)
     expect(d).toMatchObject({
       owner: '—', app: '—', pack: '—', harness: '—', dailyRuns: '—', applied: '—',
-      items: [], needs: [], heart: [], health: [], runs: null, agents: null, events: null, files: null, modules: null,
+      items: [], needs: [], health: [], runs: null, agents: null, events: null, files: null, modules: null,
     })
   })
 })
 
 describe('fetchLive', () => {
-  it('POSTs the four read-only actions to the same-origin proxy', async () => {
+  it('POSTs the three read-only actions to the same-origin proxy, and never the digest', async () => {
     const calls: [string, RequestInit | undefined][] = []
-    const bodies: Record<string, unknown> = { '/v1/status': status, '/v1/needs-you': needs, '/v1/digest': digest, '/v1/config': config }
+    const bodies: Record<string, unknown> = { '/v1/status': status, '/v1/needs-you': needs, '/v1/config': config }
     const f = async (url: string, init?: RequestInit) => {
       calls.push([url, init])
       return new Response(JSON.stringify(bodies[url]), { status: 200 })
     }
     const d = await fetchLive(f, NOW)
-    expect(calls.map(c => c[0]).sort()).toEqual(['/v1/config', '/v1/digest', '/v1/needs-you', '/v1/status'])
+    expect(calls.map(c => c[0]).sort()).toEqual(['/v1/config', '/v1/needs-you', '/v1/status'])
     expect(calls.every(c => c[1]?.method === 'POST')).toBe(true)
     expect(d.items).toHaveLength(2)
     expect(d.owner).toBe('example-owner')

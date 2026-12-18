@@ -61,7 +61,6 @@ export interface Need { kind: string; key: string; text: string; cmd: string; se
   noChange?: NoChange }
 export interface RunRow { id: string; key: string; agent: string; step: string; state: RunState; took: string; cost: string; isolation: string; egress: string }
 export interface Agent { name: string; does: string; state: 'idle' | 'running' | 'waiting' | 'scheduled'; note: string }
-export interface Heart { label: string; value: string; note: string; trend: number[] | null }
 export type Tone = 'ok' | 'warn' | 'bad' | 'acc' | 'mute';
 export interface HealthLine { name: string; tone: Tone; value: string; detail: string }
 export interface Module { id: string; what: string; on: boolean; switch: string }
@@ -152,15 +151,6 @@ export const EVENTS: [string, string, string][] = [
   ['03:17', 'schedule.fired', 'lane context → core:context-review'],
 ];
 
-export const HEART: Heart[] = [
-  { label: 'changes released', value: '6', note: 'merged, not released', trend: [1, 0, 2, 1, 0, 1, 1] },
-  { label: 'lead time, median', value: '3.4 h', note: '9 events', trend: [6, 5.2, 4.8, 4.1, 3.9, 3.6, 3.4] },
-  { label: 'change fail rate', value: '0%', note: 'reverts only', trend: [0, 0, 0, 0, 0, 0, 0] },
-  { label: 'merge rate', value: '75%', note: '8 events', trend: [50, 60, 60, 66, 70, 75, 75] },
-  { label: 'model cost / accepted change', value: '$1.38', note: 'harness-reported, at list price, not a bill', trend: [2.1, 1.9, 1.7, 1.6, 1.5, 1.4, 1.38] },
-  { label: 'health-gate trips', value: '—', note: 'not measured', trend: null },
-];
-
 export const HEALTH: HealthLine[] = [
   { name: 'mode', tone: 'warn', value: 'LOCAL MODE', detail: 'seat route; owner’s own repos only; off: no microVM (poc-vm), open egress, claude login in the same VM' },
   { name: 'postgres', tone: 'ok', value: 'ok', detail: 'unix socket, no TCP listener' },
@@ -236,7 +226,7 @@ export interface ConsoleData {
   /** The factory says some needs-you rows are missing. */
   needsPartial?: boolean;
   runs: RunRow[] | null; agents: Agent[] | null; events: [string, string, string][] | null;
-  heart: Heart[]; health: HealthLine[]; files: Record<string, string> | null; modules: Module[] | null;
+  health: HealthLine[]; files: Record<string, string> | null; modules: Module[] | null;
   /** Totals from /v1/needs-you (briefs, raised, open session PRs), when live. */
   needsNote?: string;
   /** Live actions whose panels have no data: still loading, or the last read failed. */
@@ -257,7 +247,7 @@ export interface ConsoleData {
   raw?: { health: unknown; config: ConfigResponse | null; liveStep?: LiveStep | null; dailyRuns?: unknown };
 }
 
-export type Unavailable = Partial<Record<'needs-you' | 'digest' | 'config', 'loading' | 'failed'>>;
+export type Unavailable = Partial<Record<'needs-you' | 'config', 'loading' | 'failed'>>;
 
 const SAMPLE_RUN: Record<string, Pick<RunView, 'app' | 'step' | 'elapsed' | 'cost'>> = {
   'GH-14': { app: APP, step: 'build', elapsed: '11 min', cost: null },
@@ -294,7 +284,7 @@ export const SAMPLE: ConsoleData = {
   controlRepo: `${OWNER}/${APP}`,
   // As /v1/status lists them: the open ones, and the merged ones on their own. A failed one is only a needs-you row.
   items: ITEMS.filter(i => i.state !== 'merged' && i.state !== 'failed'), merged: ITEMS.filter(i => i.state === 'merged'), needs: NEEDS, runs: RUNS, agents: AGENTS, events: EVENTS,
-  heart: HEART, health: HEALTH, files: FILES, modules: MODULES,
+  health: HEALTH, files: FILES, modules: MODULES,
   versions: versionItems({ packRef: 'v0.8.0', packGit: 'https://github.com/rmadrazo97/asf-pack-core', harnessVersion: '2.1.336', harnessType: 'claude-code' }),
   runList: SAMPLE_RUNS, agentCards: SAMPLE_AGENTS,
   metrics: {
