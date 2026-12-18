@@ -73,7 +73,7 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   `src/theme.ts`), `AppPages.tsx` (Pipeline, Agents, App settings, Security & access; their fixed lists are in
   `src/apps/pages.ts`) and `NewRequestDialog.tsx` (texts to copy from `src/apps/request.ts`; the console never sends a
   request). `src/apps/scope.ts` filters the reads to one app; `src/apps/useSync.ts` is the header's Sync and its toast.
-- The header is one row: the screen and its scope, the health pill ("Healthy · N need you · M running"; pressed, it shows
+- The header is one row: the screen and its scope, the health pill ("Healthy · N need you · F failed · M running", no failed part at 0; pressed, it shows
   the link and its age, read-only or signed in, local mode, owner, control repo, console address, API port and versions;
   texts in `src/shell.ts`), Sync and New request. On a narrow header the pill's text gives way before the app name,
   Sync and New request show only their icons, and at 760 px and below it takes two rows (the crumbs, then the rest). Local mode also shows in the This factory panel on every screen, with

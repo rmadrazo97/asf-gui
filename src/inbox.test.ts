@@ -3,7 +3,7 @@ import { SAMPLE, type Item, type Need } from './data.ts'
 import { GH100, GH101, GH102, GH103, GH98 } from './fixtures.ts'
 import type { NeedsYouRow } from './api.ts'
 import { BARE_ROWS, FAILED_RUN_NO_CHANGE, FULL_ROWS, HISTORY_ROWS, RUN_PR_CONFLICT, SESSION_BRANCH } from './fixtures/v1-inbox.ts'
-import { BULK_CAP, bulkActions, bulkNote, deckEntries, eventActor, expiryShort, expiryTag, standInTitle, historyLine, inboxCount, inboxMatches, primaryAction, selectable, toEventRows, toInboxGroups } from './inbox.ts'
+import { BULK_CAP, bulkActions, bulkNote, deckEntries, eventActor, expiryShort, expiryTag, standInTitle, historyLine, inboxCount, inboxMatches, inboxSplit, primaryAction, selectable, toEventRows, toInboxGroups } from './inbox.ts'
 import { toViewer } from './viewer.ts'
 import { briefAssumptions, briefQuestions, lineMatches, needHeading, needLabel, orderNeeds, parseBriefQuestion, runQuestions, stateSentence, toRequests, toTimeline, validDoc, waitOf } from './inbox.ts'
 import { toNeed } from './live.ts'
@@ -275,6 +275,8 @@ describe('toInboxGroups', () => {
     // The budget line is an info row with no key.
     expect([g.needs[0].info, g.needs[0].title]).toEqual([true, 'Daily runs 9/10 used'])
     expect(inboxCount(g)).toBe(9 + 3 + 2)
+    // The header pill splits the same rows: Needs you and Blocked need the person, Failed is said apart.
+    expect(inboxSplit(g)).toEqual({ need: 9 + 2, failed: 3 })
   })
 
   it('a row with no title is named by its branch or its key, never a guess; a row with one shows it', () => {

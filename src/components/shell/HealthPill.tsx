@@ -1,29 +1,30 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { HealthLine } from '../../data.ts'
-import { ageText, DIGEST_REFRESH_MS, OFFLINE_FAILS, OFFLINE_MS, REFRESH_MS, type Link } from '../../live.ts'
+import { ageText, OFFLINE_FAILS, OFFLINE_MS, REFRESH_MS, type Link } from '../../live.ts'
 import { healthWord, pillText } from '../../shell.ts'
 import type { VersionItem } from '../../versions.ts'
 
 const LINK_TITLE: Record<Link, string> = {
-  live: `Age of the oldest data on screen. Status, needs-you and config are read every ${REFRESH_MS / 1000} s, digest every ${DIGEST_REFRESH_MS / 1000} s.`,
+  live: `Age of the oldest data on screen. Status, needs-you and config are read every ${REFRESH_MS / 1000} s.`,
   stale: `A read from the factory failed; this is the last data it sent. Offline after ${OFFLINE_FAILS} failed status reads in a row or ${OFFLINE_MS / 1000} s without an answer.`,
   offline: "The factory can't be reached.",
   connecting: 'No read from the factory has answered yet.',
 }
+const COUNTS_TITLE = 'Need you: decisions, answers and blocked work waiting on you. Failed: runs and triage that failed.'
 
 /**
- * The header's one health pill ("Healthy · 3 need you · 1 running"). Pressed, it opens the technical detail the
+ * The header's one health pill ("Healthy · 3 need you · 2 failed · 1 running"). Pressed, it opens the technical detail the
  * header used to show: the link and its age, read-only or signed in, local mode, the owner and control repo, the
  * console's address and API port, and the versions. The detail stays in the DOM while closed (hidden, so out of the
  * accessibility tree until opened). It closes on Escape, a press outside, focus moving out of it, or navigation.
  */
-export function HealthPill({ link, ageMs, loaded, health, paused = false, needs, running, signedIn, until = null, owner, controlRepo, settings, settingsWhy, host, apiPort, versions }: {
+export function HealthPill({ link, ageMs, loaded, health, paused = false, counts, running, signedIn, until = null, owner, controlRepo, settings, settingsWhy, host, apiPort, versions }: {
   link: Link; ageMs: number | null; loaded: boolean
   health: readonly HealthLine[]
   /** The factory is paused (status.paused): the pill never says Healthy then. */
   paused?: boolean
-  /** Rows that need the person; null while that is not known. */
-  needs: number | null
+  /** The Inbox rows that need the person and those that failed (`inboxSplit`); null while that is not known. */
+  counts: { need: number; failed: number } | null
   running: number
   signedIn: boolean
   /** When the sign-in on this computer ends (HH:MM); null when not known or not signed in. */
@@ -62,8 +63,8 @@ export function HealthPill({ link, ageMs, loaded, health, paused = false, needs,
   return (
     <div className="hp" ref={box}>
       <button ref={button} type="button" className="hp-pill" data-link={link} data-tone={tone} aria-expanded={open} aria-controls={id}
-        title={LINK_TITLE[link]} onClick={() => setOpen(o => !o)}>
-        <i aria-hidden="true" /><span className="hp-txt">{pillText(word, link, needs, running)}</span>
+        title={link === 'live' && counts ? `${LINK_TITLE.live}\n${COUNTS_TITLE}` : LINK_TITLE[link]} onClick={() => setOpen(o => !o)}>
+        <i aria-hidden="true" /><span className="hp-txt">{pillText(word, link, counts, running)}</span>
       </button>
       <div className="hp-pop" id={id} role="group" aria-label="This factory's connection" hidden={!open} data-health-detail>
         <div className="hp-rows">
