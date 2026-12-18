@@ -9,6 +9,7 @@ import { StatePill } from './components/StatePill.tsx'
 import { StatusChip } from './components/StatusChip.tsx'
 import type { ConsoleData } from './data.ts'
 import type { ExplainState, ItemDetail } from './live.ts'
+import { appHash } from './nav.ts'
 import { chipValues, filterRuns, RUN_GROUPS, runSentence, type AgentCard, type RunFilter, type RunView } from './runs.ts'
 import { useItemDetail, type Fetch } from './useItemDetail.ts'
 import { useNow } from './useNow.ts'
@@ -169,10 +170,12 @@ function FilterChips({ label, values, count, value, set }: {
 const GROUP_TITLE: Record<RunView['group'], string> = { live: 'Live', waiting: 'Waiting', finished: 'Finished' }
 
 /** The Runs screen body, controlled and hook-free: filter, open run and its detail come from props, so tests can drive it. */
-export function RunsBody({ runs, filter, openKey, onFilter, onOpen, now, paused = false, open = { detail: { state: 'loading' }, explain: { state: 'loading' } } }: {
+export function RunsBody({ runs, filter, openKey, onFilter, onOpen, now, paused = false, open = { detail: { state: 'loading' }, explain: { state: 'loading' } }, app = null }: {
   runs: RunView[]; filter: RunFilter; openKey: string | null
   onFilter: (f: RunFilter) => void; onOpen: (key: string | null) => void
   now: number; paused?: boolean; open?: OpenDetail
+  /** One app's Runs (its runs only, no App filter); null: every app's. */
+  app?: string | null
 }) {
   const shown = filterRuns(runs, filter)
   const run = openKey ? runs.find(r => r.key === openKey) : undefined
@@ -181,8 +184,8 @@ export function RunsBody({ runs, filter, openKey, onFilter, onOpen, now, paused 
       <div className="card-b filters">
         <FilterChips label="Run state" values={chipValues(runs, 'state')} value={filter.state} set={state => onFilter({ ...filter, state })}
           count={v => filterRuns(runs, { ...filter, state: v }).length} />
-        <FilterChips label="App" values={chipValues(runs, 'app')} value={filter.app} set={app => onFilter({ ...filter, app })}
-          count={v => filterRuns(runs, { ...filter, app: v }).length} />
+        {app === null && <FilterChips label="App" values={chipValues(runs, 'app')} value={filter.app} set={a => onFilter({ ...filter, app: a })}
+          count={v => filterRuns(runs, { ...filter, app: v }).length} />}
       </div>
     </section>
     <Split run={run} open={open} paused={paused} now={now} close={() => onOpen(null)}>
@@ -191,31 +194,36 @@ export function RunsBody({ runs, filter, openKey, onFilter, onOpen, now, paused 
         return <section className="card overflow-hidden" key={g} data-runs-group={g}>
           <div className="card-h"><h2>{GROUP_TITLE[g]}</h2><span className="hint">{rows.length}</span></div>
           {rows.length ? <div>{rows.map(r => <RunRow key={r.key} run={r} now={now} selected={r.key === openKey} onOpen={onOpen} />)}</div>
-            : <div className="card-b sub">None.</div>}
+            : g === 'finished'
+              ? <div className="card-b sub" data-runs-finished-empty>None in the factory's open list. Merged and closed requests are in the{' '}
+                <a href={app === null ? '#inbox' : appHash(app)}>Inbox's Done group</a>.</div>
+              : <div className="card-b sub">None.</div>}
         </section>
       })}
     </Split>
   </>
 }
 
-export function Runs({ d, initial, now: fixedNow, fetcher, link = null, onLink, loaded = true }: {
+export function Runs({ d, initial, now: fixedNow, fetcher, link = null, onLink, loaded = true, app = null }: {
   d: ConsoleData; initial?: Partial<RunFilter> & { open?: string }; now?: number; fetcher?: Fetch
+  /** One app's Runs: `d` is already scoped to it, and the App filter is hidden. Null: every app's. */
+  app?: string | null
   /** The run a deep link (`#runs/GH-12`) opens; `onLink` reports the open row. */
   link?: string | null; onLink?: (key: string | null) => void
   /** The data has loaded (not the sample shown while connecting), so an unlisted deep-link key can be dropped. */
   loaded?: boolean
 }) {
   const now = useNow(fixedNow)
-  const [filter, setFilter] = useState<RunFilter>({ state: initial?.state ?? null, app: initial?.app ?? null })
+  const [filter, setFilter] = useState<RunFilter>({ state: initial?.state ?? null, app: app === null ? initial?.app ?? null : null })
   const runs = d.runList ?? null
   const [openKey, setOpen] = useLinkedOpen(initial?.open ?? null, link, onLink,
     loaded && runs !== null ? key => runs.some(r => r.key === key) : null)
   const open = useItemDetail(openKey && runs?.some(r => r.key === openKey) ? openKey : null, fetcher)
   return <>
-    <Head size="list" title="Runs" lede="Every run: live first, then waiting, then finished. Items with no run yet are on Home. Cost, when a run reports it, is the harness's figure at list price, not a bill." />
+    <Head size="list" title="Runs" lede="Every run: live first, then waiting, then finished. Items with no run yet are in the Inbox. Cost, when a run reports it, is the harness's figure at list price, not a bill." />
     {runs === null
       ? <section className="card"><div className="card-b sub" data-unavailable>Run list {NA}: /v1/status gave no items.</div></section>
-      : <RunsBody runs={runs} filter={filter} openKey={openKey} onFilter={setFilter} onOpen={setOpen} now={now} paused={d.paused === true} open={open} />}
+      : <RunsBody runs={runs} filter={filter} openKey={openKey} onFilter={setFilter} onOpen={setOpen} now={now} paused={d.paused === true} open={open} app={app} />}
   </>
 }
 
