@@ -85,7 +85,7 @@ describe('header CSS', () => {
     expect(css).toMatch(/\.strip \{ container: strip \/ inline-size;/)
     expect(css).toMatch(/\.strip \.hp \{ flex-shrink: 1000; min-width: 96px; \}/)
     // The labels are hidden from sight only: Sync and New request keep their names for screen readers.
-    const narrow = /@container strip \(max-width: 860px\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? ''
+    const narrow = /@container strip \(max-width: 720px\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? ''
     expect(narrow).toMatch(/\.strip \.btn-lbl \{ position: absolute;[^}]*clip-path: inset\(50%\)/)
     expect(narrow).not.toMatch(/display: none/)
     // Phone width: row one is the menu and the crumbs, row two the pill (which shrinks), Local, Sync and New request.
