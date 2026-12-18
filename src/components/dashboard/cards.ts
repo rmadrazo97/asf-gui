@@ -5,6 +5,8 @@ import {
   LIST_PRICE, NO_MODEL, type Card, type Tab, type Delta, type KpiCard, type LineCard, type SlotCard, type StackCard, type BarListCard,
   type Unit as ModelUnit, type WeekBarsCard,
 } from '../../dashboard.ts'
+import type { ColorName } from '../../apps/model.ts'
+import { colorVars } from '../../apps/view.ts'
 import type { BarListRow, ChartTone, KpiCardProps, KpiDelta, StackWeeksProps, Unit, WeekPoint } from './types.ts'
 
 /** A model unit as the charts write it. Model rates are 0..1, so nothing maps to `percent`. */
@@ -146,13 +148,18 @@ export const RUN_REASON_TEXT: Record<string, string> = {
   'blocked-prerequisite': 'needs work not yet on main',
 }
 
-/** A bar list card's rows with their colours. Why runs failed writes each reason in plain words, its code in the tooltip. */
-export function barRows(c: BarListCard): BarListRow[] {
+/**
+ * A bar list card's rows with their colours. Why runs failed writes each reason in plain words, its code in the tooltip.
+ * Spend by app puts each app's own colour (`colors`: apps.<app>.display.color) in a dot before its name; none when unset.
+ */
+export function barRows(c: BarListCard, colors?: ReadonlyMap<string, ColorName>): BarListRow[] {
   const tones = BAR_TONES[c.id] ?? BAR_CYCLE
   const tone = (i: number): ChartTone => (RANKED.has(c.id) && i >= tones.length ? 'grey' : tones[i % tones.length])
   return c.rows.map((r, i) => {
     const row: BarListRow = { ...r, tone: c.id === 'endings' ? (ENDING_TONE[r.label] ?? 'slate') : tone(i) }
     const text = c.id === 'failReasons' ? RUN_REASON_TEXT[r.label] : undefined
+    const color = c.id === 'spendByApp' ? colors?.get(r.label) : undefined
+    if (color) row.dot = colorVars({ color })
     return text ? { ...row, text, hint: `factory code: ${r.label}` } : row
   })
 }

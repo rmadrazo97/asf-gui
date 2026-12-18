@@ -4,7 +4,8 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '../../App.tsx'
-import type { DigestResponse } from '../../api.ts'
+import type { ConfigResponse, DigestResponse } from '../../api.ts'
+import { COLORS, setColors } from '../../apps/model.ts'
 import { type Card, LIST_PRICE, MERGE_RATE_NOTE, NOT_REPORTED, type Period, type PeriodView, periodWeeks, TABS, toDashboard, type Tab } from '../../dashboard.ts'
 import { countsOnlyWeek, digestWeek, fieldsWeek, olderFactoryWeek, peopleHiddenWeek, quietWeek } from '../../fixtures/v1-digest.ts'
 import { LIVE_STATUS } from '../../fixtures/v1-live.ts'
@@ -305,6 +306,20 @@ describe('the N cards with the new digest fields (PRD 8.1)', () => {
     expect(shop.querySelector('[data-all-apps]')).toBeNull()
     expect(shop.querySelector('[data-card-note]')?.textContent).toBe('Every app, last 12 weeks · list price, not a bill')
     expect(shop.querySelectorAll('[data-row]')).toHaveLength(2)
+  })
+
+  it("Spend by app: a dot in the app's own colour (apps.<app>.display.color); none where the app sets no colour", () => {
+    const colors = setColors({ apps: [{ name: 'shop', display: { color: 'teal' } }, { name: 'blog' }] } as unknown as ConfigResponse)
+    const c = render(<Dashboard view={all(fieldsWeek)} status={DAILY} app={null} apps={['shop', 'blog']} colors={colors} obs={OBS} link="live" tab="spend" />).container
+    const card = cardEl(c, 'spendByApp')
+    const dot = card.querySelector<HTMLElement>('[data-row="shop"] [data-dot]')!
+    expect(dot.style.getPropertyValue('--c2')).toBe(COLORS.teal[1])
+    expect(card.querySelector('[data-row="blog"] [data-dot]')).toBeNull()
+    // Only spend by app: the other bar lists name no app.
+    expect(cardEl(c, 'spendByStep').querySelector('[data-dot]')).toBeNull()
+    cleanup()
+    // No colours given (an older factory, or /v1/config not read yet): no dots.
+    expect(cardEl(screen(all(fieldsWeek), { tab: 'spend' }), 'spendByApp').querySelector('[data-dot]')).toBeNull()
   })
 
   it('Speed: the build median in minutes and the steps table with a sparkline per kind', () => {

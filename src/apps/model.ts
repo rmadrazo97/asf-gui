@@ -1,6 +1,6 @@
 // The All apps screen: one card per app of this factory, derived from the /v1/status, /v1/needs-you and
 // /v1/config answers the console already reads. Pure, so tests can build it from real shapes.
-import type { ConfigApp } from '../api.ts'
+import type { ConfigApp, ConfigResponse } from '../api.ts'
 import type { ConsoleData, Item, Need } from '../data.ts'
 import { toRequests } from '../inbox.ts'
 import { APP_NAME } from '../nav.ts'
@@ -73,6 +73,18 @@ function displayOf(a: ConfigApp): { color: ColorName | null; related: string[] }
   const display = a.display && typeof a.display === 'object' ? (a.display as { color?: unknown }) : null
   const related = Array.isArray(a.related) ? a.related.filter((r): r is string => typeof r === 'string') : []
   return { color: isColor(display?.color) ? display.color : null, related }
+}
+
+/**
+ * The colour each app of /v1/config sets (apps.<app>.display.color). An app that sets none is not in it: the app
+ * cards pick it one from PALETTE, but a place that shows only a set colour (the Dashboard's spend by app) draws none.
+ */
+export function setColors(config: ConfigResponse | null | undefined): Map<string, ColorName> {
+  const apps = Array.isArray(config?.apps) ? config.apps : []
+  return new Map(apps.flatMap(a => {
+    const color = a && typeof a.name === 'string' ? displayOf(a).color : null
+    return color ? [[a.name, color] as const] : []
+  }))
 }
 
 const title = (i: Item) => (i.title && i.title !== '(no title)' ? i.title : i.key)

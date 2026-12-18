@@ -9,6 +9,7 @@ import {
   type BarListCard, type Card, type DailyRuns, type LineCard, type Period, type PeriodView, PERIODS, type SlotCard, type SplitCard, type StackCard,
   type StepTableCard, type Tab, TABS, toDashboard, type WeekBarsCard, MIN_MERGES_FOR_RATIO,
 } from '../../dashboard.ts'
+import type { ColorName } from '../../apps/model.ts'
 import type { Observability } from '../../data.ts'
 import type { Link } from '../../live.ts'
 import { cn } from '../../lib/utils.ts'
@@ -99,7 +100,7 @@ function Big({ c, size }: { c: LineCard; size: 'lg' | 'md' }) {
   </div>
 }
 
-function Chart({ c, period, reported }: { c: Card; period: number; reported: number }) {
+function Chart({ c, period, reported, colors }: { c: Card; period: number; reported: number; colors?: ReadonlyMap<string, ColorName> }) {
   switch (c.kind) {
     case 'line': {
       const l = c as LineCard
@@ -111,7 +112,7 @@ function Chart({ c, period, reported }: { c: Card; period: number; reported: num
       return <ChartCard c={c} period={period} reported={reported}><Split s={c as SplitCard} /></ChartCard>
     case 'bars': {
       const b = c as BarListCard
-      return <ChartCard c={c} period={period} reported={reported}><div className="mt-1.5"><BarList title={c.title} rows={barRows(b)} unit={UNIT[b.unit]} empty={b.reason ?? undefined} /></div>
+      return <ChartCard c={c} period={period} reported={reported}><div className="mt-1.5"><BarList title={c.title} rows={barRows(b, colors)} unit={UNIT[b.unit]} empty={b.reason ?? undefined} /></div>
         {c.id === 'spendByApp' && b.rows.some(r => r.sub) && <p className={NOTE} data-per-change>Per merged change for apps with {MIN_MERGES_FOR_RATIO} or more merges in the period.</p>}
       </ChartCard>
     }
@@ -236,7 +237,7 @@ function Planned() {
   )
 }
 
-export function Dashboard({ view, status, app, apps, obs, link, onPeriod, tab: shown, onTab }: {
+export function Dashboard({ view, status, app, apps, colors, obs, link, onPeriod, tab: shown, onTab }: {
   /** The period's weekly answers, as the digest cache holds them (offline: weeks not read say so). */
   view: PeriodView
   /** The last /v1/status `dailyRuns`, or null when status never answered. */
@@ -244,6 +245,8 @@ export function Dashboard({ view, status, app, apps, obs, link, onPeriod, tab: s
   /** The app picked (`#app/<id>/dashboard`), or null for all apps. */
   app: string | null
   apps: readonly string[]
+  /** The colour each app sets in /v1/config (apps.<app>.display.color), for spend by app; an app without one has no dot. */
+  colors?: ReadonlyMap<string, ColorName>
   obs: Observability | undefined
   link: Link
   onPeriod?: (p: Period) => void
@@ -286,7 +289,7 @@ export function Dashboard({ view, status, app, apps, obs, link, onPeriod, tab: s
           </div>}
           {tab === 'autonomy' && m.autonomyWhy
             ? <AutonomyWhy why={m.autonomyWhy} cards={charts} />
-            : charts.length > 0 && <div className="grid gap-3.5 min-[1000px]:grid-cols-2" data-charts>{charts.map(c => <Chart key={c.id} c={c} period={view.period} reported={m.answered} />)}</div>}
+            : charts.length > 0 && <div className="grid gap-3.5 min-[1000px]:grid-cols-2" data-charts>{charts.map(c => <Chart key={c.id} c={c} period={view.period} reported={m.answered} colors={colors} />)}</div>}
         </div>}
       {tab === 'overview' && <ObsCard o={obs} sample={false} allApps={app !== null} />}
       <Planned />

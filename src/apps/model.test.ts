@@ -2,11 +2,21 @@ import { describe, expect, it } from 'vitest'
 import { toRequests } from '../inbox.ts'
 import { toConsoleData } from '../live.ts'
 import { CONFIG, CONFIG_PLAIN, item, NEEDS, NOW, STATUS } from './fixtures.ts'
-import { addAppTexts, contextPairs, edgePath, graphLayout, litWith, PALETTE, toApps } from './model.ts'
+import { addAppTexts, contextPairs, edgePath, graphLayout, litWith, PALETTE, setColors, toApps } from './model.ts'
 
 const apps = (over: Parameters<typeof toConsoleData>[0] = { status: STATUS, needs: NEEDS, config: CONFIG }, why = {}) =>
   toApps(toConsoleData(over, NOW, why), NOW)
 const byId = (list: ReturnType<typeof toApps>, id: string) => list.find(a => a.id === id)!
+
+describe('setColors', () => {
+  it('holds only the colours the config sets, never a picked one', () => {
+    expect([...setColors(CONFIG)]).toEqual([['billing-api', 'teal'], ['docs-site', 'rose']])
+    expect(setColors(CONFIG_PLAIN).size).toBe(0)
+    expect(setColors(null).size).toBe(0)
+    // A colour the console does not know is no colour.
+    expect(setColors({ ...CONFIG, apps: [{ name: 'web-shop', display: { color: 'purple' } }] }).size).toBe(0)
+  })
+})
 
 describe('toApps', () => {
   it('has one card per app of the config, in its order, with its repo', () => {

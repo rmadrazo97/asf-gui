@@ -16,7 +16,7 @@ import { ageText, createDigestCache, fetchConsoleInfo, DIGEST_REFRESH_MS, emptyL
 import { Dashboard } from './components/dashboard/Dashboard.tsx'
 import { inboxCount, inboxSplit, toInboxGroups } from './inbox.ts'
 import { useRail } from './rail.ts'
-import { toApps, type AppCard } from './apps/model.ts'
+import { setColors, toApps, type AppCard } from './apps/model.ts'
 import { configFor, contextFor, machinesFor, scopeTo } from './apps/scope.ts'
 import { useSync, type SyncState } from './apps/useSync.ts'
 import { appHash, appsRoute, canonicalHash, itemHash, parseAppHash, parseHash, resolveView, SECTION_VIEW, SETTINGS, type Section, type View, type ViewAlias } from './nav.ts'
@@ -368,6 +368,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
 
   const appNow = useNow(now)
   const cards = useMemo(() => toApps(d, appNow), [d, appNow])
+  const colors = useMemo(() => setColors(d.raw?.config), [d.raw?.config])
   const app = scope ? cards.find(a => a.id === scope.app) ?? bareApp(scope.app) : null
   const known = !!scope && cards.some(a => a.id === scope.app)
   const scoped = useMemo(() => scope ? scopeTo(d, scope.app) : d, [d, scope])
@@ -391,7 +392,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
   const period = range ?? { period: DEFAULT_PERIOD, weeks: periodWeeks(DEFAULT_PERIOD, appNow), results: {} }
   /** The Dashboard of all apps (null) or of one app; offline, the weeks not read say the factory can't be reached. */
   const dashboard = (one: string | null) => <Dashboard view={offline ? offlineRange(period) : period} status={d.raw ? { dailyRuns: d.raw.dailyRuns as DailyRuns['dailyRuns'] } : null}
-    app={one} apps={cards.map(a => a.id)} obs={d.metrics?.obs} link={link} onPeriod={onRange} tab={dashTab} onTab={onDashTab} />
+    app={one} apps={cards.map(a => a.id)} colors={colors} obs={d.metrics?.obs} link={link} onPeriod={onRange} tab={dashTab} onTab={onDashTab} />
 
   return <>
     <div className="shell" data-rail={collapsed ? 'collapsed' : 'expanded'}>
