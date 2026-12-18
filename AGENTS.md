@@ -125,8 +125,9 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   holds the tab, so picking an app keeps it. The old Results page is gone; `src/metrics.ts` keeps the helpers it shared
   (ISO weeks, `rangeReadsOn`, `offlineRange`, `WeekResult`, `safeOrigin`, `exportSummary`, the Observability model).
 - `src/data.ts`: view types and **sample data** (tests and the sample modes only; the console never shows it in place of live data).
-- `src/api.ts`: `/v1` response types mirrored from `@asf/api`; `src/live.ts`: read status, needs-you and config every 15 s and digest every 60 s, each on its own
-  and map them onto the views. A read with no answer in 12 s (digest 32 s) fails. A failed read keeps the last real data,
+- `src/api.ts`: `/v1` response types mirrored from `@asf/api`; `src/live.ts`: read status, needs-you and config every 15 s, each on its own,
+  and map them onto the views. Only the Dashboard reads `/v1/digest`, one week at a time (`createDigestCache`), and it
+  re-reads the current week every 60 s. A read with no answer in 12 s (needs-you and digest 32 s) fails. A failed read keeps the last real data,
   marked out of date with its age: a failed status, needs-you or config read marks the page (the digest does not), a failed
   Machines or Context read (`src/useScreenReads.ts`, 12 s too) marks its card; offline only after 3 failed status reads in a row or 60 s with no good read. Before any good read
   the page says the factory can't be reached.
