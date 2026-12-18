@@ -95,6 +95,12 @@ describe('the Catch up deck (PRD §4.4, AC 7)', () => {
     expect(container.querySelector('[data-deck-position]')?.textContent).toBe('2 / 3')
     await click(container.querySelector('[data-deck-undo]'))
     expect(currentId(container)).toBe('SHOP-26')
+    // U undoes Later too (the mock's key), and the hint says so.
+    await key(deck, 'ArrowLeft')
+    expect(currentId(container)).toBe('SHOP-8')
+    await key(deck, 'u')
+    expect(currentId(container)).toBe('SHOP-26')
+    expect(container.querySelector('[data-deck-hint]')?.textContent).toContain('U to undo it')
     // ← is Later too.
     await key(deck, 'ArrowLeft')
     await key(deck, 'ArrowLeft')

@@ -37,6 +37,11 @@ const rows = (c: HTMLElement, group?: string) => [...c.querySelectorAll(`${group
 const row = (c: HTMLElement, key: string) => c.querySelector<HTMLElement>(`[data-row="${key}"]`)!
 const text = (r: HTMLElement, f: string) => r.querySelector(`[data-${f}]`)?.textContent
 const never = () => new Promise<Response>(() => {})
+/** Opens the pane's Details, where the needs-you row's words and its exact command sit on the Inbox. */
+const details = (c: HTMLElement) => {
+  const t = c.querySelector<HTMLElement>('[data-panel] [data-details-toggle]')
+  if (t && t.getAttribute('aria-expanded') !== 'true') fireEvent.click(t)
+}
 /** An older factory: no `/v1/history` (404), so Done shows `status.merged`; every other read hangs. */
 const oldFactory = (url: string) => url === '/v1/history' ? Promise.resolve(new Response('{"error":"not found"}', { status: 404 })) : never()
 
@@ -76,6 +81,20 @@ describe('Requests', () => {
     expect(empty()).toEqual(['Nothing is in progress.', 'Nothing has finished yet.'])
     expect(container.querySelectorAll('[data-skeleton]')).toHaveLength(3)
     expect(container.querySelector('[data-group="Needs you"] [data-count]')).toBeNull()
+  })
+
+  it('while needs-you loads, Needs you is skeletons only and Catch up waits for it', async () => {
+    const { container, rerender } = render(<Inbox d={{ ...d, unavailable: { 'needs-you': 'loading' } }} now={NOW} fetcher={oldFactory} />)
+    await act(async () => {})
+    // The requests that wait on a person are not drawn as rows yet (they would change once needs-you lands).
+    expect(rows(container, 'Needs you')).toEqual([])
+    expect(container.querySelector('[data-deck-head], [data-deck-start]')).toBeNull()
+    rerender(<Inbox d={{ ...d, unavailable: { 'needs-you': 'failed' } }} now={NOW} fetcher={oldFactory} />)
+    // Failed: the status items show, but the deck (whose cards need needs-you) stays closed.
+    expect(rows(container, 'Needs you').length).toBeGreaterThan(0)
+    expect(container.querySelector('[data-deck-head], [data-deck-start]')).toBeNull()
+    rerender(<Inbox d={d} now={NOW} fetcher={oldFactory} />)
+    expect(container.querySelector('[data-deck-head]')).toBeTruthy()
   })
 
   it('search narrows the rows and the counts of every group', async () => {
@@ -211,13 +230,13 @@ describe('needs-you rows', () => {
     expect(text(row(container, 'GH-25'), 'sentence')).toBe('Waiting for the owner to accept the plan')
   })
 
-  it('a finished change says "Ready for you" or "Needs your decision", with the reason the factory gives', () => {
+  it('a finished change says what the row is, and the reason the factory gives (never the hand-over twice)', () => {
     const reason = "Needs the owner's decision: the check found a risk"
     const pr = NEEDS.find(n => n.key === 'GH-26')!
     const { container, rerender } = render(<Home d={{ ...dn, needs: [{ ...pr, handOver: { state: 'decision', reason } }] }} now={NOW} fetcher={never} />)
-    expect([text(row(container, 'GH-26'), 'label'), text(row(container, 'GH-26'), 'title'), text(row(container, 'GH-26'), 'sentence')]).toEqual(['Needs your decision', 'Big change', reason])
+    expect([text(row(container, 'GH-26'), 'label'), text(row(container, 'GH-26'), 'title'), text(row(container, 'GH-26'), 'sentence')]).toEqual(['Pull request to review', 'Big change', reason])
     rerender(<Home d={{ ...dn, needs: [{ ...pr, handOver: { state: 'ready', reason: 'Ready. Waiting for the owner to approve.' } }] }} now={NOW} fetcher={never} />)
-    expect(text(row(container, 'GH-26'), 'label')).toBe('Ready for you')
+    expect(text(row(container, 'GH-26'), 'label')).toBe('Pull request to review')
   })
 
   it('selecting any row opens the shared ItemDetailPanel with that row\'s exact command and a Copy button', async () => {
@@ -233,6 +252,7 @@ describe('needs-you rows', () => {
       const need = NEEDS.find(n => n.kind === r.getAttribute('data-need') && n.key === key)
       expect(panels[0].getAttribute('data-panel')).toBe(key)
       expect([...container.querySelectorAll('[data-row][aria-current="true"]')]).toEqual([r])
+      details(container)
       const cmd = panels[0].querySelector('[data-row-command]')!
       const item = d.items.find(i => i.key === key)
       const expected = need ? need.cmd : itemCommand(key, item ? waitOf(item) : null)
@@ -254,9 +274,10 @@ describe('needs-you rows', () => {
     await act(async () => { fireEvent.click(row(container, 'session/strip')) })
     expect(onLink).toHaveBeenLastCalledWith(null)
     unmount()
-    for (const [key, cmd] of [['GH-22', 'gh pr view 31'], ['GH-24', 'factory status GH-24']]) {
+    for (const [key, cmd] of [['GH-22', 'gh pr view https://github.com/example/asf-gui/pull/31'], ['GH-24', 'factory status GH-24']]) {
       const { container: c } = render(<Home d={dn} now={NOW} fetcher={oldFactory} link={key} onLink={onLink} />)
       await act(async () => {})
+      details(c)
       expect(c.querySelector('[data-panel] [data-row-command] code')?.textContent).toBe(cmd)
       expect(c.querySelector('[data-row][aria-current="true"]')?.getAttribute('data-row')).toBe(key)
       cleanup()
@@ -273,6 +294,7 @@ describe('needs-you rows', () => {
     const { container, rerender } = render(<Linked needs={[brief]} />)
     const panel = () => container.querySelector('[data-panel]')
     await act(async () => { fireEvent.click(row(container, 'GH-25')) })
+    details(container)
     expect([panel()?.getAttribute('data-panel-need'), panel()?.querySelector('[data-row-command] code')?.textContent]).toEqual(['brief', brief.cmd])
     await act(async () => { rerender(<Linked needs={[]} />) })
     expect([panel()?.getAttribute('data-panel'), panel()?.hasAttribute('data-panel-need')]).toEqual(['GH-25', false])
@@ -296,6 +318,7 @@ describe('needs-you rows', () => {
     const { container } = render(<Home d={{ ...dn, needs: toBudgetNeeds(['Daily runs 9/10 used', 'Daily spend $9/$10 used']) }} now={NOW} fetcher={never} />)
     await act(async () => { fireEvent.click(container.querySelectorAll('[data-need="budget"]')[1]) })
     expect([...container.querySelectorAll('[data-row][aria-current="true"]')].map(r => text(r as HTMLElement, 'title'))).toEqual(['Daily spend $9/$10 used'])
+    details(container)
     expect(container.querySelector('[data-need-detail]')?.textContent).toContain('Daily spend $9/$10 used')
   })
 
@@ -315,7 +338,7 @@ describe('needs-you rows', () => {
     const other = NEEDS.find(n => n.kind === 'question')!
     const { container, rerender } = render(<Home d={dn} now={NOW} fetcher={never} />)
     await act(async () => { fireEvent.click(container.querySelector('[data-need="brief"]')!) })
-    const shownCmd = () => container.querySelector('[data-panel] [data-row-command] code')?.textContent
+    const shownCmd = () => { details(container); return container.querySelector('[data-panel] [data-row-command] code')?.textContent }
     expect(shownCmd()).toBe(brief.cmd)
     // A refresh drops the first row and reverses the rest: the panel still shows the brief.
     await act(async () => { rerender(<Home d={{ ...dn, needs: [...NEEDS].filter(n => n !== NEEDS[0]).reverse() }} now={NOW} fetcher={never} />) })
@@ -704,7 +727,8 @@ describe('loading, deep links and banners', () => {
 
 describe('the pane: action cards, events and who can act (B2)', () => {
   const blocked = toNeed(BLOCKED as NeedsYouRow)
-  const withBlocked: ConsoleData = { ...d, needs: [blocked], items: [...d.items, it_('SHOP-40', 'Move the checkout to the new API', 'running', null, at(0, 1), null, 'Blocked', 'owner', 'build', 50)] }
+  const withBlocked: ConsoleData = { ...d, needs: [blocked], items: [...d.items, it_('SHOP-40', 'Move the checkout to the new API', 'running', null, at(0, 1), null, 'Blocked', 'owner', 'build', 50)],
+    runList: [{ key: 'SHOP-40' }] as ConsoleData['runList'] }
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
   const item = { ...GH102, item: { ...GH102.item, key: 'SHOP-40' } }
 
@@ -753,6 +777,14 @@ describe('the pane: action cards, events and who can act (B2)', () => {
     expect(container.querySelector('[data-pane-back]')?.classList.contains('inbox-back')).toBe(true)
     await act(async () => { fireEvent.click(container.querySelector('[data-pane-back]')!) })
     expect(container.querySelector('[data-panel]')).toBeNull()
+  })
+
+  it('Run details shows only for a request the Runs screen lists', async () => {
+    const { fetcher, api } = world({ viewer: 'unknown' })
+    const { container } = render(<DecideContext value={api}><Home d={{ ...withBlocked, runList: [] }} now={NOW} fetcher={fetcher} link="SHOP-40" /></DecideContext>)
+    await act(async () => {})
+    expect(container.querySelector('[data-panel="SHOP-40"]')).toBeTruthy()
+    expect(container.querySelector('[data-run-details]')).toBeNull()
   })
 
   it('in one app\'s Inbox, Run details stays in the app', async () => {

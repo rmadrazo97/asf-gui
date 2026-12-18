@@ -110,22 +110,22 @@ const WHERE: Record<OldField, [place: string, check: () => Promise<void>]> = {
     const steps = c.querySelector('[data-sample-steps]')?.textContent ?? ''
     for (const st of FULL.steps!) { expect(steps).toContain(st.name); if (st.note) expect(steps).toContain(st.note); if (st.took) expect(steps).toContain(st.took) }
   }],
-  'drawer.next command': ['panel Command', async () => { expect((await open(home(), '[data-row="GH-9"]')).querySelector('[data-row-command] code')?.textContent).toBe('factory status GH-9') }],
-  'needs.text': ['row title when its request is not listed, a line of its own for a session or an agent-raised row, and panel', async () => {
+  'drawer.next command': ['panel Details Command', async () => { expect((await open(home(), '[data-row="GH-9"]')).querySelector('[data-row-command] code')?.textContent).toBe('factory status GH-9') }],
+  'needs.text': ['row title when its request is not listed, a line of its own for a session or an agent-raised row, and panel Details', async () => {
     const c = home(); expect(needRow(c, 'raised').textContent).toContain(RAISED.text); expect((await open(c, '[data-need="run-pr"]')).querySelector('[data-need-detail]')?.textContent).toContain(PR.text)
   }],
   'needs.key': ['row key and panel', async () => {
     // A raised row with no title is named by its key, once (no key chip beside it).
     const c = home(); expect(needRow(c, 'raised').querySelector('[data-title]')?.textContent).toBe('GH-15'); expect(needRow(c, 'raised').querySelector('[data-request-key]')).toBeNull(); expect((await open(c, '[data-need="raised"]')).getAttribute('data-panel')).toBe('GH-15')
   }],
-  'needs.kind': ['row label, and panel', async () => {
+  'needs.kind': ['row label, and panel Details Kind', async () => {
     const c = home(); expect(['raised', 'run-pr'].map(k => needRow(c, k).querySelector('[data-label]')?.textContent)).toEqual(['Agent-raised', 'Pull request to review'])
-    expect((await open(c, '[data-need="run-pr"]')).querySelector('[data-need-detail]')?.textContent).toContain('(run-pr)')
+    expect(field(await open(c, '[data-need="run-pr"]'), 'Kind')).toContain('Pull request to review')
   }],
-  'needs.facts': ['panel Needs you', async () => { expect((await open(home(), '[data-need="raised"]')).querySelector('[data-need-facts]')?.textContent).toBe(RAISED.facts!.join(' · ')) }],
+  'needs.facts': ['panel Details Facts', async () => { expect((await open(home(), '[data-need="raised"]')).querySelector('[data-need-facts]')?.textContent).toBe(RAISED.facts!.join(' · ')) }],
   'needs.severity': ['row lead colour', async () => { const c = home(); expect(['raised', 'run-pr'].map(k => needRow(c, k).querySelector('[data-sev]')?.getAttribute('data-sev'))).toEqual(['bad', 'accent']) }],
-  'needs.command': ['panel Command', async () => { expect((await open(home(), '[data-need="run-pr"]')).querySelector('[data-row-command] code')?.textContent).toBe('gh pr view 30') }],
-  'needs.copy': ['panel Command Copy button', async () => {
+  'needs.command': ['panel Details Command', async () => { expect((await open(home(), '[data-need="run-pr"]')).querySelector('[data-row-command] code')?.textContent).toBe('gh pr view 30') }],
+  'needs.copy': ['panel Details Command Copy button', async () => {
     expect((await open(home(), '[data-need="run-pr"]')).querySelector('[data-row-command] button')?.getAttribute('aria-label')).toBe('Copy: gh pr view 30')
   }],
   'needs.totals': ['last line of the Needs you section', async () => { expect(home().querySelector('[data-needs-note]')?.textContent).toContain(D.needsNote!) }],

@@ -166,6 +166,8 @@ export function Deck({ ids, cards, env, fetcher, onSent, onOpen, onExit, paneOpe
     if (typing(e.target) || (e.target instanceof HTMLElement && e.target.closest('[role="dialog"]'))) return
     if (e.key === 'ArrowRight') { e.preventDefault(); step() }
     if (e.key === 'ArrowLeft') { e.preventDefault(); skip() }
+    // U brings back the last card left for later (the mock's key, beside its Undo button).
+    if (e.key === 'u' || e.key === 'U') { e.preventDefault(); undo() }
   }
 
   // Dragging is extra: the buttons do everything. Controls on the card keep their own pointer.
@@ -243,7 +245,7 @@ export function Deck({ ids, cards, env, fetcher, onSent, onOpen, onExit, paneOpe
                   <button type="button" className="ix-btn ix-later" onClick={() => skip()} data-deck-later>Later <kbd className="ix-kbd" aria-hidden="true">←</kbd></button>
                 </div>
               </article>
-              <p className="ix-hint2" data-deck-hint>Drag right or <kbd className="ix-kbd">→</kbd> to open the card&apos;s step: nothing is sent until you confirm · left or <kbd className="ix-kbd">←</kbd> for later</p>
+              <p className="ix-hint2" data-deck-hint>Drag right or <kbd className="ix-kbd">→</kbd> to open the card&apos;s step: nothing is sent until you confirm · left or <kbd className="ix-kbd">←</kbd> for later · <kbd className="ix-kbd">U</kbd> to undo it</p>
             </>
           ) : (
             <div className="ix-caught" data-deck-end>

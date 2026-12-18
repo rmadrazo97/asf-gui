@@ -54,6 +54,10 @@ describe('strict commands (PRD §9)', () => {
   it('keeps a row command only in a shape the console builds, with a safe ref; anything else is factory status <KEY>', () => {
     expect(safeCommand('factory accept SHOP-25', 'SHOP-25')).toBe('factory accept SHOP-25')
     expect(safeCommand('gh pr view 33', 'SHOP-33')).toBe('gh pr view 33')
+    // The full address: the right pull request from any folder; anything else after it falls back.
+    expect(safeCommand('gh pr view https://github.com/example/shop/pull/33', 'SHOP-33')).toBe('gh pr view https://github.com/example/shop/pull/33')
+    expect(safeCommand('gh pr view https://github.com/example/shop/pull/33 --web', 'SHOP-33')).toBe('factory status SHOP-33')
+    expect(safeCommand('gh pr view https://evil.test/example/shop/pull/33', 'SHOP-33')).toBe('factory status SHOP-33')
     expect(safeCommand('git log --oneline session/try-it', 'SHOP-1')).toBe('git log --oneline session/try-it')
     expect(safeCommand('git log --oneline --output=/tmp/x', 'SHOP-1')).toBe('factory status SHOP-1')
     expect(safeCommand('git log --oneline a;b', 'SHOP-1')).toBe('factory status SHOP-1')

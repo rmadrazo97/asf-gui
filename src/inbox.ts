@@ -133,9 +133,8 @@ export interface RequestLine {
   need: Need | null
 }
 
-/** The factory's step names (PROGRESS_STEPS) and hand-over states, as words. */
+/** The factory's step names (PROGRESS_STEPS), as words. */
 const STEP_LABEL: Record<string, string> = { understand: 'Understand', plan: 'Plan', build: 'Build', check: 'Check', ready: 'Ready', live: 'Live' }
-const HAND_OVER_LABEL: Record<string, string> = { ready: 'Ready for you', decision: 'Needs your decision' }
 
 /** Needs-you kinds that are beside the request's own steps: their row keeps its own text too. */
 const ASIDE = new Set(['raised', 'session-pr', 'session-review', 'session-branch'])
@@ -147,7 +146,9 @@ function toLine(item: Item | null, need: Need | null): RequestLine {
   return {
     key: item?.key ?? need?.key ?? '—', app: item?.app ?? need?.app ?? null, item, need,
     title: item ? (item.title && item.title !== '(no title)' ? item.title : item.key) : (need ? needHeading(need) : '—'),
-    label: takenBackBy ? 'Taken back' : (given && HAND_OVER_LABEL[given.state]) ?? (need ? needLabel(need.kind) : step ? STEP_LABEL[step] ?? step : item?.state ? item.state.replaceAll('_', ' ') : '—'),
+    // A needs-you row says what it is (as the pane and the deck do); its hand-over reason is the sentence, which already
+    // starts "Needs the owner's decision" or "Ready", so the label never repeats it.
+    label: takenBackBy ? 'Taken back' : (need ? needLabel(need.kind) : step ? STEP_LABEL[step] ?? step : item?.state ? item.state.replaceAll('_', ' ') : '—'),
     ask: item && need && ASIDE.has(need.kind) ? need.text : null,
     sentence: item?.plain?.text ?? given?.reason ?? null,
     back: item?.progress?.back ?? null, percent: takenBackBy ? null : item?.progress?.percent ?? null, takenBackBy,

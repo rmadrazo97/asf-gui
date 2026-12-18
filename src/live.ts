@@ -5,6 +5,7 @@ import {
   type BlockedRow, type CiCheckHealth, type ConfigResponse, type DigestResponse, type ExplainView, type ItemStatusResponse, type FailedRunRow, type HandOver, type HealthCheck, type LocalModeHealth, type HeartbeatRow,
   type Level, type NeedsYouResponse, type NeedsYouRow, type NoChange, type RunPrRow, type SessionBranchRow, type StatusItem, type StatusResponse,
 } from './api.ts'
+import { prAddress } from './commands.ts'
 import { currentWeekOf, exportSummary, toObservability, type WeekResult } from './metrics.ts'
 import { ITEM_KEY as LINK_KEY } from './nav.ts'
 import { factoryVersionOf, versionItems } from './versions.ts'
@@ -26,7 +27,7 @@ const ms = (iso: string | null | undefined): number | null => {
   return Number.isNaN(t) ? null : t
 }
 
-/** "just now", "2 min ago", "3 h ago", "yesterday", "4 days ago". */
+/** "just now", "2 min ago", "3 h ago", "yesterday", "4 days ago". From a day on, days count by the local calendar. */
 export function ago(iso: string | null | undefined, now: number): string {
   const t = ms(iso)
   if (t === null) return '—'
@@ -34,8 +35,10 @@ export function ago(iso: string | null | undefined, now: number): string {
   if (s < 60) return 'just now'
   if (s < 3600) return `${Math.floor(s / 60)} min ago`
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`
-  if (s < 2 * 86400) return 'yesterday'
-  return `${Math.floor(s / 86400)} days ago`
+  // Midnight to midnight, so a time on the 16th is "2 days ago" all through the 18th, whatever the hour.
+  const day = (x: number) => { const d = new Date(x); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000 }
+  const days = Math.max(1, day(now) - day(t))
+  return days === 1 ? 'yesterday' : `${days} days ago`
 }
 
 /** "40 s", "11 min", "1.5 h"; an open span runs to `now`. */
@@ -143,6 +146,15 @@ export function needFields(r: NeedsYouRow): Partial<Need> {
   }
 }
 
+/**
+ * `gh pr view <address>`: with the full address it shows that pull request from any folder (two repos can both have a
+ * #65); `gh pr view N` only when the factory sends no address. Null without either.
+ */
+function viewCommand(prUrl: unknown, pr: number | null): string | null {
+  const url = prAddress(typeof prUrl === 'string' ? prUrl : null)
+  return url ? `gh pr view ${url}` : pr ? `gh pr view ${pr}` : null
+}
+
 /** Maps one /v1/needs-you row; kinds the console does not know render generically. */
 export function toNeed(r: NeedsYouRow): Need {
   const key = str(r.key) ?? '—'
@@ -156,7 +168,7 @@ export function toNeed(r: NeedsYouRow): Need {
     return {
       ...typed, kind: r.kind, key, sev: 'accent', facts, app, tier: str(r.tier),
       text: `Review pull request${pr ? ` #${pr}` : ''}${str(r.title) ? `: ${r.title}` : ''}`,
-      cmd: pr ? `gh pr view ${pr}` : `factory status ${key}`,
+      cmd: viewCommand(r.prUrl, pr) ?? `factory status ${key}`,
       title: str(r.title), ...handOverOf(r.handOver),
     }
   }
@@ -176,7 +188,7 @@ export function toNeed(r: NeedsYouRow): Need {
     return {
       ...typed, kind: r.kind, key: str(r.key) ?? branch ?? '—', sev: 'warn', facts, app,
       text: `Session branch${branch ? ` ${branch}` : ''}${pr ? ` has pull request #${pr}` : ' has no pull request'}`,
-      cmd: pr ? `gh pr view ${pr}` : branch ? `git log --oneline ${branch}` : 'factory status',
+      cmd: viewCommand(r.prUrl, pr) ?? (branch ? `git log --oneline origin/${branch}` : 'factory status'),
     }
   }
   // The other kinds the factory serves (docs/api/v1-schemas.json); every field is read defensively.
@@ -213,7 +225,7 @@ export function toNeed(r: NeedsYouRow): Need {
         ...typed, kind: r.kind, key: str(r.key) ?? branch ?? '—', sev: 'warn', app,
         facts: list(app, branch && `branch ${branch}`, states.length ? states.join(', ') : null, str(o.prUrl)),
         text: `${r.kind === 'session-review' ? 'Review session pull request' : 'Session pull request'}${pr ? ` #${pr}` : ''}${str(o.title) ? `: ${o.title}` : ''}`,
-        cmd: pr ? `gh pr view ${pr}` : branch ? `git log --oneline ${branch}` : 'factory status',
+        cmd: viewCommand(o.prUrl, pr) ?? (branch ? `git log --oneline origin/${branch}` : 'factory status'),
       }
     }
     case 'failed-triage': return {
@@ -349,10 +361,12 @@ export function toConsoleData(
   const runList = toRunViews(status, now)
   const runs = status.dailyRuns
   const used = num(runs?.used), cap = num(runs?.cap)
+  // Counts above zero only, in the singular for one: "1 brief · 2 open session PRs".
+  const total = (n: unknown, one: string, many: string) => { const v = num(n); return v !== null && v > 0 ? `${v} ${v === 1 ? one : many}` : null }
   const totals = [
-    num(needs.briefsTotal) !== null ? `${needs.briefsTotal} briefs` : null,
-    num(needs.raisedTotal) !== null ? `${needs.raisedTotal} raised` : null,
-    num(needs.openSessionPrs) !== null ? `${needs.openSessionPrs} open session PRs` : null,
+    total(needs.briefsTotal, 'brief', 'briefs'),
+    total(needs.raisedTotal, 'raised', 'raised'),
+    total(needs.openSessionPrs, 'open session PR', 'open session PRs'),
   ].filter((x): x is string => !!x)
   return {
     owner: str(config.owner?.login) ?? '—',

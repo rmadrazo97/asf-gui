@@ -36,7 +36,9 @@ export function ChatComposer({ value, onChange, onSend, placeholder, labelledBy,
         <span className="min-w-0 flex-1 text-xs text-faint">{hint}</span>
         {near && <span className={cn('num text-xs', value.length > max! ? 'text-bad' : 'text-faint')}>{value.length}/{max}</span>}
         <button type="button" onClick={onSend} disabled={disabled || busy} aria-label={sendLabel} title={sendLabel} data-composer-send {...sendData}
-          className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-foreground text-background disabled:cursor-default disabled:opacity-40">
+          // `text-background!`: the page's unlayered button reset (`color: inherit`, src/styles.css) beats a layered utility,
+          // which left the arrow the colour of the disc.
+          className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-foreground text-background! disabled:cursor-default disabled:opacity-40">
           <ArrowUpIcon className={cn('size-4', busy && 'bui-spin')} aria-hidden="true" />
         </button>
       </div>

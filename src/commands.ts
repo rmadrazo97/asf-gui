@@ -95,7 +95,7 @@ export function mergeCommand(prUrl: string | null | undefined): string | null {
 
 /**
  * A needs-you row's own command, kept only when it has one of the shapes the console builds (`factory accept|answer|
- * status|kill KEY`, `gh pr view N`, `git log --oneline <ref>`); anything else is `factory status <KEY>`.
+ * status|kill KEY`, `gh pr view N|<pull request address>`, `git log --oneline <ref>`); anything else is `factory status <KEY>`.
  */
 export function safeCommand(cmd: string | null | undefined, key: string | null | undefined): string {
   if (typeof cmd === 'string') {
@@ -103,6 +103,7 @@ export function safeCommand(cmd: string | null | undefined, key: string | null |
     if (f && CMD_KEY.test(f[2])) return cmd
     if (cmd === 'factory status') return statusCommand(key)
     if (/^gh pr view [1-9][0-9]{0,9}$/.test(cmd)) return cmd
+    if (cmd.startsWith('gh pr view ') && PR_URL.test(cmd.slice('gh pr view '.length))) return cmd
     const g = /^git log --oneline (\S+)$/.exec(cmd)
     if (g && CMD_REF.test(g[1])) return cmd
   }
