@@ -311,6 +311,20 @@ describe('who can act (PRD §4.6) on the cards', () => {
     expect(codes(container)).toEqual(['factory kill SHOP-40'])
   })
 
+  it('signed out: no Sign in on a card it would not unlock (a pull request, a session branch)', () => {
+    const out = { viewer: { kind: 'signed-out' } as Viewer, session: { decide: 'signed-out', decisions: 'on' } as ConsoleSession }
+    for (const row of [RUN_PR_CONFLICT, SESSION_BRANCH]) {
+      const { container } = harness({ needs: [need(row)], ...out })
+      expect(container.querySelector('[data-sign-in-cta]'), row.kind).toBeNull()
+      cleanup()
+    }
+  })
+
+  it('a failed triage with no title is headed by its key, not "Untitled"', () => {
+    const { container } = harness({ needs: [need(FAILED_TRIAGE)] })
+    expect(q(container, '[data-card="failed-triage"] h3').textContent).toBe(FAILED_TRIAGE.key)
+  })
+
   it('remote: view only, every action a command', () => {
     const { container } = harness({ needs: [need(FAILED_TRIAGE)], viewer: { kind: 'remote' } })
     expect(q(container, '[data-why-text]').textContent).toBe('View only on the remote address')

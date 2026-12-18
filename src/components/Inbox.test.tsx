@@ -83,6 +83,20 @@ describe('Requests', () => {
     expect(container.querySelector('[data-group="Needs you"] [data-count]')).toBeNull()
   })
 
+  it('while needs-you loads, Needs you is skeletons only and Catch up waits for it', async () => {
+    const { container, rerender } = render(<Inbox d={{ ...d, unavailable: { 'needs-you': 'loading' } }} now={NOW} fetcher={oldFactory} />)
+    await act(async () => {})
+    // The requests that wait on a person are not drawn as rows yet (they would change once needs-you lands).
+    expect(rows(container, 'Needs you')).toEqual([])
+    expect(container.querySelector('[data-deck-head], [data-deck-start]')).toBeNull()
+    rerender(<Inbox d={{ ...d, unavailable: { 'needs-you': 'failed' } }} now={NOW} fetcher={oldFactory} />)
+    // Failed: the status items show, but the deck (whose cards need needs-you) stays closed.
+    expect(rows(container, 'Needs you').length).toBeGreaterThan(0)
+    expect(container.querySelector('[data-deck-head], [data-deck-start]')).toBeNull()
+    rerender(<Inbox d={d} now={NOW} fetcher={oldFactory} />)
+    expect(container.querySelector('[data-deck-head]')).toBeTruthy()
+  })
+
   it('search narrows the rows and the counts of every group', async () => {
     const { container } = render(<Inbox d={d} now={NOW} fetcher={oldFactory} />)
     await act(async () => {})
