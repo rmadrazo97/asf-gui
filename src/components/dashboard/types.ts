@@ -149,4 +149,6 @@ export interface KpiCardProps {
   help?: string
   /** Dollars in whole dollars, as the period totals are written (cents stay for per-change costs). */
   whole?: boolean
+  /** The label row keeps two lines, so the values of a strip stay level when some labels wrap (one app picked). */
+  tallLabel?: boolean
 }

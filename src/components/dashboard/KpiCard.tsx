@@ -22,13 +22,13 @@ function DeltaBadge({ d }: { d: KpiDelta }) {
   )
 }
 
-export function KpiCard({ label, value, unit, of, meter, reason, delta, note, source, sourceDetail, allApps, newField, help, whole }: KpiCardProps) {
+export function KpiCard({ label, value, unit, of, meter, reason, delta, note, source, sourceDetail, allApps, newField, help, whole, tallLabel }: KpiCardProps) {
   // No badge for a null value, nor for a change from a half that summed to 0 (an infinite or undefined percent).
   const shown = value !== null && delta && Number.isFinite(delta.percent) ? delta : null
   return (
-    // The label row takes the spare height, so the values of a strip stay level when one label wraps to two lines.
-    <section data-kpi={label} className="relative grid grid-rows-[1fr_auto_auto_auto] gap-1.5 rounded-[18px] border border-solid border-border bg-card px-5 py-[18px]">
-      <div className="flex items-start gap-1.5 self-start text-[13px] leading-[19px] text-muted-foreground" data-kpi-label>
+    <section data-kpi={label} className="relative grid content-start gap-1.5 rounded-[18px] border border-solid border-border bg-card px-5 py-[18px]">
+      {/* With `tallLabel` the row keeps two lines, so a strip whose labels wrap (the "all apps" chips) keeps its values level. */}
+      <div className={cn('flex items-start gap-1.5 text-[13px] leading-[19px] text-muted-foreground', tallLabel && 'min-h-[38px]')} data-kpi-label>
         <span className="min-w-0">{label}</span>
         {/* The chips and the '?' stay together after the label: the label wraps, they never drop onto a line alone. */}
         {(newField || allApps || help) && <span className="inline-flex h-[19px] shrink-0 items-center gap-1.5" data-kpi-marks>

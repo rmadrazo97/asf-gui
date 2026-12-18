@@ -511,8 +511,9 @@ describe('review fixes (overnight QA)', () => {
     expect(tones).toEqual(['red', 'orange', 'violet', 'grey', 'grey', 'grey'])
   })
 
-  it('a KPI keeps its chips and "?" together after the label, and dollars can be whole', () => {
-    const b = doc(renderToStaticMarkup(<KpiCard label="Cost per merged change" value={290.4} unit="usd" whole allApps help="what it is" source="Factory digest" />))
+  it('a KPI keeps its chips and "?" together after the label, can keep two label lines, and dollars can be whole', () => {
+    const b = doc(renderToStaticMarkup(<KpiCard label="Cost per merged change" value={290.4} unit="usd" whole tallLabel allApps help="what it is" source="Factory digest" />))
+    expect(b.querySelector('[data-kpi-label]')!.className).toContain('min-h-[38px]')
     const marks = b.querySelector('[data-kpi-marks]')!
     expect(marks.querySelector('[data-all-apps]')).not.toBeNull()
     expect(marks.querySelector('[data-help]')).not.toBeNull()

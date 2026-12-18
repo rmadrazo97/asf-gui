@@ -55,7 +55,8 @@ export const KPI_DEFINITION: Record<string, string> = {
 const helpOf = (c: Card): string => {
   const what = KPI_DEFINITION[c.id]
   const parts = [...(what ? [what] : []), ...c.notes, ...(c.kind === 'kpi' && c.measuredOn ? [c.measuredOn] : []), `Read from ${sourceOf(c.source.chip).detail}`]
-  return parts.join('. ')
+  // Sentences after the first: a note that leads one starts with a capital.
+  return parts.map((p, i) => (i === 0 || !what ? p : p[0].toUpperCase() + p.slice(1))).join('. ')
 }
 
 /** KPIs of a period's dollars: whole dollars, as the mock writes them. Per-change costs keep their cents. */
@@ -137,7 +138,7 @@ const RANKED: ReadonlySet<string> = new Set(['refusals', 'failReasons'])
  * in the row's tooltip; a code not listed here is shown as it is.
  */
 export const RUN_REASON_TEXT: Record<string, string> = {
-  limit: 'spend cap reached', preflight: 'preflight failed', checks: 'checks failed, no tries left', harness: 'harness error',
+  limit: 'spend cap reached', preflight: 'preflight failed', checks: 'checks failed', harness: 'harness error',
   'forbidden-path': 'touched a forbidden path', 'hidden-text': 'hidden text found', interrupted: 'interrupted',
   'ci-check': 'CI check failed', sandbox: 'sandbox error', expired: 'expired', killed: 'killed', closed: 'pull request closed',
   'isolation-unavailable': 'isolation unavailable', 'proxy-lost': 'network proxy lost', budget: 'waited too long for budget',

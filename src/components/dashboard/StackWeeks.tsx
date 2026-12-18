@@ -65,7 +65,7 @@ export function StackWeeks({ title, series, weeks, unit }: StackWeeksProps) {
           : `${title}, ${w.label}: ${DASH} ${w.reason ?? NOT_REPORTED}`
         return <g key={i} data-week={w.label} data-null={w.values ? undefined : true}>
           <rect x={r1(x(i) - colW / 2)} y={TOP} width={r1(colW)} height={base - TOP} fill="transparent"><title>{tip}</title></rect>
-          {!w.values && <text x={x(i)} y={base - 6} textAnchor="middle" fontSize={12} fill="var(--faint)">{DASH}</text>}
+          {!w.values && <text x={x(i)} y={base + 13} textAnchor="middle" fontSize={12} fill="var(--faint)">{DASH}</text>}
           {axisShown(i, n, 7) && <text x={x(i)} y={H + 18} textAnchor="middle" fontSize={11.5} fill="var(--faint)">{w.label}</text>}
         </g>
       })}

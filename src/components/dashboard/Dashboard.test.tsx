@@ -220,13 +220,13 @@ describe('cards (AC 2, 5, 6, 7, 9)', () => {
     const c = screen(all())
     const kpi = cardEl(c, 'costPerMerged')
     expect(kpi.querySelector('[data-kpi-note]')?.textContent).toContain(LIST_PRICE)
-    expect(kpi.querySelector('[data-help]')?.getAttribute('title')).toContain(LIST_PRICE)
+    expect(kpi.querySelector('[data-help]')?.getAttribute('title')?.toLowerCase()).toContain(LIST_PRICE)
     cleanup()
     const spend = screen(all(), { tab: 'spend' })
     for (const id of ['costLine', 'spendByModel', 'spendByApp', 'spendByStep']) {
       expect(cardEl(spend, id).querySelector('[data-card-note]')?.textContent?.toLowerCase(), id).toContain(LIST_PRICE)
     }
-    for (const id of ['spendPeriod', 'spendWeek']) expect(cardEl(spend, id).querySelector('[data-help]')?.getAttribute('title'), id).toContain(LIST_PRICE)
+    for (const id of ['spendPeriod', 'spendWeek']) expect(cardEl(spend, id).querySelector('[data-help]')?.getAttribute('title')?.toLowerCase(), id).toContain(LIST_PRICE)
     // Spend this week keeps "list price" on its visible line, not only behind the '?'.
     expect(cardEl(spend, 'runsToday').querySelector('[data-kpi-value]')?.textContent).toBe('4 / 20 cap')
     cleanup()
@@ -242,7 +242,7 @@ describe('cards (AC 2, 5, 6, 7, 9)', () => {
     expect(quiet[0].querySelector('title')?.textContent).toContain('4-week window')
     expect(cardEl(c, 'hoursToLive').querySelector('[data-kpi-note]')?.textContent).toBe('median, last 4 weeks')
     expect(cardEl(c, 'mergeRate').querySelector('[data-kpi-note]')?.textContent).toBe('last 4 weeks · of PRs merged within 30 days')
-    expect(cardEl(c, 'mergeRate').querySelector('[data-help]')?.getAttribute('title')).toContain(MERGE_RATE_NOTE)
+    expect(cardEl(c, 'mergeRate').querySelector('[data-help]')?.getAttribute('title')?.toLowerCase()).toContain(MERGE_RATE_NOTE)
     cleanup()
     expect(cardEl(screen(all(), { tab: 'speed' }), 'hoursToLive').querySelector('[data-kpi-note]')?.textContent).toBe('median, this week')
   })
@@ -328,7 +328,7 @@ describe('the N cards with the new digest fields (PRD 8.1)', () => {
     const reasons = [...cardEl(c, 'failReasons').querySelectorAll('[data-row]')]
     expect(reasons.map(r => r.getAttribute('data-row'))).toEqual(['checks'])
     // The reason in plain words, its factory code in the tooltip.
-    expect(reasons[0].querySelector('span')?.textContent).toBe('checks failed, no tries left')
+    expect(reasons[0].querySelector('span')?.textContent).toBe('checks failed')
     expect(reasons[0].querySelector('span')?.getAttribute('title')).toBe('factory code: checks')
     for (const id of ['takenBack', 'failedRuns', 'failReasons']) expect(cardEl(c, id).querySelector('[data-all-apps]'), id).toBeNull()
   })

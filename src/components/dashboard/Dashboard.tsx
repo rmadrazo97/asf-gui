@@ -282,7 +282,7 @@ export function Dashboard({ view, status, app, apps, obs, link, onPeriod, tab: s
         ? <><LoadingState label={`Reading ${view.weeks.length} weeks from the factory…`} /><Skeleton /></>
         : <div className="grid gap-3.5" data-tab-body={tab}>
           {kpis.length > 0 && <div className="grid grid-cols-2 gap-3.5 min-[1000px]:grid-cols-4" data-kpis>
-            {kpis.map(c => <div key={c.id} className="grid" data-card={c.id} data-kind={c.kind}><KpiCard {...kpiProps(c, view.period)} /></div>)}
+            {kpis.map(c => <div key={c.id} className="grid" data-card={c.id} data-kind={c.kind}><KpiCard {...kpiProps(c, view.period)} tallLabel={app !== null} /></div>)}
           </div>}
           {tab === 'autonomy' && m.autonomyWhy
             ? <AutonomyWhy why={m.autonomyWhy} cards={charts} />
