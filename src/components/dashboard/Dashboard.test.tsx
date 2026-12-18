@@ -515,6 +515,29 @@ describe('reads (AC 11)', () => {
     expect(weeks).toHaveLength(read)
   })
 
+  it("the console passes /v1/config's app colours to Spend by app", async () => {
+    vi.useFakeTimers({ now: NOW })
+    const config = { apps: [{ name: 'shop', display: { color: 'teal' } }, { name: 'blog' }] }
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const body = typeof init?.body === 'string' ? init.body : ''
+      if (url === '/v1/status') return new Response(JSON.stringify(LIVE_STATUS), { status: 200 })
+      if (url === '/v1/config') return new Response(JSON.stringify(config), { status: 200 })
+      if (url === '/v1/digest' && body.includes('"week"')) {
+        const { week } = JSON.parse(body) as { week: string }
+        return new Response(JSON.stringify(fieldsWeek(week)), { status: 200 })
+      }
+      return new Response('{}', { status: 200 })
+    })
+    location.hash = '#dashboard'
+    const { container } = render(<App />)
+    await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+    act(() => { fireEvent.click(container.querySelector('[aria-label="Dashboard tab"] [data-filter="spend"]')!) })
+    const card = container.querySelector<HTMLElement>('[data-card="spendByApp"]')!
+    expect(card.querySelector<HTMLElement>('[data-row="shop"] [data-dot]')?.style.getPropertyValue('--c2')).toBe(COLORS.teal[1])
+    expect(card.querySelector('[data-row="blog"]')).not.toBeNull()
+    expect(card.querySelector('[data-row="blog"] [data-dot]')).toBeNull()
+  })
+
   it('stops reading while the factory is offline and keeps the weeks already read, out of date', async () => {
     vi.useFakeTimers({ now: NOW })
     const weeks: string[] = []
