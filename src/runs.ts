@@ -146,18 +146,6 @@ export function runSentence(r: RunView): string {
   ].filter(Boolean).join(' · ')
 }
 
-export interface RunFilter { state: string | null; app: string | null }
-
-/** Narrows the run list by run state and by app; null means any. */
-export function filterRuns(runs: RunView[], f: RunFilter): RunView[] {
-  return runs.filter(r => (f.state === null || r.state === f.state) && (f.app === null || r.app === f.app))
-}
-
-/** The distinct values a filter chip row offers, in first-seen order. */
-export function chipValues(runs: RunView[], field: 'state' | 'app'): string[] {
-  return [...new Set(runs.map(r => r[field]).filter((v): v is string => v !== null))]
-}
-
 /** The core pack's fixed kits on the development lane. */
 export const DEV_AGENT = 'implementer'
 export const DEV_INTAKE = 'triage'

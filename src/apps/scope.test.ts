@@ -19,12 +19,14 @@ describe('scopeTo', () => {
     expect(scopeTo({ ...SAMPLE, runList: null }, 'getrusty').runList).toBeNull()
   })
 
-  it("an app's Runs screen hides the App filter and lists only that app's runs", () => {
+  it("an app's Runs screen hides the App column and its filter and lists only that app's runs", () => {
     const other = (SAMPLE.runList ?? []).filter(r => r.app !== 'getrusty')
     const html = renderToStaticMarkup(createElement(Runs, { d: scopeTo(SAMPLE, 'getrusty'), now: 0, app: 'getrusty' }))
-    expect(html).not.toContain('data-chips="App"')
+    expect(html).not.toContain('data-col="app"')
+    expect(html).not.toContain('data-filter="app"')
     for (const r of other) expect(html).not.toContain(`data-run="${r.key}"`)
     const all = renderToStaticMarkup(createElement(Runs, { d: SAMPLE, now: 0 }))
-    expect(all).toContain('data-chips="App"')
+    expect(all).toContain('data-col="app"')
+    expect(all).toContain('data-filter="app"')
   })
 })

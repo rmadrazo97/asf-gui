@@ -34,7 +34,10 @@ describe('Runs opens a run in the Inbox detail panel', () => {
     const v1 = [...new Set(seen.filter(s => s.includes(' /v1')))].sort()
     expect(v1).toEqual([
       'GET /v1/items/GH-102/explain.json',
-      'POST /v1/config {}', 'POST /v1/digest {}', 'POST /v1/needs-you {}',
+      'POST /v1/config {}', 'POST /v1/digest {}',
+      // Finished runs: every history state.
+      'POST /v1/history {"states":["merged","taken-back","cancelled","expired","failed"],"limit":50}',
+      'POST /v1/needs-you {}',
       // The sidebar's slot count (This factory panel), read on every screen.
       'POST /v1/slots {}', 'POST /v1/status {"key":"GH-102"}', 'POST /v1/status {}',
     ])
@@ -119,19 +122,20 @@ describe('item deep links (#<screen>/<KEY>)', () => {
     expect(notice).toBeTruthy()
     expect(notice.getAttribute('role')).toBe('status')
     expect(notice.textContent).toContain('Run GH-9999 is not in this list')
-    expect(notice.querySelector('a')?.getAttribute('href')).toBe('#inbox')
+    // Finished runs are in this list now: the notice points nowhere else.
+    expect(notice.querySelector('a')).toBeNull()
     await act(async () => { fireEvent.click(container.querySelector('[data-row="GH-102"]')!) })
     expect(container.querySelector('[data-run-missing]')).toBeNull()
     expect(location.hash).toBe('#runs/GH-102')
   })
 
-  it('the notice closes with Dismiss, and in one app it points to that app\'s Inbox', async () => {
+  it('the notice closes with Dismiss, in one app too', async () => {
     stub()
     location.hash = '#app/asf-gui/runs/GH-9999'
     const { container } = render(<App />)
     await vi.waitFor(() => expect(location.hash).toBe('#app/asf-gui/runs'))
     const notice = container.querySelector('[data-run-missing="GH-9999"]')!
-    expect(notice.querySelector('a')?.getAttribute('href')).toBe('#app/asf-gui/inbox')
+    expect(notice.textContent).toContain('Run GH-9999 is not in this list')
     await act(async () => { fireEvent.click(notice.querySelector('[data-run-missing-close]')!) })
     expect(container.querySelector('[data-run-missing]')).toBeNull()
     expect(container.querySelector('[data-row="GH-102"]')).toBeTruthy()

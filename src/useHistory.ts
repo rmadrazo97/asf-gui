@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { HistoryRow, HistoryView } from './api.ts'
+import type { HistoryRow, HistoryState, HistoryView } from './api.ts'
 import { DONE_STATES } from './inbox.ts'
 import { REFRESH_MS, timed } from './live.ts'
 import { APP_NAME } from './nav.ts'
@@ -30,12 +30,13 @@ function row(x: unknown): HistoryRow | null {
   }
 }
 
-/** POST /v1/history for one page of finished requests, the Done states only. Never throws; a malformed app is never read. */
-export async function fetchHistory(f: Fetch, app: string | null, before: string | null, signal?: AbortSignal): Promise<HistoryPage> {
+/** POST /v1/history for one page of finished requests in `states` (the Done states unless given). Never throws; a malformed app is never read. */
+export async function fetchHistory(f: Fetch, app: string | null, before: string | null, signal?: AbortSignal,
+  states: readonly HistoryState[] = DONE_STATES): Promise<HistoryPage> {
   // An app that is not a name fails here: dropping it would read every app's requests.
   if (app && !APP_NAME.test(app)) return { state: 'failed' }
   const body = {
-    ...(app ? { app } : {}), states: [...DONE_STATES], limit: HISTORY_LIMIT, ...(before && CURSOR.test(before) ? { before } : {}),
+    ...(app ? { app } : {}), states: [...states], limit: HISTORY_LIMIT, ...(before && CURSOR.test(before) ? { before } : {}),
   }
   try {
     const res = await f('/v1/history', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal })
@@ -80,9 +81,10 @@ interface Pages { first: HistoryView; older: HistoryRow[]; olderNext: string | n
  * `reload` (after an action); the older pages loaded stay, and so does their cursor. Rows that a re-read pushes off page 1
  * join the older rows, so none falls between page 1 and the older pages. A read is never started while the
  * same one is in flight; one with no answer in 12 s fails. A failed re-read keeps the rows, marked stale. A new app
- * starts over. Nothing is read while `enabled` is false.
+ * starts over. Nothing is read while `enabled` is false. `states` must be a stable list (a module constant): the Runs
+ * table reads all five, the Inbox's Done its four.
  */
-export function useHistory(app: string | null, enabled: boolean, f?: Fetch): History {
+export function useHistory(app: string | null, enabled: boolean, f?: Fetch, states: readonly HistoryState[] = DONE_STATES): History {
   const [pages, setPages] = useState<{ app: string | null; v: Pages | Exclude<HistoryRead, { state: 'ok' }> }>({ app, v: { state: 'loading' } })
   const [more, setMore] = useState(false)
   const [olderFailed, setOlderFailed] = useState(false)
@@ -101,7 +103,7 @@ export function useHistory(app: string | null, enabled: boolean, f?: Fetch): His
     const load = () => {
       if (inFlight) return
       inFlight = true
-      void timed<HistoryPage>(s => fetchHistory(go, app, null, s), c.signal, { state: 'failed' }).then(p => {
+      void timed<HistoryPage>(s => fetchHistory(go, app, null, s, states), c.signal, { state: 'failed' }).then(p => {
         inFlight = false
         if (c.signal.aborted) return
         queueMicrotask(settle)
@@ -121,7 +123,7 @@ export function useHistory(app: string | null, enabled: boolean, f?: Fetch): His
     load()
     const timer = setInterval(load, REFRESH_MS)
     return () => { clearInterval(timer); c.abort(); setMore(false); setOlderFailed(false) }
-  }, [app, enabled, go, tick])
+  }, [app, enabled, go, tick, states])
 
   const read = useMemo((): HistoryRead => {
     const v = pages.app === app ? pages.v : { state: 'loading' as const }
@@ -136,7 +138,7 @@ export function useHistory(app: string | null, enabled: boolean, f?: Fetch): His
     if (!before || more || !c || c.signal.aborted) return
     setMore(true)
     setOlderFailed(false)
-    void timed<HistoryPage>(s => fetchHistory(go, app, before, s), c.signal, { state: 'failed' }).then(p => {
+    void timed<HistoryPage>(s => fetchHistory(go, app, before, s, states), c.signal, { state: 'failed' }).then(p => {
       if (c.signal.aborted) return
       setMore(false)
       if (p.state !== 'ok') { setOlderFailed(true); return }
@@ -144,7 +146,7 @@ export function useHistory(app: string | null, enabled: boolean, f?: Fetch): His
         ? { app, v: { ...prev.v, older: merge(prev.v.older, p.view.items), olderNext: p.view.next } }
         : prev)
     })
-  }, [app, go, before, more])
+  }, [app, go, before, more, states])
   const reload = useCallback((): Promise<void> => {
     if (!enabled) return Promise.resolve()
     return new Promise<void>(resolve => {

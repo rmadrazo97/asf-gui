@@ -1,14 +1,16 @@
 import { createElement, isValidElement, type ReactElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import type { ConfigResponse, StatusItem, StatusResponse } from './api.ts'
+import type { ConfigResponse, HistoryRow, StatusItem, StatusResponse } from './api.ts'
 import { Agents, Runs, RunsBody } from './AgentsRunsViews.tsx'
 import { Console } from './App.tsx'
 import { LIVE_CONFIG, LIVE_NEEDS, LIVE_STATUS } from './fixtures/v1-live.ts'
 import { ALL_MENU, APP_MENU, appHash, appsRoute, canonicalHash, itemHash, menuEntry, parseAppHash, parseHash, resolveView, SETTINGS, type Section, type View, type ViewAlias } from './nav.ts'
 import { SAMPLE, type ConsoleData } from './data.ts'
-import { toConsoleData } from './live.ts'
-import { chipValues, filterRuns, toAgentCards, toRunViews } from './runs.ts'
+import { toConsoleData, toItem } from './live.ts'
+import { toAgentCards, toRunViews } from './runs.ts'
+import { EMPTY_QUERY, queryRuns, statusOf, toRunTable, type RunQuery } from './runsTable.ts'
+import { RunsTable } from './components/runs/RunsTable.tsx'
 
 /* ---------- fixtures: the live /v1 captures (src/fixtures/v1-live.ts) ---------- */
 
@@ -38,8 +40,6 @@ const rowHtml = (out: string, key: string) => {
 }
 /** The text of a tagged field (key, origin, state) in a run row; null when the row has none. */
 const field = (out: string, key: string, f: string) => new RegExp(`data-f="${f}">(?:<[^>]+>)*([^<]*)<`).exec(rowHtml(out, key))?.[1] ?? null
-/** The row's one-line run sentence. */
-const sentence = (out: string, key: string) => /data-sentence="[^"]*">([^<]*)</.exec(rowHtml(out, key))![1]
 const card = (out: string, id: string) => {
   const at = out.indexOf(`data-agent="${id}"`)
   const next = out.indexOf('data-agent="', at + 1)
@@ -250,84 +250,143 @@ describe('Agents (#agents)', () => {
 
 /* ---------- Runs ---------- */
 
+/** A history row as docs/api/v1-schemas.json gives it. */
+const hist = (over: Partial<HistoryRow> & Pick<HistoryRow, 'key' | 'state'>): HistoryRow =>
+  ({ app: 'factory', title: `Title of ${over.key}`, reason: null, actor: 'owner', at: '2026-12-09T10:00:00.000Z', prUrl: null, ...over })
+const runsOf = (s: StatusResponse = STATUS) => toRunViews(s, NOW)
+const body = (over: Partial<Parameters<typeof RunsBody>[0]> = {}) =>
+  html(createElement(RunsBody, { runs: runsOf(), query: EMPTY_QUERY, onQuery: () => {}, openKey: null, onOpen: () => {}, now: NOW, ...over }))
+/** The text of one column (data-f) of a table row, tags stripped. */
+const cell = (out: string, key: string, f: string) => {
+  const m = new RegExp(`data-f="${f}"[^>]*>([\\s\\S]*?)</td>`).exec(rowHtml(out, key))
+  return m ? m[1].replace(/<[^>]+>/g, '').trim() : null
+}
+
 describe('Runs (#runs)', () => {
-  it('lists only real runs from the capture, grouped live, waiting, finished; items with no run stay on Home', () => {
+  it('lists only real runs, newest first; items with no run stay in the Inbox', () => {
     const out = page('runs')
-    expect(rowKeys(out)).toEqual(['GH-100', 'GH-98', 'GH-102', 'ASF-6', 'ASF-8'])
-    expect([...out.matchAll(/data-run="[^"]+" data-group="([^"]+)"/g)].map(m => m[1])).toEqual(['live', 'live', 'waiting', 'waiting', 'waiting'])
+    expect(rowKeys(out)).toEqual(['GH-102', 'GH-100', 'GH-98', 'ASF-6', 'ASF-8'])
     expect(NO_RUN).toHaveLength(10)
     for (const key of NO_RUN) expect(out).not.toContain(`data-run="${key}"`)
-
-    const all = page('runs', live(withFinished()))
-    expect(rowKeys(all).slice(-2)).toEqual(['GH-95', 'GH-90'])
-    expect(all).toContain('data-run="GH-90" data-group="finished"')
+    expect(out).toContain('All apps · 5 of 5')
   })
 
-  it('shows step and elapsed only for the live step, and no fix steps (status does not report them)', () => {
-    const runs = toRunViews(STATUS, NOW)
-    const by = (k: string) => runs.find(r => r.key === k)!
-    expect(by('GH-100')).toMatchObject({ state: 'waiting', wait: 'ci', step: 'verify', elapsed: '12 min', pr: 25, fixSteps: null, cost: null })
-    expect(by('GH-98')).toMatchObject({ state: 'running', wait: null, step: null, elapsed: null, pr: null, fixSteps: null })
-    expect(by('GH-102')).toMatchObject({ wait: 'review', pr: 27, prUrl: 'https://github.com/rmadrazo97/asf-gui/pull/27' })
+  it('shows each run state as its mark, the request with its key and what it waits for, and its pull request', () => {
+    const rows = toRunTable(runsOf(withFinished()), null, null)
+    const by = (k: string) => rows.find(r => r.key === k)!
+    // GH-100 is the live step: running, and the step column names it.
+    expect(by('GH-100')).toMatchObject({ status: 'running', step: 'verify', pr: 25 })
+    expect(by('GH-98')).toMatchObject({ status: 'running', step: null, pr: null })
+    expect(by('GH-102')).toMatchObject({ status: 'waiting', note: { text: 'waiting · review', bad: false }, prHref: 'https://github.com/rmadrazo97/asf-gui/pull/27' })
+    expect(by('GH-90').status).toBe('merged')
+    expect(by('GH-95')).toMatchObject({ status: 'failed', note: { text: 'harness', bad: true } })
+    expect(statusOf({ ...runsOf().find(r => r.key === 'GH-102')!, wait: 'blocked' })).toBe('blocked')
 
-    const out = page('runs')
-    expect(field(out, 'GH-100', 'state')).toBe('waiting')
-    expect(sentence(out, 'GH-100')).toBe('run waiting · waiting for ci · step verify, 12 min · PR #25')
-    expect(field(out, 'GH-98', 'state')).toBe('running')
-    expect(sentence(out, 'GH-98')).toBe('run running')
-    expect(sentence(out, 'GH-102')).toBe('run waiting · waiting for review · PR #27')
+    const out = page('runs', live(withFinished()))
+    expect(rowHtml(out, 'GH-102')).toContain('data-status="waiting"')
     expect(field(out, 'GH-102', 'key')).toBe('GH-102')
+    expect(field(out, 'GH-102', 'note')).toBe('waiting · review')
+    expect(cell(out, 'GH-102', 'pr')).toBe('#27')
+    expect(rowHtml(out, 'GH-102')).toContain('href="https://github.com/rmadrazo97/asf-gui/pull/27" target="_blank" rel="noopener noreferrer"')
+    expect(cell(out, 'GH-100', 'step')).toBe('Verify')
+    expect(cell(out, 'GH-90', 'step')).toBe('merged')
+    expect(cell(out, 'GH-98', 'pr')).toBe('—')
+    expect(cell(out, 'GH-102', 'app')).toBe('asf-gui')
     expect(out).not.toContain('unavailable')
   })
 
-  it('hides cost unless the run reports it', () => {
-    const runs = toRunViews(withFinished(), NOW)
-    expect(runs.filter(r => r.cost !== null).map(r => [r.key, r.cost])).toEqual([['GH-90', '$0.42']])
+  it('shows the progress step and percent when the factory sends them', () => {
+    const s = status({ items: STATUS.items.map(i => (i.key === 'GH-98' ? { ...i, progress: { percent: 50, step: 'build' } } : i)) })
+    expect(cell(page('runs', live(s)), 'GH-98', 'step')).toBe('Build 50%')
+  })
+
+  it('shows spend only from spendUsd, never the harness-reported figure', () => {
+    const s = withFinished(status({ items: STATUS.items.map(i => (i.key === 'GH-98' ? { ...i, spendUsd: 1.84 } : i)) }))
+    const out = page('runs', live(s))
+    expect(cell(out, 'GH-98', 'spend')).toBe('$1.84')
+    // GH-90 reports $0.42 from the harness only: no spend.
+    expect(cell(out, 'GH-90', 'spend')).toBe('—')
+  })
+
+  it('says who asked, "you" or "agent", from origin', () => {
     const out = page('runs', live(withFinished()))
-    for (const key of ['GH-100', 'GH-98', 'GH-102', 'ASF-6', 'ASF-8', 'GH-95']) expect(sentence(out, key)).not.toContain('cost')
-    expect(sentence(out, 'GH-90')).toBe('run done · PR #27 · cost $0.42')
+    expect(cell(out, 'GH-102', 'origin')).toBe('you')
+    expect(cell(out, 'GH-95', 'origin')).toBe('agent')
   })
 
-  it('tags each run "by you" or "by agent" from origin', () => {
-    expect(toRunViews(withFinished(), NOW).filter(r => r.key === 'GH-102' || r.key === 'GH-95').map(r => r.origin)).toEqual(['person', 'agent'])
-    const out = page('runs', live(withFinished()))
-    expect(field(out, 'GH-102', 'origin')).toBe('by you')
-    expect(field(out, 'GH-95', 'origin')).toBe('by agent')
+  it('adds finished runs from history once, the status row winning, and fills a merged one from status.merged', () => {
+    const merged = toItem({ ...itemOf('GH-102'), key: 'GH-91', state: 'merged', runState: 'done', waitKind: null, origin: 'agent', spendUsd: 0.61, prNumber: 64 }, NOW)
+    const history = [
+      hist({ key: 'GH-102', state: 'merged' }),
+      hist({ key: 'GH-91', state: 'merged', prUrl: 'https://github.com/rmadrazo97/asf-gui/pull/64', at: '2026-12-11T12:00:00.000Z' }),
+      hist({ key: 'GH-80', state: 'failed', reason: 'checks', prUrl: 'https://github.com/rmadrazo97/factory/pull/12' }),
+      hist({ key: 'GH-70', state: 'taken-back', takenBackBy: 'GH-75', title: null }),
+    ]
+    const rows = toRunTable(runsOf(), history, [merged])
+    expect(rows.filter(r => r.key === 'GH-102')).toHaveLength(1)
+    expect(rows.find(r => r.key === 'GH-102')!.source).toBe('status')
+    expect(rows.find(r => r.key === 'GH-91')).toMatchObject({ source: 'history', status: 'merged', origin: 'agent', spend: '$0.61', pr: 64 })
+    // History alone: who asked and the spend are not in it, so they stay empty; the PR number is read from its address.
+    expect(rows.find(r => r.key === 'GH-80')).toMatchObject({ status: 'failed', note: { text: 'checks', bad: true }, origin: null, spend: null, pr: 12 })
+    expect(rows.find(r => r.key === 'GH-70')).toMatchObject({ status: 'taken-back', title: 'GH-70', untitled: true, note: { text: 'by GH-75', bad: false } })
+
+    const out = body({ history, merged: [merged] })
+    expect(rowKeys(out)).toEqual(['GH-102', 'GH-100', 'GH-98', 'GH-91', 'ASF-6', 'ASF-8', 'GH-80', 'GH-70'])
+    expect(cell(out, 'GH-80', 'origin')).toBe('—')
+    expect(rowHtml(out, 'GH-80')).toContain('data-source="history"')
   })
 
-  it('narrows the list with the run state and app filter chips', () => {
-    const runs = toRunViews(withFinished(), NOW)
-    expect(chipValues(runs, 'state')).toEqual(['waiting', 'running', 'failed', 'done'])
-    expect(chipValues(runs, 'app')).toEqual(['asf-gui', 'factory', 'getrusty'])
-    expect(filterRuns(runs, { state: 'waiting', app: null }).map(r => r.key)).toEqual(['GH-100', 'GH-102', 'ASF-6', 'ASF-8'])
-    expect(filterRuns(runs, { state: null, app: 'getrusty' }).map(r => r.key)).toEqual(['ASF-6', 'ASF-8'])
-    expect(filterRuns(runs, { state: 'failed', app: 'getrusty' })).toEqual([])
-    const out = html(createElement(Runs, { d: live(), initial: { app: 'getrusty' }, now: NOW }))
-    expect(rowKeys(out)).toEqual(['ASF-6', 'ASF-8'])
-    // The chips are main's StatusChip, with the count each would show.
-    expect(out).toContain('aria-pressed="true" data-chip="getrusty"')
-    expect(out).toMatch(/data-chip="factory"[\s\S]*?>factory<\/span><span[^>]*>1<\/span>/)
-
-    // Clicking a chip asks for the narrowed filter.
-    const onFilter = vi.fn()
-    const tree = RunsBody({ runs, filter: { state: null, app: null }, openKey: null, onFilter, onOpen: () => {}, now: NOW })
-    const chipsEl = find(tree, e => (e.props as { label?: string }).label === 'Run state')!
-    ;(chipsEl.props as { set: (v: string | null) => void }).set('failed')
-    expect(onFilter).toHaveBeenCalledWith({ state: 'failed', app: null })
+  it("without history, status's last merged requests stand in for the finished ones", () => {
+    const merged = toItem({ ...itemOf('GH-102'), key: 'GH-91', state: 'merged', runState: 'done', waitKind: null }, NOW)
+    expect(toRunTable(runsOf(), null, [merged]).map(r => r.key)).toContain('GH-91')
+    expect(toRunTable(runsOf(), [], [merged]).map(r => r.key)).not.toContain('GH-91')
   })
 
-  it("opens main's ItemDetailPanel for the clicked run", () => {
-    const runs = toRunViews(STATUS, NOW)
+  it('narrows the rows by state, app, who asked and the search, and sorts by any column', () => {
+    const rows = toRunTable(runsOf(withFinished()), null, null)
+    const keys = (q: Partial<RunQuery>) => queryRuns(rows, { ...EMPTY_QUERY, ...q }).map(r => r.key)
+    expect(keys({})).toEqual(['GH-102', 'GH-100', 'GH-98', 'GH-95', 'GH-90', 'ASF-6', 'ASF-8'])
+    expect(keys({ status: new Set(['waiting']) })).toEqual(['GH-102', 'ASF-6', 'ASF-8'])
+    expect(keys({ status: new Set(['failed', 'merged']) })).toEqual(['GH-95', 'GH-90'])
+    expect(keys({ app: new Set(['getrusty']) })).toEqual(['ASF-6', 'ASF-8'])
+    expect(keys({ origin: new Set(['agent']) })).toEqual(['GH-95'])
+    expect(keys({ q: 'windows' })).toEqual(['ASF-8'])
+    expect(keys({ q: 'gh-98' })).toEqual(['GH-98'])
+    expect(keys({ sort: 'at', dir: -1 }).at(0)).toBe('ASF-8')
+    expect(keys({ sort: 'pr' })).toEqual(['GH-98', 'GH-95', 'GH-100', 'GH-102', 'GH-90', 'ASF-8', 'ASF-6'])
+
+    // The quick chips toggle a state; the column filter lists only the states, apps and askers present.
+    const onQuery = vi.fn()
+    const tree = RunsTable({ rows, shown: rows, query: EMPTY_QUERY, onQuery, openKey: null, onOpen: () => {}, now: NOW, app: null, hrefOf: k => k, styleOf: () => ({}) })
+    const chip = find(tree, e => (e.props as Record<string, unknown>)['data-chip'] === 'failed')!
+    ;(chip.props as { onClick: () => void }).onClick()
+    expect([...onQuery.mock.calls[0][0].status]).toEqual(['failed'])
+    const out = html(tree)
+    expect(out).toContain('All apps · 7 of 7')
+    for (const s of ['Running', 'Waiting', 'Failed', 'Blocked', 'Merged', 'Cancelled']) expect(out).toContain(`>${s}</button>`)
+    expect(html(createElement(Runs, { d: live(), initial: { app: 'getrusty' }, now: NOW }))).toContain('All apps · 2 of 5')
+  })
+
+  it("opens main's ItemDetailPanel for the clicked run, and links each row to its address", () => {
     const onOpen = vi.fn()
-    const tree = RunsBody({ runs, filter: { state: null, app: null }, openKey: null, onFilter: () => {}, onOpen, now: NOW })
-    const row = find(tree, e => (e.props as { run?: { key: string } }).run?.key === 'GH-102')!
-    ;(row.props as { onOpen: (k: string) => void }).onOpen('GH-102')
+    const tree = RunsBody({ runs: runsOf(), query: EMPTY_QUERY, onQuery: () => {}, openKey: null, onOpen, now: NOW })
+    const table = find(tree, e => (e.props as { hrefOf?: unknown }).hrefOf !== undefined)!
+    ;(table.props as { onOpen: (k: string) => void }).onOpen('GH-102')
     expect(onOpen).toHaveBeenCalledWith('GH-102')
-    expect(html(row)).toContain('<button type="button" data-row="GH-102"')
+    expect(body()).toContain('href="#runs/GH-102"')
+    expect(body({ app: 'asf-gui' })).toContain('href="#app/asf-gui/runs/GH-102"')
     const opened = html(createElement(Runs, { d: live(), initial: { open: 'GH-102' }, now: NOW }))
     expect(opened).toContain('data-panel="GH-102"')
     expect(opened).toContain('data-split="open"')
+    expect(opened).toContain('aria-current="true"')
     expect(opened).toContain('Console nav v2 part A: new rail order, Agents and Runs screens')
+  })
+
+  it('in one app hides the App column and its filter', () => {
+    const out = body({ app: 'asf-gui' })
+    expect(out).not.toContain('data-col="app"')
+    expect(out).not.toContain('data-f="app"')
+    expect(body()).toContain('data-col="app"')
   })
 
   it('says the run list is unavailable when /v1/status gave no items, never sample runs', () => {
