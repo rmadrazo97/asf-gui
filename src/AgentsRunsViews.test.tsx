@@ -118,7 +118,7 @@ describe('item deep links (#<screen>/<KEY>)', () => {
     const notice = container.querySelector('[data-run-missing="GH-9999"]')!
     expect(notice).toBeTruthy()
     expect(notice.getAttribute('role')).toBe('status')
-    expect(notice.textContent).toContain('Run GH-9999 is not in the factory\'s open list')
+    expect(notice.textContent).toContain('Run GH-9999 is not in this list')
     expect(notice.querySelector('a')?.getAttribute('href')).toBe('#inbox')
     await act(async () => { fireEvent.click(container.querySelector('[data-row="GH-102"]')!) })
     expect(container.querySelector('[data-run-missing]')).toBeNull()
@@ -135,6 +135,16 @@ describe('item deep links (#<screen>/<KEY>)', () => {
     await act(async () => { fireEvent.click(notice.querySelector('[data-run-missing-close]')!) })
     expect(container.querySelector('[data-run-missing]')).toBeNull()
     expect(container.querySelector('[data-row="GH-102"]')).toBeTruthy()
+  })
+
+  it('the notice of one app\'s Runs does not follow to another app\'s Runs', async () => {
+    stub()
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    location.hash = '#app/asf-gui/runs/GH-9999'
+    const { container } = render(<App />)
+    await vi.waitFor(() => expect(container.querySelector('[data-run-missing="GH-9999"]')).toBeTruthy())
+    await go('#app/factory/runs')
+    expect(container.querySelector('[data-run-missing]')).toBeNull()
   })
 
   for (const screen of ['runs', 'home', 'agents'] as const) {

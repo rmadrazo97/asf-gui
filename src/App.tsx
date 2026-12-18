@@ -435,7 +435,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
             {loaded && !known && <div className="card card-b sub" data-no-app={scope.app}>No app named <span className="mono">{scope.app}</span> on this factory. <a href="#apps">See all apps</a>.</div>}
             {!noSuchApp && <>
               {scope.section === 'inbox' && <Home d={scoped} now={now} link={item} onLink={onItem} loaded={loaded} app={scope.app} remote={!!remoteEmail} offline={offline} reread={reread} />}
-              {loaded && scope.section === 'runs' && <Runs d={scoped} now={now} link={item} onLink={onItem} loaded app={scope.app} />}
+              {loaded && scope.section === 'runs' && <Runs key={scope.app} d={scoped} now={now} link={item} onLink={onItem} loaded app={scope.app} />}
               {scope.section === 'dashboard' && dashboard(scope.app)}
               {scope.section === 'context' && <Context config={configFor(d.raw?.config ?? null, scope.app)} items={scoped.items} reads={contextFor(screens.context, scope.app)} now={now} live={screenLive} />}
               {scope.section === 'machines' && <Machines health={d.raw?.health} reads={machinesFor(screens.machines, scope.app)} now={now} live={screenLive} />}

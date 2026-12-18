@@ -82,7 +82,7 @@ function MissingRun({ runKey, app, onClose }: { runKey: string; app: string | nu
   return (
     <section className="card" role="status" data-run-missing={runKey}>
       <div className="card-b flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="min-w-0 flex-1">Run <span className="mono">{runKey}</span> is not in the factory's open list, so it can't open here.
+        <span className="min-w-0 flex-1">Run <span className="mono">{runKey}</span> is not in this list, so it can't open here.
           {' '}Merged and closed requests are in the <a href={app === null ? '#inbox' : appHash(app)}>Inbox's Done group</a>.</span>
         <button type="button" className="btn" onClick={onClose} data-run-missing-close>Dismiss</button>
       </div>
@@ -241,7 +241,7 @@ export function Runs({ d, initial, now: fixedNow, fetcher, link = null, onLink, 
   const open = useItemDetail(openKey && runs?.some(r => r.key === openKey) ? openKey : null, fetcher)
   return <>
     <Head size="list" title="Runs" lede="Every run: live first, then waiting, then finished. Items with no run yet are in the Inbox. Cost, when a run reports it, is the harness's figure at list price, not a bill." />
-    {missing && <MissingRun runKey={missing} app={app} onClose={dismiss} />}
+    {missing && !runs?.some(r => r.key === missing) && <MissingRun runKey={missing} app={app} onClose={dismiss} />}
     {runs === null
       ? <section className="card"><div className="card-b sub" data-unavailable>Run list {NA}: /v1/status gave no items.</div></section>
       : <RunsBody runs={runs} filter={filter} openKey={openKey} onFilter={setFilter} onOpen={setOpen} now={now} paused={d.paused === true} open={open} app={app} />}
