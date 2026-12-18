@@ -5,12 +5,13 @@ import type { ContextReads } from '../components/Context.tsx'
 import type { MachinesReads } from '../components/Machines.tsx'
 import type { ConsoleData } from '../data.ts'
 
-/** The console data with only `app`'s items, merged requests and needs-you rows; everything else as read. */
+/** The console data with only `app`'s items, runs, merged requests and needs-you rows; everything else as read. */
 export function scopeTo(d: ConsoleData, app: string): ConsoleData {
   return {
     ...d, app,
     items: d.items.filter(i => i.app === app),
     merged: d.merged?.filter(i => i.app === app) ?? null,
+    runList: d.runList?.filter(r => r.app === app) ?? null,
     needs: d.needs.filter(n => n.app === app),
   }
 }

@@ -44,9 +44,12 @@ function Head({ title, lede, aside, size }: { title: string; lede: ReactNode; as
 }
 
 
-/** The views that show factory data; before any good read they show NotLoaded under their own title. */
+/**
+ * The views that show factory data; before any good read they show NotLoaded under their own title. The Dashboard
+ * is not one: it shows its own frame and skeleton cards while it reads, so the page does not change shape on load.
+ */
 const DATA_TITLES: Partial<Record<View, string>> = {
-  dashboard: 'Dashboard', agents: 'Agents', runs: 'Runs', config: 'Configuration', health: 'Health',
+  agents: 'Agents', runs: 'Runs', config: 'Configuration', health: 'Health',
 }
 
 /** Shown in place of a data view while no read has ever answered: never sample data. */
@@ -368,9 +371,12 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
   const app = scope ? cards.find(a => a.id === scope.app) ?? bareApp(scope.app) : null
   const known = !!scope && cards.some(a => a.id === scope.app)
   const scoped = useMemo(() => scope ? scopeTo(d, scope.app) : d, [d, scope])
+  // No such app: /v1/config has answered with its list of apps and neither it nor any item names it. Until then an
+  // app with no items yet may still be real, so its page stays.
+  const noSuchApp = !!scope && loaded && !known && !d.unavailable?.config && Array.isArray(d.raw?.config?.apps)
 
   // The Inbox shows its own skeleton rows before any read; the other data views say they are connecting.
-  const notLoaded = loaded ? undefined : scope ? (scope.section === 'runs' ? 'Runs' : scope.section === 'dashboard' ? 'Dashboard' : undefined) : DATA_TITLES[view]
+  const notLoaded = loaded ? undefined : scope ? (scope.section === 'runs' ? 'Runs' : undefined) : DATA_TITLES[view]
 
   /** How many rows need the person (Needs you, Failed and Blocked, without budget lines); null, with no badge, while that is not known. */
   const needs = !d.unavailable?.['needs-you'] ? inboxCount(toInboxGroups(d, null)) : null
@@ -399,7 +405,9 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
           </button>}
           <div className="crumbs" data-crumbs>{app
             ? <><a href="#apps" className="proj">All apps</a><span className="sep" aria-hidden="true">/</span><b>{app.id}</b></>
-            : <b>{TITLES[view]}</b>}</div>
+            : SETTINGS.some(([id]) => id === view)
+              ? <><a href="#settings" className="proj">Factory settings</a><span className="sep" aria-hidden="true">/</span><b>{TITLES[view]}</b></>
+              : <b>{TITLES[view]}</b>}</div>
           <HealthPill link={link} ageMs={ageMs} loaded={loaded} health={d.health} paused={d.paused} needs={needs} running={running} signedIn={signedIn} until={until}
             owner={d.owner} controlRepo={d.controlRepo} settings={settings} settingsWhy={settingsWhy === 'loading' || settingsWhy === 'failed' ? settingsWhy : undefined}
             host={host} apiPort={apiPort} versions={d.versions} />
@@ -424,15 +432,17 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
           {notLoaded && <NotLoaded title={notLoaded} link={link} />}
           {scope && app ? <>
             {loaded && !known && <div className="card card-b sub" data-no-app={scope.app}>No app named <span className="mono">{scope.app}</span> on this factory. <a href="#apps">See all apps</a>.</div>}
-            {scope.section === 'inbox' && <Home d={scoped} now={now} link={item} onLink={onItem} loaded={loaded} app={scope.app} remote={!!remoteEmail} offline={offline} reread={reread} />}
-            {loaded && scope.section === 'runs' && <Runs d={scoped} now={now} link={item} onLink={onItem} loaded />}
-            {loaded && scope.section === 'dashboard' && dashboard(scope.app)}
-            {scope.section === 'context' && <Context config={configFor(d.raw?.config ?? null, scope.app)} items={scoped.items} reads={contextFor(screens.context, scope.app)} now={now} live={screenLive} />}
-            {scope.section === 'machines' && <Machines health={d.raw?.health} reads={machinesFor(screens.machines, scope.app)} now={now} live={screenLive} />}
-            {scope.section === 'pipeline' && <Pipeline app={scope.app} />}
-            {scope.section === 'agents' && <AppAgents app={scope.app} />}
-            {scope.section === 'settings' && <AppSettings app={scope.app} config={d.raw?.config ?? null} why={configWhy} />}
-            {scope.section === 'security' && <Security app={scope.app} config={d.raw?.config ?? null} why={configWhy} />}
+            {!noSuchApp && <>
+              {scope.section === 'inbox' && <Home d={scoped} now={now} link={item} onLink={onItem} loaded={loaded} app={scope.app} remote={!!remoteEmail} offline={offline} reread={reread} />}
+              {loaded && scope.section === 'runs' && <Runs d={scoped} now={now} link={item} onLink={onItem} loaded app={scope.app} />}
+              {scope.section === 'dashboard' && dashboard(scope.app)}
+              {scope.section === 'context' && <Context config={configFor(d.raw?.config ?? null, scope.app)} items={scoped.items} reads={contextFor(screens.context, scope.app)} now={now} live={screenLive} />}
+              {scope.section === 'machines' && <Machines health={d.raw?.health} reads={machinesFor(screens.machines, scope.app)} now={now} live={screenLive} />}
+              {scope.section === 'pipeline' && <Pipeline app={scope.app} />}
+              {scope.section === 'agents' && <AppAgents app={scope.app} />}
+              {scope.section === 'settings' && <AppSettings app={scope.app} config={d.raw?.config ?? null} why={configWhy} />}
+              {scope.section === 'security' && <Security app={scope.app} config={d.raw?.config ?? null} why={configWhy} />}
+            </>}
           </> : <>
             {view === 'apps' && <AppsHome d={d} loaded={loaded} link={link} now={now} add={appsHash?.add} onAdd={onAdd} sync={sync} />}
             {view === 'home' && <Home d={d} now={now} link={item} onLink={onItem} loaded={loaded} remote={!!remoteEmail} offline={offline} reread={reread} />}
@@ -443,7 +453,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
             {loaded && view === 'config' && <Config d={d} />}
             {loaded && view === 'health' && <Health d={d} />}
             {view === 'settings' && <Settings />}
-            {loaded && view === 'dashboard' && dashboard(null)}
+            {view === 'dashboard' && dashboard(null)}
           </>}
         </main>
       </div>

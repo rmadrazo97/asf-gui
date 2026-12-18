@@ -592,12 +592,15 @@ export const INTERVAL_MS: Readonly<Record<ReadAction, number>> = {
   status: REFRESH_MS, 'needs-you': REFRESH_MS, config: REFRESH_MS, digest: DIGEST_REFRESH_MS,
 }
 
-/** A read with no answer within this time counts as failed: just above the console server's own limit. */
+/** A read with no answer within this time counts as failed: just above the console server's default limit (10 s). */
 export const READ_TIMEOUT_MS = 12_000
-/** The same for /v1/digest, which the server allows longer. */
+/**
+ * The same for /v1/digest and /v1/needs-you, which the server allows 30 s (server/proxy.ts UPSTREAM_TIMEOUT_MS): just
+ * above that, so a slow read the server still waits for is not dropped here first.
+ */
 export const DIGEST_TIMEOUT_MS = 32_000
 export const TIMEOUT_MS: Readonly<Record<ReadAction, number>> = {
-  status: READ_TIMEOUT_MS, 'needs-you': READ_TIMEOUT_MS, config: READ_TIMEOUT_MS, digest: DIGEST_TIMEOUT_MS,
+  status: READ_TIMEOUT_MS, 'needs-you': DIGEST_TIMEOUT_MS, config: READ_TIMEOUT_MS, digest: DIGEST_TIMEOUT_MS,
 }
 /** The console says offline only after this many failed status reads in a row ... */
 export const OFFLINE_FAILS = 3

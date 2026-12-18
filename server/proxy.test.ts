@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ACTIONS, TIMEOUT_MS } from '../src/live.ts'
 import { ALLOWED_ACTIONS, CONSOLE_INFO_PATH, createProxyServer, EXPLAIN_PATH, DEFAULT_UPSTREAM_TIMEOUT_MS, HOST, readToken, tokenPath, upstreamTimeoutMs } from './proxy.ts'
 
 const TOKEN = 'tok_test_6f1c2d9e8a7b4c3d'
@@ -190,6 +191,10 @@ describe('allowlist', () => {
 })
 
 describe('upstream timeout', () => {
+  it('the browser waits longer than the proxy for every read it polls, so a read the proxy still waits for is not dropped', () => {
+    for (const a of ACTIONS) expect(TIMEOUT_MS[a], a).toBeGreaterThan(upstreamTimeoutMs(`/v1/${a}`))
+  })
+
   it('allows /v1/digest and /v1/needs-you 30 s and keeps 10 s for the other actions', async () => {
     expect(DEFAULT_UPSTREAM_TIMEOUT_MS).toBe(10_000)
     expect(upstreamTimeoutMs('/v1/digest')).toBe(30_000)
