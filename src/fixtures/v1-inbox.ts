@@ -2,7 +2,7 @@
 // The values are made up (an `example` org, fixed ids); the shapes are the schema's. `FULL_ROWS` carries every field a
 // row may have and `BARE_ROWS` only the ones the schema requires, so `src/api.test.ts` can prove the types match it.
 import type {
-  BlockedRow, BriefRow, CloseInput, CloseOutput, FailedTriageRow, HistoryRow, HistoryView, KillInput, KillOutput,
+  BlockedRow, BriefRow, CloseInput, CloseOutput, FailedRunRow, FailedTriageRow, HistoryRow, HistoryView, KillInput, KillOutput,
   LevelWaitRow, NoChange, SessionBranchRow, QuestionRow, RaisedRow, RetryInput, RetryOutput, ReviewBrief, SessionPrRow, SessionReviewRow, WhoamiView,
 } from '../api.ts'
 
@@ -54,6 +54,13 @@ export const FAILED_RUN_NO_CHANGE = {
   kind: 'failed-run', id: `failed-run:${RUN}`, key: 'SHOP-8', app: 'shop', runId: RUN, title: 'Fix the cart total', reason: 'no-change',
   branch: 'run/SHOP-8', branchUrl: 'https://github.com/example/shop/tree/run/SHOP-8', prNumber: null, prUrl: null, noChange: NO_CHANGE,
 }
+
+/** A failed run whose pull request was merged on GitHub all the same (`prMerged`, which the factory sends only as true). */
+export const FAILED_RUN_PR_MERGED = {
+  kind: 'failed-run', id: `failed-run:${RUN}:merged`, key: 'SHOP-9', app: 'shop', runId: RUN, title: 'Fix the tax line', reason: 'checks',
+  branch: 'run/SHOP-9', branchUrl: 'https://github.com/example/shop/tree/run/SHOP-9', prNumber: 43,
+  prUrl: 'https://github.com/example/shop/pull/43', prMerged: true,
+} satisfies FailedRunRow
 
 /** A session branch with no pull request and no request key (every field the schema lists). */
 export const SESSION_BRANCH = {

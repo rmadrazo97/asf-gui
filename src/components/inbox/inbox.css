@@ -163,6 +163,7 @@
 .ix-tag.warm { background: var(--ix-warm); border-color: var(--ix-warm-line); color: var(--ix-warm-fg); }
 .ix-tag.soon { background: var(--ix-ban-err); border-color: var(--ix-ban-err-line); color: var(--ix-ban-err-fg); }
 .ix-tag.bot { background: var(--ix-amber-soft); border-color: var(--ix-warm-line); color: var(--ix-warm-fg); }
+.ix-tag.merged { background: var(--ok-soft); color: var(--ok); }
 .ix-tag.end { background: var(--ix-grey-soft); color: var(--muted); }
 .ix-tag a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 a.ix-tag { text-decoration: none; }

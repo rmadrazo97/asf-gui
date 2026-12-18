@@ -58,7 +58,9 @@ export interface Need { kind: string; key: string; text: string; cmd: string; se
   /** Why a run pull request got its review tier (run-pr `tierReasons`), as sent. */
   tierReasons?: string[];
   /** A failed run that made no change: why, and the way on. */
-  noChange?: NoChange }
+  noChange?: NoChange
+  /** A failed run whose pull request was merged on GitHub all the same (`prMerged`, only ever true). */
+  prMerged?: true }
 export interface RunRow { id: string; key: string; agent: string; step: string; state: RunState; took: string; cost: string; isolation: string; egress: string }
 export interface Agent { name: string; does: string; state: 'idle' | 'running' | 'waiting' | 'scheduled'; note: string }
 export type Tone = 'ok' | 'warn' | 'bad' | 'acc' | 'mute';

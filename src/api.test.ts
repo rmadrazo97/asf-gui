@@ -7,7 +7,7 @@ import type {
   QuestionRow, RaisedRow, RunEndReason, RunPrRow, SessionPrRow, SpendRow, StepKind, StepsRow, TakenBackRow, WhoamiView, StatusItem, StatusResponse,
 } from './api.ts'
 import {
-  BARE_ROWS, BLOCKED, CLOSE_IN, CLOSE_OUT, FAILED_RUN_NO_CHANGE, FAILED_TRIAGE, FULL_ROWS, HISTORY_PAGE, HISTORY_ROWS, KILL_IN, KILL_OUT, LEVEL_WAIT,
+  BARE_ROWS, BLOCKED, CLOSE_IN, CLOSE_OUT, FAILED_RUN_NO_CHANGE, FAILED_RUN_PR_MERGED, FAILED_TRIAGE, FULL_ROWS, HISTORY_PAGE, HISTORY_ROWS, KILL_IN, KILL_OUT, LEVEL_WAIT,
   RETRY_IN, RETRY_OUT, RETRY_TRIAGE_OUT, RUN_PR_CONFLICT, SESSION_BRANCH, WHOAMI_OWNER, WHOAMI_SIGNED_OUT,
 } from './fixtures/v1-inbox.ts'
 import {
@@ -182,6 +182,9 @@ describe('the Inbox types are the schema, field for field', () => {
     expect(misfits(rowSchema('session-branch'), SESSION_BRANCH)).toEqual([])
     expect(sorted(Object.keys(SESSION_BRANCH))).toEqual(sorted(Object.keys(rowSchema('session-branch').properties!)))
     expect(misfits(rowSchema('failed-run'), FAILED_RUN_NO_CHANGE)).toEqual([])
+    expect(misfits(rowSchema('failed-run'), FAILED_RUN_PR_MERGED)).toEqual([])
+    expect(rowSchema('failed-run').required).not.toContain('prMerged')
+    expectTypeOf<FailedRunRow['prMerged']>().toEqualTypeOf<boolean | undefined>()
     expect(rowSchema('run-pr').required).not.toContain('expiresAt')
     expectTypeOf<RunPrRow['expiresAt']>().toEqualTypeOf<string | undefined>()
   })

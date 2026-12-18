@@ -18,6 +18,7 @@ Notes the schemas don't make obvious:
 - `digest`'s dashboard fields (`window.mergedInWeek`, `ended`, `takenBack`, `spend`, `steps`, `failedRuns`) are optional and always the strict week, also on a `weeks: 4` answer and under `countsOnly`. `steps` has per-app rows plus one `app: null` row per kind (its median is computed from the raw values: never add or average the per-app rows). `spend[].model` is null for run-less steps. `takenBack` is as of now.
 - `health.export` is `{on, backlog, oldestAgeSeconds}`.
 - `needs-you` rows: `title` is optional on `question`, `raised`, `blocked` and `level-wait` (an agent item's title shows only on the CLI and the console door), and `failed-triage` and `session-branch` have none. `session-pr`'s `key` may be null; `session-review`'s may not.
+- `needs-you` `failed-run` rows may carry `prMerged`: the run's pull request was merged on GitHub all the same. The factory sends only `true`; absent means not merged, not looked up yet, or an older factory. It was added to this file by hand ahead of the factory's schema change (factory PR #234): regenerating from a factory commit before it drops it.
 - `history` pages with `before`, the `next` of the page before; `next` is null on the last page. A row's `title` is null when the door may not show it.
 
 ## Regenerate

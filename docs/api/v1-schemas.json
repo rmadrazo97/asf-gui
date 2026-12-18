@@ -357,6 +357,9 @@
             }
            ]
           },
+          "prMerged": {
+           "type": "boolean"
+          },
           "controlPr": {
            "type": "object",
            "properties": {

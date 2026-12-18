@@ -7,7 +7,7 @@ import { Config, Health } from './App.tsx'
 import { Home } from './components/Inbox.tsx'
 import { SAMPLE, type ConsoleData } from './data.ts'
 import {
-  BARE_ROWS, BLOCKED, BRIEF, FAILED_RUN_NO_CHANGE, FAILED_TRIAGE, FULL_ROWS, LEVEL_WAIT, QUESTION, RAISED, RUN_PR_CONFLICT, SESSION_BRANCH, SESSION_PR, SESSION_REVIEW,
+  BARE_ROWS, BLOCKED, BRIEF, FAILED_RUN_NO_CHANGE, FAILED_RUN_PR_MERGED, FAILED_TRIAGE, FULL_ROWS, LEVEL_WAIT, QUESTION, RAISED, RUN_PR_CONFLICT, SESSION_BRANCH, SESSION_PR, SESSION_REVIEW,
 } from './fixtures/v1-inbox.ts'
 import {
   ago, duration, fetchExplain, fetchItem, fetchLive, REFRESH_MS, requestCommand, toBudgetNeeds, toConsoleData, toHealth, toItem, toNeed,
@@ -287,6 +287,16 @@ describe('response mapping', () => {
     const failed = toNeed(FAILED_RUN_NO_CHANGE as NeedsYouRow)
     expect(failed).toMatchObject({ branchUrl: FAILED_RUN_NO_CHANGE.branchUrl, noChange: { reason: 'The fix was already on main.', next: 'close' }, reason: 'no-change' })
     expect(failed).not.toHaveProperty('prUrl')
+  })
+
+  it('marks a failed run whose pull request merged only when the factory sends prMerged: true', () => {
+    expect(toNeed(FAILED_RUN_PR_MERGED as NeedsYouRow)).toMatchObject({ kind: 'failed-run', prMerged: true, prUrl: FAILED_RUN_PR_MERGED.prUrl })
+    // Absent (an older factory, or not looked up yet), false, or not a boolean: nothing changes.
+    for (const prMerged of [undefined, false, 'true', 1]) {
+      expect(toNeed({ ...FAILED_RUN_PR_MERGED, prMerged } as unknown as NeedsYouRow)).not.toHaveProperty('prMerged')
+    }
+    // Only a failed run carries it.
+    expect(toNeed({ ...RUN_PR_CONFLICT, prMerged: true } as NeedsYouRow)).not.toHaveProperty('prMerged')
   })
 
   it('keeps a link only when it is an https://github.com/ URL, and builds the kill command only from a request key', () => {
