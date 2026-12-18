@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { readSuggestions, type SuggestionsRead } from './components/inbox/useSuggestions.ts'
 import type { LearnSuggestionsResponse, SlotsResponse, VmToolchainsResponse } from './api.ts'
 import type { ContextReads } from './components/Context.tsx'
 import type { MachinesReads } from './components/Machines.tsx'
@@ -14,7 +15,8 @@ export const SLOTS_MS = 60_000
 /**
  * Reads of the Machines and Context screens, only while that screen is shown and the factory is live or only out of date:
  * POST /v1/slots and /v1/vm/toolchains (Machines), POST /v1/learn/suggestions (Context) every REFRESH_MS,
- * and GET explain.json once per checked item (Context); on every other screen, /v1/slots every SLOTS_MS (after a failure, every REFRESH_MS) for the sidebar's
+ * and GET explain.json once per checked item (Context). A factory that answers learn/suggestions with 404 (or the door
+ * refusing it) does not have suggestions turned on: Context says so, and it is not asked again while Context stays shown; on every other screen, /v1/slots every SLOTS_MS (after a failure, every REFRESH_MS) for the sidebar's
  * slot count. Nothing else; all of them are read-only.
  * A read with no answer within READ_TIMEOUT_MS is aborted and counts as failed. A failed read keeps the last good
  * one, marked out of date. While offline nothing is read, and what was never read says the factory can't be reached.
@@ -23,6 +25,7 @@ export function useScreenReads(view: View, link: Link, items: Item[]): { machine
   const [slots, setSlots] = useState<Read<SlotsResponse>>(LOADING)
   const [toolchains, setToolchains] = useState<Read<VmToolchainsResponse>>(LOADING)
   const [suggestions, setSuggestions] = useState<Read<LearnSuggestionsResponse>>(LOADING)
+  const [suggestionsOff, setSuggestionsOff] = useState(false)
   const [explains, setExplains] = useState<Record<string, ExplainState>>({})
   const on = link === 'live' || link === 'stale' ? view : null
   useEffect(() => {
@@ -32,12 +35,19 @@ export function useScreenReads(view: View, link: Link, items: Item[]): { machine
       void timed<Awaited<ReturnType<typeof readScreen<T>>>>(signal => readScreen<T>(action, fetch, signal), ctl.signal, { state: 'failed' })
         .then(r => { if (!ctl.signal.aborted) { const now = Date.now(); set(prev => keepLast(prev, r, now)) } })
     }
+    // Set once the factory says it has no suggestions; asked again only on the next visit.
+    let off = false
     const run = () => {
       if (on === 'machines') {
         read('slots', setSlots)
         read('vm/toolchains', setToolchains)
-      } else {
-        read('learn/suggestions', setSuggestions)
+      } else if (!off) {
+        void timed<SuggestionsRead>(signal => readSuggestions(fetch, signal), ctl.signal, { state: 'failed' }).then(r => {
+          if (ctl.signal.aborted) return
+          off = r.state === 'absent'
+          setSuggestionsOff(off)
+          if (r.state !== 'absent') { const now = Date.now(); setSuggestions(prev => keepLast(prev, r, now)) }
+        })
       }
     }
     run()
@@ -96,7 +106,7 @@ export function useScreenReads(view: View, link: Link, items: Item[]): { machine
   }, [keys])
   if (link === 'offline') return {
     machines: { slots: offlineRead(slots), toolchains: offlineRead(toolchains) },
-    context: { suggestions: offlineRead(suggestions), explains, offline: true },
+    context: { suggestions: offlineRead(suggestions), explains, offline: true, ...(suggestionsOff ? { suggestionsOff } : {}) },
   }
-  return { machines: { slots, toolchains }, context: { suggestions, explains } }
+  return { machines: { slots, toolchains }, context: { suggestions, explains, ...(suggestionsOff ? { suggestionsOff } : {}) } }
 }

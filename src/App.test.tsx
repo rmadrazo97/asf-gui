@@ -316,7 +316,7 @@ describe('Context explain reads', () => {
       return <Context config={null} items={items} reads={context} live />
     }
     const { container, rerender } = render(<Screen items={[a, b]} />)
-    await vi.waitFor(() => expect(container.querySelector('[data-loading="explain"]')?.textContent).toContain('Checking 1 items'))
+    await vi.waitFor(() => expect(container.querySelector('[data-loading="explain"]')?.textContent).toContain('Checking 1 item for a diagram'))
 
     // A status refresh reorders the items while GH-101's read is still pending.
     await act(async () => { rerender(<Screen items={[a, { ...b, updatedAt: '2026-11-01T00:00:00Z' }]} />) })
