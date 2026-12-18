@@ -36,7 +36,9 @@ export function NewRequestDialog({ open, onOpenChange, apps, app: scoped }: {
   return (
     <Dialog open={open} onOpenChange={change}>
       <DialogContent showClose={false} className="w-[min(560px,94vw)] gap-0 px-6 py-[22px]" data-request-dialog
-        onOpenAutoFocus={e => { e.preventDefault(); box.current?.focus() }}>
+        onOpenAutoFocus={e => { e.preventDefault(); box.current?.focus() }}
+        // The header's New request button opens it without a Radix trigger, so focus is given back to it by hand.
+        onCloseAutoFocus={e => { e.preventDefault(); document.querySelector<HTMLElement>('[data-new-request]')?.focus() }}>
         <div className="flex items-center gap-2.5">
           {app && <AppSquare app={app} size={22} />}
           <DialogTitle className="text-[16px] font-semibold">New request{app ? ` · ${app.id}` : ''}</DialogTitle>

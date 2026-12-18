@@ -1,7 +1,7 @@
 // The All apps screen: one card per app of this factory, derived from the /v1/status, /v1/needs-you and
 // /v1/config answers the console already reads. Pure, so tests can build it from real shapes.
 import type { ConfigApp } from '../api.ts'
-import type { ConsoleData, Item } from '../data.ts'
+import type { ConsoleData, Item, Need } from '../data.ts'
 import { toRequests } from '../inbox.ts'
 import { APP_NAME } from '../nav.ts'
 
@@ -83,6 +83,14 @@ function stepOf(i: Item): { k: number; n: number } | null {
   return at < 0 ? null : { k: at + 1, n: STEPS.length }
 }
 
+
+/**
+ * A failed row as a sentence: its reason when that is one ("CI still red after 2 fix rounds"), else the row's own
+ * text ("Run failed: checks · <title>"), never a bare reason code such as "checks".
+ */
+const failedLine = (n: Need): string =>
+  (n.reason && /\s/.test(n.reason.trim()) ? n.reason : null) ?? (n.text || null) ?? n.title ?? 'A run failed'
+
 /**
  * One card per app: the apps of /v1/config in its order, then any app only a request or a needs-you row names
  * (so a config read that failed still shows the work). Counts the read did not give are null, never 0.
@@ -141,7 +149,7 @@ export function toApps(d: ConsoleData, now: number): AppCard[] {
         step: stepOf(busy), percent: busy.progress?.percent ?? null,
       }
       : failure
-        ? { kind: 'failed', text: failure.reason ?? failure.title ?? 'A run failed' }
+        ? { kind: 'failed', text: failedLine(failure) }
         : { kind: 'quiet', text: mine === null ? 'Nothing running' : `Nothing running · ${mine} waiting on you` }
 
     const state: AppState = busy ? 'running' : counts.failed ? 'failed' : counts.forYou ? 'needs-you' : 'idle'

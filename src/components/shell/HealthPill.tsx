@@ -70,7 +70,7 @@ export function HealthPill({ link, ageMs, loaded, health, paused = false, needs,
           <span className="hp-k">Link</span><div className="hp-v"><span className="hp-link" data-tone={tone} title={LINK_TITLE[link]}>{linkText}</span></div>
           <span className="hp-k">Access</span><div className="hp-v">{signedIn
             ? <><span className="ro" title="Signed in on this computer: the item panel can answer, accept, adjust and cancel. Kill, merge and everything else stay in your terminal." data-strip-signed-in>signed in</span>{until && <small className="hp-until" data-signed-in-until>On this computer · until {until}</small>}</>
-            : <span className="ro" title="Read-only: this console changes nothing. Accept, answer, kill and merge stay in your terminal.">read-only</span>}</div>
+            : <span className="ro" title="Read-only until you sign in on this computer. Kill, merge and everything else stay in your terminal.">read-only</span>}</div>
           <span className="hp-k">Mode</span><div className="hp-v"><span className="mode" title="Seat route, your own repos only.">LOCAL MODE</span>
             <small>No microVM (every run shares one Lima VM, poc-vm), open egress (no run proxy), the claude login sits in the same VM as agent commands.</small></div>
           <span className="hp-k">Factory</span><div className="hp-v"><span className="factory" title="The factory this console is connected to: its owner and control repo (from /v1/config), the address this console is served on and the factory API port. Run one console per factory.">
@@ -80,8 +80,8 @@ export function HealthPill({ link, ageMs, loaded, health, paused = false, needs,
           </span></div>
           {!!versions?.length && <><span className="hp-k">Versions</span><div className="hp-v"><div className="hp-versions" aria-label="Versions" data-versions>
             {versions.map(v => v.href
-              ? <a key={v.label} className="ver" href={v.href} target="_blank" rel="noopener noreferrer" title={v.title}>{v.text}</a>
-              : <span key={v.label} className="ver" title={v.title}>{v.text}</span>)}
+              ? <a key={v.label} className="ver" href={v.href} target="_blank" rel="noopener noreferrer" title={v.title}><span className="ver-k">{v.label}</span> {v.text}</a>
+              : <span key={v.label} className="ver" title={v.title}><span className="ver-k">{v.label}</span> {v.text}</span>)}
           </div></div></>}
         </div>
         <a className="hp-more" href="#health">Health checks</a>

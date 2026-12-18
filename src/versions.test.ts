@@ -79,7 +79,7 @@ const render = (s: StatusResponse, c: ConfigResponse) =>
 describe("versions in the health pill's detail", () => {
   it('shows no sha longer than 7 characters', () => {
     const f = foot(render(status, config))
-    expect(f).toContain('>9f2c4b7</a>')
+    expect(f).toContain('<span class="ver-k">core pack</span> 9f2c4b7</a>')
     // The full sha only appears in the link and the tooltip, never as text.
     const text = f.replace(/<[^>]*>/g, ' ')
     expect(text).not.toMatch(/[0-9a-f]{8,}/i)
@@ -90,14 +90,14 @@ describe("versions in the health pill's detail", () => {
     const f = foot(render({ ...status, factoryVersion: '0.4.1' }, config))
     expect(f).toContain(`href="${GIT}/commit/${SHA}" target="_blank" rel="noopener noreferrer" title="core pack ${SHA}"`)
     expect(f).toContain('href="https://github.com/anthropics/claude-code/releases/tag/v2.1.336" target="_blank"')
-    expect(f).toContain('>0.4.1</a>')
+    expect(f).toContain('<span class="ver-k">factory</span> 0.4.1</a>')
     expect(f.match(/class="ver"/g)).toHaveLength(3)
   })
 
   it('gives a non-claude-code harness its version but no link', () => {
     expect(harnessItem('1.2.3', 'other-harness')).toEqual({ label: 'harness', text: '1.2.3', title: 'harness other-harness 1.2.3' })
     const f = foot(render(status, { ...config, runner: { ...LIVE_CONFIG.runner, harnessVersion: '1.2.3', harnessType: 'other-harness' } }))
-    expect(f).toContain('<span class="ver" title="harness other-harness 1.2.3">1.2.3</span>')
+    expect(f).toContain('<span class="ver" title="harness other-harness 1.2.3"><span class="ver-k">harness</span> 1.2.3</span>')
     expect(f).not.toContain('claude-code')
   })
 
@@ -129,6 +129,6 @@ describe("versions in the health pill's detail", () => {
     const out = renderToStaticMarkup(createElement(Console, { view: 'overview', d: SAMPLE, link: 'offline', ageMs: null }))
     expect(out).not.toContain('read-only door · accept stays in your terminal')
     expect(out).toMatch(/<span class="ro"[^>]*>read-only<\/span>/)
-    expect(foot(out)).toContain('>v0.8.0</a>')
+    expect(foot(out)).toContain('<span class="ver-k">core pack</span> v0.8.0</a>')
   })
 })

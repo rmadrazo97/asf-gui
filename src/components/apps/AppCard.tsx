@@ -7,11 +7,16 @@ import { appHash } from '../../nav.ts'
 
 const repoName = (repo: string | null) => repo?.split('/')[1] ?? null
 
-/** One count tile: grey when it is 0, a dash when it is not known, a `+` when it is at least that many. */
+/**
+ * One count tile: grey when it is 0, a dash when it is not known, a `+` when it is at least that many. A floor of 0
+ * is a dash too: the capped list holds none of the app's, which says nothing about the ones it left out.
+ */
 function Count({ n, label, tone, floor = false }: { n: number | null; label: string; tone: string; floor?: boolean }) {
+  const unknownZero = floor && n === 0
   return (
-    <div className={n ? tone : 'z'} data-count={label}>
-      <b className="num">{n === null ? '—' : floor ? `${n}+` : n}</b><span>{label}</span>
+    <div className={n ? tone : 'z'} data-count={label}
+      title={unknownZero ? 'None in the newest merges the factory sent; older ones were not read.' : undefined}>
+      <b className="num">{n === null || unknownZero ? '—' : floor ? `${n}+` : n}</b><span>{label}</span>
     </div>
   )
 }
