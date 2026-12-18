@@ -19,7 +19,7 @@ export interface ContextReads {
 }
 
 /** "1 item", "3 items". */
-const items_ = (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`
+const itemCount = (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`
 
 function Skills({ config }: { config: ConfigResponse | null }) {
   const apps = appContexts(config)
@@ -89,8 +89,8 @@ function Diagrams({ items, explains, offline }: { items: Item[]; explains: Recor
   return <Card title="Explain diagrams" hint={checked.length === 1 ? 'checked the most recent item' : `checked the ${checked.length} most recent items`} data-card="diagrams">
     {!checked.length ? <div className="card-b sub">No items to check.</div> : <>
       {pending > 0 && (offline
-        ? <div className="card-b sub" data-read-unavailable="explain">{items_(pending)} not checked for a diagram: the factory can't be reached.</div>
-        : <div className="card-b sub" data-loading="explain">Checking {items_(pending)} for a diagram…</div>)}
+        ? <div className="card-b sub" data-read-unavailable="explain">{itemCount(pending)} not checked for a diagram: the factory can't be reached.</div>
+        : <div className="card-b sub" data-loading="explain">Checking {itemCount(pending)} for a diagram…</div>)}
       {!found.length && !pending && <div className="card-b sub">No item has a design diagram yet.</div>}
       <div className="list">{found.map(i => {
         const e = explains[i.key]
@@ -109,7 +109,7 @@ function Diagrams({ items, explains, offline }: { items: Item[]; explains: Recor
           {open === i.key && <div className="card-b"><DiagramView explain={e} /></div>}
         </div>
       })}</div>
-      {failed > 0 && <div className="card-b sub">{items_(failed)} could not be checked: the factory did not answer.</div>}
+      {failed > 0 && <div className="card-b sub">{itemCount(failed)} could not be checked: the factory did not answer.</div>}
     </>}
   </Card>
 }

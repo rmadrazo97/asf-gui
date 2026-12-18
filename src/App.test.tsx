@@ -505,6 +505,9 @@ describe('/v1/digest is read only where it is shown', () => {
     const digests = () => seen.filter(s => s.startsWith('POST /v1/digest'))
     // The default period is 12 weeks: each is read once.
     await vi.waitFor(() => expect(digests()).toHaveLength(12))
+    // Let any late read land before counting.
+    await act(async () => { await new Promise(r => setTimeout(r, 100)) })
+    expect(digests()).toHaveLength(12)
     const current = `POST /v1/digest {"week":"${currentWeekOf(Date.now())}"}`
     expect(digests().filter(s => s === current)).toHaveLength(1)
     expect(digests()).not.toContain('POST /v1/digest {}')
