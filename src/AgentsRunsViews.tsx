@@ -223,7 +223,8 @@ export function RunsBody({ runs, history = null, merged = null, query, onQuery, 
   return (
     <Split item={row?.item} open={open} paused={paused} now={now} close={() => onOpen(null)}>
       <RunsTable rows={rows} shown={shown} query={query} onQuery={onQuery} openKey={openKey} onOpen={onOpen} now={now} app={app}
-        hrefOf={runHref(app)} styleOf={styleOf} footer={<HistoryFoot history={foot} />} notice={notice} />
+        hrefOf={runHref(app)} styleOf={styleOf} footer={<HistoryFoot history={foot} />} notice={notice}
+        more={foot?.read.state === 'ok' && !!foot.read.next} />
     </Split>
   )
 }

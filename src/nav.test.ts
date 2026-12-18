@@ -382,6 +382,25 @@ describe('Runs (#runs)', () => {
     expect(opened).toContain('Console nav v2 part A: new rail order, Agents and Runs screens')
   })
 
+  it('opens a finished run that only history lists in the same panel, with no write command', () => {
+    const history = [hist({ key: 'GH-80', state: 'cancelled', reason: 'closed' })]
+    const out = body({ history, openKey: 'GH-80' })
+    expect(out).toContain('data-panel="GH-80"')
+    expect(out).toContain('data-split="open"')
+    expect(out).toContain('Title of GH-80')
+    for (const verb of ['<form', 'factory kill', 'gh pr merge']) expect(out).not.toContain(verb)
+  })
+
+  it('says the list is not all while history has older pages', () => {
+    const rows = toRunTable(runsOf(), null, null)
+    const none = { ...EMPTY_QUERY, q: 'no such run' }
+    const props = { rows, shown: queryRuns(rows, none), query: none, onQuery: () => {}, openKey: null, onOpen: () => {}, now: NOW, app: null, hrefOf: (k: string) => k, styleOf: () => ({}) }
+    expect(html(createElement(RunsTable, props))).toContain('All apps · 0 of 5<')
+    const more = html(createElement(RunsTable, { ...props, more: true }))
+    expect(more).toContain('All apps · 0 of 5 loaded')
+    expect(more).toContain('Older finished runs are not loaded')
+  })
+
   it('in one app hides the App column and its filter', () => {
     const out = body({ app: 'asf-gui' })
     expect(out).not.toContain('data-col="app"')

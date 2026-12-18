@@ -100,10 +100,12 @@ export interface RunsTableProps {
   footer?: ReactNode
   /** Shown under the heading row, above the chips: the missing-run notice. */
   notice?: ReactNode
+  /** History has older pages not loaded yet: the count and an empty result say the list is not all. */
+  more?: boolean
 }
 
 /** The Runs table and its filters. */
-export function RunsTable({ rows, shown, query, onQuery, openKey, onOpen, now, app, hrefOf, styleOf, footer, notice }: RunsTableProps) {
+export function RunsTable({ rows, shown, query, onQuery, openKey, onOpen, now, app, hrefOf, styleOf, footer, notice, more = false }: RunsTableProps) {
   const apps = [...new Set(rows.map(r => r.app).filter((a): a is string => a !== null))].sort()
   const statuses = RUN_STATUSES.filter(s => rows.some(r => r.status === s))
   const origins = (['person', 'agent'] as const).filter(o => rows.some(r => r.origin === o))
@@ -125,7 +127,7 @@ export function RunsTable({ rows, shown, query, onQuery, openKey, onOpen, now, a
     <div className="rt" data-runs-table>
       <div className="rt-head">
         <h1 className="title-list">Runs</h1>
-        <span className="rt-count" data-runs-count>{app ?? 'All apps'} · {shown.length} of {rows.length}</span>
+        <span className="rt-count" data-runs-count>{app ?? 'All apps'} · {shown.length} of {rows.length}{more ? ' loaded' : ''}</span>
         <label className="rt-search">
           <SearchIcon size={15} aria-hidden="true" />
           <Input type="search" placeholder="Search title or key" aria-label="Search title or key" value={query.q}
@@ -187,7 +189,8 @@ export function RunsTable({ rows, shown, query, onQuery, openKey, onOpen, now, a
             </tr>
           ))}
           {shown.length === 0 && (
-            <tr className="rt-empty"><td colSpan={cols} data-runs-empty>{rows.length ? 'No runs match these filters.' : 'No runs yet.'}</td></tr>
+            <tr className="rt-empty"><td colSpan={cols} data-runs-empty>{rows.length ? 'No runs match these filters.' : 'No runs yet.'}
+              {more && ' Older finished runs are not loaded: Load older, under the list.'}</td></tr>
           )}
         </tbody>
       </table>

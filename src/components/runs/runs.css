@@ -1,8 +1,8 @@
 /* The Runs table (the approved Runs mock): a count and a search, pill chips for the run states, a borderless table
    with a hairline under each row, and coloured state marks. Neutrals come from the shell's tokens (styles.css); only the
-   state colours are set here, for light and for dark. Below 720 px each row stacks: the request on its first line, the
-   other columns after it. Unlayered, like styles.css; every rule is scoped under `.rt` (or `.rt-pop`, the portalled
-   filter popover). */
+   state colours are set here, for light and for dark. When the table is 720 px wide or less, each row stacks: the
+   request on its first line, the other columns after it. Unlayered, like styles.css; every rule is scoped under `.rt`
+   (or `.rt-pop`, the portalled filter popover). */
 
 .rt, .rt-pop {
   --rt-running: #7c3aed; --rt-waiting: #b45309; --rt-queued: #6b6b6b; --rt-blocked: #c2410c; --rt-failed: #dc2626;
@@ -27,7 +27,7 @@
   }
 }
 
-.rt { display: grid; gap: 14px; min-width: 0; }
+.rt { display: grid; gap: 14px; min-width: 0; container: runs / inline-size; }
 .rt-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .rt-head h1 { margin: 0; }
 .rt-count { color: var(--muted); }
@@ -96,8 +96,9 @@
 .rt-pop label:hover { background: var(--sunk); }
 .rt-pop .rt-pop-clear { margin-top: 6px; width: 100%; }
 
-/* Narrow: each row is a block, the request first, then the other columns on the lines after it. */
-@media (max-width: 720px) {
+/* Narrow (the table's own width, so a 390 px screen and the list beside an open panel alike): each row is a block,
+   the request first, then the other columns on the lines after it. */
+@container runs (max-width: 720px) {
   .rt-search { margin-left: 0; flex: 1 1 100%; }
   .rt-search input { width: 100%; }
   .rt-table, .rt-table tbody { display: block; }
