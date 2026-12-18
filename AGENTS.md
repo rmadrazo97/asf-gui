@@ -75,7 +75,8 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   request). `src/apps/scope.ts` filters the reads to one app; `src/apps/useSync.ts` is the header's Sync and its toast.
 - The header is one row: the screen and its scope, the health pill ("Healthy · N need you · M running"; pressed, it shows
   the link and its age, read-only or signed in, local mode, owner, control repo, console address, API port and versions;
-  texts in `src/shell.ts`), Sync and New request. Local mode also shows in the This factory panel on every screen, with
+  texts in `src/shell.ts`), Sync and New request. On a narrow header the pill's text gives way before the app name,
+  Sync and New request show only their icons, and at 760 px and below it takes two rows (the crumbs, then the rest). Local mode also shows in the This factory panel on every screen, with
   the slot count (`/v1/slots`, read every 60 s off the Machines screen) and, signed in here, the person from whoami.
 - All apps (`src/components/AppsHome.tsx`): one card per app (`src/components/apps/AppCard.tsx`), as a grid or a graph of
   the context apps share (`AppsBoard.tsx`, FLIP with the Web Animations API, none with reduced motion), and the add-an-app
@@ -98,7 +99,9 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   holds the shadcn/ui pieces (Tailwind v4, `src/tailwind.css`, no preflight). Pure rules: `src/inbox.ts`;
   CLI commands shown to copy: `src/commands.ts`; the open item's reads: `src/useItemDetail.ts`.
 - `src/AgentsRunsViews.tsx`: Agents and Runs screens, built from `src/components/` (rows are `ItemRow`, filters are
-  `StatusChip`, the detail is `ItemDetailPanel`); `src/runs.ts` maps /v1 data onto them.
+  `StatusChip`, the detail is `ItemDetailPanel`); `src/runs.ts` maps /v1 data onto them. A Runs link to a key not in
+  the list leaves the URL and says so above the list, never a silent drop. Narrower than 36rem, a row puts its tags,
+  app and time under the title.
 - `src/fixtures/v1-live.ts`: live `/v1` captures (status, config, needs-you), typed with `satisfies`; tests
   build on them, never on invented shapes. `src/fixtures.ts`: item-status and explain fixtures for the Inbox.
   `src/fixtures/v1-digest.ts`: weekly digest answers (made-up values, the schema's shapes; `api.test.ts` checks them);

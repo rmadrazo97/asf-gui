@@ -373,6 +373,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
   const scoped = useMemo(() => scope ? scopeTo(d, scope.app) : d, [d, scope])
   // No such app: /v1/config has answered with its list of apps and neither it nor any item names it. Until then an
   // app with no items yet may still be real, so its page stays.
+  // The sidebar then shows the all-apps menu with nothing current, not a menu of an app that is not there.
   const noSuchApp = !!scope && loaded && !known && !d.unavailable?.config && Array.isArray(d.raw?.config?.apps)
 
   // The Inbox shows its own skeleton rows before any read; the other data views say they are connecting.
@@ -395,7 +396,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
     <div className="shell" data-rail={collapsed ? 'collapsed' : 'expanded'}>
       {narrow && <div className="scrim" data-open={drawerOpen} aria-hidden="true" onClick={() => setDrawerOpen(false)} />}
       <Sidebar rail={rail} collapsed={collapsed} asideRef={asideRef} closeRef={closeRef} onKeyDown={trapFocus}
-        apps={cards} app={app} view={view} section={scope?.section ?? null} inbox={needs} running={running}
+        apps={cards} app={noSuchApp ? null : app} view={noSuchApp ? null : view} section={noSuchApp ? null : scope?.section ?? null} inbox={needs} running={running}
         link={link} slots={slots} apiPort={apiPort} remoteEmail={remoteEmail} />
       <div className="main" inert={drawerOpen}>
         <header className="strip">
@@ -416,10 +417,10 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
           <span className="spacer" />
           <button type="button" className="btn btn-sync" onClick={() => { void sync.sync() }} disabled={sync.syncing} data-sync="page"
             title="Ask the factory to read its control repo now (factory config --refresh)">
-            <RefreshCwIcon className="size-3.5" aria-hidden="true" />{sync.syncing ? 'Syncing…' : 'Sync'}
+            <RefreshCwIcon className="size-3.5" aria-hidden="true" /><span className="btn-lbl">{sync.syncing ? 'Syncing…' : 'Sync'}</span>
           </button>
-          <button type="button" className="btn-dark" onClick={() => setAsking(true)} data-new-request>
-            <PlusIcon className="size-3.5" aria-hidden="true" />New request
+          <button type="button" className="btn-dark" onClick={() => setAsking(true)} data-new-request title="New request">
+            <PlusIcon className="size-3.5" aria-hidden="true" /><span className="btn-lbl">New request</span>
           </button>
         </header>
         {link === 'offline' && <div className="offline" role="status" data-offline={loaded ? 'last-data' : 'never-loaded'}>

@@ -47,4 +47,15 @@ describe('ItemRow', () => {
     expect(sel.className.split(/\s+/)).not.toContain('bg-card')
     expect(sel.getAttribute('aria-current')).toBe('true')
   })
+
+  it('wraps its tags, app and time under the title when the row is narrow, so the title keeps the full width', () => {
+    render(<ItemRow itemKey="GH-17" title="Map the API layer" sentence="In review" app="asf-gui"
+      updatedAt={null} now={NOW} selected={false} onOpen={() => {}} tags={<span className="tag">GH-17</span>} />)
+    const b = screen.getByRole('button')
+    const cls = b.className.split(/\s+/)
+    for (const c of ['@container', 'flex-wrap']) expect(cls).toContain(c)
+    // Below the container's 36rem the title line is a full row of its own; the time moves to the right of the second.
+    expect(b.querySelector('[data-head]')?.classList.contains('@max-xl:basis-full')).toBe(true)
+    expect(b.querySelector('[data-time]')?.classList.contains('@max-xl:ml-auto')).toBe(true)
+  })
 })

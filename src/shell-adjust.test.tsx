@@ -30,10 +30,16 @@ describe('shell adjustments', () => {
     const c = render(<Console view="apps" scope={{ app: 'nope', section: 'inbox' }} d={d} link="live" ageMs={0} now={NOW} />).container
     expect(c.querySelector('[data-no-app="nope"]')).toBeTruthy()
     expect(c.querySelector('input[type="search"]')).toBeNull()
+    // The sidebar does not offer that app's menu: it shows all apps, with no entry marked as the page shown.
+    expect(c.querySelector('[data-scope-menu-for]')?.getAttribute('data-scope-menu-for')).toBe('all')
+    expect(c.querySelector('[data-nav="pipeline"]')).toBeNull()
+    expect(c.querySelector('[data-back]')).toBeNull()
+    expect(c.querySelector('.sidebar [aria-current="page"]')).toBeNull()
     cleanup()
     // Config not read yet: the app may be real, so its page stays.
     const early = render(<Console view="apps" scope={{ app: 'nope', section: 'inbox' }} d={{ ...d, unavailable: { ...d.unavailable, config: 'loading' } }} link="live" ageMs={0} now={NOW} />).container
     expect(early.querySelector('input[type="search"]')).toBeTruthy()
+    expect(early.querySelector('[data-scope-menu-for]')?.getAttribute('data-scope-menu-for')).toBe('nope')
   })
 
   it('the Dashboard shows its own frame while connecting, not the generic placeholder', () => {

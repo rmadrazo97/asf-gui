@@ -38,7 +38,8 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
   apps: readonly AppCard[]
   /** The app in scope; null: All apps. */
   app: AppCard | null
-  view: View; section: Section | null
+  /** The screen shown; null: none of the menu's (the page of an app the factory does not have). */
+  view: View | null; section: Section | null
   /** The all-apps scope's badges: rows that need you (null: not known) and runs going now. */
   inbox: number | null; running: number
   link: Link; slots: number | null; apiPort: number | null
@@ -75,7 +76,7 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
       tag: id === 'context' ? 'CMS' : undefined,
     })))
     : [ALL_MENU.map(([id, label]) => ({
-      id, label, href: `#${HASH[id]}`, Icon: VIEW_ICON[id]!, current: id === menuEntry(view),
+      id, label, href: `#${HASH[id]}`, Icon: VIEW_ICON[id]!, current: view !== null && id === menuEntry(view),
       badge: id === 'home' && inbox ? { n: inbox, tone: 'needs' as const, what: 'needs you' }
         : id === 'runs' && running ? { n: running, tone: 'count' as const, what: 'running' } : undefined,
     }))]
@@ -157,7 +158,7 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
           <i aria-hidden="true" /><span className="sb-lbl">Local mode</span>{modeTip.el}
         </div>
         <div className="sb-frow">
-          <a href="#settings" className="sb-item" aria-current={!app && menuEntry(view) === 'settings' ? 'page' : undefined} data-nav="factory-settings"
+          <a href="#settings" className="sb-item" aria-current={!app && view !== null && menuEntry(view) === 'settings' ? 'page' : undefined} data-nav="factory-settings"
             aria-label={collapsed ? 'Factory settings' : undefined} onClick={closeDrawer} {...settingsTip.props}>
             <SettingsIcon aria-hidden="true" /><span className="sb-lbl">Factory settings</span>{settingsTip.el}
           </a>
