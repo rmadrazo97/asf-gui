@@ -36,6 +36,14 @@ export function formatValue(v: number, unit: Unit): string {
   }
 }
 
+/**
+ * Dollars as the period totals and the bar lists write them: whole dollars, as the mock does ("$113", "$91"), so one
+ * list never mixes "$113" with "$91.08". An amount under a dollar that is not 0 keeps its cents, so it never reads "$0".
+ */
+export function wholeDollars(v: number): string {
+  return v !== 0 && Math.abs(v) < 1 ? `$${v.toFixed(2)}` : `$${Math.round(v)}`
+}
+
 /** The tooltip of one week: its value, "(4-week window)" on a quiet week, or why it is missing. */
 export function pointTitle(title: string, p: WeekPoint, unit: Unit): string {
   if (p.value === null) return `${title}, ${p.label}: ${DASH} ${p.reason ?? NOT_REPORTED}`
@@ -121,4 +129,40 @@ export function runs<T>(items: readonly T[], keep: (t: T) => boolean): number[][
   })
   if (cur.length) out.push(cur)
   return out
+}
+
+/** The least room between two pills. */
+const PILL_GAP = 4
+
+/** A value pill's width for its text. */
+export const pillWidth = (text: string): number => Math.max(34, text.length * 7.5 + 14)
+
+/**
+ * Which weeks carry a pill: every week up to `all` weeks; above that the current week, then from newest to oldest
+ * each non-zero week whose pill clears the pills already placed.
+ */
+export function pillWeeks(values: readonly (number | null)[], texts: readonly string[], slot: number, current: number, all: number): boolean[] {
+  const n = values.length
+  if (n <= all) return values.map(() => true)
+  const keep = values.map(() => false)
+  const placed: { cx: number; w: number }[] = []
+  const fits = (i: number) => placed.every(p => Math.abs(p.cx - (i + 0.5) * slot) >= (p.w + pillWidth(texts[i])) / 2 + PILL_GAP)
+  const order = [current, ...Array.from({ length: n }, (_, k) => n - 1 - k).filter(i => i !== current)]
+  for (const i of order) {
+    const v = values[i]
+    if (v === null || v === undefined || (i !== current && v === 0) || !fits(i)) continue
+    keep[i] = true
+    placed.push({ cx: (i + 0.5) * slot, w: pillWidth(texts[i]) })
+  }
+  return keep
+}
+
+/** "10 of 12 weeks: too few merged changes": when more than half the weeks are null, how many and why, most first. */
+export function nullNote(points: readonly { value: number | null; reason?: string }[]): string | null {
+  const nulls = points.filter(p => p.value === null)
+  if (nulls.length * 2 <= points.length) return null
+  const by = new Map<string, number>()
+  for (const p of nulls) { const r = p.reason ?? 'not reported'; by.set(r, (by.get(r) ?? 0) + 1) }
+  const n = points.length
+  return [...by].sort((a, b) => b[1] - a[1]).map(([r, k]) => `${k} of ${n} week${n === 1 ? '' : 's'}: ${r}`).join(' · ')
 }

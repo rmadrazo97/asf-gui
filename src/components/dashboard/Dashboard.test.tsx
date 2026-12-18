@@ -220,13 +220,13 @@ describe('cards (AC 2, 5, 6, 7, 9)', () => {
     const c = screen(all())
     const kpi = cardEl(c, 'costPerMerged')
     expect(kpi.querySelector('[data-kpi-note]')?.textContent).toContain(LIST_PRICE)
-    expect(kpi.querySelector('[data-help]')?.getAttribute('title')).toContain(LIST_PRICE)
+    expect(kpi.querySelector('[data-help]')?.getAttribute('title')?.toLowerCase()).toContain(LIST_PRICE)
     cleanup()
     const spend = screen(all(), { tab: 'spend' })
     for (const id of ['costLine', 'spendByModel', 'spendByApp', 'spendByStep']) {
       expect(cardEl(spend, id).querySelector('[data-card-note]')?.textContent?.toLowerCase(), id).toContain(LIST_PRICE)
     }
-    for (const id of ['spendPeriod', 'spendWeek']) expect(cardEl(spend, id).querySelector('[data-help]')?.getAttribute('title'), id).toContain(LIST_PRICE)
+    for (const id of ['spendPeriod', 'spendWeek']) expect(cardEl(spend, id).querySelector('[data-help]')?.getAttribute('title')?.toLowerCase(), id).toContain(LIST_PRICE)
     // Spend this week keeps "list price" on its visible line, not only behind the '?'.
     expect(cardEl(spend, 'runsToday').querySelector('[data-kpi-value]')?.textContent).toBe('4 / 20 cap')
     cleanup()
@@ -242,7 +242,7 @@ describe('cards (AC 2, 5, 6, 7, 9)', () => {
     expect(quiet[0].querySelector('title')?.textContent).toContain('4-week window')
     expect(cardEl(c, 'hoursToLive').querySelector('[data-kpi-note]')?.textContent).toBe('median, last 4 weeks')
     expect(cardEl(c, 'mergeRate').querySelector('[data-kpi-note]')?.textContent).toBe('last 4 weeks · of PRs merged within 30 days')
-    expect(cardEl(c, 'mergeRate').querySelector('[data-help]')?.getAttribute('title')).toContain(MERGE_RATE_NOTE)
+    expect(cardEl(c, 'mergeRate').querySelector('[data-help]')?.getAttribute('title')?.toLowerCase()).toContain(MERGE_RATE_NOTE)
     cleanup()
     expect(cardEl(screen(all(), { tab: 'speed' }), 'hoursToLive').querySelector('[data-kpi-note]')?.textContent).toBe('median, this week')
   })
@@ -286,7 +286,8 @@ describe('the N cards with the new digest fields (PRD 8.1)', () => {
   it('Spend: the stacked spend by model, spend by app with $/merged change, spend by step', () => {
     const c = screen(all(fieldsWeek), { tab: 'spend' })
     expect(cardEl(c, 'spendPeriod').querySelector('[data-kpi-value]')?.textContent).toBe('$126')
-    expect(cardEl(c, 'spendWeek').querySelector('[data-kpi-value]')?.textContent).toBe('$10.50')
+    // Period dollars are whole dollars, as the mock writes them; per-change costs keep their cents.
+    expect(cardEl(c, 'spendWeek').querySelector('[data-kpi-value]')?.textContent).toBe('$11')
     const stack = cardEl(c, 'spendByModel')
     expect(stack.querySelector('[data-chart]')).not.toBeNull()
     expect(stack.querySelector('[data-legend]')?.textContent).toBe('model-largemodel-smalltriage and session reviews')
@@ -298,9 +299,11 @@ describe('the N cards with the new digest fields (PRD 8.1)', () => {
     expect(cardEl(none, 'spendByModel').querySelector('[data-chart-empty]')?.textContent).toBe('— no model spend in the period')
 
     cleanup()
-    // Spend by app compares the apps: with one picked it still lists them all and says "all apps".
+    // Spend by app compares the apps: with one picked it still lists them all and says "Every app". It is the per-app
+    // split, so it has no "all apps" chip (whose tooltip says there is none).
     const shop = cardEl(screen(all(fieldsWeek), { tab: 'spend', app: 'shop' }), 'spendByApp')
-    expect(shop.querySelector('[data-all-apps]')).not.toBeNull()
+    expect(shop.querySelector('[data-all-apps]')).toBeNull()
+    expect(shop.querySelector('[data-card-note]')?.textContent).toBe('Every app, last 12 weeks · list price, not a bill')
     expect(shop.querySelectorAll('[data-row]')).toHaveLength(2)
   })
 
@@ -322,7 +325,11 @@ describe('the N cards with the new digest fields (PRD 8.1)', () => {
     const c = screen(all(fieldsWeek), { tab: 'quality', app: 'shop' })
     expect(cardEl(c, 'takenBack').querySelector('[data-kpi-value]')?.textContent).toBe('12')
     expect(cardEl(c, 'failedRuns').querySelector('[data-kpi-value]')?.textContent).toBe('24')
-    expect([...cardEl(c, 'failReasons').querySelectorAll('[data-row]')].map(r => r.getAttribute('data-row'))).toEqual(['checks'])
+    const reasons = [...cardEl(c, 'failReasons').querySelectorAll('[data-row]')]
+    expect(reasons.map(r => r.getAttribute('data-row'))).toEqual(['checks'])
+    // The reason in plain words, its factory code in the tooltip.
+    expect(reasons[0].querySelector('span')?.textContent).toBe('checks failed')
+    expect(reasons[0].querySelector('span')?.getAttribute('title')).toBe('factory code: checks')
     for (const id of ['takenBack', 'failedRuns', 'failReasons']) expect(cardEl(c, id).querySelector('[data-all-apps]'), id).toBeNull()
   })
 })
@@ -335,7 +342,7 @@ describe('the mock\'s look (specs/dashboard: the approved mock)', () => {
     const c = screen(all(fieldsWeek))
     const head = cardEl(c, 'mergedWeeks').querySelector('header')!
     expect(head.querySelector('h2')?.textContent).toBe('Merged changes per week')
-    expect(head.querySelector('[data-card-note]')?.textContent).toBe('Merges inside each week. This week is the filled bar.')
+    expect(head.querySelector('[data-card-note]')?.textContent).toBe('Merges inside each week, Monday to Sunday UTC. This week is the filled bar.')
     expect(head.querySelector('[data-source]')?.textContent).toBe('Factory digest')
     expect(cardEl(c, 'endings').querySelector('[data-card-note]')?.textContent).toBe('Last 12 weeks · endings, not distinct requests')
     // No lede paragraph under the title; the period is a dropdown on the right of the filter row.
@@ -522,5 +529,39 @@ describe('reads (AC 11)', () => {
     expect(container.querySelector('[data-out-of-date]')).not.toBeNull()
     expect(container.querySelector('[data-card="hoursToLive"] [data-kpi-value]')?.textContent).toBe('6.3 h')
     expect(container.querySelector('[data-dash-unreachable]')).toBeNull()
+  })
+})
+
+describe('review fixes (overnight QA)', () => {
+  it('while weeks load, the summed cards say how many weeks reported, not "Last 12 weeks"', () => {
+    const c = screen(periodOf(12, (w, i) => (i < 3 ? ok(fieldsWeek(w)) : { state: 'loading' })))
+    expect(cardEl(c, 'endings').querySelector('[data-card-note]')?.textContent).toBe('3 of 12 weeks reported · endings, not distinct requests')
+    cleanup()
+    const q = screen(periodOf(12, (w, i) => (i < 3 ? ok(fieldsWeek(w)) : { state: 'loading' })), { tab: 'quality' })
+    expect(cardEl(q, 'failReasons').querySelector('[data-card-note]')?.textContent).toBe('3 of 12 weeks reported')
+    expect(cardEl(q, 'refusals').querySelector('[data-card-note]')?.textContent).toBe('Which check stopped a request, 3 of 12 weeks reported')
+    cleanup()
+    const done = screen(all(fieldsWeek), { tab: 'spend' })
+    expect(cardEl(done, 'spendByApp').querySelector('[data-card-note]')?.textContent).toBe('Last 12 weeks · list price, not a bill')
+    expect(cardEl(done, 'spendByStep').querySelector('[data-card-note]')?.textContent).toBe('What the money was spent on · list price, not a bill')
+  })
+
+  it('a stale link (a slow needs-you read) does not mark the Dashboard out of date; offline does', () => {
+    expect(screen(all(), { link: 'stale' }).querySelector('[data-out-of-date]')).toBeNull()
+    cleanup()
+    expect(screen(all(), { link: 'offline' }).querySelector('[data-out-of-date]')).not.toBeNull()
+  })
+
+  it('every KPI\'s "?" says what the number is before the field it reads', () => {
+    for (const t of ['overview', 'spend', 'speed', 'quality'] as const) {
+      const c = screen(all(fieldsWeek), { tab: t })
+      for (const k of c.querySelectorAll('[data-kpis] [data-kpi]')) {
+        const help = k.querySelector('[data-help]')?.getAttribute('title') ?? ''
+        expect(help.startsWith('Read from'), `${t}/${k.getAttribute('data-kpi')}`).toBe(false)
+      }
+      cleanup()
+    }
+    const spend = screen(all(fieldsWeek), { tab: 'spend' })
+    expect(cardEl(spend, 'runsToday').querySelector('[data-help]')?.getAttribute('title')).toContain('UTC')
   })
 })

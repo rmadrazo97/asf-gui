@@ -4,8 +4,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { BarList } from './BarList.tsx'
 import { BarWeeks } from './BarWeeks.tsx'
-import { stepRows } from './cards.ts'
-import { axisLabels, axisShown, axisTicks, formatValue, scaleTop, xAt } from './chart.ts'
+import { barRows, stepRows } from './cards.ts'
+import { axisLabels, axisShown, axisTicks, formatValue, nullNote, scaleTop, wholeDollars, xAt } from './chart.ts'
 import { Help } from './chips.tsx'
 import { KpiCard } from './KpiCard.tsx'
 import { LineWeeks } from './LineWeeks.tsx'
@@ -154,10 +154,14 @@ describe('BarWeeks', () => {
     expect(q.querySelector('title')!.textContent).toBe('Cost, Oct 27: $6.10 (4-week window)')
   })
 
-  it('leaves the pills out above 13 weeks and keeps the values in the tooltips', () => {
+  it('above 13 weeks keeps only the pills that fit and keeps every value in the tooltips', () => {
     const points = Array.from({ length: 26 }, (_, i) => ({ label: `W${i + 1}`, value: i }))
     const b = doc(finite(renderToStaticMarkup(<BarWeeks title="Merged" unit="count" points={points} />)))
-    expect(b.querySelectorAll('[data-pill]')).toHaveLength(0)
+    // Every week has a value, so pills alternate: no two neighbours both carry one, and the current week always does.
+    const pilled = [...b.querySelectorAll('[data-pill]')].map(p => p.parentElement!.getAttribute('data-week'))
+    expect(pilled[pilled.length - 1]).toBe('W26')
+    expect(pilled.length).toBeGreaterThan(5)
+    expect(pilled.length).toBeLessThan(14)
     expect(b.querySelector('[data-week="W26"] title')!.textContent).toBe('Merged, W26: 25')
     // With no pills the bar is the only mark: the other weeks take a fill that reaches 3:1 on the panel.
     expect(b.querySelector('[data-week="W1"] > rect')!.getAttribute('fill')).toBe('var(--faint)')
@@ -337,7 +341,8 @@ describe('BarList', () => {
     expect(rows.map(r => r.getAttribute('data-row'))).toEqual(['example/web', 'example/api'])
     expect((rows[0].querySelector('[data-bar]') as HTMLElement).style.width).toBe('100%')
     expect((rows[1].querySelector('[data-bar]') as HTMLElement).style.width).toBe('50%')
-    expect(rows[0].textContent).toBe('example/web$60.00 · $3.33/change')
+    // Whole dollars in every row; the per-change cost keeps its cents.
+    expect(rows[0].textContent).toBe('example/web$60 · $3.33/change')
     expect((rows[1].querySelector('[data-bar]') as HTMLElement).style.background).toBe('var(--warn)')
   })
 
@@ -468,5 +473,51 @@ describe('stepRows', () => {
     const rows = [row('triage'), row('spec'), row('build'), row('fix'), row('verify'), row('onboard'), row('ask'), row('undo', null)]
     expect(stepRows(rows).map(r => r.kind)).toEqual(['build', 'verify', 'fix', 'spec', 'triage', 'onboard', 'ask', 'undo'])
     expect(stepRows([row('build', null), row('triage')]).map(r => r.kind)).toEqual(['triage', 'build'])
+  })
+})
+
+describe('review fixes (overnight QA)', () => {
+  it('wholeDollars writes whole dollars, and keeps the cents of an amount under a dollar', () => {
+    expect([wholeDollars(113.4), wholeDollars(91.08), wholeDollars(4.05), wholeDollars(0), wholeDollars(0.4)]).toEqual(['$113', '$91', '$4', '$0', '$0.40'])
+  })
+
+  it('bars are never wider than at 12 weeks', () => {
+    const width = (n: number) => Number(doc(renderToStaticMarkup(<BarWeeks title="Merged" unit="count" points={weeks(Array.from({ length: n }, () => 5))} />))
+      .querySelector('[data-week] > rect')!.getAttribute('width'))
+    expect(width(4)).toBe(width(12))
+    expect(width(26)).toBeLessThan(width(12))
+  })
+
+  it('at 26 weeks the non-zero weeks keep a pill where it fits; zero weeks never take one', () => {
+    const values = Array.from({ length: 26 }, (_, i) => (i % 5 === 0 ? 3 : 0))
+    const b = doc(renderToStaticMarkup(<BarWeeks title="Merged" unit="count" points={weeks(values)} />))
+    const pilled = [...b.querySelectorAll('[data-pill]')].map(p => p.parentElement!.getAttribute('data-week'))
+    // Weeks 0, 5, 10, 15, 20, 25 have a value and are far apart; the current week (25) always has its pill.
+    expect(pilled).toHaveLength(6)
+  })
+
+  it('a null week\'s "—" sits under the zero line, and most weeks null add one line that says why', () => {
+    const pts = weeks([null, null, null, 0.2, 0]).map((p, i) => (i < 3 ? { ...p, reason: 'too few merged changes' } : p))
+    const b = doc(renderToStaticMarkup(<LineWeeks title="Fail rate" unit="ratio" points={pts} />))
+    const zero = Number(b.querySelector('[data-tick="0%"] line')!.getAttribute('y1'))
+    for (const d of b.querySelectorAll('[data-null]')) expect(Number(d.getAttribute('y'))).toBeGreaterThan(zero)
+    expect(b.querySelector('[data-null-note]')?.textContent).toBe('3 of 5 weeks: too few merged changes')
+    expect(nullNote(weeks([1, null, 2]))).toBeNull()
+  })
+
+  it('refusals past the fourth row are grey, so no colour repeats', () => {
+    const rows = Array.from({ length: 6 }, (_, i) => ({ label: `check-${i}`, value: 6 - i }))
+    const tones = barRows({ id: 'refusals', title: 'Refusals by check', kind: 'bars', unit: 'count', rows, reason: null, allApps: false, notes: [], source: { chip: 'digest · refusals', scope: 'factory' } }).map(r => r.tone)
+    expect(tones).toEqual(['red', 'orange', 'violet', 'grey', 'grey', 'grey'])
+  })
+
+  it('a KPI keeps its chips and "?" together after the label, can keep two label lines, and dollars can be whole', () => {
+    const b = doc(renderToStaticMarkup(<KpiCard label="Cost per merged change" value={290.4} unit="usd" whole tallLabel allApps help="what it is" source="Factory digest" />))
+    expect(b.querySelector('[data-kpi-label]')!.className).toContain('min-h-[38px]')
+    const marks = b.querySelector('[data-kpi-marks]')!
+    expect(marks.querySelector('[data-all-apps]')).not.toBeNull()
+    expect(marks.querySelector('[data-help]')).not.toBeNull()
+    expect(marks.className).toContain('shrink-0')
+    expect(b.querySelector('[data-kpi-value]')?.textContent).toBe('$290')
   })
 })

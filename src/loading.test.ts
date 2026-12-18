@@ -212,6 +212,7 @@ describe('refresh timers', () => {
 
   it('a read with no answer within its timeout counts as failed, like an error', async () => {
     expect([READ_TIMEOUT_MS, DIGEST_TIMEOUT_MS]).toEqual([12_000, 32_000])
+    // needs-you waits as long as digest: the console server allows both 30 s, and a busy factory takes over 12 s.
     expect(TIMEOUT_MS).toEqual({ status: 12_000, 'needs-you': 32_000, config: 12_000, digest: 32_000 })
     let hang = false
     const aborted: string[] = []

@@ -1,7 +1,8 @@
 // A line per ISO week (PRD §4.2, §4.3). A quiet week (the factory answered with a rolling 4-week window) is a
 // hollow dashed point titled "4-week window", and the line to and from it is dashed: it is not a gap and not a
-// weekly value. A null week is a gap with a "—" and its reason.
-import { axisLabels, axisShown, axisTicks, DASH, pointTitle, r1, runs, TONE_VAR, xAt } from './chart.ts'
+// weekly value. A null week is a gap with a "—" and its reason, drawn under the zero line (between it and the week
+// labels) so it never reads as a value. When most weeks are null, one line under the chart says how many and why.
+import { axisLabels, axisShown, axisTicks, DASH, nullNote, pointTitle, r1, runs, TONE_VAR, xAt } from './chart.ts'
 import type { LineWeeksProps } from './types.ts'
 
 const W = 900
@@ -29,7 +30,8 @@ export function LineWeeks({ title, points, unit, tone = 'violet', area = false }
     if (a.value === null || p.value === null) return []
     return [{ k, d: `M${x(k)},${y(a.value)}L${x(k + 1)},${y(p.value)}`, quiet: Boolean(a.quiet || p.quiet) }]
   })
-  return (
+  const gaps = nullNote(points)
+  return (<>
     <svg viewBox={`0 0 ${W} ${H + 22}`} role="img" aria-label={title} className="block h-auto w-full" data-chart="line">
       {ticks.map((v, i) => <g key={i} data-tick={labels[i]}>
         <line x1={LEFT} x2={RIGHT} y1={y(v)} y2={y(v)} stroke="var(--line)" />
@@ -44,7 +46,7 @@ export function LineWeeks({ title, points, unit, tone = 'violet', area = false }
       {points.map((p, i) => {
         const tip = pointTitle(title, p, unit)
         if (p.value === null) {
-          return <text key={i} x={x(i)} y={base - 6} textAnchor="middle" fontSize={12} fill="var(--faint)" data-week={p.label} data-null>
+          return <text key={i} x={x(i)} y={base + 13} textAnchor="middle" fontSize={12} fill="var(--faint)" data-week={p.label} data-null>
             <title>{tip}</title>{DASH}
           </text>
         }
@@ -58,7 +60,8 @@ export function LineWeeks({ title, points, unit, tone = 'violet', area = false }
         <text key={i} x={x(i)} y={H + 18} textAnchor="middle" fontSize={11.5} fill="var(--faint)">{p.label}</text>
       ))}
     </svg>
-  )
+    {gaps && <p className="mt-1 mb-0 text-xs text-faint" data-null-note>{gaps}</p>}
+  </>)
 }
 
 const NOT_ANY = 'not reported for these weeks'

@@ -24,14 +24,21 @@ export function isoWeek(t: number | Date): string {
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
-/** The Monday of an ISO week ("2026-W50"), as an axis label: "Dec 7". The week as given when it is not one. */
-export function weekLabel(week: string): string {
+/** 00:00 UTC on the Monday of an ISO week ("2026-W50"), or null when the text is not one. */
+export function weekMonday(week: string): number | null {
   const m = /^(\d{4})-W(\d{2})$/.exec(week)
-  if (!m) return week
+  if (!m) return null
   const year = Number(m[1]), n = Number(m[2])
   // 4 January is always in week 1; its Monday starts week 1.
   const jan4 = Date.UTC(year, 0, 4)
-  const monday = new Date(jan4 - ((new Date(jan4).getUTCDay() + 6) % 7) * DAY + (n - 1) * 7 * DAY)
+  return jan4 - ((new Date(jan4).getUTCDay() + 6) % 7) * DAY + (n - 1) * 7 * DAY
+}
+
+/** The Monday of an ISO week ("2026-W50"), as an axis label: "Dec 7". The week as given when it is not one. */
+export function weekLabel(week: string): string {
+  const t = weekMonday(week)
+  if (t === null) return week
+  const monday = new Date(t)
   return `${MONTHS[monday.getUTCMonth()]} ${monday.getUTCDate()}`
 }
 

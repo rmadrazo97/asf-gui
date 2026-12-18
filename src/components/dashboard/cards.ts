@@ -30,11 +30,37 @@ export function kpiDelta(d: Delta | null): KpiDelta | null {
 export const KPI_SLOTS: ReadonlySet<string> = new Set(['merged', 'spendPeriod', 'spendWeek', 'buildMedian', 'stepsRun', 'takenBack', 'failedRuns'])
 export const isKpi = (c: Card): c is KpiCard | SlotCard => c.kind === 'kpi' || (c.kind === 'slot' && KPI_SLOTS.has(c.id))
 
-/** The '?' tooltip: the fixed notes (list price, merge-rate lag), which apps are measured, and the field read. */
-const helpOf = (c: Card): string => {
-  const parts = [...c.notes, ...(c.kind === 'kpi' && c.measuredOn ? [c.measuredOn] : []), `Read from ${sourceOf(c.source.chip).detail}`]
-  return parts.join('. ')
+/**
+ * What a KPI's number is, in plain words: the first sentence of its '?' (the mock's tips said it, not only the field).
+ * From the PRD and the factory's own definitions; the field read follows it.
+ */
+export const KPI_DEFINITION: Record<string, string> = {
+  merged: 'Changes merged inside each ISO week, summed over the period',
+  hoursToLive: 'From request to merge, the median of the changes merged in the week',
+  costPerMerged: 'Harness-reported model cost divided by the changes merged',
+  timesNeeded: 'Accepts, answers, reviews and other touches per merged change, the mean of the week',
+  spendPeriod: 'Harness-reported model cost of every step, summed over the period',
+  spendWeek: 'Harness-reported model cost of every step this week, failed runs included',
+  runsToday: 'Runs started today against the daily run cap. The day is the UTC day: it starts at 00:00 UTC',
+  mergeRate: 'Pull requests merged within 30 days of opening, as a share of those opened',
+  buildMedian: 'Median wall time of the build steps that ended this week',
+  stepsRun: 'Steps of every kind that ended in the period, summed',
+  failRate: 'Merged changes later reverted, as a share of the changes merged',
+  takenBack: 'Merged changes that were undone afterwards, summed over the period',
+  gateTrips: 'Times a code-health gate stopped a change. Only apps with a code-health job are measured',
+  failedRuns: 'Runs that moved to failed, each retry counted again, summed over the period',
 }
+
+/** The '?' tooltip: what the number is, the fixed notes (list price, merge-rate lag), which apps are measured, the field read. */
+const helpOf = (c: Card): string => {
+  const what = KPI_DEFINITION[c.id]
+  const parts = [...(what ? [what] : []), ...c.notes, ...(c.kind === 'kpi' && c.measuredOn ? [c.measuredOn] : []), `Read from ${sourceOf(c.source.chip).detail}`]
+  // Sentences after the first: a note that leads one starts with a capital.
+  return parts.map((p, i) => (i === 0 || !what ? p : p[0].toUpperCase() + p.slice(1))).join('. ')
+}
+
+/** KPIs of a period's dollars: whole dollars, as the mock writes them. Per-change costs keep their cents. */
+const WHOLE_DOLLARS: ReadonlySet<string> = new Set(['spendPeriod', 'spendWeek'])
 
 /** What a KPI's number is, as the mock's line under it says it; the period or "last 4 weeks" is added by `kpiNote`. */
 const KPI_WHAT: Record<string, string> = {
@@ -68,7 +94,8 @@ export function kpiProps(c: KpiCard | SlotCard, period: number | null = null): K
   const badge = c.value !== null && delta !== null && Number.isFinite(delta.percent)
   const of = c.cap ? `/ ${c.cap.cap} cap` : undefined
   const meter = c.cap ? { ratio: c.cap.ratio, tone: c.cap.tone === 'ok' ? 'ink' as const : c.cap.tone === 'warn' ? 'orange' as const : 'red' as const } : undefined
-  return { ...common, value: c.value, unit: UNIT[c.unit], of, meter, reason: c.reason ?? undefined, delta, note: kpiNote(c, period, badge) }
+  return { ...common, value: c.value, unit: UNIT[c.unit], of, meter, reason: c.reason ?? undefined, delta, note: kpiNote(c, period, badge),
+    ...(WHOLE_DOLLARS.has(c.id) ? { whole: true } : {}) }
 }
 
 /** A line or week-bars card's points, oldest first; quiet points keep `quiet`, null ones their reason. */
@@ -103,10 +130,31 @@ const BAR_TONES: Record<string, ChartTone[]> = {
 }
 export const BAR_CYCLE: ChartTone[] = ['violet', 'green', 'blue', 'orange', 'pink']
 
-/** A bar list card's rows with their colours. */
+/** Lists whose colours rank the rows: past their palette every row is grey, so no colour repeats and suggests a group. */
+const RANKED: ReadonlySet<string> = new Set(['refusals', 'failReasons'])
+
+/**
+ * Why a run failed, in plain words, from the factory's run reasons (packages/api states.ts RUN_REASONS). The code stays
+ * in the row's tooltip; a code not listed here is shown as it is.
+ */
+export const RUN_REASON_TEXT: Record<string, string> = {
+  limit: 'spend cap reached', preflight: 'preflight failed', checks: 'checks failed', harness: 'harness error',
+  'forbidden-path': 'touched a forbidden path', 'hidden-text': 'hidden text found', interrupted: 'interrupted',
+  'ci-check': 'CI check failed', sandbox: 'sandbox error', expired: 'expired', killed: 'killed', closed: 'pull request closed',
+  'isolation-unavailable': 'isolation unavailable', 'proxy-lost': 'network proxy lost', budget: 'waited too long for budget',
+  'route-changed': 'model route changed', review: 'review fixes used up', 'no-change': 'build changed nothing',
+  'blocked-prerequisite': 'needs work not yet on main',
+}
+
+/** A bar list card's rows with their colours. Why runs failed writes each reason in plain words, its code in the tooltip. */
 export function barRows(c: BarListCard): BarListRow[] {
   const tones = BAR_TONES[c.id] ?? BAR_CYCLE
-  return c.rows.map((r, i) => ({ ...r, tone: c.id === 'endings' ? (ENDING_TONE[r.label] ?? 'slate') : tones[i % tones.length] }))
+  const tone = (i: number): ChartTone => (RANKED.has(c.id) && i >= tones.length ? 'grey' : tones[i % tones.length])
+  return c.rows.map((r, i) => {
+    const row: BarListRow = { ...r, tone: c.id === 'endings' ? (ENDING_TONE[r.label] ?? 'slate') : tone(i) }
+    const text = c.id === 'failReasons' ? RUN_REASON_TEXT[r.label] : undefined
+    return text ? { ...row, text, hint: `factory code: ${r.label}` } : row
+  })
 }
 
 /** The colour of each step kind in the steps table: the mock's five, then a muted tone each for the kinds it does not draw. */
@@ -122,27 +170,33 @@ export function stepRows<R extends { kind: string; median: number | null }>(rows
   return [...rows].sort((a, b) => rank(a) - rank(b))
 }
 
+/** Cards that add up the weeks of the period: while weeks are missing they say how many reported, as the KPIs do. */
+const SUMMED: ReadonlySet<string> = new Set(['endings', 'spendByApp', 'spendByStep', 'refusals', 'failReasons'])
+
 /**
  * The line under a card's title (the mock's subtitles), with the card's fixed notes after it: "list price, not a bill"
- * on dollars, "endings, not distinct requests" on endings. `period` is the weeks shown.
+ * on dollars, "endings, not distinct requests" on endings. `period` is the weeks shown; `reported` the weeks that
+ * answered, so a sum read while weeks still load says "3 of 12 weeks reported", not "Last 12 weeks".
  */
-export function subtitleOf(c: Card, period: number): string {
-  const weeks = `Last ${period} weeks`
+export function subtitleOf(c: Card, period: number, reported: number = period): string {
+  const partial = SUMMED.has(c.id) && reported < period
+  const weeks = partial ? `${reported} of ${period} weeks reported` : `Last ${period} weeks`
   const quiet = 'Hollow points: 4-week window.'
+  const every = c.kind === 'bars' && c.everyApp
   const sub: Record<string, string> = {
-    mergedWeeks: 'Merges inside each week. This week is the filled bar.',
+    mergedWeeks: 'Merges inside each week, Monday to Sunday UTC. This week is the filled bar.',
     waitingSplit: c.kind === 'split' && c.when === 'last 4 weeks' ? 'From request to live, last 4 weeks' : 'From request to live, this week',
     endings: weeks,
     spendByModel: 'One model per run; triage and session reviews run before a run exists and show as no model',
-    spendByApp: `${weeks} · per merged change from 10 merges`,
-    spendByStep: 'What the money was spent on',
+    spendByApp: every ? `Every app, ${weeks[0].toLowerCase()}${weeks.slice(1)}` : weeks,
+    spendByStep: partial ? `What the money was spent on, ${weeks}` : 'What the money was spent on',
     costLine: 'Weekly. Hollow points are quiet weeks: the factory answers with a 4-week window.',
     hoursLine: `Median hours, weekly. ${quiet}`,
     stepTable: 'Median minutes of each step kind, weekly',
     timesNeededLine: 'Accepts, answers, reviews and other touches, weekly mean',
     waitingLine: 'Share of request-to-live time',
     failRateLine: `Merged changes later reverted, weekly. ${quiet}`,
-    refusals: `Which check stopped a request, ${weeks.toLowerCase()}`,
+    refusals: `Which check stopped a request, ${partial ? weeks : weeks.toLowerCase()}`,
     failReasons: weeks,
   }
   // After a sentence a note is a sentence too; after a phrase it follows a middle dot, as the mock writes them.

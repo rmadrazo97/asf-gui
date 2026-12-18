@@ -5,7 +5,7 @@
 // split by app; a factory that sends none of them in any week answered gets a slot that says "not reported by this factory".
 import type { DigestResponse, StatusResponse, StepKind } from './api.ts'
 import type { DigestCache } from './live.ts'
-import { fourWeekWindow, heartbeatRow, weekLabel, weeksEnding, type WeekResult } from './metrics.ts'
+import { fourWeekWindow, heartbeatRow, weekLabel, weekMonday, weeksEnding, type WeekResult } from './metrics.ts'
 
 const num = (x: unknown): number | null => (typeof x === 'number' && Number.isFinite(x) ? x : null)
 const str = (x: unknown): string | null => (typeof x === 'string' && x.trim() ? x : null)
@@ -57,13 +57,51 @@ const missing = (reason: string, quiet = false): Cell => ({ value: null, quiet, 
 /** How one digest field is read; a 4-week answer marks the value quiet. */
 interface Reader { read: (dg: DigestResponse) => Cell }
 
+/** Why a week before the factory's first run has no values (see `preInstallWeeks`). */
+export const BEFORE_INSTALL = 'before the factory was installed'
+
+/** A week as the cards read it: the cache's answer, or a week that ended before the factory was installed. */
+export type Week = WeekResult | { state: 'before' } | undefined
+
 /** Why a week that did not answer has no values. */
-function weekReason(w: Exclude<WeekResult, { state: 'ok' }> | undefined): string {
+function weekReason(w: Exclude<Week, { state: 'ok' }>): string {
   if (!w || w.state === 'loading') return 'loading'
+  if (w.state === 'before') return BEFORE_INSTALL
   return w.state === 'failed' ? 'the factory did not answer for this week' : "the factory can't be reached"
 }
 
-function cellOf(w: WeekResult | undefined, pick: Reader): Cell {
+const WEEK_MS = 7 * 24 * 3600 * 1000
+
+/** Whether the answer says `window.early`: the run log holds no row from before the Monday three weeks ahead of its week. */
+const earlyWeek = (dg: DigestResponse): boolean =>
+  !!dg.window && typeof dg.window === 'object' && (dg.window as { early?: unknown }).early === true
+
+/** True when an answer holds nothing of its own week: no merge, no ending, no spend, no step. */
+function emptyWeek(dg: DigestResponse): boolean {
+  const none = (x: unknown) => x === undefined || x === null || (Array.isArray(x) && x.length === 0)
+  return (mergedInWeek(dg) ?? 0) === 0 && none(dg.ended) && none(dg.spend) && none(dg.steps)
+}
+
+/**
+ * The weeks of the period that ended before the factory was installed. An answer with `window.early` true says the run
+ * log holds no row from before the Monday three weeks ahead of its own week (the factory's `isEarly`), so every week
+ * that ended by then predates the first run: the newest such answer gives the latest bound. Those weeks are not idle
+ * weeks with 0, so the cards show them as "—" with that reason. Only an answer with nothing in it is ever marked.
+ */
+export function preInstallWeeks(v: PeriodView): Set<string> {
+  // The week's own Monday from its id: on a 4-week answer `window.start` may name the window's first Monday instead.
+  let bound = Number.NEGATIVE_INFINITY
+  for (const w of v.weeks) {
+    const x = v.results[w], start = weekMonday(w)
+    if (x?.state === 'ok' && start !== null && earlyWeek(x.data)) bound = Math.max(bound, start - 3 * WEEK_MS)
+  }
+  return new Set(v.weeks.filter(w => {
+    const x = v.results[w], start = weekMonday(w)
+    return x?.state === 'ok' && start !== null && start + WEEK_MS <= bound && emptyWeek(x.data)
+  }))
+}
+
+function cellOf(w: Week, pick: Reader): Cell {
   if (w?.state !== 'ok') return missing(weekReason(w))
   const c = pick.read(w.data)
   return { ...c, quiet: fourWeekWindow(w.data) } as Cell
@@ -197,7 +235,8 @@ export interface SplitCard extends CardBase {
 
 /** `sub`: a second value after the main one, e.g. "$3.10/change". */
 export interface BarRow { label: string; value: number; sub?: string }
-export interface BarListCard extends CardBase { kind: 'bars'; unit: Unit; rows: BarRow[]; reason: string | null }
+/** `everyApp`: the card compares every app while one app is picked (spend by app), so it says so instead of "all apps". */
+export interface BarListCard extends CardBase { kind: 'bars'; unit: Unit; rows: BarRow[]; reason: string | null; everyApp?: boolean }
 
 /** Bars per week, oldest first (merged per week). N values are the strict week, so no point is quiet. */
 export interface WeekBarsCard extends CardBase { kind: 'weekBars'; unit: Unit; points: Point[] }
@@ -224,6 +263,8 @@ export interface DashboardModel {
   tabs: Record<Tab, Card[]>
   /** Weeks failed, loading or not read; empty when every week answered. */
   caption: string
+  /** Weeks of the period that answered; the summed cards say "k of n weeks reported" while it is under the period. */
+  answered: number
   failed: number
   loading: number
   /** Why the Autonomy tab draws no charts (both of its numbers are null in every week answered), or null. */
@@ -260,7 +301,7 @@ const FAIL_RATE: Metric = { pick: fromHeartbeat(3), unit: 'ratio', good: 'down',
 const GATE_TRIPS: Metric = { pick: fromHeartbeat(8), unit: 'count', good: 'down', agg: 'sum', source: D('heartbeat 8') }
 
 /** Which apps measure health-gate trips: those whose `heartbeats[]` row 8 is not `not-measured` (they have a health job). */
-export function gateMeasuredOn(w: WeekResult | undefined): string {
+export function gateMeasuredOn(w: Week): string {
   if (w?.state !== 'ok') return `apps measured: ${weekReason(w)}`
   const apps = Array.isArray(w.data.heartbeats) ? w.data.heartbeats.filter(h => h && typeof h === 'object') : null
   if (!apps) return `apps measured: ${NOT_REPORTED}`
@@ -321,7 +362,7 @@ export function nFields(app: string | null) {
 }
 
 /** One week of an N field: never quiet (the strict week even on a 4-week answer); a missing field is not reported. */
-function nCell(w: WeekResult | undefined, read: (dg: DigestResponse) => number | null | { reason: string }): Cell {
+function nCell(w: Week, read: (dg: DigestResponse) => number | null | { reason: string }): Cell {
   if (w?.state !== 'ok') return missing(weekReason(w))
   const v = read(w.data)
   if (v === null) return missing(NOT_REPORTED)
@@ -343,8 +384,11 @@ export type DailyRuns = { dailyRuns?: Partial<StatusResponse['dailyRuns']> | nul
  *  `app`: the app picked, or null for all apps. */
 export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string | null): DashboardModel {
   const { period, weeks } = v
-  const newest = v.results[weeks[0]]
-  const cells = (m: Metric) => weeks.map(w => cellOf(v.results[w], m.pick))
+  // Weeks before the factory was installed read as such, not as idle weeks of 0 (preInstallWeeks).
+  const pre = preInstallWeeks(v)
+  const at = (w: string): Week => (pre.has(w) ? { state: 'before' } : v.results[w])
+  const newest = at(weeks[0])
+  const cells = (m: Metric) => weeks.map(w => cellOf(at(w), m.pick))
   const base = (id: string, title: string, source: Source, notes: string[] = []): CardBase =>
     ({ id, title, source, allApps: app !== null && source.scope === 'factory', notes })
 
@@ -357,7 +401,7 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
   }
   const line = (id: string, title: string, m: Metric): LineCard => {
     const points = weeks.map(w => {
-      const c = cellOf(v.results[w], m.pick)
+      const c = cellOf(at(w), m.pick)
       return { week: w, label: weekLabel(w), value: c.value, quiet: c.quiet, reason: c.reason, tip: c.reason ?? (c.quiet ? QUIET_TIP : w) }
     }).reverse()
     return { ...base(id, title, m.source, m.notes), kind: 'line', unit: m.unit, good: m.good, points, reported: points.some(p => p.value !== null) }
@@ -378,7 +422,7 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
 
   const split = (): SplitCard => {
     const c = cellOf(newest, WAITING.pick)
-    const old = weeks.length > 1 ? cellOf(v.results[weeks[weeks.length - 1]], WAITING.pick) : null
+    const old = weeks.length > 1 ? cellOf(at(weeks[weeks.length - 1]), WAITING.pick) : null
     return { ...base('waitingSplit', 'Where the time goes', WAITING.source), kind: 'split',
       waiting: c.value, rest: c.value === null ? null : 1 - c.value, reason: c.reason, when: c.quiet ? 'last 4 weeks' : 'this week',
       ago: old && old.value !== null && !old.quiet && weeks.length > 1 ? { weeks: weeks.length - 1, waiting: old.value } : null }
@@ -411,7 +455,7 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
   /** The card, or its slot when no answered week has the field `has` looks for. */
   const orSlot = <C extends Card>(has: (dg: DigestResponse) => unknown, id: string, title: string, field: string, notes: string[], make: () => C): C | SlotCard =>
     answered.length > 0 && answered.every(dg => has(dg) === null) ? slot(id, title, field, notes) : make()
-  const nCells = (read: (dg: DigestResponse) => number | null | { reason: string }) => weeks.map(w => nCell(v.results[w], read))
+  const nCells = (read: (dg: DigestResponse) => number | null | { reason: string }) => weeks.map(w => nCell(at(w), read))
   /** Why a card over the period has nothing: the newest week's reason that is not "loading", else "loading". */
   const whyNone = (cs: readonly Cell[]) => cs.find(c => c.reason !== null && c.reason !== 'loading')?.reason ?? 'loading'
 
@@ -432,7 +476,8 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
       const value = known.length ? total(known) : null
       return {
         ...base(id, title, N(field), notes), kind: 'kpi', unit, value, text: valueText(unit, value), reason: value === null ? whyNone(cs) : null,
-        when: known.length === period ? `last ${period} weeks` : `${known.length} of ${period} weeks reported`,
+        // A week before the install is not missing: it is covered, with nothing in it.
+        when: known.length + pre.size === period ? `last ${period} weeks` : `${known.length + pre.size} of ${period} weeks reported`,
         delta: good === null ? null : nDelta(cs, 'sum', good),
       }
     })
@@ -451,7 +496,7 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
     key: string, value: string, unit: Unit, empty: string, notes: string[] = [], order?: readonly string[]) =>
     orSlot(rowsOf, id, title, field, notes, (): BarListCard => {
       const by = new Map<string, number>((order ?? []).map(k => [k, 0]))
-      const cs = weeks.map(w => nCell(v.results[w], dg => (rowsOf(dg) === null ? null : 0)))
+      const cs = weeks.map(w => nCell(at(w), dg => (rowsOf(dg) === null ? null : 0)))
       for (const dg of answered) for (const r of rowsOf(dg) ?? []) {
         const k = str(r[key]), n = num(r[value])
         if (k && n !== null) by.set(k, (by.get(k) ?? 0) + n)
@@ -478,7 +523,7 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
   const mergedField = app === null ? 'window.mergedInWeek' : 'ended'
   const mergedWeeks = () => orSlot(nf.merged, 'mergedWeeks', 'Merged changes per week', mergedField, [], (): WeekBarsCard => {
     const points = weeks.map(w => {
-      const c = nCell(v.results[w], nf.merged)
+      const c = nCell(at(w), nf.merged)
       return { week: w, label: label(w), value: c.value, quiet: false, reason: c.reason, tip: c.reason ?? w }
     }).reverse()
     return { ...base('mergedWeeks', 'Merged changes per week', N(mergedField)), kind: 'weekBars', unit: 'count', points }
@@ -486,7 +531,7 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
 
   const spendByModel = () => orSlot(nf.spendRows, 'spendByModel', 'Spend per week, by model', 'spend', [LIST_PRICE], (): StackCard => {
     const per = weeks.map(w => {
-      const x = v.results[w]
+      const x = at(w)
       const rows = x?.state === 'ok' ? nf.spendRows(x.data) : null
       const by = new Map<string, number>()
       for (const r of rows ?? []) {
@@ -538,18 +583,19 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
       const m = merges.get(a) ?? 0
       return { label: a, value: n, ...(m >= MIN_MERGES_FOR_RATIO ? { sub: `${valueText('usd', (both.get(a) ?? 0) / m)}/change` } : {}) }
     }).sort((a, b) => b.value - a.value || a.label.localeCompare(b.label))
-    const cs = weeks.map(w => nCell(v.results[w], dg => (objects(dg.spend) === null ? null : 0)))
-    return { ...base('spendByApp', 'Spend by app', D('spend'), [LIST_PRICE]), kind: 'bars', unit: 'usd', rows,
+    const cs = weeks.map(w => nCell(at(w), dg => (objects(dg.spend) === null ? null : 0)))
+    // Its own split, so no "all apps" chip (whose tooltip says there is none): with an app picked it says "Every app".
+    return { ...base('spendByApp', 'Spend by app', N('spend'), [LIST_PRICE]), kind: 'bars', unit: 'usd', rows, everyApp: app !== null,
       reason: reported === 0 ? whyNone(cs) : rows.length === 0 ? 'no model spend in the period' : null }
   })
 
   const stepTable = () => orSlot(nf.steps, 'stepTable', 'Time per step', 'steps', [], (): StepTableCard => {
-    const cs = weeks.map(w => nCell(v.results[w], dg => (nf.steps(dg) === null ? null : 0)))
+    const cs = weeks.map(w => nCell(at(w), dg => (nf.steps(dg) === null ? null : 0)))
     const seen = new Set<string>(answered.flatMap(dg => (nf.steps(dg) ?? []).filter(r => (num(r.count) ?? 0) > 0).map(r => String(r.kind))))
     const rows = STEP_KINDS.filter(k => seen.has(k)).map((kind): StepRow => {
       const now = nCell(newest, dg => stepMedian(nf.steps(dg), kind))
       const count = total(answered.flatMap(dg => (nf.steps(dg) ?? []).filter(r => r.kind === kind).map(r => num(r.count) ?? 0)))
-      const medians = [...weeks].reverse().map(w => nCell(v.results[w], dg => stepMedian(nf.steps(dg), kind)).value)
+      const medians = [...weeks].reverse().map(w => nCell(at(w), dg => stepMedian(nf.steps(dg), kind)).value)
       return { kind, count, median: now.value, reason: now.reason, medians }
     })
     const reported = cs.some(c => c.value !== null)
@@ -603,7 +649,7 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
 
   // The Autonomy tab says why instead of drawing two empty lines: the newest answered week's reason.
   const okWeeks = weeks.filter(w => v.results[w]?.state === 'ok')
-  const people = okWeeks.map(w => [cellOf(v.results[w], TIMES_NEEDED.pick), cellOf(v.results[w], WAITING.pick)])
+  const people = okWeeks.map(w => [cellOf(at(w), TIMES_NEEDED.pick), cellOf(at(w), WAITING.pick)])
   const autonomyWhy = okWeeks.length > 0 && people.every(([a, b]) => a.value === null && b.value === null) ? people[0][0].reason : null
 
   const failed = weeks.filter(w => v.results[w]?.state === 'failed').length
@@ -616,5 +662,5 @@ export function toDashboard(v: PeriodView, status: DailyRuns | null, app: string
     ...(unreachable ? [`${plural(unreachable)} not read: the factory can't be reached`] : []),
   ].join(' · ')
 
-  return { period, labels: [...weeks].reverse().map(weekLabel), tabs, caption, failed, loading, autonomyWhy }
+  return { period, labels: [...weeks].reverse().map(weekLabel), tabs, caption, answered: okWeeks.length, failed, loading, autonomyWhy }
 }
