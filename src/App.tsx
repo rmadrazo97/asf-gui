@@ -14,7 +14,7 @@ import { Sidebar } from './components/shell/Sidebar.tsx'
 import type { ConsoleData, Unavailable as Why } from './data.ts'
 import { ageText, createDigestCache, fetchConsoleInfo, DIGEST_REFRESH_MS, emptyLiveState, startLive, toLiveView, type ConsoleInfo, type Link, type LiveHandle, type LiveState, type LiveView } from './live.ts'
 import { Dashboard } from './components/dashboard/Dashboard.tsx'
-import { inboxCount, inboxSplit, toInboxGroups } from './inbox.ts'
+import { needSplit } from './inbox.ts'
 import { useRail } from './rail.ts'
 import { setColors, toApps, type AppCard } from './apps/model.ts'
 import { configFor, contextFor, machinesFor, scopeTo } from './apps/scope.ts'
@@ -380,9 +380,12 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
   // The Inbox shows its own skeleton rows before any read; the other data views say they are connecting.
   const notLoaded = loaded ? undefined : scope ? (scope.section === 'runs' ? 'Runs' : undefined) : DATA_TITLES[view]
 
-  /** How many rows need the person (Needs you, Failed and Blocked, without budget lines); null, with no badge, while that is not known. */
-  const groups = !d.unavailable?.['needs-you'] ? toInboxGroups(d, null) : null
-  const needs = groups ? inboxCount(groups) : null
+  /**
+   * What needs the person and what failed (`needSplit`): the pill says both, the sidebar's Inbox badge the same "need
+   * you" number (never the failed rows). Null, with no counts and no badge, while needs-you is not known.
+   */
+  const split = needSplit(d)
+  const needs = split?.need ?? null
   const offline = link === 'offline'
   /** Runs going now: their run says so, or it is the step running now. */
   const running = d.items.filter(i => i.run === 'running' || i.key === d.raw?.liveStep?.key).length
@@ -411,7 +414,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
             : SETTINGS.some(([id]) => id === view)
               ? <><a href="#settings" className="proj">Factory settings</a><span className="sep" aria-hidden="true">/</span><b>{TITLES[view]}</b></>
               : <b>{TITLES[view]}</b>}</div>
-          <HealthPill link={link} ageMs={ageMs} loaded={loaded} health={d.health} paused={d.paused} counts={groups ? inboxSplit(groups) : null} running={running} signedIn={signedIn} until={until}
+          <HealthPill link={link} ageMs={ageMs} loaded={loaded} health={d.health} paused={d.paused} counts={split} running={running} signedIn={signedIn} until={until}
             owner={d.owner} controlRepo={d.controlRepo} settings={settings} settingsWhy={settingsWhy === 'loading' || settingsWhy === 'failed' ? settingsWhy : undefined}
             host={host} apiPort={apiPort} versions={d.versions} />
           {/* Below 1024px the sidebar (and its Local mode line) is a closed drawer, so the header keeps the mark. */}

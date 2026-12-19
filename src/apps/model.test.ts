@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { toRequests } from '../inbox.ts'
+import { needSplit } from '../inbox.ts'
 import { toConsoleData } from '../live.ts'
 import { CONFIG, CONFIG_PLAIN, item, NEEDS, NOW, STATUS } from './fixtures.ts'
 import { addAppTexts, contextPairs, edgePath, graphLayout, litWith, PALETTE, setColors, toApps } from './model.ts'
@@ -47,7 +47,8 @@ describe('toApps', () => {
   it('counts what is for you, running, done in the last 7 days (not taken back) and failed', () => {
     const list = apps()
     expect(byId(list, 'billing-api').counts).toEqual({ forYou: 1, running: 1, done7d: 1, failed: 0 })
-    expect(byId(list, 'web-shop').counts).toEqual({ forYou: 1, running: 0, done7d: 1, failed: 1 })
+    // web-shop's one row is a failed run: it counts as failed, never as for you (the pill's and the badge's split).
+    expect(byId(list, 'web-shop').counts).toEqual({ forYou: 0, running: 0, done7d: 1, failed: 1 })
     expect(byId(list, 'docs-site').counts).toEqual({ forYou: 1, running: 0, done7d: 0, failed: 0 })
   })
 
@@ -98,7 +99,7 @@ describe('toApps', () => {
     expect(byId(list, 'billing-api').live).toMatchObject({ kind: 'step', live: true })
     expect(byId(list, 'docs-site').state).not.toBe('running')
     const sum = list.reduce((n, a) => n + (a.counts.forYou ?? 0), 0)
-    expect(sum).toBe(toRequests(data).needs.filter(l => l.app).length)
+    expect(sum).toBe(needSplit(data)!.need)
   })
 
   it('done 7d is a floor when the factory\'s merged list is full and all of it is in the week', () => {

@@ -289,7 +289,7 @@ export function toInboxGroups(d: Pick<ConsoleData, 'items' | 'needs' | 'merged' 
   return { ...open, done }
 }
 
-/** What the sidebar's Inbox entry counts: the Needs you, Failed and Blocked rows, without the budget lines. */
+/** The Needs you, Failed and Blocked rows, without the budget lines. */
 export function inboxCount(g: Pick<InboxGroups, 'needs' | 'failed' | 'blocked'>): number {
   return g.needs.filter(l => !l.info).length + g.failed.length + g.blocked.length
 }
@@ -301,6 +301,18 @@ export function inboxCount(g: Pick<InboxGroups, 'needs' | 'failed' | 'blocked'>)
  */
 export function inboxSplit(g: Pick<InboxGroups, 'needs' | 'failed' | 'blocked'>): { need: number; failed: number } {
   return { need: g.needs.filter(l => !l.info).length + g.blocked.length, failed: g.failed.length }
+}
+
+/**
+ * What needs the person and what failed, of every app or of one (`app`): the one count the header pill, the sidebar's
+ * Inbox badges, the scope switcher and the app cards all say. `need` never counts failed rows (failed runs and
+ * triage); those are `failed`. Null while needs-you is not known (loading or failed), so no count is shown.
+ */
+export function needSplit(d: Pick<ConsoleData, 'items' | 'needs' | 'merged' | 'unavailable'>, app: string | null = null): { need: number; failed: number } | null {
+  if (d.unavailable?.['needs-you']) return null
+  const g = toInboxGroups(d, null)
+  const mine = (ls: InboxLine[]) => (app === null ? ls : ls.filter(l => l.app === app))
+  return inboxSplit({ needs: mine(g.needs), failed: mine(g.failed), blocked: mine(g.blocked) })
 }
 
 /** "expires in 3 h", soon (shown in red) under 24 h; null when there is no `expiresAt` or it can't be read. */

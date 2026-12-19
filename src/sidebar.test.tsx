@@ -106,8 +106,9 @@ describe('sidebar scopes', () => {
   it('the all-apps scope has Home, Inbox, Dashboard and Runs, with the needs-you total and the running count', () => {
     const { container } = at()
     expect(items(container)).toEqual(['Home', 'Inbox', 'Dashboard', 'Runs'])
-    expect(container.querySelector('[data-nav="home"] [data-needs-count]')?.textContent).toBe('3')
-    expect(container.querySelector('[data-nav="home"]')?.getAttribute('aria-label')).toBe('Inbox, needs you: 3')
+    // The failed run is not counted: the badge says what needs you, as the pill does.
+    expect(container.querySelector('[data-nav="home"] [data-needs-count]')?.textContent).toBe('2')
+    expect(container.querySelector('[data-nav="home"]')?.getAttribute('aria-label')).toBe('Inbox, needs you: 2')
     expect(container.querySelector('[data-nav="runs"] [data-running-count]')?.textContent).toBe('1')
     expect(container.querySelector('[data-back]')).toBeNull()
     expect(container.querySelector('.crumbs')?.textContent).toBe('All apps')
@@ -136,7 +137,7 @@ describe('sidebar scopes', () => {
     expect(all.getAttribute('href')).toBe('#apps')
     expect(all.querySelector('[aria-label="current"]')).toBeTruthy()
     expect([...menu.querySelectorAll('[data-scope]:not([data-scope="all"])')].map(a => [a.getAttribute('href'), a.textContent]))
-      .toEqual([['#app/billing-api/inbox', 'billing-api1 need you'], ['#app/web-shop/inbox', 'web-shop1 need you'], ['#app/docs-site/inbox', 'docs-site1 need you']])
+      .toEqual([['#app/billing-api/inbox', 'billing-api1 need you'], ['#app/web-shop/inbox', 'web-shop'], ['#app/docs-site/inbox', 'docs-site1 need you']])
     expect(menu.querySelector('[data-scope-add]')?.getAttribute('href')).toBe('#apps/add')
 
     // The search narrows the apps; arrow keys move between the box and the entries.
