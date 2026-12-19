@@ -550,3 +550,51 @@ describe('Cancel on a failed run or triage', () => {
     expect(codes(failed.container)).toContain('factory cancel SHOP-8')
   })
 })
+
+describe('a failed card held back for one reason', () => {
+  const OUT = { viewer: { kind: 'signed-out' } as Viewer, session: { decide: 'signed-out', decisions: 'on' } as ConsoleSession }
+  const whyLines = (c: HTMLElement) => [...c.querySelectorAll('[data-why-text]')].map(x => x.textContent)
+
+  it.each([
+    ['failed-run', FAILED_RUN_NO_CHANGE, ['factory retry SHOP-8', 'factory cancel SHOP-8']],
+    ['failed-run whose pull request merged', FAILED_RUN_PR_MERGED, ['factory cancel SHOP-9', 'factory retry SHOP-9']],
+    ['failed-triage', FAILED_TRIAGE, [`factory retry ${FAILED_TRIAGE.key}`, `factory cancel ${FAILED_TRIAGE.key}`]],
+  ])('signed out, %s: one "Sign in to act" line, then both commands side by side', (_, row, cmds) => {
+    const n = need(row)
+    const { container } = harness({ needs: [n], detail: ok(failedOf(n.key)), ...OUT })
+    expect(whyLines(container)).toEqual(['Sign in to act'])
+    expect([...container.querySelectorAll('[data-why-commands] code')].map(x => x.textContent)).toEqual(cmds)
+    expect(container.querySelector('[data-act-open]')).toBeNull()
+  })
+
+  it('remote: one "View only" line for Retry and Cancel', () => {
+    const { container } = harness({ needs: [need(FAILED_RUN_PR_MERGED)], detail: ok(failedOf('SHOP-9')), viewer: { kind: 'remote' } })
+    expect(whyLines(container)).toEqual(['View only on the remote address'])
+    expect(q(container, '[data-pr-merged]').textContent).toBe('Its pull request merged anyway: cancel clears it.')
+  })
+
+  it('different reasons keep their own lines: a builder can retry, and only Cancel says why', () => {
+    const { container } = harness({ needs: [need(FAILED_RUN_NO_CHANGE)], detail: ok(failedOf('SHOP-8')), viewer: BUILD })
+    expect(whyLines(container)).toHaveLength(1)
+    expect(container.querySelector('[data-why-commands]')).toBeNull()
+    expect(q(container, '[data-act-open="retry"]')).toBeTruthy()
+  })
+})
+
+describe('a sign-in in progress', () => {
+  it('never shows the GitHub code inside a card: the card drops its Sign in until GitHub answers', () => {
+    const fetcher = async () => json({})
+    const flow = {
+      code: { userCode: 'ABCD-1234', verificationUri: 'https://github.com/login/device', expiresAt: '2026-12-17T12:15:00.000Z', interval: 5 },
+      error: null, busy: false, start: async () => {}, signOut: async () => {},
+    }
+    const api: DecideApi = { session: { decide: 'signed-out', decisions: 'on' }, fetcher, load: () => {}, reload: async () => {}, flow }
+    const env: CardEnv = { viewer: { kind: 'signed-out' }, now: NOW, detail: ok(failedOf('SHOP-8')), onSent: async () => {}, onReload: async () => {} }
+    const { container } = render(<DecideContext value={api}><ActionCards itemKey="SHOP-8" needs={[need(FAILED_RUN_NO_CHANGE)]} item={null} history={null} env={env} /></DecideContext>)
+    expect(container.querySelector('[data-device-code]')).toBeNull()
+    expect(container.querySelector('[data-sign-in-cta]')).toBeNull()
+    expect(container.textContent).not.toContain('ABCD-1234')
+    // The card still says why and gives the commands.
+    expect(q(container, '[data-why-text]').textContent).toBe('Sign in to act')
+  })
+})

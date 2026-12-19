@@ -8,14 +8,23 @@ import { ShimmerBar } from '../bui/shimmer.tsx'
 import { Cmd } from '../CopyCommand.tsx'
 import { Button } from '../ui/button.tsx'
 
-/** Why an action is not offered here, with the command that does it in a terminal. Never a disabled button with no word. */
-export function WhyLine({ why: w, command }: { why: Why; command: string | null }) {
+/**
+ * Why an action is not offered here, with the command that does it in a terminal. Never a disabled button with no word.
+ * Several actions held back for the same reason share one line, their commands side by side (wrapping when narrow).
+ */
+export function WhyLine({ why: w, command }: { why: Why; command: string | null | readonly string[] }) {
+  const commands = command === null ? [] : typeof command === 'string' ? [command] : command
   return (
-    <div className="grid gap-1.5" data-why>
+    <div className="grid min-w-0 gap-1.5" data-why>
       <p className="m-0 flex items-center gap-1.5 text-[13px] text-muted-foreground" data-why-text>
         <LockIcon className="size-3.5 shrink-0" aria-hidden="true" />{w.text}
       </p>
-      {command && <div data-why-command><Cmd text={command} /></div>}
+      {commands.length === 1 && <div className="min-w-0" data-why-command><Cmd text={commands[0]} /></div>}
+      {commands.length > 1 && (
+        <div className="flex min-w-0 flex-wrap gap-2" data-why-commands>
+          {commands.map(c => <div key={c} className="min-w-0 flex-[1_1_14rem]" data-why-command><Cmd text={c} /></div>)}
+        </div>
+      )}
     </div>
   )
 }

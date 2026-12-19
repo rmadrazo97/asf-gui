@@ -573,3 +573,14 @@ describe('Cancel on a failed run in the Inbox pane', () => {
     expect(container.querySelector('[data-panel="SHOP-9"]')).toBeNull()
   })
 })
+
+describe('the deck signed out', () => {
+  it('a failed card says "Sign in to act" once, with Retry and Cancel as commands', async () => {
+    const w = world({ session: { decide: 'signed-out', decisions: 'on' }, whoami: { viewer: 'signed-out' } })
+    const { container } = await mount(data([need(FAILED_RUN_PR_MERGED)]), w)
+    await start(container)
+    await vi.waitFor(() => expect(container.querySelector('[data-deck-current] [data-why-commands]')).toBeTruthy())
+    expect([...container.querySelectorAll('[data-deck-current] [data-why-text]')].map(x => x.textContent)).toEqual(['Sign in to act'])
+    expect([...container.querySelectorAll('[data-deck-current] [data-why-commands] code')].map(x => x.textContent)).toEqual(['factory cancel SHOP-9', 'factory retry SHOP-9'])
+  })
+})
