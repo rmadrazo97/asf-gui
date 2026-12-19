@@ -23,6 +23,8 @@ export interface DeckCard {
 
 /** Kinds whose card decides on the item's own read (the plan, the questions, whether triage drafted a plan). */
 const DECISION_KINDS: ReadonlySet<string> = new Set(['brief', 'question', 'raised'])
+/** Kinds whose Cancel is sent with the plan from the item's own read. */
+const CANCEL_KINDS: ReadonlySet<string> = new Set(['failed-run', 'failed-triage'])
 /** How far a card is dragged before it counts as a swipe. */
 const SWIPE_PX = 120
 
@@ -30,15 +32,16 @@ const SWIPE_PX = 120
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || !!t.closest('input, textarea, select'))
 
 /**
- * One card of the deck, current or the next one held hidden: reads its item (decision cards only) and shows the same
- * action cards as the pane. Kept mounted by its id, so the next card's read is in when it comes up.
+ * One card of the deck, current or the next one held hidden: reads its item (decision cards, and failed cards for the
+ * plan their Cancel is made on) and shows the same action cards as the pane. Kept mounted by its id, so the next
+ * card's read is in when it comes up.
  */
 function DeckSlot({ card, current, env, fetcher, onSent, slot }: {
   card: DeckCard; current: boolean; env: Omit<CardEnv, 'detail' | 'onSent' | 'onReload'>; fetcher?: Fetch
   onSent: (keys: string[], reload: () => Promise<void>) => Promise<void>
   slot: (el: HTMLDivElement | null) => void
 }) {
-  const reads = ITEM_KEY.test(card.itemKey) && (card.needs.length === 0 || card.needs.some(n => DECISION_KINDS.has(n.kind)))
+  const reads = ITEM_KEY.test(card.itemKey) && (card.needs.length === 0 || card.needs.some(n => DECISION_KINDS.has(n.kind) || CANCEL_KINDS.has(n.kind)))
   const { detail, reload } = useItemDetail(reads ? card.itemKey : null, fetcher)
   const shown = reads ? detail : { state: 'unavailable' as const }
   const full: CardEnv = { ...env, detail: shown, onReload: reload, onSent: () => onSent([card.itemKey], reload) }
@@ -137,7 +140,7 @@ export function Deck({ ids, cards, env, fetcher, onSent, onOpen, onExit, paneOpe
       case 'accept': target = el.querySelector<HTMLElement>('[data-confirm="accept"]'); break
       case 'answer': target = el.querySelector<HTMLElement>('[data-answer-box] textarea'); break
       case 'open-pr': target = el.querySelector<HTMLElement>('a[data-open-pr]'); break
-      case 'close': case 'retry': case 'kill': {
+      case 'close': case 'cancel': case 'retry': case 'kill': {
         const open = el.querySelector<HTMLButtonElement>(`[data-act-open="${p}"]`)
         if (open && !open.disabled) { open.click(); setNote(null); return }
         // Sending: the step comes back when the answer is in.
