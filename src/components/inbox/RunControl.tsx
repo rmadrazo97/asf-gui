@@ -36,6 +36,15 @@ function commandFor(action: ActAction, key: string, reason: PersonReason | null)
   }
 }
 
+/** The reasons in words; `data-reason` keeps the factory's value. */
+const REASON_WORDS: Record<PersonReason, string> = { wrong: 'Wrong', 'not-worth-it': 'Not worth it', duplicate: 'Duplicate', later: 'Later' }
+
+/**
+ * Text colour for a filled button: the page's unlayered button reset (`color: inherit`, src/styles.css) beats the
+ * Button variants' layered `text-*` utility, so a filled button names its colour with `!` (as chat-composer.tsx does).
+ */
+const FILLED_INK = { default: 'text-primary-foreground!', destructive: 'text-white!' } as const
+
 /**
  * The four reasons a person closes or cancels for, as a radio group: one tab stop (the picked reason, else the first),
  * and the arrow keys move and pick, as radios do.
@@ -52,12 +61,14 @@ export function ReasonPicker({ value, onChange, label }: { value: PersonReason |
     refs.current[next]?.focus()
   }
   return (
+    // The picked chip's `text-background!`: the page's unlayered button reset (`color: inherit`, src/styles.css) beats a
+    // layered utility, which left the text the colour of the fill (as in src/components/bui/chat-composer.tsx).
     <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1.5" data-reason-picker>
       {CLOSE_REASONS.map((r, i) => (
         <button key={r} ref={el => { refs.current[i] = el }} type="button" role="radio" aria-checked={value === r} onClick={() => onChange(r)} data-reason={r}
           tabIndex={i === (current >= 0 ? current : 0) ? 0 : -1} onKeyDown={e => keys(e, i)}
-          className={`cursor-pointer rounded-full border border-solid px-2.5 py-1 text-xs [font:inherit] ${value === r ? 'border-foreground bg-foreground text-background' : 'border-border bg-card text-foreground hover:bg-muted'}`}>
-          {r}
+          className={`cursor-pointer rounded-full border border-solid px-2.5 py-1 text-xs [font:inherit] ${value === r ? 'border-foreground bg-foreground text-background!' : 'border-border bg-card text-foreground hover:bg-muted'}`}>
+          {REASON_WORDS[r]}
         </button>
       ))}
     </div>
@@ -147,7 +158,7 @@ export function RunControl({ action, itemKey, viewer, now, onSent, primary = fal
     body = (
       <div>
         <Button ref={openRef} size="sm" variant={link ? 'link' : primary ? (action === 'kill' ? 'destructive' : 'default') : 'outline'} onClick={show} disabled={busy}
-          className={link ? LINK : undefined} data-act-open={action}>
+          className={link ? LINK : primary ? FILLED_INK[action === 'kill' ? 'destructive' : 'default'] : undefined} data-act-open={action}>
           {busy && <LoaderCircleIcon className="bui-spin" aria-hidden="true" />}{label ?? words.button}
         </Button>
       </div>
@@ -158,7 +169,8 @@ export function RunControl({ action, itemKey, viewer, now, onSent, primary = fal
         <p className="m-0 font-medium">{words.ask(itemKey)}</p>
         {action === 'close' && <ReasonPicker value={reason} onChange={setReason} label={`Reason to close ${itemKey}`} />}
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant={action === 'kill' ? 'destructive' : 'default'} onClick={() => void send()} disabled={busy || (action === 'close' && !reason)} data-act-send={action}>
+          <Button size="sm" variant={action === 'kill' ? 'destructive' : 'default'} className={FILLED_INK[action === 'kill' ? 'destructive' : 'default']}
+            onClick={() => void send()} disabled={busy || (action === 'close' && !reason)} data-act-send={action}>
             {busy && <LoaderCircleIcon className="bui-spin" aria-hidden="true" />}{words.yes(itemKey)}
           </Button>
           <Button size="sm" variant="ghost" onClick={hide} disabled={busy} data-act-keep>{words.keep}</Button>
@@ -182,7 +194,7 @@ export function RunControl({ action, itemKey, viewer, now, onSent, primary = fal
 }
 
 /** A control shown as a link beside a card's primary button. */
-const LINK = 'px-1 text-muted-foreground underline underline-offset-4 hover:text-foreground'
+const LINK = 'px-1 text-muted-foreground! underline underline-offset-4 hover:text-foreground!'
 
 /**
  * Cancel on an item that is not a brief (a failed run or triage): the owner's cancel decision, sent the same way as the
@@ -260,7 +272,7 @@ export function CancelControl({ itemKey, viewer, now, detail, onSent, onReload, 
   const body = !open ? (
     <div>
       <Button ref={openRef} size="sm" variant={link ? 'link' : primary ? 'default' : 'outline'} onClick={show} disabled={busy}
-        className={link ? LINK : undefined} data-act-open="cancel">
+        className={link ? LINK : primary ? FILLED_INK.default : undefined} data-act-open="cancel">
         {busy && <LoaderCircleIcon className="bui-spin" aria-hidden="true" />}Cancel
       </Button>
     </div>
@@ -269,7 +281,7 @@ export function CancelControl({ itemKey, viewer, now, detail, onSent, onReload, 
       <p className="m-0 font-medium">Cancel {itemKey}?</p>
       <ReasonPicker value={reason} onChange={setReason} label={`Reason to cancel ${itemKey}`} />
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="destructive" onClick={() => void send()} disabled={busy || !reason} data-act-send="cancel">
+        <Button size="sm" variant="destructive" className={FILLED_INK.destructive} onClick={() => void send()} disabled={busy || !reason} data-act-send="cancel">
           {busy && <LoaderCircleIcon className="bui-spin" aria-hidden="true" />}Yes, cancel {itemKey}
         </Button>
         <Button size="sm" variant="ghost" onClick={hide} disabled={busy} data-act-keep>Keep it</Button>

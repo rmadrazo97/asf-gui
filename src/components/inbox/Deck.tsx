@@ -143,7 +143,10 @@ export function Deck({ ids, cards, env, fetcher, onSent, onOpen, onExit, paneOpe
       case 'answer': target = el.querySelector<HTMLElement>('[data-answer-box] textarea'); break
       case 'open-pr': target = el.querySelector<HTMLElement>('a[data-open-pr]'); break
       case 'close': case 'cancel': case 'retry': case 'kill': {
-        const open = el.querySelector<HTMLButtonElement>(`[data-act-open="${p}"]`)
+        // A failed run whose pull request merged leads with Cancel; with no Cancel here (not allowed for this viewer, or
+        // the item's read not in yet), its Retry is the step.
+        const act = p === 'cancel' && !el.querySelector('[data-act-open="cancel"]') ? 'retry' : p
+        const open = el.querySelector<HTMLButtonElement>(`[data-act-open="${act}"]`)
         if (open && !open.disabled) { open.click(); setNote(null); return }
         // Sending: the step comes back when the answer is in.
         if (open) { setNote(null); return }
