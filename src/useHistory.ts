@@ -27,7 +27,7 @@ function row(x: unknown): HistoryRow | null {
     key, app, title: typeof title === 'string' ? title : null, state: state as HistoryRow['state'],
     reason: typeof reason === 'string' ? reason as HistoryRow['reason'] : null, actor: typeof actor === 'string' ? actor : null, at,
     prUrl: typeof prUrl === 'string' ? prUrl : null, ...(typeof takenBackBy === 'string' ? { takenBackBy } : {}),
-    // Optional fields (factory PR pending): kept only when sent with a valid value, so an older factory's rows are unchanged.
+    // Optional fields: kept only when sent with a valid value, so an older factory's rows are unchanged.
     ...(runId === null || typeof runId === 'string' ? { runId } : {}),
     ...(origin === 'person' || origin === 'agent' ? { origin } : {}),
     ...(reportedCostUsd === null || (typeof reportedCostUsd === 'number' && Number.isFinite(reportedCostUsd) && reportedCostUsd >= 0) ? { reportedCostUsd } : {}),

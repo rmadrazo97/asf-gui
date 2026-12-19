@@ -76,7 +76,7 @@ function displayOf(a: ConfigApp): { color: ColorName | null; related: string[] }
 }
 
 /**
- * What people see for an app: its `apps.<app>.display.name` in /v1/config when set (optional: factory PR pending),
+ * What people see for an app: its `apps.<app>.display.name` in /v1/config when set (optional; absent from an older factory),
  * else its id. Only for showing: URLs, filter values and keys keep the id.
  */
 export function appLabel(appId: string, config: ConfigResponse | null | undefined): string {
