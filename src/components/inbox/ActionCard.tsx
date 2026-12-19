@@ -162,6 +162,7 @@ function FailedCard({ need, env }: { need: Need; env: CardEnv }) {
   const triage = need.kind === 'failed-triage'
   return (
     <ApprovalCard label={`${needLabel(need.kind)} ${need.key}`} heading={headingOf(need)} data-card={need.kind}
+      aside={need.prMerged ? <span className="rounded-md bg-ok-soft px-1.5 py-px text-xs text-ok" data-card-pr-merged>PR merged</span> : undefined}
       strip={{ tone: 'bad', label: triage ? 'Triage failed' : 'Run failed', text: need.reason ?? undefined }}
       footer={triage ? null : need.prUrl ? <GitHubLink url={need.prUrl} data-open-pr="">Open pull request</GitHubLink>
         : need.branchUrl ? <GitHubLink url={need.branchUrl} data-open-branch="">Open branch</GitHubLink> : null}>
@@ -171,6 +172,7 @@ function FailedCard({ need, env }: { need: Need; env: CardEnv }) {
           {need.noChange.next && <span className="text-muted-foreground">Next: <span className="mono">{need.noChange.next}</span></span>}
         </div>
       )}
+      {need.prMerged && <p className="m-0 text-[13px] text-muted-foreground" data-pr-merged>Its pull request was merged on GitHub all the same, so this work has likely landed.</p>}
       {triage && <p className="m-0 text-[13px] text-muted-foreground">Retry runs triage again.</p>}
       <RunControl action="retry" itemKey={need.key} viewer={env.viewer} now={env.now} onSent={env.onSent} primary />
       <div data-card-command><Cmd text={safeCommand(need.cmd, need.key)} /></div>

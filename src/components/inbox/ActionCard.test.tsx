@@ -6,7 +6,7 @@ import { DecideContext, type ConsoleSession, type ConsoleWhoami, type DecideApi 
 import type { Item, Need } from '../../data.ts'
 import { GH101, GH98 } from '../../fixtures.ts'
 import {
-  BLOCKED, BRIEF, FAILED_RUN_NO_CHANGE, FAILED_TRIAGE, HISTORY_ROWS, LEVEL_WAIT, QUESTION, RAISED, RUN_PR_CONFLICT, SESSION_BRANCH, SESSION_PR,
+  BLOCKED, BRIEF, FAILED_RUN_NO_CHANGE, FAILED_RUN_PR_MERGED, FAILED_TRIAGE, HISTORY_ROWS, LEVEL_WAIT, QUESTION, RAISED, RUN_PR_CONFLICT, SESSION_BRANCH, SESSION_PR,
   SESSION_REVIEW, WHOAMI_OWNER,
 } from '../../fixtures/v1-inbox.ts'
 import { toNeed, type ItemDetail } from '../../live.ts'
@@ -158,6 +158,17 @@ describe('a card for every kind (AC 3)', () => {
     expect(q<HTMLAnchorElement>(container, '[data-open-branch]').href).toBe('https://github.com/example/shop/tree/run/SHOP-8')
     expect(q(container, '[data-act-open="retry"]')).toBeTruthy()
     expect(codes(container)).toEqual(['factory status SHOP-8'])
+    // No prMerged from the factory: no tag and no line.
+    expect(container.querySelector('[data-card-pr-merged], [data-pr-merged]')).toBeNull()
+  })
+
+  it('failed-run whose pull request merged: the "PR merged" tag and one line, with the same Retry and command', () => {
+    const { container } = harness({ needs: [need(FAILED_RUN_PR_MERGED)] })
+    expect(q(container, '[data-card-pr-merged]').textContent).toBe('PR merged')
+    expect(q(container, '[data-pr-merged]').textContent).toBe('Its pull request was merged on GitHub all the same, so this work has likely landed.')
+    expect(q<HTMLAnchorElement>(container, '[data-open-pr]').href).toBe(FAILED_RUN_PR_MERGED.prUrl)
+    expect(q(container, '[data-act-open="retry"]')).toBeTruthy()
+    expect(codes(container)).toEqual(['factory status SHOP-9'])
   })
 
   it('raised with no draft yet: "Triage has not drafted a plan yet", and Close', () => {

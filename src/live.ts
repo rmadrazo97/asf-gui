@@ -147,6 +147,7 @@ export function needFields(r: NeedsYouRow): Partial<Need> {
       ? { tierReasons: o.tierReasons.filter((x): x is string => typeof x === 'string' && /^[a-z][a-z-]{0,39}$/.test(x)) } : {}),
     ...(noChange && typeof noChange.next === 'string' && NO_CHANGE_NEXT.includes(noChange.next) && (noChange.reason === null || typeof noChange.reason === 'string')
       ? { noChange: { reason: noChange.reason, next: noChange.next as NoChange['next'] } } : {}),
+    ...(r.kind === 'failed-run' && o.prMerged === true ? { prMerged: true as const } : {}),
   }
 }
 

@@ -20,7 +20,8 @@ export const AppTag = ({ app, style }: { app: string; style?: CSSProperties }) =
 
 /**
  * One Inbox row (`<li>`): the icon square (a checkbox on hover when rows can be picked), the title and the age, the kind
- * and one sentence (the factory's, as sent), then the app, the key and when the wait expires. The title is the one
+ * and one sentence (the factory's, as sent), then the app, the key, "PR merged" on a failed run whose pull request
+ * merged anyway, and when the wait expires. The title is the one
  * button that opens it; a click anywhere else on the row (not on a link) does too. There is no action on the row.
  */
 export function InboxRow({ line, group, now, selected, onOpen, showApp, appStyle, app: scope = null, pending = false, check, refused }: {
@@ -78,6 +79,7 @@ export function InboxRow({ line, group, now, selected, onOpen, showApp, appStyle
           {showApp && app && <AppTag app={app} style={appStyle} />}
           {key !== '—' && !keyTitle && <span className="ix-tag mono" data-request-key>{key}</span>}
           {raised && <span className="ix-tag bot" data-raised data-label>{label}</span>}
+          {need?.prMerged && <span className="ix-tag merged" data-pr-merged title="Its pull request was merged on GitHub all the same">PR merged</span>}
           {expiry && <span className={expiry.soon ? 'ix-tag soon' : 'ix-tag warm'} data-expires={expiry.soon ? 'soon' : 'later'} title={expiry.text}>
             <ClockGlyph size={11} /><span className="sr-only">{expiry.text.slice(0, expiry.text.length - short.length)}</span>{short}</span>}
           {history?.prUrl && (pr

@@ -182,6 +182,8 @@ export interface FailedRunRow {
   branchUrl?: string | null
   prNumber?: number | null
   prUrl?: string | null
+  /** The run's pull request was merged on GitHub all the same. Only ever true; absent from an older factory. */
+  prMerged?: boolean
   controlPr?: { number: number; url: string }
   app?: string | null
   title?: string | null

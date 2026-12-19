@@ -204,6 +204,14 @@ const dn: ConsoleData = { ...d, needs: NEEDS }
 const needRows = (c: HTMLElement) => [...c.querySelectorAll('[data-need]')].map(r => [r.getAttribute('data-need'), r.getAttribute('data-row')])
 
 describe('needs-you rows', () => {
+  it('a failed run whose pull request merged carries a "PR merged" tag; one without prMerged does not', () => {
+    const merged = toNeed({ kind: 'failed-run', id: 'n10', key: 'GH-31', app: 'asf-gui', runId: RUN, title: 'Old fix', reason: 'checks', branch: 'factory/gh-31',
+      branchUrl: null, prNumber: 41, prUrl: 'https://github.com/example/asf-gui/pull/41', prMerged: true } as NeedsYouRow)
+    const { container } = render(<Home d={{ ...dn, needs: [...NEEDS, merged] }} now={NOW} fetcher={never} />)
+    expect(row(container, 'GH-31').querySelector('[data-pr-merged]')?.textContent).toBe('PR merged')
+    expect(row(container, 'GH-23').querySelector('[data-pr-merged]')).toBeNull()
+  })
+
   it('an agent-raised row says so once, on its amber chip, not again before its sentence', () => {
     const { container } = render(<Home d={dn} now={NOW} fetcher={never} />)
     const r = row(container, 'GH-30')
