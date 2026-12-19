@@ -19,7 +19,7 @@ describe('history rows that never ran', () => {
   it('leaves out a row whose runId is null; keeps one with a run and, from an older factory, one with no runId', () => {
     const rows = toRunTable([], [
       hist({ key: 'SHOP-10', state: 'expired', runId: null }),
-      hist({ key: 'SHOP-11', state: 'cancelled', runId: 'run-11' }),
+      hist({ key: 'SHOP-11', state: 'cancelled', runId: '3f6c2a1e-8b4d-4e2f-9a7c-1d5e6f7a8b9c' }),
       hist({ key: 'SHOP-12', state: 'cancelled' }),
     ], null)
     expect(keys(rows)).toEqual(['SHOP-11', 'SHOP-12'])
@@ -43,11 +43,13 @@ describe('who asked, on history rows', () => {
 
 describe('spend', () => {
   it('is spendUsd when set, else the harness-reported cost marked as such, else empty; never a made-up number', () => {
-    expect(spendOf('$1.84', 0.5)).toEqual({ spend: '$1.84', spendReported: false })
-    expect(spendOf(null, 0.0877)).toEqual({ spend: '$0.09', spendReported: true })
-    expect(spendOf(null, null)).toEqual({ spend: null, spendReported: false })
-    expect(spendOf(null, undefined)).toEqual({ spend: null, spendReported: false })
-    expect(spendOf(null, Number.NaN)).toEqual({ spend: null, spendReported: false })
+    expect(spendOf(1.84, 0.5)).toEqual({ spend: '$1.84', spendValue: 1.84, spendReported: false })
+    expect(spendOf(null, 0.0877)).toEqual({ spend: '$0.09', spendValue: 0.0877, spendReported: true })
+    const none = { spend: null, spendValue: null, spendReported: false }
+    expect(spendOf(null, null)).toEqual(none)
+    expect(spendOf(null, undefined)).toEqual(none)
+    expect(spendOf(null, Number.NaN)).toEqual(none)
+    expect(spendOf(null, -0.5)).toEqual(none)
   })
 
   it('open rows read status reportedCostUsd; history rows theirs; status spendUsd wins over both', () => {
@@ -72,14 +74,35 @@ describe('spend', () => {
     expect(keys(queryRuns(rows, { ...EMPTY_QUERY, sort: 'spend' }))).toEqual(['SHOP-33', 'SHOP-31', 'SHOP-30', 'SHOP-32', 'SHOP-34'])
   })
 
-  it('shows reported spend with a muted "list" and the Dashboard\'s wording in its tooltip; priced spend as before', () => {
+  it('a count-mode spendUsd of 0 is unpriced: the reported cost shows, marked, on open and merged rows; usage mode keeps $0.00', () => {
+    const status: StatusResponse = {
+      ...STATUS, liveStep: null,
+      items: [
+        item({ key: 'SHOP-60', app: 'web-shop', state: 'running', runState: 'running', spendUsd: 0, meterMode: 'count', reportedCostUsd: 0.77 }),
+        item({ key: 'SHOP-61', app: 'web-shop', state: 'running', runState: 'running', spendUsd: 0, meterMode: 'usage', reportedCostUsd: 0.77 }),
+        item({ key: 'SHOP-62', app: 'web-shop', state: 'running', runState: 'running', spendUsd: 0, meterMode: null, reportedCostUsd: null }),
+      ],
+    }
+    const merged = toItem(item({ key: 'SHOP-63', app: 'web-shop', state: 'merged', spendUsd: 0, meterMode: 'count', reportedCostUsd: 1.1 }), NOW)
+    const rows = toRunTable(toRunViews(status, NOW), [hist({ key: 'SHOP-63', state: 'merged', runId: 'c1d2e3f4-5a6b-4c7d-8e9f-0a1b2c3d4e5f' })], [merged])
+    expect(byKey(rows, 'SHOP-60')).toMatchObject({ spend: '$0.77', spendValue: 0.77, spendReported: true })
+    expect(byKey(rows, 'SHOP-61')).toMatchObject({ spend: '$0.00', spendValue: 0, spendReported: false })
+    expect(byKey(rows, 'SHOP-62')).toMatchObject({ spend: null, spendReported: false })
+    expect(byKey(rows, 'SHOP-63')).toMatchObject({ spend: '$1.10', spendValue: 1.1, spendReported: true })
+    // With no history, status's merged row stands in, read the same way.
+    expect(byKey(toRunTable([], null, [merged]), 'SHOP-63')).toMatchObject({ spend: '$1.10', spendReported: true })
+    // The sort uses the amount shown: the reported costs above the usage-mode $0.00.
+    expect(keys(queryRuns(rows, { ...EMPTY_QUERY, sort: 'spend' }))).toEqual(['SHOP-63', 'SHOP-60', 'SHOP-61', 'SHOP-62'])
+  })
+
+  it('shows reported spend with a muted "list" and "all steps" plus the Dashboard\'s wording in its tooltip; priced spend as before', () => {
     const rows = toRunTable([], [hist({ key: 'SHOP-40', state: 'merged', reportedCostUsd: 0.3 }), hist({ key: 'SHOP-41', state: 'merged', reportedCostUsd: 0.3 })], [
       toItem(item({ key: 'SHOP-41', app: 'web-shop', state: 'merged', spendUsd: 0.61 }), NOW),
     ])
     const out = renderToStaticMarkup(createElement(RunsTable, {
       rows, shown: rows, query: EMPTY_QUERY, onQuery: () => {}, openKey: null, onOpen: () => {}, now: NOW, app: null, hrefOf: k => k, styleOf: () => ({}),
     }))
-    expect(out).toContain('<span title="Harness-reported, list price, not a bill" data-spend-reported="true">$0.30<span class="rt-soft"> list</span></span>')
+    expect(out).toContain('<span title="Harness-reported, all steps, list price, not a bill" data-spend-reported="true">$0.30<span class="rt-soft"> list</span></span>')
     expect(out).toContain('data-f="spend">$0.61</td>')
     expect(out.match(/data-spend-reported/g)).toHaveLength(1)
   })
@@ -87,7 +110,7 @@ describe('spend', () => {
 
 describe('app names in the table', () => {
   it('shows labelOf in the App column and the count; keys and links keep the id', () => {
-    const rows = toRunTable([], [hist({ key: 'SHOP-50', state: 'merged', runId: 'run-50' })], null)
+    const rows = toRunTable([], [hist({ key: 'SHOP-50', state: 'merged', runId: '7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d' })], null)
     const props = { rows, shown: rows, query: EMPTY_QUERY, onQuery: () => {}, openKey: null, onOpen: () => {}, now: NOW, hrefOf: (k: string) => `#runs/${k}`, styleOf: () => ({}) }
     const labelOf = (a: string) => (a === 'web-shop' ? 'Web Shop' : a)
     const all = renderToStaticMarkup(createElement(RunsTable, { ...props, app: null, labelOf }))

@@ -309,8 +309,11 @@ export function inboxSplit(g: Pick<InboxGroups, 'needs' | 'failed' | 'blocked'>)
  * triage); those are `failed`. Null while needs-you is not known (loading or failed), so no count is shown.
  */
 export function needSplit(d: Pick<ConsoleData, 'items' | 'needs' | 'merged' | 'unavailable'>, app: string | null = null): { need: number; failed: number } | null {
-  if (d.unavailable?.['needs-you']) return null
-  const g = toInboxGroups(d, null)
+  return d.unavailable?.['needs-you'] ? null : appSplit(toInboxGroups(d, null), app)
+}
+
+/** `inboxSplit` of the groups' rows of one app (`app`), or of every app (null); `needSplit` reads it. */
+export function appSplit(g: Pick<InboxGroups, 'needs' | 'failed' | 'blocked'>, app: string | null): { need: number; failed: number } {
   const mine = (ls: InboxLine[]) => (app === null ? ls : ls.filter(l => l.app === app))
   return inboxSplit({ needs: mine(g.needs), failed: mine(g.failed), blocked: mine(g.blocked) })
 }

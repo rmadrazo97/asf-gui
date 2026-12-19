@@ -109,7 +109,10 @@ export interface StatusItem {
   progress?: Progress
   /** The request whose merged undo took this merged one out again; `state` stays `merged`. Absent: live, or an older factory. */
   takenBackBy?: string
-  /** Optional: factory PR pending. The cost the harness reported for the open run (list price, not a bill); null: none. */
+  /**
+   * Optional: factory PR pending. The cost the harness reported for this item, summed over all its steps (triage
+   * included), not only its run; list price, not a bill. Null: none.
+   */
   reportedCostUsd?: number | null
 }
 
@@ -417,7 +420,10 @@ export interface HistoryRow {
   runId?: string | null
   /** Optional: factory PR pending. Who asked: a person, or an agent that raised it. */
   origin?: 'person' | 'agent'
-  /** Optional: factory PR pending. The cost the harness reported for the run (list price, not a bill); null: none. */
+  /**
+   * Optional: factory PR pending. The cost the harness reported for this request, summed over all its steps (triage
+   * included), not only its run; list price, not a bill. Null: none.
+   */
   reportedCostUsd?: number | null
 }
 

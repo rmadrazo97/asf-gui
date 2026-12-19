@@ -90,7 +90,7 @@ function Head<T extends string>({ k, label, query, onQuery, filter, className, s
 }
 
 /** A Spend cell with no priced spend shows the harness-reported cost, marked as the Dashboard marks its dollars. */
-const REPORTED_TITLE = `Harness-reported, ${LIST_PRICE}`
+const REPORTED_TITLE = `Harness-reported, all steps, ${LIST_PRICE}`
 const SORT_LABEL: Record<SortKey, string> = { status: 'State', title: 'Request', app: 'App', step: 'Step', pr: 'PR', origin: 'By', spend: 'Spend', at: 'Updated' }
 
 export interface RunsTableProps {

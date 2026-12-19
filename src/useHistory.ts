@@ -30,7 +30,7 @@ function row(x: unknown): HistoryRow | null {
     // Optional fields (factory PR pending): kept only when sent with a valid value, so an older factory's rows are unchanged.
     ...(runId === null || typeof runId === 'string' ? { runId } : {}),
     ...(origin === 'person' || origin === 'agent' ? { origin } : {}),
-    ...(reportedCostUsd === null || (typeof reportedCostUsd === 'number' && Number.isFinite(reportedCostUsd)) ? { reportedCostUsd } : {}),
+    ...(reportedCostUsd === null || (typeof reportedCostUsd === 'number' && Number.isFinite(reportedCostUsd) && reportedCostUsd >= 0) ? { reportedCostUsd } : {}),
   }
 }
 

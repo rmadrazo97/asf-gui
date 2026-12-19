@@ -48,6 +48,8 @@ export interface RunTableRow {
    * price), said the same way with `spendReported` set; null when the factory sends neither.
    */
   spend: string | null
+  /** The amount `spend` shows, for sorting; null with it. */
+  spendValue: number | null
   /** `spend` is the harness-reported cost at list price, not the run's priced calls. */
   spendReported: boolean
   /** When it last changed (status `updatedAt`) or finished (history `at`). */
@@ -62,10 +64,25 @@ export interface RunTableRow {
 const time = (iso: string | null | undefined): number | null => { if (!iso) return null; const t = Date.parse(iso); return Number.isNaN(t) ? null : t }
 const fact = (item: Item, label: string): string | null => item.facts?.find(([l]) => l === label)?.[1] ?? null
 const originOf = (x: unknown): RunTableRow['origin'] => (x === 'person' || x === 'agent' ? x : null)
-/** The Spend cell: the priced spend when there is one, else the harness-reported cost (list price); never a made-up number. */
-export function spendOf(spend: string | null, reported: number | null | undefined): Pick<RunTableRow, 'spend' | 'spendReported'> {
-  if (spend) return { spend, spendReported: false }
-  return typeof reported === 'number' && Number.isFinite(reported) ? { spend: `$${reported.toFixed(2)}`, spendReported: true } : { spend: null, spendReported: false }
+const amount = (x: unknown): number | null => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? x : null)
+/**
+ * An item's priced spend. From status (`spendUsd`, as sent): priced only in usage mode or when above 0, since a
+ * count-mode run sends `spendUsd: 0` ("$0, unpriced"). An item built otherwise (no `spendUsd`) reads its spend fact.
+ */
+export function pricedOf(item: Item | null | undefined): number | null {
+  if (!item) return null
+  if (item.spendUsd !== undefined) return item.meterMode === 'usage' || item.spendUsd > 0 ? amount(item.spendUsd) : null
+  const f = fact(item, 'spend')
+  return f ? amount(Number(f.replace('$', ''))) : null
+}
+/**
+ * The Spend cell: the priced spend when there is one, else the harness-reported cost (all steps, list price), marked;
+ * never a made-up number.
+ */
+export function spendOf(priced: number | null, reported: number | null | undefined): Pick<RunTableRow, 'spend' | 'spendValue' | 'spendReported'> {
+  if (priced !== null) return { spend: `$${priced.toFixed(2)}`, spendValue: priced, spendReported: false }
+  const r = amount(reported)
+  return r !== null ? { spend: `$${r.toFixed(2)}`, spendValue: r, spendReported: true } : { spend: null, spendValue: null, spendReported: false }
 }
 const realTitle = (t: string | null | undefined): string | null => (t && t.trim() && t !== '(no title)' ? t : null)
 /** The number at the end of a GitHub pull request address, the only way history names one. */
@@ -99,7 +116,7 @@ function fromRun(run: RunView): RunTableRow {
       : (status === 'failed' || status === 'blocked') && reason ? { text: reason, bad: true } : null,
     // The factory's progress step; with none, the step running now (status.liveStep) when this is its run.
     step: run.item.progress?.step ?? run.step, percent: run.item.progress?.percent ?? null,
-    pr: run.pr, prHref, origin: run.origin, ...spendOf(fact(run.item, 'spend'), run.item.reportedCostUsd),
+    pr: run.pr, prHref, origin: run.origin, ...spendOf(pricedOf(run.item), run.item.reportedCostUsd),
     at: run.item.updatedAt, atMs: run.updatedMs, source: 'status', item: run.item,
   }
 }
@@ -131,7 +148,7 @@ function fromHistory(h: HistoryRow, merged: Item | undefined): RunTableRow {
     step: merged?.progress?.step ?? null, percent: merged?.progress?.percent ?? null,
     pr: merged?.pr ?? prNumberOf(prHref), prHref,
     origin: originOf(h.origin) ?? (merged ? originOf(fact(merged, 'origin')) : null),
-    ...spendOf(merged ? fact(merged, 'spend') : null, h.reportedCostUsd ?? merged?.reportedCostUsd),
+    ...spendOf(pricedOf(merged), h.reportedCostUsd ?? merged?.reportedCostUsd),
     at: h.at, atMs: time(h.at), source: 'history', item: merged ? { ...merged, ...(h.takenBackBy ? { takenBackBy: h.takenBackBy } : {}) } : itemForHistory(h),
   }
 }
@@ -145,7 +162,7 @@ function fromMerged(m: Item): RunTableRow {
     key: m.key, title: title ?? named?.title ?? 'Untitled', untitled: !title, app: m.app, status: m.takenBackBy ? 'taken-back' : 'merged',
     note: m.takenBackBy ? { text: `by ${m.takenBackBy}`, bad: false } : null,
     step: m.progress?.step ?? null, percent: m.progress?.percent ?? null, pr: m.pr, prHref,
-    origin: originOf(fact(m, 'origin')), ...spendOf(fact(m, 'spend'), m.reportedCostUsd), at: m.updatedAt, atMs: time(m.updatedAt), source: 'status', item: m,
+    origin: originOf(fact(m, 'origin')), ...spendOf(pricedOf(m), m.reportedCostUsd), at: m.updatedAt, atMs: time(m.updatedAt), source: 'status', item: m,
   }
 }
 
@@ -183,7 +200,6 @@ export interface RunQuery {
 }
 export const EMPTY_QUERY: RunQuery = { status: new Set(), app: new Set(), origin: new Set(), q: '', sort: 'at', dir: 1 }
 
-const money = (s: string | null) => (s ? Number(s.replace('$', '')) : -1)
 /** A row's value in a column, for sorting; nulls sort last in the natural order. */
 function sortValue(r: RunTableRow, k: SortKey): number | string {
   switch (k) {
@@ -193,7 +209,7 @@ function sortValue(r: RunTableRow, k: SortKey): number | string {
     case 'step': return ended(r.status) ? 101 : r.percent ?? -1
     case 'pr': return r.pr ?? -1
     case 'origin': return r.origin ?? '￿'
-    case 'spend': return -money(r.spend)
+    case 'spend': return -(r.spendValue ?? -1)
     case 'at': return -(r.atMs ?? Number.NEGATIVE_INFINITY)
   }
 }

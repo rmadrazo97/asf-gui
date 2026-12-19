@@ -2,7 +2,7 @@
 // /v1/config answers the console already reads. Pure, so tests can build it from real shapes.
 import type { ConfigApp, ConfigResponse } from '../api.ts'
 import type { ConsoleData, Item, Need } from '../data.ts'
-import { needSplit } from '../inbox.ts'
+import { appSplit, toInboxGroups } from '../inbox.ts'
 import { APP_NAME } from '../nav.ts'
 
 /** The colours an app may have (apps.<app>.display.color); each is a light and a deep end of one gradient. */
@@ -140,6 +140,8 @@ export function toApps(d: ConsoleData, now: number): AppCard[] {
   }
 
   const needsWhy = d.unavailable?.['needs-you']
+  // The Inbox's groups, built once; each app's "for you" is its share of them (as `needSplit` counts it).
+  const groups = needsWhy ? null : toInboxGroups(d, null)
   const liveStep = d.raw?.liveStep ?? null
   // A full merged list whose oldest row is still in the week may have left out older merges of the week.
   const doneFloor = !!d.merged && d.merged.length >= MERGED_CAP && d.merged.every(i => now - time(i.updatedAt) <= WEEK_MS)
@@ -154,7 +156,7 @@ export function toApps(d: ConsoleData, now: number): AppCard[] {
     // while its run waits (on CI, say), so that alone is not enough.
     const running = items.filter(i => i.run === 'running' || i.key === liveStep?.key)
     // What needs the person in this app: the pill's and the badge's count (`needSplit`), never its failed rows.
-    const mine = needSplit(d, id)?.need ?? null
+    const mine = groups ? appSplit(groups, id).need : null
     const counts = {
       forYou: mine,
       running: running.length,

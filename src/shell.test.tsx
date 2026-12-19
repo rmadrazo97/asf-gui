@@ -120,7 +120,7 @@ describe('the header: one row with the title, the health pill, Sync and New requ
     expect(Number(m![1])).toBe(badge)
   })
 
-  it('badge and pill agree on one fixture with failed runs and failed triage, in every scope; while needs-you loads, neither counts', () => {
+  it('badge and pill agree on one fixture with failed runs and failed triage; each app\'s badge leaves out its failed rows too; while needs-you loads, neither counts', () => {
     // Fabricated: one row that needs you (run-pr, docs-site), one failed run (web-shop) and one failed triage (docs-site).
     const triage = { kind: 'failed-triage' as const, id: 'failed-triage:1', key: 'DOCS-9', app: 'docs-site', reason: 'harness' as const }
     const both = toConsoleData({ status: STATUS, needs: { ...NEEDS, rows: [...NEEDS.rows, triage] }, config: CONFIG }, NOW)

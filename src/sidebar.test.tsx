@@ -303,7 +303,7 @@ describe('the New request dialog', () => {
 
 describe('app display names', () => {
   const named = toConsoleData({ status: STATUS, needs: NEEDS,
-    config: { ...CONFIG, apps: CONFIG.apps.map(a => (a.name === 'web-shop' ? { ...a, display: { color: 'purple', name: 'Web Shop' } } : a)) } }, NOW)
+    config: { ...CONFIG, apps: CONFIG.apps.map(a => (a.name === 'web-shop' ? { ...a, display: { color: 'violet', name: 'Web Shop' } } : a)) } }, NOW)
   const mountNamed = (scope: { app: string; section: Section } | null, view: 'apps' | 'home' | 'runs' = 'apps') =>
     render(<Console view={view} scope={scope} d={named} link="live" ageMs={0} now={NOW} />)
 
