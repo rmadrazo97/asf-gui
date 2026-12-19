@@ -1,16 +1,22 @@
 // The Agents (#agents) and Runs (#runs) screens. Read-only; missing fields read "unavailable".
-// Built from the Inbox's parts in src/components/: ItemRow, StatusChip, ItemDetailPanel (with its StepTimeline).
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+// Agents is built from the Inbox's parts in src/components/ (ItemRow, ItemDetailPanel with its StepTimeline); Runs is
+// the table of the approved Runs mock (src/components/runs/RunsTable.tsx), with the same detail panel.
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import type { HistoryRow } from './api.ts'
+import { toApps } from './apps/model.ts'
+import { colorVars } from './apps/view.ts'
 import { NA } from './chips.ts'
 import { ItemDetailPanel } from './components/ItemDetailPanel.tsx'
 import { ItemRow } from './components/ItemRow.tsx'
 import { OriginTag } from './components/OriginTag.tsx'
 import { StatePill } from './components/StatePill.tsx'
-import { StatusChip } from './components/StatusChip.tsx'
-import type { ConsoleData } from './data.ts'
+import { RunsTable } from './components/runs/RunsTable.tsx'
+import type { ConsoleData, Item } from './data.ts'
 import type { ExplainState, ItemDetail } from './live.ts'
-import { appHash } from './nav.ts'
-import { chipValues, filterRuns, RUN_GROUPS, runSentence, type AgentCard, type RunFilter, type RunView } from './runs.ts'
+import { appHash, itemHash } from './nav.ts'
+import { runSentence, type AgentCard, type RunView } from './runs.ts'
+import { EMPTY_QUERY, queryRuns, RUN_HISTORY_STATES, toRunTable, type RunQuery, type RunStatus } from './runsTable.ts'
+import { useHistory, type History } from './useHistory.ts'
 import { useItemDetail, type Fetch } from './useItemDetail.ts'
 import { useNow } from './useNow.ts'
 import { usePanelClose } from './usePanelClose.ts'
@@ -78,12 +84,12 @@ function useLinkedOpen(initial: string | null, link: string | null, onLink: ((ke
 }
 
 /** Said in place of a run a link names that is not in the loaded list, never a silent drop; the list stays below. */
-function MissingRun({ runKey, app, onClose }: { runKey: string; app: string | null; onClose: () => void }) {
+function MissingRun({ runKey, older, onClose }: { runKey: string; older: boolean; onClose: () => void }) {
   return (
     <section className="card" role="status" data-run-missing={runKey}>
       <div className="card-b flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="min-w-0 flex-1">Run <span className="mono">{runKey}</span> is not in this list, so it can't open here.
-          {' '}Merged and closed requests are in the <a href={app === null ? '#inbox' : appHash(app)}>Inbox's Done group</a>.</span>
+          {older && ' Older finished runs load with Load older, under the list.'}</span>
         <button type="button" className="btn" onClick={onClose} data-run-missing-close>Dismiss</button>
       </div>
     </section>
@@ -91,21 +97,21 @@ function MissingRun({ runKey, app, onClose }: { runKey: string; app: string | nu
 }
 
 /** The panel beside a list: main's ItemDetailPanel for the open run's item. It can expand to the full content area. */
-function Split({ run, open, paused, now, close, children }: {
-  run: RunView | undefined; open: OpenDetail; paused: boolean; now: number; close: () => void; children: ReactNode
+function Split({ item, open, paused, now, close, children }: {
+  item: Item | undefined; open: OpenDetail; paused: boolean; now: number; close: () => void; children: ReactNode
 }) {
   const [expanded, setExpanded] = useState(false)
   // Expanded stays set while runs change and resets when the panel closes.
-  if (!run && expanded) setExpanded(false)
+  if (!item && expanded) setExpanded(false)
   const list = useRef<HTMLDivElement>(null)
   // Stable across renders, and hands focus back to the row that opened the panel.
-  const onClose = usePanelClose(list, !!run, close)
+  const onClose = usePanelClose(list, !!item, close)
   const onExpand = useCallback(() => setExpanded(x => !x), [])
   return (
-    <div className={run ? 'inbox-split grid items-start gap-4' : 'grid gap-4'} data-split={run ? 'open' : 'closed'}
-      data-panel-size={run ? (expanded ? 'full' : 'normal') : undefined}>
+    <div className={item ? 'inbox-split grid items-start gap-4' : 'grid gap-4'} data-split={item ? 'open' : 'closed'}
+      data-panel-size={item ? (expanded ? 'full' : 'normal') : undefined}>
       <div ref={list} className="grid min-w-0 gap-4" data-list>{children}</div>
-      {run && <ItemDetailPanel item={run.item} detail={open.detail} explain={open.explain} paused={paused} now={now} onClose={onClose}
+      {item && <ItemDetailPanel item={item} detail={open.detail} explain={open.explain} paused={paused} now={now} onClose={onClose}
         expanded={expanded} onExpand={onExpand} />}
     </div>
   )
@@ -167,7 +173,7 @@ export function Agents({ d, initialOpen = null, now: fixedNow, fetcher, link = n
     <Head title="Agents" lede="The core pack's implementer on the development lane, your own sessions on the attended lane, and the review agent." />
     {cards === null
       ? <section className="card"><Why what="Agents" d={d} /></section>
-      : <Split run={run} open={open} paused={d.paused === true} now={now} close={() => setOpen(null)}>
+      : <Split item={run?.item} open={open} paused={d.paused === true} now={now} close={() => setOpen(null)}>
         <div className="agents">{cards.map(a => <AgentCardView key={a.id} a={a} now={now} openKey={openKey} open={setOpen} />)}</div>
       </Split>}
   </>
@@ -175,58 +181,61 @@ export function Agents({ d, initialOpen = null, now: fixedNow, fetcher, link = n
 
 /* ---------- Runs ---------- */
 
-/** One row of filter chips (main's StatusChip, with counts); selecting the selected chip clears it. */
-function FilterChips({ label, values, count, value, set }: {
-  label: string; values: string[]; count: (v: string) => number; value: string | null; set: (v: string | null) => void
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-2" role="group" aria-label={label} data-chips={label}>
-      <span className="sub">{label}</span>
-      {values.map(v => <StatusChip key={v} label={v.replace('_', ' ')} count={count(v)} selected={value === v} onSelect={() => set(value === v ? null : v)} />)}
-    </div>
-  )
-}
+/** The address a run's row links to: its deep link on this Runs screen. */
+const runHref = (app: string | null) => (key: string) => (app === null ? itemHash('runs', key) : appHash(app, 'runs', key))
 
-const GROUP_TITLE: Record<RunView['group'], string> = { live: 'Live', waiting: 'Waiting', finished: 'Finished' }
-
-/** The Runs screen body, controlled and hook-free: filter, open run and its detail come from props, so tests can drive it. */
-export function RunsBody({ runs, filter, openKey, onFilter, onOpen, now, paused = false, open = { detail: { state: 'loading' }, explain: { state: 'loading' } }, app = null }: {
-  runs: RunView[]; filter: RunFilter; openKey: string | null
-  onFilter: (f: RunFilter) => void; onOpen: (key: string | null) => void
-  now: number; paused?: boolean; open?: OpenDetail
-  /** One app's Runs (its runs only, no App filter); null: every app's. */
-  app?: string | null
-}) {
-  const shown = filterRuns(runs, filter)
-  const run = openKey ? runs.find(r => r.key === openKey) : undefined
+/** The line under the table: where the rows come from, Load older, and why finished runs may be missing. */
+function HistoryFoot({ history }: { history: History | null }) {
+  const read = history?.read ?? null
   return <>
-    <section className="card">
-      <div className="card-b filters">
-        <FilterChips label="Run state" values={chipValues(runs, 'state')} value={filter.state} set={state => onFilter({ ...filter, state })}
-          count={v => filterRuns(runs, { ...filter, state: v }).length} />
-        {app === null && <FilterChips label="App" values={chipValues(runs, 'app')} value={filter.app} set={a => onFilter({ ...filter, app: a })}
-          count={v => filterRuns(runs, { ...filter, app: v }).length} />}
-      </div>
-    </section>
-    <Split run={run} open={open} paused={paused} now={now} close={() => onOpen(null)}>
-      {RUN_GROUPS.map(g => {
-        const rows = shown.filter(r => r.group === g)
-        return <section className="card overflow-hidden" key={g} data-runs-group={g}>
-          <div className="card-h"><h2>{GROUP_TITLE[g]}</h2><span className="hint">{rows.length}</span></div>
-          {rows.length ? <div>{rows.map(r => <RunRow key={r.key} run={r} now={now} selected={r.key === openKey} onOpen={onOpen} />)}</div>
-            : g === 'finished'
-              ? <div className="card-b sub" data-runs-finished-empty>None in the factory's open list. Merged and closed requests are in the{' '}
-                <a href={app === null ? '#inbox' : appHash(app)}>Inbox's Done group</a>.</div>
-              : <div className="card-b sub">None.</div>}
-        </section>
-      })}
-    </Split>
+    <span>Open runs from <span className="mono">status</span> · finished from <span className="mono">history</span> · spend is the run&apos;s priced calls at list price, not a bill</span>
+    {read?.state === 'loading' && <span data-history-loading>Finished runs loading from /v1/history…</span>}
+    {read?.state === 'failed' && <span data-history-unavailable>Finished runs unavailable: /v1/history did not answer. The last merged requests are shown.</span>}
+    {read?.state === 'not-found' && <span data-history-not-found>{read.message}</span>}
+    {read?.state === 'old' && <span data-history-old>The last merged requests. Older history needs a newer factory.</span>}
+    {read?.state === 'ok' && read.stale && <span data-history-stale>Finished runs may be out of date: /v1/history did not answer.</span>}
+    {read?.state === 'ok' && read.olderFailed && <span data-history-older-failed>Older runs did not load.</span>}
+    {read?.state === 'ok' && read.next && <span>·{' '}
+      <button type="button" className="rt-more" onClick={history!.loadOlder} disabled={read.more} data-load-older>{read.more ? 'Loading older…' : 'Load older'}</button></span>}
   </>
 }
 
+/**
+ * The Runs screen body, controlled and hook-free: rows, query, open run and its detail come from props, so tests can
+ * drive it. `history` null: finished runs come from status's last merged requests only.
+ */
+export function RunsBody({ runs, history = null, merged = null, items = [], query, onQuery, openKey, onOpen, now, paused = false,
+  open = { detail: { state: 'loading' }, explain: { state: 'loading' } }, app = null, styleOf = NO_STYLE, foot = null, notice = null }: {
+  runs: RunView[]; history?: readonly HistoryRow[] | null; merged?: readonly Item[] | null
+  /** Status's open items: a history row whose key is one of them with no run is left out. */
+  items?: readonly Item[]
+  query: RunQuery; onQuery: (q: RunQuery) => void; openKey: string | null; onOpen: (key: string | null) => void
+  now: number; paused?: boolean; open?: OpenDetail
+  /** One app's Runs (its runs only, no App column or filter); null: every app's. */
+  app?: string | null
+  styleOf?: (app: string) => CSSProperties
+  /** The history read, for the line under the table. */
+  foot?: History | null
+  /** The missing-run notice, under the heading. */
+  notice?: ReactNode
+}) {
+  const rows = toRunTable(runs, history, merged, items)
+  const shown = queryRuns(rows, query)
+  const row = openKey ? rows.find(r => r.key === openKey) : undefined
+  return (
+    <Split item={row?.item} open={open} paused={paused} now={now} close={() => onOpen(null)}>
+      <RunsTable rows={rows} shown={shown} query={query} onQuery={onQuery} openKey={openKey} onOpen={onOpen} now={now} app={app}
+        hrefOf={runHref(app)} styleOf={styleOf} footer={<HistoryFoot history={foot} />} notice={notice}
+        more={foot?.read.state === 'ok' && !!foot.read.next} />
+    </Split>
+  )
+}
+
+const NO_STYLE = (): CSSProperties => ({})
+
 export function Runs({ d, initial, now: fixedNow, fetcher, link = null, onLink, loaded = true, app = null }: {
-  d: ConsoleData; initial?: Partial<RunFilter> & { open?: string }; now?: number; fetcher?: Fetch
-  /** One app's Runs: `d` is already scoped to it, and the App filter is hidden. Null: every app's. */
+  d: ConsoleData; initial?: { open?: string; app?: string; state?: RunStatus }; now?: number; fetcher?: Fetch
+  /** One app's Runs: `d` is already scoped to it, and the App column and filter are hidden. Null: every app's. */
   app?: string | null
   /** The run a deep link (`#runs/GH-12`) opens; `onLink` reports the open row. */
   link?: string | null; onLink?: (key: string | null) => void
@@ -234,17 +243,34 @@ export function Runs({ d, initial, now: fixedNow, fetcher, link = null, onLink, 
   loaded?: boolean
 }) {
   const now = useNow(fixedNow)
-  const [filter, setFilter] = useState<RunFilter>({ state: initial?.state ?? null, app: app === null ? initial?.app ?? null : null })
+  const [query, setQuery] = useState<RunQuery>(() => ({
+    ...EMPTY_QUERY,
+    status: new Set(initial?.state ? [initial.state] : []),
+    app: new Set(app === null && initial?.app ? [initial.app] : []),
+  }))
   const runs = d.runList ?? null
+  // Finished runs: every history state, for this app only when scoped. Read once the live data is in.
+  const history = useHistory(app, loaded && runs !== null, fetcher, RUN_HISTORY_STATES)
+  const read = history.read
+  const historyRows = read.state === 'ok' ? read.rows : null
+  const rows = useMemo(() => (runs ? toRunTable(runs, historyRows, d.merged, d.items) : null), [runs, historyRows, d.merged, d.items])
+  // A key is known missing only once history has answered: before that a finished run's row may still be on its way.
   const [openKey, setOpen, missing, dismiss] = useLinkedOpen(initial?.open ?? null, link, onLink,
-    loaded && runs !== null ? key => runs.some(r => r.key === key) : null)
-  const open = useItemDetail(openKey && runs?.some(r => r.key === openKey) ? openKey : null, fetcher)
+    loaded && rows !== null && read.state !== 'loading' ? key => rows.some(r => r.key === key) : null)
+  const listedOpen = openKey && rows?.some(r => r.key === openKey) ? openKey : null
+  const open = useItemDetail(listedOpen, fetcher)
+  const colors = useMemo(() => new Map(toApps(d, 0).map(a => [a.id, colorVars(a)])), [d])
+  const styleOf = useCallback((a: string): CSSProperties => colors.get(a) ?? colorVars({ color: 'slate' }), [colors])
   return <>
-    <Head size="list" title="Runs" lede="Every run: live first, then waiting, then finished. Items with no run yet are in the Inbox. Cost, when a run reports it, is the harness's figure at list price, not a bill." />
-    {missing && !runs?.some(r => r.key === missing) && <MissingRun runKey={missing} app={app} onClose={dismiss} />}
+    {runs === null && <Head size="list" title="Runs" lede="Every run: live, waiting and finished." />}
     {runs === null
-      ? <section className="card"><div className="card-b sub" data-unavailable>Run list {NA}: /v1/status gave no items.</div></section>
-      : <RunsBody runs={runs} filter={filter} openKey={openKey} onFilter={setFilter} onOpen={setOpen} now={now} paused={d.paused === true} open={open} app={app} />}
+      ? <>
+        {missing && <MissingRun runKey={missing} older={false} onClose={dismiss} />}
+        <section className="card"><div className="card-b sub" data-unavailable>Run list {NA}: /v1/status gave no items.</div></section>
+      </>
+      : <RunsBody runs={runs} history={historyRows} merged={d.merged} items={d.items} query={query} onQuery={setQuery} openKey={openKey} onOpen={setOpen}
+        notice={missing && !rows?.some(r => r.key === missing) ? <MissingRun runKey={missing} older={read.state === 'ok' && !!read.next} onClose={dismiss} /> : null}
+        now={now} paused={d.paused === true} open={open} app={app} styleOf={styleOf} foot={history} />}
   </>
 }
 

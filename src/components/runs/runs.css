@@ -1,0 +1,126 @@
+/* The Runs table (the approved Runs mock): a count and a search, pill chips for the run states, a borderless table
+   with a hairline under each row, and coloured state marks. Neutrals come from the shell's tokens (styles.css); only the
+   state colours are set here, for light and for dark. When the table is 720 px wide or less, each row stacks: the
+   request on its first line, the other columns after it, and the header gives way to a Sort select and filter chips. Unlayered, like styles.css; every rule is scoped under `.rt`
+   (or `.rt-pop`, the portalled filter popover). */
+
+.rt, .rt-pop {
+  --rt-running: #7c3aed; --rt-waiting: #b45309; --rt-queued: #6b6b6b; --rt-blocked: #c2410c; --rt-failed: #dc2626;
+  --rt-ok: #15803d; --rt-ended: #6b6b6b;
+  --rt-note: #92400e; --rt-note-bg: #fef3c7; --rt-bad: #b91c1c; --rt-bad-bg: #fee2e2;
+  --rt-agent: #6d28d9; --rt-agent-bg: #ede9fe; --rt-link: #2563eb;
+  --rt-hover: color-mix(in srgb, var(--fg) 4%, transparent);
+  --rt-sel: color-mix(in srgb, var(--fg) 7%, transparent);
+}
+:root[data-theme="dark"] :is(.rt, .rt-pop) {
+  --rt-running: #c084fc; --rt-waiting: #fbbf24; --rt-queued: #a1a1aa; --rt-blocked: #fb923c; --rt-failed: #f87171;
+  --rt-ok: #4ade80; --rt-ended: #a1a1aa;
+  --rt-note: #fde68a; --rt-note-bg: #2a2310; --rt-bad: #fecaca; --rt-bad-bg: #2a1414;
+  --rt-agent: #d8b4fe; --rt-agent-bg: #241a33; --rt-link: #6b9cff;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) :is(.rt, .rt-pop) {
+    --rt-running: #c084fc; --rt-waiting: #fbbf24; --rt-queued: #a1a1aa; --rt-blocked: #fb923c; --rt-failed: #f87171;
+    --rt-ok: #4ade80; --rt-ended: #a1a1aa;
+    --rt-note: #fde68a; --rt-note-bg: #2a2310; --rt-bad: #fecaca; --rt-bad-bg: #2a1414;
+    --rt-agent: #d8b4fe; --rt-agent-bg: #241a33; --rt-link: #6b9cff;
+  }
+}
+
+.rt { display: grid; gap: 14px; min-width: 0; container: runs / inline-size; }
+.rt-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.rt-head h1 { margin: 0; }
+.rt-count { color: var(--muted); }
+.rt-search { margin-left: auto; position: relative; display: flex; align-items: center; color: var(--muted); }
+.rt-search > svg { position: absolute; left: 10px; pointer-events: none; }
+.rt-search input { width: 244px; padding-left: 32px; border-radius: 10px; }
+
+.rt-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.rt-chip { border: 1px solid var(--line); background: var(--panel); border-radius: 99px; padding: 4px 13px; font-size: 13px; font-weight: 500; color: var(--fg); cursor: pointer; display: inline-flex; align-items: center; }
+.rt-chip:hover { border-color: var(--faint); }
+.rt-chip.on { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.rt-chip.rt-x { padding: 4px 8px; }
+.rt-chip b { font-weight: 600; margin-left: 4px; }
+.rt-chip > svg + span { margin-left: 5px; }
+
+/* The sort and the column filters for a narrow table, whose header is hidden; shown only then. */
+.rt-narrow { display: none; gap: 8px; flex-wrap: wrap; }
+.rt-sortsel { gap: 6px; cursor: default; }
+.rt-sortsel select { border: 0; background: none; font: inherit; color: inherit; padding: 0; cursor: pointer; }
+.rt-sortsel option { background: var(--panel); color: var(--fg); }
+
+.rt-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.rt-table th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line); padding: 6px 10px; white-space: nowrap; }
+.rt-table td { padding: 11px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.rt-table th.c-st, .rt-table td.c-st { width: 38px; padding-right: 0; }
+.rt-table .c-app { width: 150px; }
+.rt-table .c-step { width: 120px; }
+.rt-table .c-pr { width: 70px; }
+.rt-table .c-by { width: 84px; }
+.rt-table .c-spend { width: 80px; color: var(--muted); }
+.rt-table .c-at { width: 116px; color: var(--muted); white-space: nowrap; }
+.rt-table tbody tr[data-run] { cursor: pointer; }
+.rt-table tbody tr[data-run]:hover td { background: var(--rt-hover); }
+.rt-table tbody tr.sel td { background: var(--rt-sel); }
+.rt-empty td { padding: 30px 10px; text-align: center; color: var(--muted); cursor: default; }
+
+.rt-h { display: inline-flex; align-items: center; gap: 2px; }
+.rt-sort { border: 0; background: none; font: inherit; color: inherit; cursor: pointer; padding: 2px 4px; border-radius: 6px; display: inline-flex; align-items: center; gap: 3px; }
+.rt-sort.on { color: var(--fg); }
+.rt-sort:hover, .rt-fb:hover { background: var(--sunk); }
+.rt-fb { border: 0; background: none; color: var(--faint); cursor: pointer; padding: 3px; border-radius: 6px; display: inline-flex; align-items: center; gap: 2px; font-size: 11px; }
+.rt-fb.on { color: var(--rt-running); }
+
+.rt-mark { display: inline-flex; vertical-align: middle; }
+.rt-mark[data-status="running"] { color: var(--rt-running); }
+.rt-mark[data-status="waiting"] { color: var(--rt-waiting); }
+.rt-mark[data-status="queued"] { color: var(--rt-queued); }
+.rt-mark[data-status="blocked"] { color: var(--rt-blocked); }
+.rt-mark[data-status="failed"] { color: var(--rt-failed); }
+.rt-mark:is([data-status="merged"], [data-status="done"]) { color: var(--rt-ok); }
+.rt-mark:is([data-status="taken-back"], [data-status="cancelled"], [data-status="expired"]) { color: var(--rt-ended); }
+.rt-spin { animation: rt-spin 1.1s linear infinite; }
+@keyframes rt-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .rt-spin { animation: none; } }
+
+.rt-title { color: var(--fg); text-decoration: none; font-weight: 500; overflow-wrap: anywhere; }
+.rt-title:hover { text-decoration: underline; }
+.rt-key { color: var(--faint); font-size: 12px; margin-left: 8px; white-space: nowrap; }
+.rt-note { display: inline-block; white-space: nowrap; font-size: 11.5px; color: var(--rt-note); background: var(--rt-note-bg); border-radius: 6px; padding: 1px 6px; margin-left: 8px; }
+.rt-note.bad { color: var(--rt-bad); background: var(--rt-bad-bg); font-weight: 600; }
+.rt-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; background: var(--c2, var(--faint)); flex: none; }
+.rt-pr { color: var(--rt-link); text-decoration: none; }
+.rt-pr:hover { text-decoration: underline; }
+.rt-org { font-size: 12px; border-radius: 99px; padding: 2px 8px; background: var(--sunk); }
+.rt-org.agent { background: var(--rt-agent-bg); color: var(--rt-agent); }
+.rt-soft { color: var(--muted); }
+.rt-faint { color: var(--faint); }
+.rt-foot { font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.rt-foot .rt-more { border: 0; background: none; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }
+.rt-foot .rt-more:disabled { cursor: default; text-decoration: none; }
+
+.rt-pop { background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 12px; padding: 8px; box-shadow: 0 12px 30px -10px rgb(0 0 0 / .2); min-width: 170px; display: grid; gap: 1px; }
+.rt-pop label { display: flex; align-items: center; gap: 7px; padding: 5px 6px; border-radius: 7px; font-size: 13px; cursor: pointer; }
+.rt-pop label:hover { background: var(--sunk); }
+.rt-pop .rt-pop-clear { margin-top: 6px; width: 100%; }
+
+/* Narrow (the table's own width, so a 390 px screen and the list beside an open panel alike): each row is a block,
+   the request first, then the other columns on the lines after it. */
+@container runs (max-width: 720px) {
+  .rt-search { margin-left: 0; flex: 1 1 100%; }
+  .rt-search input { width: 100%; }
+  .rt-table, .rt-table tbody { display: block; }
+  /* The header is hidden (and out of the tab order); .rt-narrow has its sort and filters. */
+  .rt-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; visibility: hidden; }
+  .rt-narrow { display: flex; }
+  .rt-table tbody tr[data-run] { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 6px 10px 34px; border-bottom: 1px solid var(--line); }
+  .rt-table tbody tr[data-run] td { display: block; width: auto; padding: 0; border: 0; background: none; font-size: 12.5px; }
+  .rt-table tbody tr[data-run]:hover, .rt-table tbody tr.sel { background: var(--rt-hover); }
+  .rt-table tbody tr.sel { background: var(--rt-sel); }
+  .rt-table tbody tr[data-run] td.c-st { position: absolute; left: 8px; top: 12px; }
+  .rt-table tbody tr[data-run] td.c-title { flex: 1 1 100%; font-size: 14px; }
+  .rt-table tbody tr[data-run] td.c-at { margin-left: auto; }
+  .rt-table tbody tr[data-run] td:has(> .rt-faint:only-child) { display: none; }
+  .rt-empty { display: block; }
+  .rt-empty td { display: block; }
+}

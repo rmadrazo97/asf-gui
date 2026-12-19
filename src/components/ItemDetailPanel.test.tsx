@@ -269,7 +269,8 @@ describe('panel review follow-ups (GH-138)', () => {
       const [link, setLink] = useState<string | null>(start)
       const report = (k: string | null) => { onLink(k); setLink(k) }
       return screenName === 'Runs'
-        ? <Runs d={d} now={NOW} fetcher={never} link={link} onLink={report} loaded={loaded} />
+        // History answers (here: fails) before an unlisted key is dropped; the item's own read never lands.
+        ? <Runs d={d} now={NOW} fetcher={(u: RequestInfo | URL) => (String(u) === '/v1/history' ? fail() : never())} link={link} onLink={report} loaded={loaded} />
         : <Home d={d} now={NOW} fetcher={fail} link={link} onLink={report} loaded={loaded} />
     }
 
