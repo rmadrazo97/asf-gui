@@ -17,7 +17,7 @@ const bool = (x: unknown): boolean | null => (typeof x === 'boolean' ? x : null)
 const strs = (x: unknown): string[] | null => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string' && !!s.trim()) : null)
 
 /**
- * The state the page shows, as the Runs table names it: the request's end state first (merged, taken back,
+ * The state the page shows, as the Runs table names it: the request's end state first (merged, taken back, expired,
  * cancelled, failed), else the run's (`run.state`, else the item's `runState`), else a draft brief waits on accept.
  */
 export function detailState(d: ItemStatusResponse): DetailState | null {
@@ -27,6 +27,8 @@ export function detailState(d: ItemStatusResponse): DetailState | null {
   const runState = str(run?.state) ?? str(item.runState)
   const wait = str(run?.waitKind) ?? str(item.waitKind)
   if (itemState === 'merged') return { status: str(item.takenBackBy) ? 'taken-back' : 'merged', wait: null }
+  // A draft brief that expired cancels its request with reason `expired` (the factory's intake expiry).
+  if (itemState === 'cancelled' && str(item.reason) === 'expired') return { status: 'expired', wait: null }
   if (itemState === 'cancelled' || runState === 'cancelled') return { status: 'cancelled', wait: null }
   if (itemState === 'failed' || runState === 'failed') return { status: 'failed', wait: null }
   if (runState === 'waiting') return wait === 'blocked' ? { status: 'blocked', wait: null } : { status: 'waiting', wait }

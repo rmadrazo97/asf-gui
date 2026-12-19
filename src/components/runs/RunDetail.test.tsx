@@ -109,6 +109,28 @@ describe('RunDetail', () => {
     expect(kv(c, 'reason')).toBe('harness')
   })
 
+  it('finished runs: merged, taken back, cancelled and expired say so, with status only and no Inbox link', () => {
+    const done = (item: object, run: object | null) => page({ ...SHOP40, item: { ...SHOP40.item, waitKind: null, ...item }, run: run && { ...SHOP40.run, waitKind: null, ...run } })
+    const cases: [object, object | null, string, string][] = [
+      [{ state: 'merged', runState: 'done' }, { state: 'done' }, 'Merged', 'No'],
+      [{ state: 'merged', runState: 'done', takenBackBy: 'SHOP-44' }, { state: 'done' }, 'Taken back', 'No'],
+      [{ state: 'cancelled', runState: 'cancelled', reason: 'closed' }, { state: 'cancelled', reason: 'closed' }, 'Cancelled', 'No'],
+      [{ state: 'cancelled', runState: null, reason: 'expired', prNumber: null, prUrl: null }, null, 'Expired', 'No pull request.'],
+    ]
+    for (const [item, run, label, pr] of cases) {
+      const c = done(item, run)
+      expect(c.querySelector('[data-f="state"]')?.textContent?.endsWith(label)).toBe(true)
+      expect(c.querySelector('[data-f="state"] [aria-hidden="true"]')).toBeTruthy()
+      expect(c.querySelector('[data-footer]')?.textContent).toContain('This run has finished.')
+      expect(c.querySelector('[data-command]')?.textContent).toBe('factory status SHOP-40')
+      expect(c.querySelector('[data-open-inbox]')).toBeNull()
+      if (pr !== 'No') expect(c.querySelector('[data-art="no-pr"]')?.textContent).toBe(pr)
+      cleanup()
+    }
+    const back = done({ state: 'merged', runState: 'done', takenBackBy: 'SHOP-44' }, { state: 'done' })
+    expect(back.querySelector('[data-kv="taken-back"] a')?.getAttribute('href')).toBe('#runs/SHOP-44')
+  })
+
   it('loading and unavailable reads say so, and never show a run', () => {
     const loading = render(<RunDetail runKey="SHOP-40" detail={{ state: 'loading' }} app={null} now={NOW} />).container
     expect(loading.querySelector('[data-loading]')?.textContent).toContain('Reading SHOP-40 from /v1/status')
