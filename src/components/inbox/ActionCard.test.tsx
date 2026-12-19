@@ -173,6 +173,7 @@ describe('a card for every kind (AC 3)', () => {
     expect(q<HTMLAnchorElement>(container, '[data-open-pr]').href).toBe(FAILED_RUN_PR_MERGED.prUrl)
     expect(buttons(container)).toEqual(['cancel', 'retry'])
     expect(q(container, '[data-act-open="cancel"]').className).toContain('bg-primary')
+    expect(q(container, '[data-act-open="cancel"]').className.split(' ')).toContain('text-primary-foreground!')
     expect(q(container, '[data-act-open="retry"]').className).toContain('underline')
     expect(codes(container)).toEqual(['factory status SHOP-9'])
   })
@@ -460,6 +461,7 @@ describe('Cancel on a failed run or triage', () => {
     expect(buttons(container)).toEqual(['retry', 'cancel'])
     expect(q(container, '[data-act-open="retry"]').textContent).toBe(label)
     expect(q(container, '[data-act-open="retry"]').className).toContain('bg-primary')
+    expect(q(container, '[data-act-open="retry"]').className.split(' ')).toContain('text-primary-foreground!')
     expect(q(container, '[data-act-open="cancel"]').className).toContain('underline')
     expect(container.querySelector('[data-pr-merged]')).toBeNull()
   })
@@ -474,9 +476,16 @@ describe('Cancel on a failed run or triage', () => {
     await click(q(container, '[data-act-open="cancel"]'))
     expect(sent).toEqual([])
     expect(q(container, '[data-act-confirm="cancel"]').textContent).toContain('Cancel SHOP-9?')
-    expect([...container.querySelectorAll('[data-act-confirm="cancel"] [data-reason]')].map(b => b.textContent)).toEqual(['wrong', 'not-worth-it', 'duplicate', 'later'])
+    // The reasons in words; data-reason keeps the factory's value.
+    const chips = [...container.querySelectorAll('[data-act-confirm="cancel"] [data-reason]')]
+    expect(chips.map(b => b.textContent)).toEqual(['Wrong', 'Not worth it', 'Duplicate', 'Later'])
+    expect(chips.map(b => b.getAttribute('data-reason'))).toEqual(['wrong', 'not-worth-it', 'duplicate', 'later'])
     expect(q<HTMLButtonElement>(container, '[data-act-send="cancel"]').disabled).toBe(true)
     await click(q(container, '[data-reason="duplicate"]'))
+    // The picked chip and the filled buttons name their text colour with `!`: the page's unlayered button reset
+    // (src/styles.css) beats a plain layered utility and left the text the colour of the fill.
+    expect(q(container, '[data-reason="duplicate"]').className.split(' ')).toContain('text-background!')
+    expect(q(container, '[data-act-send="cancel"]').className.split(' ')).toContain('text-white!')
     await click(q(container, '[data-act-send="cancel"]'))
     expect(sent).toEqual([{ url: '/_console/decide', body: { action: 'cancel', input: { key: 'SHOP-9', reason: 'duplicate' }, seen: PLAN } }])
     // Pending until the reads after it land (needs-you again: the row leaves as a cancelled brief's does).
