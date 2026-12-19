@@ -299,7 +299,7 @@ describe('the New request dialog', () => {
   })
 })
 
-/* ---------- app display names (apps.<app>.display.name; optional: factory PR pending) ---------- */
+/* ---------- app display names (apps.<app>.display.name; optional, absent from an older factory) ---------- */
 
 describe('app display names', () => {
   const named = toConsoleData({ status: STATUS, needs: NEEDS,

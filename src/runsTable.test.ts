@@ -1,4 +1,4 @@
-// The Runs table's optional history and status fields (factory PR pending): never-ran rows, who asked and the
+// The Runs table's optional history and status fields: never-ran rows, who asked and the
 // harness-reported spend. Fixtures are fabricated (generic apps); an older factory's rows, without the fields, stay as before.
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'

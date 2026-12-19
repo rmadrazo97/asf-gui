@@ -110,7 +110,7 @@ export interface StatusItem {
   /** The request whose merged undo took this merged one out again; `state` stays `merged`. Absent: live, or an older factory. */
   takenBackBy?: string
   /**
-   * Optional: factory PR pending. The cost the harness reported for this item, summed over all its steps (triage
+   * Optional (factory #237+). The cost the harness reported for this item, summed over all its steps (triage
    * included), not only its run; list price, not a bill. Null: none.
    */
   reportedCostUsd?: number | null
@@ -416,12 +416,12 @@ export interface HistoryRow {
   prUrl: string | null
   /** The request whose merged undo took this one back (state `taken-back`). */
   takenBackBy?: string
-  /** Optional: factory PR pending. The request's run; null: it never ran. Absent from an older factory. */
+  /** Optional (factory #237+). The request's run; null: it never ran. Absent from an older factory. */
   runId?: string | null
-  /** Optional: factory PR pending. Who asked: a person, or an agent that raised it. */
+  /** Optional (factory #237+). Who asked: a person, or an agent that raised it. */
   origin?: 'person' | 'agent'
   /**
-   * Optional: factory PR pending. The cost the harness reported for this request, summed over all its steps (triage
+   * Optional (factory #237+). The cost the harness reported for this request, summed over all its steps (triage
    * included), not only its run; list price, not a bill. Null: none.
    */
   reportedCostUsd?: number | null
