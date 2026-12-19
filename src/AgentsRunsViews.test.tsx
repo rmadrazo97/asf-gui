@@ -7,8 +7,8 @@ import { LIVE_CONFIG, LIVE_NEEDS, LIVE_STATUS } from './fixtures/v1-live.ts'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); location.hash = '' })
 
-describe('Runs opens a run in the Inbox detail panel', () => {
-  it('clicking a run reads only POST /v1/status with its key and GET its explain.json', async () => {
+describe('Runs opens a run on its own page', () => {
+  it('clicking a run goes to #runs/<KEY> and reads only POST /v1/status with its key and GET its explain.json', async () => {
     const seen: string[] = []
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET'
@@ -27,9 +27,11 @@ describe('Runs opens a run in the Inbox detail panel', () => {
     await vi.waitFor(() => expect(container.querySelector('[data-row="GH-102"]')).toBeTruthy())
     expect(container.querySelector('[data-panel]')).toBeNull()
     await act(async () => { fireEvent.click(container.querySelector('[data-row="GH-102"]')!) })
-    await vi.waitFor(() => expect(container.querySelector('[data-diagram-empty]')?.textContent).toBe('No design diagram yet'))
-    expect(container.querySelector('[data-panel="GH-102"]')).toBeTruthy()
-    expect(container.querySelector('[data-split="open"]')).toBeTruthy()
+    expect(location.hash).toBe('#runs/GH-102')
+    await act(async () => { window.dispatchEvent(new HashChangeEvent('hashchange')) })
+    await vi.waitFor(() => expect(container.querySelector('[data-run-detail="GH-102"] [data-timeline]')).toBeTruthy())
+    expect(container.querySelector('[data-panel]')).toBeNull()
+    expect(container.querySelector('[data-runs-table]')).toBeNull()
 
     const v1 = [...new Set(seen.filter(s => s.includes(' /v1')))].sort()
     expect(v1).toEqual([
@@ -59,7 +61,26 @@ describe('item deep links (#<screen>/<KEY>)', () => {
   const expandBtn = (c: HTMLElement) => c.querySelector('[data-panel-expand]')!
   const kept = (screen: string) => screen === 'home' ? 'inbox' : screen
 
-  for (const screen of ['runs', 'home'] as const) {
+  it('#runs/<KEY> and #app/<app>/runs/<KEY> open the run-detail page; another link shows that run; Back shows the table', async () => {
+    stub()
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    location.hash = '#runs/GH-102'
+    const { container } = render(<App />)
+    await vi.waitFor(() => expect(container.querySelector('[data-run-detail="GH-102"] [data-f="title"]')).toBeTruthy())
+    expect(container.querySelector('[data-panel]')).toBeNull()
+    expect(container.querySelector('[data-crumb] a[href="#runs"]')).toBeTruthy()
+    await go('#runs/GH-100')
+    await vi.waitFor(() => expect(container.querySelector('[data-run-detail="GH-100"]')).toBeTruthy())
+    expect(container.querySelector('[data-run-detail="GH-102"]')).toBeNull()
+    await go('#runs')
+    await vi.waitFor(() => expect(container.querySelector('[data-row="GH-102"]')).toBeTruthy())
+    expect(container.querySelector('[data-run-detail]')).toBeNull()
+    await go('#app/asf-gui/runs/GH-102')
+    await vi.waitFor(() => expect(container.querySelector('[data-run-detail="GH-102"]')).toBeTruthy())
+    expect(container.querySelector('[data-crumb] a[href="#app/asf-gui/runs"]')).toBeTruthy()
+  })
+
+  for (const screen of ['home'] as const) {
     it(`#${screen}/<KEY> opens that item's panel, before and after the panel is expanded`, async () => {
       stub()
       vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
@@ -87,21 +108,22 @@ describe('item deep links (#<screen>/<KEY>)', () => {
     })
   }
 
-  it('clicking a row writes its link with replaceState; closing the panel clears it', async () => {
+  it('clicking a row, or Enter on its title link, adds a history entry for the run page, so Back returns to the table', async () => {
     stub()
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
     location.hash = '#runs'
-    const replace = vi.spyOn(history, 'replaceState')
     const before = history.length
     const { container } = render(<App />)
     await vi.waitFor(() => expect(container.querySelector('[data-row="GH-102"]')).toBeTruthy())
-    await act(async () => { fireEvent.click(container.querySelector('[data-row="GH-102"]')!) })
+    // The row's title is a real link (its keyboard stop), to the run's address.
+    const title = container.querySelector<HTMLAnchorElement>('[data-row="GH-102"]')!
+    expect(title.tagName).toBe('A')
+    expect(title.getAttribute('href')).toBe('#runs/GH-102')
+    await act(async () => { fireEvent.click(container.querySelector('tr[data-run="GH-102"] td.c-st')!) })
     expect(location.hash).toBe('#runs/GH-102')
-    expect(replace).toHaveBeenCalled()
-    expect(history.length).toBe(before)
-    await act(async () => { fireEvent.click(container.querySelector('[aria-label="Close"]')!) })
-    expect(container.querySelector('[data-panel]')).toBeNull()
-    expect(location.hash).toBe('#runs')
-    replace.mockRestore()
+    expect(history.length).toBe(before + 1)
+    await act(async () => { window.dispatchEvent(new HashChangeEvent('hashchange')) })
+    await vi.waitFor(() => expect(container.querySelector('[data-run-detail="GH-102"]')).toBeTruthy())
   })
 
   it('a link to a key not in the list leaves the panel closed and shows the list', async () => {
@@ -185,15 +207,17 @@ describe('a deep link to a finished run waits for history', () => {
     return (keys: string[]) => act(async () => { answer(keys) })
   }
 
-  it('keeps the key while history is pending, then opens the panel when history lists it', async () => {
+  it('keeps the key and its page while history is pending, and keeps them when history lists it', async () => {
     const answer = held()
     location.hash = '#runs/GH-80'
     const { container } = render(<App />)
-    await vi.waitFor(() => expect(container.querySelector('[data-row="GH-102"]')).toBeTruthy())
+    // The item's own read fails here: the page says so, and never makes the run up.
+    await vi.waitFor(() => expect(container.querySelector('[data-run-detail="GH-80"] [data-unavailable]')).toBeTruthy())
     expect(location.hash).toBe('#runs/GH-80')
     expect(container.querySelector('[data-run-missing]')).toBeNull()
     await answer(['GH-80'])
-    await vi.waitFor(() => expect(container.querySelector('[data-panel="GH-80"]')).toBeTruthy())
+    await act(async () => {})
+    expect(container.querySelector('[data-run-detail="GH-80"]')).toBeTruthy()
     expect(location.hash).toBe('#runs/GH-80')
     expect(container.querySelector('[data-run-missing]')).toBeNull()
   })
@@ -202,7 +226,7 @@ describe('a deep link to a finished run waits for history', () => {
     const answer = held()
     location.hash = '#runs/GH-80'
     const { container } = render(<App />)
-    await vi.waitFor(() => expect(container.querySelector('[data-row="GH-102"]')).toBeTruthy())
+    await vi.waitFor(() => expect(container.querySelector('[data-run-detail="GH-80"]')).toBeTruthy())
     expect(location.hash).toBe('#runs/GH-80')
     expect(container.querySelector('[data-run-missing]')).toBeNull()
     await answer([])

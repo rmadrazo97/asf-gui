@@ -1,0 +1,80 @@
+/* One run's page (the approved Runs mock): breadcrumb, a request bubble, the timeline and a sticky CLI footer on the
+   left, a sticky card with Artifacts and Metadata on the right. Neutrals come from the shell's tokens (styles.css) and
+   the state colours from the Runs table's (.rt, runs.css), so light and dark follow. Every rule is scoped under `.rd`. */
+
+.rd { gap: 0; }
+.rd-soft { color: var(--muted); }
+.rd-faint { color: var(--faint); }
+.rd-link { color: var(--rt-link); text-decoration: none; display: inline-flex; align-items: center; gap: 3px; }
+.rd-link:hover { text-decoration: underline; }
+
+.rd-crumb { display: flex; align-items: center; gap: 9px; font-size: 15px; margin: 2px 0 18px; flex-wrap: wrap; }
+.rd-crumb > a { color: var(--muted); text-decoration: none; }
+.rd-crumb > a:hover { color: var(--fg); }
+.rd-crumb > span[aria-hidden] { color: var(--faint); }
+.rd-crumb h1 { margin: 0; font-size: 15px; font-weight: 600; color: var(--fg); }
+.rd-key { color: var(--faint); font-size: 12px; }
+.rd-state { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
+.rd-state[data-status="running"] { color: var(--rt-running); }
+.rd-state[data-status="waiting"] { color: var(--rt-waiting); }
+.rd-state[data-status="queued"] { color: var(--rt-queued); }
+.rd-state[data-status="blocked"] { color: var(--rt-blocked); }
+.rd-state[data-status="failed"] { color: var(--rt-failed); }
+.rd-state:is([data-status="merged"], [data-status="done"]) { color: var(--rt-ok); }
+.rd-state:is([data-status="taken-back"], [data-status="cancelled"], [data-status="expired"]) { color: var(--rt-ended); }
+
+.rd-split { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 28px; align-items: start; }
+.rd-left { min-width: 0; }
+
+.rd-bub { background: var(--sunk); border-radius: 16px; padding: 14px 16px; font-size: 15px; }
+.rd-bub p { margin: 0; overflow-wrap: anywhere; }
+.rd-meta { font-size: 12px; margin-top: 6px; }
+.rd-bub p + .rd-meta { margin-top: 6px; }
+.rd-bub > .rd-meta:first-child { margin-top: 0; }
+
+.rd-acc { margin: 12px 2px 6px; font-size: 13.5px; }
+.rd-acch { font-size: 12px; margin-bottom: 4px; }
+.rd-acc ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 3px; }
+.rd-acc li { display: flex; gap: 7px; }
+.rd-acc li::before { content: ""; flex: none; width: 9px; height: 9px; margin-top: 5px; border: 1.4px solid var(--muted); border-radius: 2px; }
+
+.rd-evs { margin: 18px 0 90px; display: grid; gap: 4px; }
+.rd-empty { margin: 18px 4px 90px; font-size: 13.5px; }
+.rd-ev { display: flex; align-items: center; gap: 10px; padding: 8px 4px; font-size: 14px; }
+.rd-evt { margin-left: auto; font-size: 12px; color: var(--faint); white-space: nowrap; }
+.rd-evdot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); margin: 0 6px 0 5px; flex: none; }
+.rd-ev.rd-step { display: block; padding: 0; }
+.rd-step summary { display: flex; align-items: center; gap: 10px; padding: 9px 4px; cursor: pointer; list-style: none; border-radius: 8px; }
+.rd-step summary::-webkit-details-marker { display: none; }
+.rd-step summary:hover { background: var(--rt-hover); }
+.rd-step summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.rd-ek { font-weight: 600; min-width: 58px; }
+.rd-evd { font-size: 12.5px; padding: 0 4px 10px 72px; color: var(--muted); }
+.rd-note { white-space: nowrap; display: inline-block; font-size: 11.5px; border-radius: 6px; padding: 1px 6px; margin-left: 8px; color: var(--rt-note); background: var(--rt-note-bg); }
+.rd-note.bad { color: var(--rt-bad); background: var(--rt-bad-bg); }
+
+.rd-comp { position: sticky; bottom: 16px; display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); background: var(--panel); border-radius: 14px; padding: 12px 14px; box-shadow: 0 10px 30px -14px #0003; font-size: 13px; flex-wrap: wrap; }
+.rd-comp code { background: var(--sunk); border-radius: 7px; padding: 4px 8px; font-size: 12.5px; overflow-wrap: anywhere; }
+.rd-comp .btn { text-decoration: none; color: var(--fg); font-size: 13px; padding: 6px 12px; border-radius: 9px; }
+
+.rd-right { position: sticky; top: 76px; border: 1px solid var(--line); background: var(--panel); border-radius: 16px; padding: 14px 18px 18px; min-width: 0; }
+.rd-tabs { background: none; padding: 0; gap: 6px; margin-bottom: 4px; }
+.rd-tabs [data-slot="tabs-trigger"] { font-size: 13.5px; font-weight: 600; padding: 7px 12px; border-radius: 9px; }
+.rd-tabs [data-slot="tabs-trigger"][data-state="active"] { background: var(--sunk); box-shadow: none; }
+
+.rd-art { border-top: 1px solid var(--line); padding: 10px 0 6px; font-size: 13px; }
+.rd-art:first-child { border-top: 0; }
+.rd-art h3 { margin: 0 0 2px; font-size: 12px; font-weight: 600; color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
+.rd-kv { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 10px; padding: 7px 0; font-size: 13.5px; }
+.rd-kv > span:first-child { color: var(--muted); }
+.rd-kv > span:last-child { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; overflow-wrap: anywhere; min-width: 0; }
+.rd-list { display: grid; gap: 2px; }
+.rd-id { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 190px; }
+.rd-cp { border: 0; background: none; color: var(--faint); cursor: pointer; padding: 2px; border-radius: 5px; display: inline-flex; }
+.rd-cp:hover { color: var(--fg); background: var(--sunk); }
+
+@media (max-width: 1100px) {
+  .rd-split { grid-template-columns: minmax(0, 1fr); }
+  .rd-right { position: static; }
+  .rd-evs { margin-bottom: 24px; }
+}
