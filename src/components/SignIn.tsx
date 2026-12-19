@@ -12,8 +12,12 @@ const hhmm = (iso: string) => {
  * GitHub link, then waits until GitHub says yes. Shown only where sign-in is possible (signed-out),
  * or as "Signed in until HH:MM" with Sign out. The GitHub token stays on the console server.
  * With `flow` (the console-wide one), a sign-in in progress outlives this panel and shows again when it opens.
+ * `buttonOnly` (an item card's Sign in): the code and the GitHub link show only in the page's sign-in banner, never
+ * inside a card, so while a sign-in waits for GitHub the card shows nothing here.
  */
-export function SignIn({ session, fetcher, onChange, flow }: { session: ConsoleSession; fetcher: Fetch; onChange: () => void | Promise<void>; flow?: SignInFlow }) {
+export function SignIn({ session, fetcher, onChange, flow, buttonOnly = false }: {
+  session: ConsoleSession; fetcher: Fetch; onChange: () => void | Promise<void>; flow?: SignInFlow; buttonOnly?: boolean
+}) {
   const own = useSignInFlow(fetcher, onChange)
   const { code, error, busy, start, signOut: out } = flow ?? own
 
@@ -27,6 +31,7 @@ export function SignIn({ session, fetcher, onChange, flow }: { session: ConsoleS
     )
   }
   if (session.decide !== 'signed-out') return null
+  if (buttonOnly && code) return null
   return (
     <div className="grid gap-2 text-[13px]" data-sign-in>
       {code ? (

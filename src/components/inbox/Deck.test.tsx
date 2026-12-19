@@ -6,7 +6,7 @@ import type { ItemStatusResponse, NeedsYouRow } from '../../api.ts'
 import { SAMPLE, type ConsoleData, type Item, type Need } from '../../data.ts'
 import { DecideContext, type ConsoleSession, type DecideApi } from '../../decide.ts'
 import { GH101, GH102, GH98 } from '../../fixtures.ts'
-import { BARE_ROWS, BLOCKED, FAILED_RUN_NO_CHANGE, FAILED_TRIAGE, HISTORY_PAGE, QUESTION, RAISED, RUN_PR_CONFLICT, WHOAMI_OWNER } from '../../fixtures/v1-inbox.ts'
+import { BARE_ROWS, BLOCKED, FAILED_RUN_NO_CHANGE, FAILED_RUN_PR_MERGED, FAILED_TRIAGE, HISTORY_PAGE, QUESTION, RAISED, RUN_PR_CONFLICT, WHOAMI_OWNER } from '../../fixtures/v1-inbox.ts'
 import { toNeed } from '../../live.ts'
 import { Home } from '../Inbox.tsx'
 
@@ -153,6 +153,42 @@ describe('the Catch up deck (PRD §4.4, AC 7)', () => {
     expect(container.querySelector('[data-deck]')).toBeNull()
   })
 
+  it('→ on a failed card whose pull request merged opens "Cancel <KEY>?" and sends nothing until confirmed', async () => {
+    const w = world()
+    const { container } = await mount(data([need(FAILED_RUN_PR_MERGED)]), w)
+    await start(container)
+    await vi.waitFor(() => expect(container.querySelector('[data-deck-current] [data-act-open="cancel"]')).toBeTruthy())
+    await key(deckOf(container), 'ArrowRight')
+    expect(container.querySelector('[data-deck-current] [data-act-confirm="cancel"]')?.textContent).toContain('Cancel SHOP-9?')
+    expect(w.writes()).toEqual([])
+    // Escape closes the confirm first, not the deck.
+    await key(deckOf(container), 'Escape')
+    expect(container.querySelector('[data-deck-current] [data-act-confirm="cancel"]')).toBeNull()
+    expect(container.querySelector('[data-deck]')).toBeTruthy()
+  })
+
+  it('→ on a failed card whose pull request merged opens Retry when Cancel is not offered (a builder, or the read not in yet)', async () => {
+    const builder = world({ whoami: { viewer: 'signed-in', whoami: { ...WHOAMI_OWNER, login: 'example-builder', level: 'build', owner: false, canDecide: false } } })
+    const b = await mount(data([need(FAILED_RUN_PR_MERGED)]), builder)
+    await start(b.container)
+    await vi.waitFor(() => expect(b.container.querySelector('[data-deck-current] [data-act-open="retry"]')).toBeTruthy())
+    expect(b.container.querySelector('[data-deck-current] [data-act-open="cancel"]')).toBeNull()
+    await key(deckOf(b.container), 'ArrowRight')
+    expect(b.container.querySelector('[data-deck-current] [data-act-confirm="retry"]')?.textContent).toContain('Retry SHOP-9?')
+    expect(builder.writes()).toEqual([])
+    b.unmount()
+    // The owner, with the item's read still on its way: Cancel is a skeleton, so → opens Retry.
+    const slow = world({ status: () => null })
+    const pending = async (url: string, init?: RequestInit) => (url === '/v1/status' ? never() : slow.fetcher(url, init))
+    const o = render(<DecideContext value={{ ...slow.api, fetcher: pending }}><Home d={data([need(FAILED_RUN_PR_MERGED)])} now={NOW} fetcher={pending} /></DecideContext>)
+    await act(async () => {})
+    await start(o.container)
+    await vi.waitFor(() => expect(o.container.querySelector('[data-deck-current] [data-act-open="retry"]')).toBeTruthy())
+    expect(o.container.querySelector('[data-deck-current] [data-act="cancel"][data-decide-loading]')).toBeTruthy()
+    await key(deckOf(o.container), 'ArrowRight')
+    expect(o.container.querySelector('[data-deck-current] [data-act-confirm="retry"]')).toBeTruthy()
+  })
+
   it('Up next lists the next three and a count, and a click jumps to one', async () => {
     const more = ['SHOP-101', 'SHOP-102', 'SHOP-103'].map(k => need({ ...FAILED_RUN_NO_CHANGE, key: k, id: `failed-run:${k}`, title: `Fix ${k}` }))
     const { container } = await mount(data([BRIEF_OK, FAILED, TRIAGE, ...more]))
@@ -247,7 +283,7 @@ describe('the Catch up deck (PRD §4.4, AC 7)', () => {
     expect(container.querySelector('[data-deck]')).toBeNull()
   })
 
-  it('reads the item only for decision cards: the current one, and the next one ahead of time', async () => {
+  it('reads the item only for decision and failed cards: the current one, and the next one ahead of time', async () => {
     const question = need(QUESTION)
     const raised = need(RAISED)
     const w = world()
@@ -261,11 +297,11 @@ describe('the Catch up deck (PRD §4.4, AC 7)', () => {
     expect(currentId(container)).toBe('SHOP-20')
     await vi.waitFor(() => expect(w.statusReads()).toContain('SHOP-30'))
     expect(w.statusReads().filter(k => k === 'SHOP-20').length).toBe(before)
-    // A failed card reads nothing: Retry needs no plan.
+    // A failed card reads its item too: its Cancel is sent with the plan it was made on.
     await click(container.querySelector('[data-deck-later]'))
     await click(container.querySelector('[data-deck-later]'))
     expect(currentId(container)).toBe('SHOP-8')
-    expect(w.statusReads()).not.toContain('SHOP-8')
+    await vi.waitFor(() => expect(w.statusReads()).toContain('SHOP-8'))
   })
 
   it('until the read answers, a decision card\'s primary is a skeleton', async () => {
@@ -500,5 +536,51 @@ describe('swiping, from review', () => {
     await press(container.querySelector<HTMLElement>('[data-deck-card]')!, -200, 'up')
     expect(currentId(container)).toBe('SHOP-26')
     vi.restoreAllMocks()
+  })
+})
+
+describe('Cancel on a failed run in the Inbox pane', () => {
+  it('after the factory takes it, needs-you drops the row and it leaves the Inbox, as a cancelled brief does', async () => {
+    const sent: string[] = []
+    // The item's own read: failed, then cancelled once the factory took the cancel.
+    const w = world({ status: key => json({ ...GH101, item: { ...GH101.item, key, state: sent.length ? 'cancelled' : 'failed' } }) })
+    const deciding = async (url: string, init?: RequestInit) => {
+      if (url === '/_console/decide') { sent.push(String(init?.body)); return json({ key: 'SHOP-9', state: 'cancelled' }) }
+      return w.fetcher(url, init)
+    }
+    const merged = need(FAILED_RUN_PR_MERGED)
+    function Live() {
+      const [d, setD] = useState(data([merged, TRIAGE]))
+      // The re-read after the cancel: needs-you no longer lists SHOP-9.
+      const reread = async () => { setD(data([TRIAGE])) }
+      return <DecideContext value={{ ...w.api, fetcher: deciding }}><Home d={d} now={NOW} fetcher={deciding} reread={reread} /></DecideContext>
+    }
+    const { container } = render(<Live />)
+    await act(async () => {})
+    // (History page 1 has a done SHOP-9 of its own: the failed row is the one with the needs-you kind.)
+    expect(container.querySelector('[data-row="SHOP-9"][data-need="failed-run"]')).toBeTruthy()
+    await click(container.querySelector('[data-row="SHOP-9"][data-need="failed-run"]'))
+    await vi.waitFor(() => expect(container.querySelector('[data-act-open="cancel"]')).toBeTruthy())
+    await click(container.querySelector('[data-act-open="cancel"]'))
+    await click(container.querySelector('[data-act-confirm="cancel"] [data-reason="not-worth-it"]'))
+    await click(container.querySelector('[data-act-send="cancel"]'))
+    expect(sent.map(b => JSON.parse(b) as { action: string; input: unknown })).toEqual([
+      expect.objectContaining({ action: 'cancel', input: { key: 'SHOP-9', reason: 'not-worth-it' } }),
+    ])
+    await vi.waitFor(() => expect(container.querySelector('[data-row="SHOP-9"][data-need="failed-run"]')).toBeNull())
+    expect(container.querySelector(`[data-row="${TRIAGE.key}"][data-need="failed-triage"]`)).toBeTruthy()
+    // The pane closes with it, as for a cancelled brief.
+    expect(container.querySelector('[data-panel="SHOP-9"]')).toBeNull()
+  })
+})
+
+describe('the deck signed out', () => {
+  it('a failed card says "Sign in to act" once, with Retry and Cancel as commands', async () => {
+    const w = world({ session: { decide: 'signed-out', decisions: 'on' }, whoami: { viewer: 'signed-out' } })
+    const { container } = await mount(data([need(FAILED_RUN_PR_MERGED)]), w)
+    await start(container)
+    await vi.waitFor(() => expect(container.querySelector('[data-deck-current] [data-why-commands]')).toBeTruthy())
+    expect([...container.querySelectorAll('[data-deck-current] [data-why-text]')].map(x => x.textContent)).toEqual(['Sign in to act'])
+    expect([...container.querySelectorAll('[data-deck-current] [data-why-commands] code')].map(x => x.textContent)).toEqual(['factory cancel SHOP-9', 'factory retry SHOP-9'])
   })
 })

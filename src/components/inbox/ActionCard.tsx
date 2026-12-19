@@ -1,7 +1,7 @@
 import { ExternalLinkIcon } from 'lucide-react'
 import { useContext, useState, type ReactNode } from 'react'
 import type { HistoryRow } from '../../api.ts'
-import { mergeCommand, safeCommand, statusCommand } from '../../commands.ts'
+import { cancelCommand, mergeCommand, retryCommand, safeCommand, statusCommand } from '../../commands.ts'
 import { DecideContext } from '../../decide.ts'
 import type { Item, Need } from '../../data.ts'
 import { ACTIVE_RUN, expiryTag, needIdentity, needLabel, orderNeeds, runQuestions, standInTitle } from '../../inbox.ts'
@@ -20,7 +20,7 @@ import { DecisionPanel } from '../DecisionPanel.tsx'
 import { SignIn } from '../SignIn.tsx'
 import { TakenBackText } from '../TakenBackText.tsx'
 import { decideCommand, decision } from './cards.ts'
-import { RunControl, WhyLine } from './RunControl.tsx'
+import { CancelControl, RunControl, WhyLine } from './RunControl.tsx'
 
 /** What every card needs besides its own row: who is looking, the open item's read, and what to do after an action. */
 export interface CardEnv {
@@ -157,9 +157,11 @@ function SessionCard({ need, env }: { need: Need; env: CardEnv }) {
   )
 }
 
-/** A failed run or a failed triage: why, the way on when the factory sends one, Retry and the command. */
+/** A failed run or a failed triage: why, the way on when the factory sends one, Retry and Cancel, and the command. */
 function FailedCard({ need, env }: { need: Need; env: CardEnv }) {
   const triage = need.kind === 'failed-triage'
+  const retryWhy = why('retry', env.viewer, env.now), cancelWhy = why('cancel', env.viewer, env.now)
+  const gate = retryWhy && cancelWhy && retryWhy.text === cancelWhy.text ? retryWhy : null
   return (
     <ApprovalCard label={`${needLabel(need.kind)} ${need.key}`} heading={headingOf(need)} data-card={need.kind}
       aside={need.prMerged ? <span className="rounded-md bg-ok-soft px-1.5 py-px text-xs text-ok" data-card-pr-merged>PR merged</span> : undefined}
@@ -172,9 +174,30 @@ function FailedCard({ need, env }: { need: Need; env: CardEnv }) {
           {need.noChange.next && <span className="text-muted-foreground">Next: <span className="mono">{need.noChange.next}</span></span>}
         </div>
       )}
-      {need.prMerged && <p className="m-0 text-[13px] text-muted-foreground" data-pr-merged>Its pull request was merged on GitHub all the same, so this work has likely landed.</p>}
       {triage && <p className="m-0 text-[13px] text-muted-foreground">Retry runs triage again.</p>}
-      <RunControl action="retry" itemKey={need.key} viewer={env.viewer} now={env.now} onSent={env.onSent} primary />
+      {/* Its pull request merged anyway: Cancel leads and clears it, Retry follows as a link. Else Retry leads. Both held
+          back for the same reason (signed out, remote): one line says why, then both commands. */}
+      <div className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-2" data-failed-actions={need.prMerged ? 'cancel-first' : 'retry-first'}>
+        {gate ? (
+          <>
+            <div className="min-w-0 basis-full" data-act-gated>
+              <WhyLine why={gate} command={need.prMerged ? [cancelCommand(need.key), retryCommand(need.key)] : [retryCommand(need.key), cancelCommand(need.key)]} />
+            </div>
+            {need.prMerged && <p className="m-0 text-[13px] text-muted-foreground" data-pr-merged>Its pull request merged anyway: cancel clears it.</p>}
+          </>
+        ) : need.prMerged ? (
+          <>
+            <CancelControl itemKey={need.key} viewer={env.viewer} now={env.now} detail={env.detail} onSent={env.onSent} onReload={env.onReload} primary />
+            <RunControl action="retry" itemKey={need.key} viewer={env.viewer} now={env.now} onSent={env.onSent} link />
+            <p className="m-0 self-center text-[13px] text-muted-foreground" data-pr-merged>Its pull request merged anyway: cancel clears it.</p>
+          </>
+        ) : (
+          <>
+            <RunControl action="retry" itemKey={need.key} viewer={env.viewer} now={env.now} onSent={env.onSent} primary label={triage ? 'Retry triage' : undefined} />
+            <CancelControl itemKey={need.key} viewer={env.viewer} now={env.now} detail={env.detail} onSent={env.onSent} onReload={env.onReload} link />
+          </>
+        )}
+      </div>
       <div data-card-command><Cmd text={safeCommand(need.cmd, need.key)} /></div>
     </ApprovalCard>
   )
@@ -311,9 +334,10 @@ export function ActionCards({ itemKey, needs, item, history, env }: {
     : !history && !!item && !ENDED.has(item.state) && !!item.run && ACTIVE_RUN.has(item.run)
   return (
     <div className="grid gap-3" data-cards>
-      {gated && env.viewer.kind === 'signed-out' && decide?.session && (
+      {/* A sign-in waiting for GitHub shows its code in the page's banner only, never in a card. */}
+      {gated && env.viewer.kind === 'signed-out' && decide?.session && !decide.flow?.code && (
         <div className="grid gap-1.5" data-sign-in-cta>
-          <SignIn session={decide.session} fetcher={decide.fetcher} onChange={decide.reload} flow={decide.flow} />
+          <SignIn session={decide.session} fetcher={decide.fetcher} onChange={decide.reload} flow={decide.flow} buttonOnly />
         </div>
       )}
       {cards}

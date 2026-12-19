@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HistoryRow, ItemStatusResponse, NeedsYouRow, WhoamiView } from '../../api.ts'
-import { DecideContext, type ConsoleSession, type ConsoleWhoami, type DecideApi } from '../../decide.ts'
+import { DecideContext, seenOf, type ConsoleSession, type ConsoleWhoami, type DecideApi } from '../../decide.ts'
 import type { Item, Need } from '../../data.ts'
 import { GH101, GH98 } from '../../fixtures.ts'
 import {
@@ -36,6 +36,10 @@ const parkedOf = (key: string, questions = QUESTIONS): ItemStatusResponse => ({
   run: { ...GH98.run, id: RUN, state: 'waiting', waitKind: 'answer', questions },
 })
 const ok = (data: ItemStatusResponse): ItemDetail => ({ state: 'ok', data, at: NOW })
+// A failed request's read, made up from GH-101's (its accepted plan stays on it).
+const failedOf = (key: string): ItemStatusResponse => ({ ...GH101, item: { ...GH101.item, key, state: 'failed' } })
+/** The card's action buttons in the order shown. */
+const buttons = (c: HTMLElement) => [...c.querySelectorAll('[data-act-open]')].map(b => b.getAttribute('data-act-open'))
 
 interface Sent { url: string; body: Record<string, unknown> }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
@@ -162,12 +166,15 @@ describe('a card for every kind (AC 3)', () => {
     expect(container.querySelector('[data-card-pr-merged], [data-pr-merged]')).toBeNull()
   })
 
-  it('failed-run whose pull request merged: the "PR merged" tag and one line, with the same Retry and command', () => {
-    const { container } = harness({ needs: [need(FAILED_RUN_PR_MERGED)] })
+  it('failed-run whose pull request merged: the "PR merged" tag, Cancel first, then Retry as a link and one note', () => {
+    const { container } = harness({ needs: [need(FAILED_RUN_PR_MERGED)], detail: ok(failedOf('SHOP-9')) })
     expect(q(container, '[data-card-pr-merged]').textContent).toBe('PR merged')
-    expect(q(container, '[data-pr-merged]').textContent).toBe('Its pull request was merged on GitHub all the same, so this work has likely landed.')
+    expect(q(container, '[data-pr-merged]').textContent).toBe('Its pull request merged anyway: cancel clears it.')
     expect(q<HTMLAnchorElement>(container, '[data-open-pr]').href).toBe(FAILED_RUN_PR_MERGED.prUrl)
-    expect(q(container, '[data-act-open="retry"]')).toBeTruthy()
+    expect(buttons(container)).toEqual(['cancel', 'retry'])
+    expect(q(container, '[data-act-open="cancel"]').className).toContain('bg-primary')
+    expect(q(container, '[data-act-open="cancel"]').className.split(' ')).toContain('text-primary-foreground!')
+    expect(q(container, '[data-act-open="retry"]').className).toContain('underline')
     expect(codes(container)).toEqual(['factory status SHOP-9'])
   })
 
@@ -438,5 +445,156 @@ describe('decisions in the cards (AC 4, AC 5)', () => {
     await click(q(container, '[data-send="accept"]'))
     expect(sent).toHaveLength(1)
     expect(q(container, '[data-plan-changed="refused"]').textContent).toContain('This changed while you looked')
+  })
+})
+
+describe('Cancel on a failed run or triage', () => {
+  const REFUSED = { error: { code: 'conflict', message: 'the item is already decided', rule: 'already-decided' } }
+  const PLAN = seenOf(GH101.brief)
+
+  it.each([
+    ['failed-run', FAILED_RUN_NO_CHANGE, 'Retry'],
+    ['failed-triage', FAILED_TRIAGE, 'Retry triage'],
+  ])('%s without a merged pull request: Retry leads, Cancel follows as a link, and no note', (_, row, label) => {
+    const n = need(row)
+    const { container } = harness({ needs: [n], detail: ok(failedOf(n.key)) })
+    expect(buttons(container)).toEqual(['retry', 'cancel'])
+    expect(q(container, '[data-act-open="retry"]').textContent).toBe(label)
+    expect(q(container, '[data-act-open="retry"]').className).toContain('bg-primary')
+    expect(q(container, '[data-act-open="retry"]').className.split(' ')).toContain('text-primary-foreground!')
+    expect(q(container, '[data-act-open="cancel"]').className).toContain('underline')
+    expect(container.querySelector('[data-pr-merged]')).toBeNull()
+  })
+
+  it('asks for one of the four reasons, then sends the brief\'s cancel (/_console/decide) with the key, the reason and the plan', async () => {
+    expect(PLAN).not.toBeNull()
+    let land!: () => void
+    const { container, sent, onSent } = harness({
+      needs: [need(FAILED_RUN_PR_MERGED)], detail: ok(failedOf('SHOP-9')), onSent: () => new Promise<void>(r => { land = r }),
+      answer: () => json({ key: 'SHOP-9', state: 'cancelled' }),
+    })
+    await click(q(container, '[data-act-open="cancel"]'))
+    expect(sent).toEqual([])
+    expect(q(container, '[data-act-confirm="cancel"]').textContent).toContain('Cancel SHOP-9?')
+    // The reasons in words; data-reason keeps the factory's value.
+    const chips = [...container.querySelectorAll('[data-act-confirm="cancel"] [data-reason]')]
+    expect(chips.map(b => b.textContent)).toEqual(['Wrong', 'Not worth it', 'Duplicate', 'Later'])
+    expect(chips.map(b => b.getAttribute('data-reason'))).toEqual(['wrong', 'not-worth-it', 'duplicate', 'later'])
+    expect(q<HTMLButtonElement>(container, '[data-act-send="cancel"]').disabled).toBe(true)
+    await click(q(container, '[data-reason="duplicate"]'))
+    // The picked chip and the filled buttons name their text colour with `!`: the page's unlayered button reset
+    // (src/styles.css) beats a plain layered utility and left the text the colour of the fill.
+    expect(q(container, '[data-reason="duplicate"]').className.split(' ')).toContain('text-background!')
+    expect(q(container, '[data-act-send="cancel"]').className.split(' ')).toContain('text-white!')
+    await click(q(container, '[data-act-send="cancel"]'))
+    expect(sent).toEqual([{ url: '/_console/decide', body: { action: 'cancel', input: { key: 'SHOP-9', reason: 'duplicate' }, seen: PLAN } }])
+    // Pending until the reads after it land (needs-you again: the row leaves as a cancelled brief's does).
+    expect(onSent).toHaveBeenCalledTimes(1)
+    expect(q<HTMLButtonElement>(container, '[data-act-open="cancel"]').disabled).toBe(true)
+    await act(async () => { land() })
+    expect(q(container, '[data-act-done="cancel"]').textContent).toBe('Cancel sent.')
+  })
+
+  it('a failed triage with no plan sends no plan', async () => {
+    const n = need(FAILED_TRIAGE)
+    const { container, sent } = harness({ needs: [n], detail: ok({ ...failedOf(n.key), brief: null }) })
+    await click(q(container, '[data-act-open="cancel"]'))
+    await click(q(container, '[data-reason="wrong"]'))
+    await click(q(container, '[data-act-send="cancel"]'))
+    expect(sent).toEqual([{ url: '/_console/decide', body: { action: 'cancel', input: { key: n.key, reason: 'wrong' }, seen: null } }])
+  })
+
+  it('a factory that refuses (already-decided) shows its message unchanged, with no command, and reads nothing again', async () => {
+    const { container, onSent } = harness({ needs: [need(FAILED_RUN_PR_MERGED)], detail: ok(failedOf('SHOP-9')), answer: () => json(REFUSED, 409) })
+    await click(q(container, '[data-act-open="cancel"]'))
+    await click(q(container, '[data-reason="later"]'))
+    await click(q(container, '[data-act-send="cancel"]'))
+    expect(q(container, '[data-act-error="cancel"]').getAttribute('role')).toBe('alert')
+    expect(q(container, '[data-act-error="cancel"]').textContent).toBe('the item is already decided')
+    expect(onSent).not.toHaveBeenCalled()
+    // The confirm stays open, so the person can keep it or try again.
+    expect(q(container, '[data-act-confirm="cancel"]')).toBeTruthy()
+  })
+
+  it('a plan that changed while the person looked reads the item again', async () => {
+    const { container, onReload } = harness({
+      needs: [need(FAILED_RUN_PR_MERGED)], detail: ok(failedOf('SHOP-9')), answer: () => json({ error: 'plan changed', brief: GH101.brief }, 409),
+    })
+    await click(q(container, '[data-act-open="cancel"]'))
+    await click(q(container, '[data-reason="wrong"]'))
+    await click(q(container, '[data-act-send="cancel"]'))
+    expect(q(container, '[data-act-error="cancel"]').textContent).toBe('plan changed')
+    expect(onReload).toHaveBeenCalledTimes(1)
+  })
+
+  it('follows the brief\'s cancel rules: a builder can retry but sees why not and the command for Cancel', () => {
+    const { container } = harness({ needs: [need(FAILED_RUN_PR_MERGED)], detail: ok(failedOf('SHOP-9')), viewer: BUILD })
+    expect(buttons(container)).toEqual(['retry'])
+    expect(q(container, '[data-act="cancel"][data-act-gated] [data-why-text]').textContent).toBeTruthy()
+    expect(codes(container)).toContain('factory cancel SHOP-9')
+  })
+
+  it('the decision door off: Cancel is not offered, with why and the command', () => {
+    const off = toViewer({ ...ON, decisions: 'off' }, who({}), false)
+    const { container } = harness({ needs: [need(FAILED_RUN_NO_CHANGE)], detail: ok(failedOf('SHOP-8')), viewer: off })
+    expect(container.querySelector('[data-act-open="cancel"]')).toBeNull()
+    expect(codes(container)).toContain('factory cancel SHOP-8')
+  })
+
+  it('until the item is read, Cancel is a skeleton; a read that failed gives why and the command', () => {
+    const loading = harness({ needs: [need(FAILED_RUN_NO_CHANGE)] })
+    expect(q(loading.container, '[data-act="cancel"][data-decide-loading]')).toBeTruthy()
+    cleanup()
+    const failed = harness({ needs: [need(FAILED_RUN_NO_CHANGE)], detail: { state: 'unavailable' } })
+    expect(q(failed.container, '[data-act="cancel"] [data-why-text]').textContent).toBe('Could not read this request now')
+    expect(codes(failed.container)).toContain('factory cancel SHOP-8')
+  })
+})
+
+describe('a failed card held back for one reason', () => {
+  const OUT = { viewer: { kind: 'signed-out' } as Viewer, session: { decide: 'signed-out', decisions: 'on' } as ConsoleSession }
+  const whyLines = (c: HTMLElement) => [...c.querySelectorAll('[data-why-text]')].map(x => x.textContent)
+
+  it.each([
+    ['failed-run', FAILED_RUN_NO_CHANGE, ['factory retry SHOP-8', 'factory cancel SHOP-8']],
+    ['failed-run whose pull request merged', FAILED_RUN_PR_MERGED, ['factory cancel SHOP-9', 'factory retry SHOP-9']],
+    ['failed-triage', FAILED_TRIAGE, [`factory retry ${FAILED_TRIAGE.key}`, `factory cancel ${FAILED_TRIAGE.key}`]],
+  ])('signed out, %s: one "Sign in to act" line, then both commands side by side', (_, row, cmds) => {
+    const n = need(row)
+    const { container } = harness({ needs: [n], detail: ok(failedOf(n.key)), ...OUT })
+    expect(whyLines(container)).toEqual(['Sign in to act'])
+    expect([...container.querySelectorAll('[data-why-commands] code')].map(x => x.textContent)).toEqual(cmds)
+    expect(container.querySelector('[data-act-open]')).toBeNull()
+  })
+
+  it('remote: one "View only" line for Retry and Cancel', () => {
+    const { container } = harness({ needs: [need(FAILED_RUN_PR_MERGED)], detail: ok(failedOf('SHOP-9')), viewer: { kind: 'remote' } })
+    expect(whyLines(container)).toEqual(['View only on the remote address'])
+    expect(q(container, '[data-pr-merged]').textContent).toBe('Its pull request merged anyway: cancel clears it.')
+  })
+
+  it('different reasons keep their own lines: a builder can retry, and only Cancel says why', () => {
+    const { container } = harness({ needs: [need(FAILED_RUN_NO_CHANGE)], detail: ok(failedOf('SHOP-8')), viewer: BUILD })
+    expect(whyLines(container)).toHaveLength(1)
+    expect(container.querySelector('[data-why-commands]')).toBeNull()
+    expect(q(container, '[data-act-open="retry"]')).toBeTruthy()
+  })
+})
+
+describe('a sign-in in progress', () => {
+  it('never shows the GitHub code inside a card: the card drops its Sign in until GitHub answers', () => {
+    const fetcher = async () => json({})
+    const flow = {
+      code: { userCode: 'ABCD-1234', verificationUri: 'https://github.com/login/device', expiresAt: '2026-12-17T12:15:00.000Z', interval: 5 },
+      error: null, busy: false, start: async () => {}, signOut: async () => {},
+    }
+    const api: DecideApi = { session: { decide: 'signed-out', decisions: 'on' }, fetcher, load: () => {}, reload: async () => {}, flow }
+    const env: CardEnv = { viewer: { kind: 'signed-out' }, now: NOW, detail: ok(failedOf('SHOP-8')), onSent: async () => {}, onReload: async () => {} }
+    const { container } = render(<DecideContext value={api}><ActionCards itemKey="SHOP-8" needs={[need(FAILED_RUN_NO_CHANGE)]} item={null} history={null} env={env} /></DecideContext>)
+    expect(container.querySelector('[data-device-code]')).toBeNull()
+    expect(container.querySelector('[data-sign-in-cta]')).toBeNull()
+    expect(container.textContent).not.toContain('ABCD-1234')
+    // The card still says why and gives the commands.
+    expect(q(container, '[data-why-text]').textContent).toBe('Sign in to act')
   })
 })

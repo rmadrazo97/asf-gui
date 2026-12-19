@@ -346,7 +346,7 @@ export function inboxMatches(l: InboxLine, query: string): boolean {
 export const ACTIVE_RUN: ReadonlySet<string> = new Set(['queued', 'running', 'waiting'])
 
 /** What a row's card leads with (PRD §4.5); null when it has no primary action. */
-export type Primary = 'accept' | 'answer' | 'close' | 'retry' | 'kill' | 'open-pr' | null
+export type Primary = 'accept' | 'answer' | 'close' | 'cancel' | 'retry' | 'kill' | 'open-pr' | null
 
 /**
  * The primary action of a row's card. A raised item is accepted only once triage drafted a plan (`drafted`, from its
@@ -361,7 +361,9 @@ export function primaryAction(row: Pick<InboxLine, 'need' | 'item'>, drafted = f
     case 'question': return 'answer'
     case 'raised': return drafted ? 'accept' : 'close'
     case 'run-pr': case 'session-pr': case 'session-review': return n.prUrl ? 'open-pr' : null
-    case 'failed-run': case 'failed-triage': return 'retry'
+    // A failed run whose pull request merged anyway leads with Cancel, which clears it.
+    case 'failed-run': return n.prMerged ? 'cancel' : 'retry'
+    case 'failed-triage': return 'retry'
     case 'blocked': return 'kill'
     default: return null
   }
