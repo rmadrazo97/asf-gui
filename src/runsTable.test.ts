@@ -86,7 +86,7 @@ describe('spend', () => {
 })
 
 describe('app names in the table', () => {
-  it('shows labelOf for the App column, its filter and the count; keys, links and filter values keep the id', () => {
+  it('shows labelOf in the App column and the count; keys and links keep the id', () => {
     const rows = toRunTable([], [hist({ key: 'SHOP-50', state: 'merged', runId: 'run-50' })], null)
     const props = { rows, shown: rows, query: EMPTY_QUERY, onQuery: () => {}, openKey: null, onOpen: () => {}, now: NOW, hrefOf: (k: string) => `#runs/${k}`, styleOf: () => ({}) }
     const labelOf = (a: string) => (a === 'web-shop' ? 'Web Shop' : a)

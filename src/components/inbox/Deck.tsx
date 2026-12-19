@@ -209,7 +209,7 @@ export function Deck({ ids, cards, env, fetcher, onSent, onOpen, onExit, paneOpe
     <section ref={root} tabIndex={-1} aria-label="Catch up" onKeyDown={keys} className="ix-deckw outline-none" data-deck data-motion={reduce ? 'reduce' : undefined}>
       <div className="ix-deckmain">
         <header className="ix-top">
-          <h1>Catch up{app ? ` · ${app}` : ''}</h1>
+          <h1>Catch up{app ? ` · ${labelOf(app)}` : ''}</h1>
           <span className="num text-[14px] text-faint" data-deck-position>{card ? `${at} / ${ids.length}` : `${ids.length} / ${ids.length}`}</span>
           <span className="ix-sp" />
           <button type="button" className="ix-btn ghost" onClick={undo} disabled={laterCount === 0} data-deck-undo><Undo2Icon aria-hidden="true" />Undo later</button>

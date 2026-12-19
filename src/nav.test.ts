@@ -300,11 +300,11 @@ describe('Runs (#runs)', () => {
     expect(cell(page('runs', live(s)), 'GH-98', 'step')).toBe('Build 50%')
   })
 
-  it('shows spend only from spendUsd, never the harness-reported figure', () => {
+  it('shows spend from spendUsd, never the older reportedUsd figure (an older factory\'s rows, without reportedCostUsd)', () => {
     const s = withFinished(status({ items: STATUS.items.map(i => (i.key === 'GH-98' ? { ...i, spendUsd: 1.84 } : i)) }))
     const out = page('runs', live(s))
     expect(cell(out, 'GH-98', 'spend')).toBe('$1.84')
-    // GH-90 reports $0.42 from the harness only: no spend.
+    // GH-90 reports $0.42 only in reportedUsd: no spend.
     expect(cell(out, 'GH-90', 'spend')).toBe('—')
   })
 

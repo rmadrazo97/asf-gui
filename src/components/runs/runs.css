@@ -58,6 +58,7 @@
 .rt-table .c-pr { width: 70px; }
 .rt-table .c-by { width: 84px; }
 .rt-table .c-spend { width: 80px; color: var(--muted); }
+.rt-table .c-spend [data-spend-reported] { white-space: nowrap; }
 .rt-table .c-at { width: 116px; color: var(--muted); white-space: nowrap; }
 .rt-table tbody tr[data-run] { cursor: pointer; }
 .rt-table tbody tr[data-run]:hover td { background: var(--rt-hover); }
