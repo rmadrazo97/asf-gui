@@ -76,6 +76,17 @@ function displayOf(a: ConfigApp): { color: ColorName | null; related: string[] }
 }
 
 /**
+ * What people see for an app: its `apps.<app>.display.name` in /v1/config when set (optional: factory PR pending),
+ * else its id. Only for showing: URLs, filter values and keys keep the id.
+ */
+export function appLabel(appId: string, config: ConfigResponse | null | undefined): string {
+  const apps = Array.isArray(config?.apps) ? config.apps : []
+  const a = apps.find(x => x && x.name === appId)
+  const display = a?.display && typeof a.display === 'object' ? (a.display as { name?: unknown }) : null
+  return typeof display?.name === 'string' && display.name.trim() ? display.name.trim() : appId
+}
+
+/**
  * The colour each app of /v1/config sets (apps.<app>.display.color). An app that sets none is not in it: the app
  * cards pick it one from PALETTE, but a place that shows only a set colour (the Dashboard's spend by app) draws none.
  */

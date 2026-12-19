@@ -151,8 +151,9 @@ export const RUN_REASON_TEXT: Record<string, string> = {
 /**
  * A bar list card's rows with their colours. Why runs failed writes each reason in plain words, its code in the tooltip.
  * Spend by app puts each app's own colour (`colors`: apps.<app>.display.color) in a dot before its name; none when unset.
+ * Its rows show each app's display name (`labelOf`: apps.<app>.display.name, else the id); the id stays the row's label.
  */
-export function barRows(c: BarListCard, colors?: ReadonlyMap<string, ColorName>): BarListRow[] {
+export function barRows(c: BarListCard, colors?: ReadonlyMap<string, ColorName>, labelOf?: (app: string) => string): BarListRow[] {
   const tones = BAR_TONES[c.id] ?? BAR_CYCLE
   const tone = (i: number): ChartTone => (RANKED.has(c.id) && i >= tones.length ? 'grey' : tones[i % tones.length])
   return c.rows.map((r, i) => {
@@ -160,6 +161,8 @@ export function barRows(c: BarListCard, colors?: ReadonlyMap<string, ColorName>)
     const text = c.id === 'failReasons' ? RUN_REASON_TEXT[r.label] : undefined
     const color = c.id === 'spendByApp' ? colors?.get(r.label) : undefined
     if (color) row.dot = colorVars({ color })
+    const name = c.id === 'spendByApp' && labelOf ? labelOf(r.label) : r.label
+    if (name !== r.label) row.text = name
     return text ? { ...row, text, hint: `factory code: ${r.label}` } : row
   })
 }

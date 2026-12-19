@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { ConfigResponse, LearnSuggestionsResponse } from '../api.ts'
+import { appLabel } from '../apps/model.ts'
 import type { Item } from '../data.ts'
 import { expiryTag } from '../inbox.ts'
 import type { ExplainState } from '../live.ts'
@@ -36,7 +37,7 @@ function Skills({ config }: { config: ConfigResponse | null }) {
           <thead><tr><th>App</th><th>Skills</th></tr></thead>
           <tbody>{apps.map(a => (
             <tr key={a.app} data-app-skills={a.app}>
-              <td className="mono">{a.app}</td>
+              <td className="mono">{appLabel(a.app, config)}</td>
               <td>{a.skills === null ? <NotReported /> : a.skills.length
                 ? <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>{a.skills.map(s => <span className="tag" key={s}>{s}</span>)}</span>
                 : <span className="sub">none</span>}</td>

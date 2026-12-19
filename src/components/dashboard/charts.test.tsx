@@ -511,6 +511,14 @@ describe('review fixes (overnight QA)', () => {
     expect(tones).toEqual(['red', 'orange', 'violet', 'grey', 'grey', 'grey'])
   })
 
+  it('spend by app shows each app\'s display name, keeping the id as the row\'s label; other cards are untouched', () => {
+    const rows = [{ label: 'web-shop', value: 3 }, { label: 'docs-site', value: 1 }]
+    const card = (id: 'spendByApp' | 'refusals') => ({ id, title: 'x', kind: 'bars' as const, unit: 'usd' as const, rows, reason: null, allApps: false, notes: [], source: { chip: 'digest', scope: 'factory' as const } })
+    const labelOf = (a: string) => (a === 'web-shop' ? 'Web Shop' : a)
+    expect(barRows(card('spendByApp'), undefined, labelOf).map(r => [r.label, r.text])).toEqual([['web-shop', 'Web Shop'], ['docs-site', undefined]])
+    expect(barRows(card('refusals'), undefined, labelOf).map(r => r.text)).toEqual([undefined, undefined])
+  })
+
   it('a KPI keeps its chips and "?" together after the label, can keep two label lines, and dollars can be whole', () => {
     const b = doc(renderToStaticMarkup(<KpiCard label="Cost per merged change" value={290.4} unit="usd" whole tallLabel allApps help="what it is" source="Factory digest" />))
     expect(b.querySelector('[data-kpi-label]')!.className).toContain('min-h-[38px]')

@@ -6,6 +6,7 @@ import {
 import { useContext, useState, type KeyboardEvent as ReactKeyboardEvent, type Ref } from 'react'
 import type { AppCard } from '../../apps/model.ts'
 import { initials } from '../../apps/pages.ts'
+import { useAppLabel } from '../../apps/label.ts'
 import { DecideContext } from '../../decide.ts'
 import { hhmm, roleText } from '../../shell.ts'
 import { useWhoami } from '../../useWhoami.ts'
@@ -47,6 +48,7 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
 }) {
   const { narrow, drawerOpen, setDrawerOpen } = rail
   const decide = useContext(DecideContext)
+  const labelOf = useAppLabel()
   const session = decide?.session ?? null
   const flow = decide?.flow
 
@@ -97,7 +99,7 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
   const toggleLabel = rail.collapsed ? 'Expand sidebar' : 'Collapse sidebar'
   const toggleTip = tipOf('toggle', toggleLabel)
   const backTip = tipOf('back', 'All apps')
-  const scopeTip = tipOf('scope', app ? app.id : 'All apps')
+  const scopeTip = tipOf('scope', app ? labelOf(app.id) : 'All apps')
   const statusTip = tipOf('status', LINK_WORD[link])
   const settingsTip = tipOf('settings', 'Factory settings')
   const themeTip = tipOf('theme', 'Theme')
@@ -132,14 +134,14 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
       <div className="sb-scoperow">
         <ScopeSwitcher apps={apps} app={app} collapsed={collapsed} tip={scopeTip} onPick={closeDrawer} />
         <a className="sb-icon sb-opts" href={app ? appHash(app.id, 'settings') : '#settings'} onClick={closeDrawer}
-          aria-label={app ? `${app.id} settings` : 'Factory settings'} title={app ? 'App settings' : 'Factory settings'} data-scope-options>
+          aria-label={app ? `${labelOf(app.id)} settings` : 'Factory settings'} title={app ? 'App settings' : 'Factory settings'} data-scope-options>
           <Settings2Icon aria-hidden="true" />
         </a>
       </div>
       {app && <a className="sb-back" href="#apps" aria-label={collapsed ? 'All apps' : undefined} onClick={closeDrawer} data-back {...backTip.props}>
         <ChevronLeftIcon aria-hidden="true" /><span className="sb-lbl">All apps</span>{backTip.el}
       </a>}
-      <nav className="sb-nav" aria-label={app ? `${app.id} sections` : 'All apps'} data-scope-menu-for={app?.id ?? 'all'}>
+      <nav className="sb-nav" aria-label={app ? `${labelOf(app.id)} sections` : 'All apps'} data-scope-menu-for={app?.id ?? 'all'}>
         {entries.map((group, i) => <div key={i} className="sb-group">{group.map(item)}</div>)}
       </nav>
 

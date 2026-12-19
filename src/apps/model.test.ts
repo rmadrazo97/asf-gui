@@ -2,11 +2,27 @@ import { describe, expect, it } from 'vitest'
 import { needSplit } from '../inbox.ts'
 import { toConsoleData } from '../live.ts'
 import { CONFIG, CONFIG_PLAIN, item, NEEDS, NOW, STATUS } from './fixtures.ts'
-import { addAppTexts, contextPairs, edgePath, graphLayout, litWith, PALETTE, setColors, toApps } from './model.ts'
+import { addAppTexts, appLabel, contextPairs, edgePath, graphLayout, litWith, PALETTE, setColors, toApps } from './model.ts'
 
 const apps = (over: Parameters<typeof toConsoleData>[0] = { status: STATUS, needs: NEEDS, config: CONFIG }, why = {}) =>
   toApps(toConsoleData(over, NOW, why), NOW)
 const byId = (list: ReturnType<typeof toApps>, id: string) => list.find(a => a.id === id)!
+
+describe('appLabel', () => {
+  it('is apps.<app>.display.name when set, else the id; a blank or non-string name and an unknown app give the id', () => {
+    const config = { ...CONFIG, apps: [
+      { name: 'web-shop', display: { color: 'teal', name: 'Web Shop' } },
+      { name: 'docs-site', display: { name: '   ' } },
+      { name: 'billing-api', display: { name: 42 } },
+    ] }
+    expect(appLabel('web-shop', config)).toBe('Web Shop')
+    expect(appLabel('docs-site', config)).toBe('docs-site')
+    expect(appLabel('billing-api', config)).toBe('billing-api')
+    expect(appLabel('other', config)).toBe('other')
+    expect(appLabel('web-shop', null)).toBe('web-shop')
+    expect(appLabel('web-shop', CONFIG)).toBe('web-shop')
+  })
+})
 
 describe('setColors', () => {
   it('holds only the colours the config sets, never a picked one', () => {

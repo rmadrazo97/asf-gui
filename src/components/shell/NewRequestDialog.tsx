@@ -3,6 +3,7 @@ import { useRef, useState } from 'react'
 import { REQUEST_EXAMPLES, REQUEST_STEPS, REQUEST_WAYS, requestText, type RequestWay } from '../../apps/request.ts'
 import type { AppCard } from '../../apps/model.ts'
 import { colorVars } from '../../apps/view.ts'
+import { useAppLabel } from '../../apps/label.ts'
 import { CodeBlock } from '../apps/AddAppDialog.tsx'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog.tsx'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs.tsx'
@@ -23,6 +24,7 @@ export function NewRequestDialog({ open, onOpenChange, apps, app: scoped }: {
   app: AppCard | null
 }) {
   const [picked, setPicked] = useState<string | null>(null)
+  const labelOf = useAppLabel()
   const [text, setText] = useState('')
   const [way, setWay] = useState<RequestWay>('agent')
   const box = useRef<HTMLTextAreaElement>(null)
@@ -41,7 +43,7 @@ export function NewRequestDialog({ open, onOpenChange, apps, app: scoped }: {
         onCloseAutoFocus={e => { e.preventDefault(); document.querySelector<HTMLElement>('[data-new-request]')?.focus() }}>
         <div className="flex items-center gap-2.5">
           {app && <AppSquare app={app} size={22} />}
-          <DialogTitle className="text-[16px] font-semibold">New request{app ? ` · ${app.id}` : ''}</DialogTitle>
+          <DialogTitle className="text-[16px] font-semibold">New request{app ? ` · ${labelOf(app.id)}` : ''}</DialogTitle>
           <DialogClose className="ml-auto grid size-[30px] cursor-pointer place-items-center rounded-[9px] bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Close">
             <XIcon className="size-4" aria-hidden="true" />
           </DialogClose>
@@ -51,7 +53,7 @@ export function NewRequestDialog({ open, onOpenChange, apps, app: scoped }: {
           {apps.map(a => (
             <button key={a.id} type="button" aria-pressed={a.id === picked} onClick={() => setPicked(a.id)} data-request-app={a.id}
               className="inline-flex cursor-pointer items-center gap-2 rounded-[10px] border border-solid border-border bg-card px-3 py-1.5 font-medium text-foreground hover:border-faint aria-pressed:border-foreground">
-              <FolderIcon className="size-4 shrink-0" style={colorVars(a)} fill="var(--c2)" stroke="var(--c2)" aria-hidden="true" />{a.id}
+              <FolderIcon className="size-4 shrink-0" style={colorVars(a)} fill="var(--c2)" stroke="var(--c2)" aria-hidden="true" />{labelOf(a.id)}
             </button>
           ))}
           {!apps.length && <p className="m-0 text-[13px] text-muted-foreground">No apps on this factory yet.</p>}

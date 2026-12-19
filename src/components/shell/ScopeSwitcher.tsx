@@ -1,6 +1,7 @@
 import { CheckIcon, ChevronDownIcon, LayoutGridIcon, PlusIcon } from 'lucide-react'
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { AppCard } from '../../apps/model.ts'
+import { useAppLabel } from '../../apps/label.ts'
 import { appHash } from '../../nav.ts'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover.tsx'
 import { AppSquare } from './NewRequestDialog.tsx'
@@ -22,9 +23,10 @@ export function ScopeSwitcher({ apps, app, collapsed, tip, onPick }: {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const list = useRef<HTMLDivElement>(null)
+  const labelOf = useAppLabel()
   const q = query.trim().toLowerCase()
-  const shown = q ? apps.filter(a => a.id.toLowerCase().includes(q)) : apps
-  const name = app ? app.id : 'All apps'
+  const shown = q ? apps.filter(a => a.id.toLowerCase().includes(q) || labelOf(a.id).toLowerCase().includes(q)) : apps
+  const name = app ? labelOf(app.id) : 'All apps'
 
   const onOpenChange = (o: boolean) => { setOpen(o); if (!o) setQuery('') }
   /** ArrowDown and ArrowUp move between the search box and the menu's entries; Home and End go to the ends. */
@@ -60,7 +62,7 @@ export function ScopeSwitcher({ apps, app, collapsed, tip, onPick }: {
           <div className="sb-menu-h">Apps</div>
           {shown.map(a => (
             <a key={a.id} href={appHash(a.id)} onClick={close} aria-current={a.id === app?.id ? 'true' : undefined} data-scope={a.id}>
-              <AppSquare app={a} size={22} />{a.id}
+              <AppSquare app={a} size={22} />{labelOf(a.id)}
               {a.id === app?.id ? <CheckIcon className="sb-ck" aria-label="current" />
                 : a.counts.forYou ? <span className="sb-cnt" data-scope-needs>{a.counts.forYou} need you</span> : null}
             </a>

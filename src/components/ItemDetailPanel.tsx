@@ -1,6 +1,7 @@
 import { ArrowLeftIcon, ArrowUpRightIcon, ChevronDownIcon, Maximize2Icon, Minimize2Icon, XIcon } from 'lucide-react'
 import { useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { acceptCommand, adjustAnswerCommand, adjustNoteCommand, answerAllCommand, itemCommand, safeCommand } from '../commands.ts'
+import { useAppLabel } from '../apps/label.ts'
 import type { Item, Need, StepMark } from '../data.ts'
 import { briefAssumptions, briefQuestions, expiryTag, needLabel, waitText, needSentence, runQuestions, stateSentence, toTimeline, waitOf } from '../inbox.ts'
 import { ageText, ago, type ExplainState, type ItemDetail } from '../live.ts'
@@ -65,6 +66,7 @@ export interface ItemDetailPanelProps {
 
 /** The right-hand panel for one item: description, details, diagram, step timeline, questions and the accept command. */
 export function ItemDetailPanel({ item, need = null, detail, explain, paused, now, onClose, expanded = false, onExpand, inbox }: ItemDetailPanelProps) {
+  const labelOf = useAppLabel()
   const ref = useRef<HTMLElement>(null)
   const id = useId()
   // Escape closes the panel only while focus is in it or on the page body, never while typing elsewhere.
@@ -140,7 +142,7 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
               </Button>
             )}
             <span className="tag">{item.key}</span>
-            {inbox && item.app && <span className="text-xs text-muted-foreground" data-pane-app>{item.app}</span>}
+            {inbox && item.app && <span className="text-xs text-muted-foreground" data-pane-app>{labelOf(item.app)}</span>}
             <span className="text-xs text-muted-foreground">{item.takenBackBy && item.plain ? <TakenBackText text={item.plain.text} by={item.takenBackBy} /> : state ? stateSentence({ state, wait, pr }, paused) : need ? needSentence(need) : ''}</span>
             {inbox?.runHref && (
               <a href={inbox.runHref} className={`ml-auto inline-flex items-center gap-1 text-xs text-primary underline-offset-4 hover:underline`} data-run-details>
@@ -202,7 +204,7 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
           </div>
           <p className="ix-asktime text-xs text-faint" data-pane-line>
             <span className="mono">{item.key}</span>
-            {item.app && <> · <span data-pane-app>{item.app}</span></>}
+            {item.app && <> · <span data-pane-app>{labelOf(item.app)}</span></>}
             {' · '}{item.takenBackBy && item.plain ? <TakenBackText text={item.plain.text} by={item.takenBackBy} /> : sentence}
           </p>
           {stale && <p className="text-xs text-muted-foreground" data-detail-stale>

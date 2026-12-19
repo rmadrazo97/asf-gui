@@ -17,6 +17,7 @@ import { Dashboard } from './components/dashboard/Dashboard.tsx'
 import { needSplit } from './inbox.ts'
 import { useRail } from './rail.ts'
 import { setColors, toApps, type AppCard } from './apps/model.ts'
+import { AppLabelContext, labelsOf } from './apps/label.ts'
 import { configFor, contextFor, machinesFor, scopeTo } from './apps/scope.ts'
 import { useSync, type SyncState } from './apps/useSync.ts'
 import { appHash, appsRoute, canonicalHash, itemHash, parseAppHash, parseHash, resolveView, SECTION_VIEW, SETTINGS, type Section, type View, type ViewAlias } from './nav.ts'
@@ -369,6 +370,8 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
   const appNow = useNow(now)
   const cards = useMemo(() => toApps(d, appNow), [d, appNow])
   const colors = useMemo(() => setColors(d.raw?.config), [d.raw?.config])
+  /** What people see for an app (`display.name`, else its id); every screen below reads it from AppLabelContext. */
+  const labelOf = useMemo(() => labelsOf(d.raw?.config), [d.raw?.config])
   const app = scope ? cards.find(a => a.id === scope.app) ?? bareApp(scope.app) : null
   const known = !!scope && cards.some(a => a.id === scope.app)
   const scoped = useMemo(() => scope ? scopeTo(d, scope.app) : d, [d, scope])
@@ -397,7 +400,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
   const dashboard = (one: string | null) => <Dashboard view={offline ? offlineRange(period) : period} status={d.raw ? { dailyRuns: d.raw.dailyRuns as DailyRuns['dailyRuns'] } : null}
     app={one} apps={cards.map(a => a.id)} colors={colors} obs={d.metrics?.obs} link={link} onPeriod={onRange} tab={dashTab} onTab={onDashTab} />
 
-  return <>
+  return <AppLabelContext value={labelOf}>
     <div className="shell" data-rail={collapsed ? 'collapsed' : 'expanded'}>
       {narrow && <div className="scrim" data-open={drawerOpen} aria-hidden="true" onClick={() => setDrawerOpen(false)} />}
       <Sidebar rail={rail} collapsed={collapsed} asideRef={asideRef} closeRef={closeRef} onKeyDown={trapFocus}
@@ -410,7 +413,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
             <MenuIcon aria-hidden="true" />
           </button>}
           <div className="crumbs" data-crumbs>{app
-            ? <><a href="#apps" className="proj">All apps</a><span className="sep" aria-hidden="true">/</span><b>{app.id}</b></>
+            ? <><a href="#apps" className="proj">All apps</a><span className="sep" aria-hidden="true">/</span><b>{labelOf(app.id)}</b></>
             : SETTINGS.some(([id]) => id === view)
               ? <><a href="#settings" className="proj">Factory settings</a><span className="sep" aria-hidden="true">/</span><b>{TITLES[view]}</b></>
               : <b>{TITLES[view]}</b>}</div>
@@ -467,5 +470,5 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
     </div>
     <NewRequestDialog open={asking} onOpenChange={setAsking} apps={cards} app={scope && known ? app : null} />
     {sync.toast && <div className="toast" role="status" data-toast>{sync.toast}</div>}
-  </>
+  </AppLabelContext>
 }

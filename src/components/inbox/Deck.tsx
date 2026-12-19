@@ -1,5 +1,6 @@
 import { CircleCheckIcon, ListIcon, Undo2Icon } from 'lucide-react'
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
+import { useAppLabel } from '../../apps/label.ts'
 import { prefersReducedMotion } from '../../apps/view.ts'
 import type { Item, Need } from '../../data.ts'
 import { FAILED_KINDS, needLabel, primaryAction, type InboxLine } from '../../inbox.ts'
@@ -78,6 +79,7 @@ export function Deck({ ids, cards, env, fetcher, onSent, onOpen, onExit, paneOpe
   /** The page's banners, shown above the card. */
   banners?: ReactNode
 }) {
+  const labelOf = useAppLabel()
   const [later, setLater] = useState<string[]>([])
   const [front, setFront] = useState<string[]>([])
   const [note, setNote] = useState<string | null>(null)
@@ -269,7 +271,7 @@ export function Deck({ ids, cards, env, fetcher, onSent, onOpen, onExit, paneOpe
               <span>
                 <b className={l.untitled && !l.keyTitle && l.title === 'Untitled' ? 'none' : undefined}>{l.title}</b>
                 <span className="ix-sub">{l.label}{l.sentence ? ` · ${l.sentence}` : ''}</span>
-                {showApp && l.app && <em style={styleOf(l.app)}><span className="ix-folder" aria-hidden="true" />{l.app}</em>}
+                {showApp && l.app && <em style={styleOf(l.app)}><span className="ix-folder" aria-hidden="true" />{labelOf(l.app)}</em>}
               </span>
               {age(l) && <i>{age(l)}</i>}
             </button>

@@ -298,3 +298,42 @@ describe('the New request dialog', () => {
     expect(document.querySelector('[data-request-dialog]')).toBeNull()
   })
 })
+
+/* ---------- app display names (apps.<app>.display.name; optional: factory PR pending) ---------- */
+
+describe('app display names', () => {
+  const named = toConsoleData({ status: STATUS, needs: NEEDS,
+    config: { ...CONFIG, apps: CONFIG.apps.map(a => (a.name === 'web-shop' ? { ...a, display: { color: 'purple', name: 'Web Shop' } } : a)) } }, NOW)
+  const mountNamed = (scope: { app: string; section: Section } | null, view: 'apps' | 'home' | 'runs' = 'apps') =>
+    render(<Console view={view} scope={scope} d={named} link="live" ageMs={0} now={NOW} />)
+
+  it('shows the name in the app card, the scope, the crumbs and the Inbox heading; links keep the id', () => {
+    const board = mountNamed(null)
+    const card = board.container.querySelector('[data-app="web-shop"]')!
+    expect(card.querySelector('.ht b')?.textContent).toBe('Web Shop')
+    expect(card.getAttribute('href')).toBe('#app/web-shop/inbox')
+    // An app with no display.name shows its id.
+    expect(board.container.querySelector('[data-app="docs-site"] .ht b')?.textContent).toBe('docs-site')
+    cleanup()
+    const { container } = mountNamed({ app: 'web-shop', section: 'inbox' })
+    expect(container.querySelector('[data-scope-trigger] .sb-lbl')?.textContent).toBe('Web Shop')
+    expect(container.querySelector('.crumbs')?.textContent).toBe('All apps/Web Shop')
+    expect(container.querySelector('.ix-top h1')?.textContent).toBe('Web Shop · Inbox')
+    expect(container.querySelector('nav.sb-nav')?.getAttribute('data-scope-menu-for')).toBe('web-shop')
+    expect(container.querySelector('[data-nav="inbox"]')?.getAttribute('href')).toBe('#app/web-shop/inbox')
+  })
+
+  it('the all-apps Inbox tags and the Runs App column show the name; the app filter keeps the id as its value', () => {
+    const inbox = mountNamed(null, 'home')
+    const tags = [...inbox.container.querySelectorAll('.ix-tag[data-app]')].map(t => t.textContent)
+    expect(tags).toContain('Web Shop')
+    expect(tags).not.toContain('web-shop')
+    const opt = inbox.container.querySelector<HTMLOptionElement>('[data-app-filter] option[value="web-shop"]')
+    expect(opt?.textContent).toBe('Web Shop')
+    cleanup()
+    const runs = mountNamed(null, 'runs')
+    const cells = [...runs.container.querySelectorAll('td[data-f="app"]')].map(c => c.textContent)
+    expect(cells).toContain('Web Shop')
+    expect(cells).not.toContain('web-shop')
+  })
+})
