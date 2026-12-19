@@ -1,6 +1,6 @@
 // The Agents (#agents) and Runs (#runs) screens. Read-only; missing fields read "unavailable".
 // Agents is built from the Inbox's parts in src/components/ (ItemRow, ItemDetailPanel with its StepTimeline); Runs is
-// the table of the approved Runs mock (src/components/runs/RunsTable.tsx), with the same detail panel.
+// the table of the approved Runs mock (src/components/runs/RunsTable.tsx), and a run opens its own page (RunDetail.tsx).
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { HistoryRow } from './api.ts'
 import { toApps } from './apps/model.ts'
@@ -11,6 +11,7 @@ import { ItemDetailPanel } from './components/ItemDetailPanel.tsx'
 import { ItemRow } from './components/ItemRow.tsx'
 import { OriginTag } from './components/OriginTag.tsx'
 import { StatePill } from './components/StatePill.tsx'
+import { RunDetail } from './components/runs/RunDetail.tsx'
 import { RunsTable } from './components/runs/RunsTable.tsx'
 import type { ConsoleData, Item } from './data.ts'
 import type { ExplainState, ItemDetail } from './live.ts'
@@ -260,11 +261,14 @@ export function Runs({ d, initial, now: fixedNow, fetcher, link = null, onLink, 
   // A key is known missing only once history has answered: before that a finished run's row may still be on its way.
   const [openKey, setOpen, missing, dismiss] = useLinkedOpen(initial?.open ?? null, link, onLink,
     loaded && rows !== null && read.state !== 'loading' ? key => rows.some(r => r.key === key) : null)
-  const listedOpen = openKey && rows?.some(r => r.key === openKey) ? openKey : null
-  const open = useItemDetail(listedOpen, fetcher)
+  // An open run is its own page (`#runs/<KEY>`, `#app/<app>/runs/<KEY>`), read from /v1/status {"key"}.
+  const open = useItemDetail(openKey, fetcher)
+  // A row opens its page as a new history entry, so Back returns to the table as it was.
+  const go = useCallback((key: string | null) => { if (key) location.hash = runHref(app)(key); else setOpen(null) }, [app, setOpen])
   const colors = useMemo(() => new Map(toApps(d, 0).map(a => [a.id, colorVars(a)])), [d])
   const styleOf = useCallback((a: string): CSSProperties => colors.get(a) ?? colorVars({ color: 'slate' }), [colors])
   const labelOf = useAppLabel()
+  if (openKey && runs !== null) return <RunDetail runKey={openKey} detail={open.detail} app={app} now={now} styleOf={styleOf} labelOf={labelOf} />
   return <>
     {runs === null && <Head size="list" title="Runs" lede="Every run: live, waiting and finished." />}
     {runs === null
@@ -272,7 +276,7 @@ export function Runs({ d, initial, now: fixedNow, fetcher, link = null, onLink, 
         {missing && <MissingRun runKey={missing} older={false} onClose={dismiss} />}
         <section className="card"><div className="card-b sub" data-unavailable>Run list {NA}: /v1/status gave no items.</div></section>
       </>
-      : <RunsBody runs={runs} history={historyRows} merged={d.merged} items={d.items} query={query} onQuery={setQuery} openKey={openKey} onOpen={setOpen}
+      : <RunsBody runs={runs} history={historyRows} merged={d.merged} items={d.items} query={query} onQuery={setQuery} openKey={openKey} onOpen={go}
         notice={missing && !rows?.some(r => r.key === missing) ? <MissingRun runKey={missing} older={read.state === 'ok' && !!read.next} onClose={dismiss} /> : null}
         now={now} paused={d.paused === true} open={open} app={app} styleOf={styleOf} labelOf={labelOf} foot={history} />}
   </>
