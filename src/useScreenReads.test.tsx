@@ -159,3 +159,45 @@ describe('useScreenReads: the sidebar slot count on the other screens', () => {
     expect(ctl.calls).toEqual(['/v1/slots', '/v1/slots'])
   })
 })
+
+describe('useScreenReads: a factory without suggestions', () => {
+  beforeEach(() => { vi.useFakeTimers({ now: NOW }) })
+  afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
+
+  it.each([
+    ['a bare 404', () => new Response('{"error":{"code":"not-found","message":"no such action"}}', { status: 404 })],
+    ['the door refusing it', () => new Response('{"error":{"code":"forbidden","rule":"door"}}', { status: 403 })],
+  ])('%s: Context says they are not turned on, and they are not asked for again while Context stays shown', async (_, answer) => {
+    const calls: string[] = []
+    vi.stubGlobal('fetch', (url: string) => {
+      calls.push(url)
+      if (url === '/v1/learn/suggestions') return Promise.resolve(answer())
+      if (url.endsWith('/explain.json')) return Promise.resolve(new Response('{}', { status: 404 }))
+      return Promise.resolve(new Response(JSON.stringify(BODIES[url] ?? {}), { status: 200 }))
+    })
+    const { container } = render(<App view="context" link="live" />)
+    await tick(0)
+    const page = container.querySelector('main')!
+    expect(page.querySelector('[data-suggestions-off]')?.textContent).toBe('Suggestions are not turned on on this factory.')
+    expect(page.textContent).not.toContain('did not answer')
+    await tick(3 * REFRESH_MS)
+    expect(calls.filter(c => c === '/v1/learn/suggestions')).toHaveLength(1)
+  })
+
+  it('a 500 still says the factory did not answer, and is read again', async () => {
+    const calls: string[] = []
+    vi.stubGlobal('fetch', (url: string) => {
+      calls.push(url)
+      if (url === '/v1/learn/suggestions') return Promise.resolve(new Response('{"error":"boom"}', { status: 500 }))
+      if (url.endsWith('/explain.json')) return Promise.resolve(new Response('{}', { status: 404 }))
+      return Promise.resolve(new Response(JSON.stringify(BODIES[url] ?? {}), { status: 200 }))
+    })
+    const { container } = render(<App view="context" link="live" />)
+    await tick(0)
+    const page = container.querySelector('main')!
+    expect(page.querySelector('[data-read-unavailable="learn/suggestions"]')?.textContent).toContain('the factory did not answer')
+    expect(page.querySelector('[data-suggestions-off]')).toBeNull()
+    await tick(REFRESH_MS)
+    expect(calls.filter(c => c === '/v1/learn/suggestions')).toHaveLength(2)
+  })
+})

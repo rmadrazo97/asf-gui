@@ -93,7 +93,7 @@ const weekDigest = (week: string, over: Partial<DigestResponse> = {}): DigestRes
 })
 const ok = (data: DigestResponse): WeekResult => ({ state: 'ok', data })
 const liveView = (s: StatusResponse = status(), n: NeedsYouResponse | null = needs): LiveView =>
-  ({ d: toConsoleData({ status: s, needs: n, digest: null, config: null }, NOW), link: 'live', ageMs: 0, loaded: true })
+  ({ d: toConsoleData({ status: s, needs: n, config: null }, NOW), link: 'live', ageMs: 0, loaded: true })
 
 /** The Observability card as the Dashboard draws it, from the live mapping of status and needs-you. */
 const render = (v: LiveView) => renderToStaticMarkup(createElement(ObsCard, { o: v.d.metrics?.obs, sample: false }))
@@ -440,7 +440,7 @@ describe('range loading', () => {
     }
   })
 
-  it('sends only the four read-only actions as POST and GET /_console.json', async () => {
+  it('sends only the three live read-only actions and the digest weeks as POST, and GET /_console.json', async () => {
     const { f, calls } = recorder()
     const stop = startLive(() => {}, f, () => NOW)
     await vi.waitFor(() => expect(calls.length).toBeGreaterThanOrEqual(ACTIONS.length))
@@ -448,17 +448,18 @@ describe('range loading', () => {
     await fetchApiPort(f)
     const cache = createDigestCache(f, () => NOW)
     for (const n of [1, 5, 13]) await cache.load(weeksEnding(NOW, n))
-    expect(calls.length).toBe(4 + 1 + 13)
-    const allowed = new Set(ACTIONS.map(a => `/v1/${a}`))
+    expect(calls.length).toBe(3 + 1 + 13)
+    const allowed = new Set([...ACTIONS, 'digest'].map(a => `/v1/${a}`))
     for (const c of calls) {
       if (c.method === 'GET') expect(c.url).toBe('/_console.json')
       else {
         expect(c.method).toBe('POST')
         expect(allowed.has(c.url)).toBe(true)
-        expect(c.body === '{}' || (c.url === '/v1/digest' && /^\{"week":"\d{4}-W\d{2}"\}$/.test(c.body))).toBe(true)
+        // The digest is read one week at a time; the live loop never reads it with {}.
+        expect(c.url === '/v1/digest' ? /^\{"week":"\d{4}-W\d{2}"\}$/.test(c.body) : c.body === '{}').toBe(true)
       }
     }
-    expect(emptyLiveState().digest.state).toBe('loading')
+    expect(Object.keys(emptyLiveState())).not.toContain('digest')
   })
 })
 

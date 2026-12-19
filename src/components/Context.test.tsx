@@ -7,6 +7,8 @@ import { Context, type ContextReads } from './Context.tsx'
 
 afterEach(cleanup)
 
+const NOW = Date.parse('2026-12-18T00:00:00Z')
+
 // Fixtures in the /v1/config, /v1/learn/suggestions and explain.json shapes of docs/api/v1-schemas.json.
 // The vendored config schema has no apps[].skills yet; the screen reads it only when the factory sends it.
 const config = {
@@ -46,15 +48,16 @@ const reads: ContextReads = {
 
 describe('Context', () => {
   it('shows per app the skills, the pinned pack, the accept-rule suggestions and links to explain diagrams', () => {
-    const { container } = render(<Context config={config} items={items} reads={reads} live />)
+    const { container } = render(<Context config={config} items={items} reads={reads} live now={NOW} />)
     const skills = container.querySelector('[data-app-skills="asf-gui"]')
     expect([...skills!.querySelectorAll('.tag')].map(t => t.textContent)).toEqual(['conventions', 'verify-factory'])
     expect(container.querySelector('[data-field="pack"]')?.textContent).toContain('core@v0.9.0')
     expect(container.querySelector('[data-field="pack"]')?.textContent).toContain('4c1e9a07b2d3')
 
     const s = container.querySelector('[data-suggestion="asf-gui"]')
-    expect(s?.textContent).toContain('6 accepted in 30 days')
-    expect(s?.textContent).toContain('expires 2027-03-11')
+    expect(s?.textContent).toContain('Route direct')
+    expect(s?.textContent).toContain('6 briefs accepted unchanged in 30 days')
+    expect(s?.textContent).toContain('the rule covers direct requests and expires in 83 days')
     expect(s?.querySelector('pre')?.textContent).toContain('routes: [direct]')
 
     const d = container.querySelector('[data-explain="GH-92"]')
@@ -85,5 +88,24 @@ describe('Context', () => {
     expect(container.querySelector('[data-app-skills]')).toBeNull()
     expect(container.querySelector('[data-explain]')).toBeNull()
     expect(container.querySelector('[data-read-unavailable="learn/suggestions"]')).toBeTruthy()
+  })
+
+  it('says suggestions are not turned on when the factory has none, not that it did not answer', () => {
+    const off: ContextReads = { suggestions: { state: 'loading' }, explains: {}, suggestionsOff: true }
+    const { container } = render(<Context config={config} items={[]} reads={off} live />)
+    expect(container.querySelector('[data-suggestions-off]')?.textContent).toBe('Suggestions are not turned on on this factory.')
+    expect(container.querySelector('[data-read-unavailable], [data-loading="learn/suggestions"]')).toBeNull()
+    // A read that failed still says the factory did not answer.
+    cleanup()
+    const failed = render(<Context config={config} items={[]} reads={{ suggestions: { state: 'failed' }, explains: {} }} live />).container
+    expect(failed.querySelector('[data-read-unavailable="learn/suggestions"]')?.textContent).toBe('Suggestions unavailable: the factory did not answer.')
+    expect(failed.querySelector('[data-suggestions-off]')).toBeNull()
+  })
+
+  it('words the screen for the owner: no config paths, endpoint paths or file names', () => {
+    const { container } = render(<Context config={config} items={items} reads={{ ...reads, suggestions: { state: 'failed' } }} live now={NOW} />)
+    const text = container.textContent ?? ''
+    expect(text).not.toMatch(/apps\.<app>|\/v1\/|explain\.json|1 items/)
+    expect(container.querySelector('[data-explain="GH-92"] a')?.textContent).toBe('diagram data')
   })
 })

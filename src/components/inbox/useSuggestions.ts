@@ -17,10 +17,11 @@ export function toSuggestions(r: LearnSuggestionsResponse | null, app: string | 
     .filter(s => s.snippet && (!app || s.app === app))
 }
 
-type Read = { state: 'ok'; data: LearnSuggestionsResponse } | { state: 'failed' } | { state: 'absent' }
+/** One read of `learn/suggestions`; also the Context screen's (useScreenReads). */
+export type SuggestionsRead = { state: 'ok'; data: LearnSuggestionsResponse } | { state: 'failed' } | { state: 'absent' }
 
 /** One read; `absent` when this factory has no such action (a bare 404, or the door refusing it), as useHistory's `old`. */
-export async function readSuggestions(f: Fetch, signal?: AbortSignal): Promise<Read> {
+export async function readSuggestions(f: Fetch, signal?: AbortSignal): Promise<SuggestionsRead> {
   try {
     const res = await f('/v1/learn/suggestions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', signal })
     if (res.status === 404) return { state: 'absent' }
@@ -48,7 +49,7 @@ export function useSuggestions(app: string | null, enabled: boolean, f?: Fetch):
     const load = () => {
       if (inFlight) return
       inFlight = true
-      void timed(s => readSuggestions(go, s), ctl.signal, { state: 'failed' } as Read).then(r => {
+      void timed(s => readSuggestions(go, s), ctl.signal, { state: 'failed' } as SuggestionsRead).then(r => {
         inFlight = false
         if (ctl.signal.aborted) return
         setGot(r.state === 'ok' ? r.data : null)

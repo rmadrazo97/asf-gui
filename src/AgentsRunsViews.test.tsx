@@ -34,7 +34,7 @@ describe('Runs opens a run in the Inbox detail panel', () => {
     const v1 = [...new Set(seen.filter(s => s.includes(' /v1')))].sort()
     expect(v1).toEqual([
       'GET /v1/items/GH-102/explain.json',
-      'POST /v1/config {}', 'POST /v1/digest {}',
+      'POST /v1/config {}',
       // Finished runs: every history state.
       'POST /v1/history {"states":["merged","taken-back","cancelled","expired","failed"],"limit":50}',
       'POST /v1/needs-you {}',
