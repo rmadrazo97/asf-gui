@@ -1,6 +1,6 @@
 // The Agents (#agents) and Runs (#runs) screens. Read-only; missing fields read "unavailable".
 // Agents is built from the Inbox's parts in src/components/ (ItemRow, ItemDetailPanel with its StepTimeline); Runs is
-// the table of the approved Runs mock (src/components/runs/RunsTable.tsx), with the same detail panel.
+// the table of the approved Runs mock (src/components/runs/RunsTable.tsx), and a run opens its own page (RunDetail.tsx).
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { HistoryRow } from './api.ts'
 import { toApps } from './apps/model.ts'
@@ -11,6 +11,7 @@ import { ItemDetailPanel } from './components/ItemDetailPanel.tsx'
 import { ItemRow } from './components/ItemRow.tsx'
 import { OriginTag } from './components/OriginTag.tsx'
 import { StatePill } from './components/StatePill.tsx'
+import { RunDetail } from './components/runs/RunDetail.tsx'
 import { RunsTable } from './components/runs/RunsTable.tsx'
 import type { ConsoleData, Item } from './data.ts'
 import type { ExplainState, ItemDetail } from './live.ts'
@@ -84,13 +85,12 @@ function useLinkedOpen(initial: string | null, link: string | null, onLink: ((ke
   return [openKey, open, missing, dismiss]
 }
 
-/** Said in place of a run a link names that is not in the loaded list, never a silent drop; the list stays below. */
-function MissingRun({ runKey, older, onClose }: { runKey: string; older: boolean; onClose: () => void }) {
+/** Said in place of a run a link names that the factory did not answer for, never a silent drop; the list stays below. */
+function MissingRun({ runKey, onClose }: { runKey: string; onClose: () => void }) {
   return (
     <section className="card" role="status" data-run-missing={runKey}>
       <div className="card-b flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="min-w-0 flex-1">Run <span className="mono">{runKey}</span> is not in this list, so it can't open here.
-          {older && ' Older finished runs load with Load older, under the list.'}</span>
+        <span className="min-w-0 flex-1">Run <span className="mono">{runKey}</span> can't open: /v1/status did not answer for it.</span>
         <button type="button" className="btn" onClick={onClose} data-run-missing-close>Dismiss</button>
       </div>
     </section>
@@ -235,6 +235,8 @@ export function RunsBody({ runs, history = null, merged = null, items = [], quer
 }
 
 const NO_STYLE = (): CSSProperties => ({})
+/** The run page's read: the whole event log, no design diagram (the page does not show one). */
+const RUN_PAGE_READ = { allEvents: true, explain: false } as const
 
 export function Runs({ d, initial, now: fixedNow, fetcher, link = null, onLink, loaded = true, app = null }: {
   d: ConsoleData; initial?: { open?: string; app?: string; state?: RunStatus }; now?: number; fetcher?: Fetch
@@ -256,24 +258,28 @@ export function Runs({ d, initial, now: fixedNow, fetcher, link = null, onLink, 
   const history = useHistory(app, loaded && runs !== null, fetcher, RUN_HISTORY_STATES)
   const read = history.read
   const historyRows = read.state === 'ok' ? read.rows : null
-  const rows = useMemo(() => (runs ? toRunTable(runs, historyRows, d.merged, d.items) : null), [runs, historyRows, d.merged, d.items])
-  // A key is known missing only once history has answered: before that a finished run's row may still be on its way.
+  // An open run is its own page (`#runs/<KEY>`, `#app/<app>/runs/<KEY>`), read from /v1/status {"key"}, every page of
+  // its log, without the design diagram. The linked key is read before it opens: a permalink is kept whether or not the
+  // loaded list has it, and dropped only when the factory does not answer for it.
+  const wanted = link ?? initial?.open ?? null
+  const open = useItemDetail(wanted, fetcher, RUN_PAGE_READ)
   const [openKey, setOpen, missing, dismiss] = useLinkedOpen(initial?.open ?? null, link, onLink,
-    loaded && rows !== null && read.state !== 'loading' ? key => rows.some(r => r.key === key) : null)
-  const listedOpen = openKey && rows?.some(r => r.key === openKey) ? openKey : null
-  const open = useItemDetail(listedOpen, fetcher)
+    loaded && runs !== null && open.detail.state !== 'loading' ? key => key !== wanted || open.detail.state === 'ok' : null)
+  // A row opens its page as a new history entry, so Back returns to the table as it was.
+  const go = useCallback((key: string | null) => { if (key) location.hash = runHref(app)(key); else setOpen(null) }, [app, setOpen])
   const colors = useMemo(() => new Map(toApps(d, 0).map(a => [a.id, colorVars(a)])), [d])
   const styleOf = useCallback((a: string): CSSProperties => colors.get(a) ?? colorVars({ color: 'slate' }), [colors])
   const labelOf = useAppLabel()
+  if (openKey && runs !== null) return <RunDetail runKey={openKey} detail={open.detail} app={app} now={now} styleOf={styleOf} labelOf={labelOf} />
   return <>
     {runs === null && <Head size="list" title="Runs" lede="Every run: live, waiting and finished." />}
     {runs === null
       ? <>
-        {missing && <MissingRun runKey={missing} older={false} onClose={dismiss} />}
+        {missing && <MissingRun runKey={missing} onClose={dismiss} />}
         <section className="card"><div className="card-b sub" data-unavailable>Run list {NA}: /v1/status gave no items.</div></section>
       </>
-      : <RunsBody runs={runs} history={historyRows} merged={d.merged} items={d.items} query={query} onQuery={setQuery} openKey={openKey} onOpen={setOpen}
-        notice={missing && !rows?.some(r => r.key === missing) ? <MissingRun runKey={missing} older={read.state === 'ok' && !!read.next} onClose={dismiss} /> : null}
+      : <RunsBody runs={runs} history={historyRows} merged={d.merged} items={d.items} query={query} onQuery={setQuery} openKey={openKey} onOpen={go}
+        notice={missing ? <MissingRun runKey={missing} onClose={dismiss} /> : null}
         now={now} paused={d.paused === true} open={open} app={app} styleOf={styleOf} labelOf={labelOf} foot={history} />}
   </>
 }

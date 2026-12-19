@@ -656,6 +656,8 @@ export interface ItemStep {
   state?: string | null
   startedAt?: string | null
   endedAt?: string | null
+  /** Why a failed step failed: max-turns, plan-limit, bad-output or crash. */
+  errorCode?: string | null
 }
 
 /** BriefViewSchema: `questions` are plain strings, the suggested answer in a trailing `[…]`. `assumptions` is absent when there are none. */

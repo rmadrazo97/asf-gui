@@ -551,11 +551,54 @@ export async function fetchItem(key: string, f: Fetch = fetch, signal?: AbortSig
   }
 }
 
+/** The most events one `status {key}` answer carries (the factory's EVENTS_PER_PAGE), oldest first. */
+export const ITEM_EVENTS_PAGE = 200
+/** The most events a paged read gathers, so a long log never turns one refresh into many reads. */
+export const ITEM_EVENTS_CAP = 2000
+
+/**
+ * Reads one item with every event of its log: the first `status {key}` answer, then, while a page comes back full,
+ * the next with `sinceLogId` (the last answer's `lastLogId`), until a page is short, `lastLogId` stops moving or
+ * ITEM_EVENTS_CAP events are in. `more`: there may be events after the ones gathered (the cap was reached, or a later
+ * page did not answer). Null when the first read fails. Never throws.
+ */
+export async function fetchItemPaged(key: string, f: Fetch = fetch, signal?: AbortSignal): Promise<{ data: ItemStatusResponse; more: boolean } | null> {
+  const first = await fetchItem(key, f, signal)
+  if (!first) return null
+  const events = Array.isArray(first.events) ? [...first.events] : []
+  let page = events.length
+  let last = typeof first.lastLogId === 'number' ? first.lastLogId : null
+  let more = false
+  while (page >= ITEM_EVENTS_PAGE && last !== null) {
+    if (events.length >= ITEM_EVENTS_CAP) { more = true; break }
+    let next: ItemStatusResponse | null = null
+    try {
+      const res = await f('/v1/status', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key, sinceLogId: last }), signal })
+      const body: unknown = res.ok ? await res.json() : null
+      next = body && typeof body === 'object' && (body as { kind?: unknown }).kind === 'item' ? (body as ItemStatusResponse) : null
+    } catch { next = null }
+    if (!next) { more = true; break }
+    const got = Array.isArray(next.events) ? next.events : []
+    const room = ITEM_EVENTS_CAP - events.length
+    events.push(...got.slice(0, room))
+    if (got.length > room) {
+      const id = events.at(-1)?.id
+      if (typeof id === 'number') last = id
+      more = true
+      break
+    }
+    page = got.length
+    if (typeof next.lastLogId !== 'number' || next.lastLogId <= last) break
+    last = next.lastLogId
+  }
+  return { data: { ...first, events, ...(last !== null ? { lastLogId: last } : {}) }, more }
+}
+
 /**
  * What the panel knows about one item from its own status read. `stale`: a later read failed, so `data`
  * is the last good read, made at `at` (ms), shown marked out of date.
  */
-export type ItemDetail = { state: 'loading' } | { state: 'ok'; data: ItemStatusResponse; at?: number; stale?: boolean } | { state: 'unavailable' }
+export type ItemDetail = { state: 'loading' } | { state: 'ok'; data: ItemStatusResponse; at?: number; stale?: boolean; moreEvents?: boolean } | { state: 'unavailable' }
 
 /** What the panel knows about an item's design diagram. */
 export type ExplainState = { state: 'loading' } | { state: 'ok'; view: ExplainView } | { state: 'none' } | { state: 'unavailable' }

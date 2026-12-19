@@ -160,8 +160,8 @@ describe('ItemDetailPanel expand button', () => {
     expect(container.querySelector('[data-panel-expand]')).toBeNull()
   })
 
+  // Runs opens a run on its own page (RunDetail), not in this panel.
   for (const [name, view] of [
-    ['Runs', () => render(<Runs d={LIVE} now={NOW} fetcher={never} initial={{ open: 'GH-102' }} />)],
     ['Home', () => render(<Home d={LIVE} now={NOW} fetcher={never} link="GH-102" />)],
   ] as const) {
     it(`${name}: toggles between normal width and the full content area, by click and by keyboard`, () => {
@@ -216,7 +216,6 @@ describe('panel review follow-ups (GH-138)', () => {
   const never = () => new Promise<Response>(() => {})
   const row = (c: HTMLElement, key: string) => c.querySelector<HTMLElement>(`[data-row="${key}"]`)!
   const views = [
-    ['Runs', () => render(<Runs d={LIVE} now={NOW} fetcher={never} />)],
     ['Agents', () => render(<Agents d={AGENTS} now={NOW} fetcher={never} />)],
     ['Home', () => render(<Home d={LIVE} now={NOW} fetcher={never} />)],
   ] as const
@@ -269,8 +268,8 @@ describe('panel review follow-ups (GH-138)', () => {
       const [link, setLink] = useState<string | null>(start)
       const report = (k: string | null) => { onLink(k); setLink(k) }
       return screenName === 'Runs'
-        // History answers (here: fails) before an unlisted key is dropped; the item's own read never lands.
-        ? <Runs d={d} now={NOW} fetcher={(u: RequestInfo | URL) => (String(u) === '/v1/history' ? fail() : never())} link={link} onLink={report} loaded={loaded} />
+        // Runs drops a linked key only once the factory's own read of it fails (here: every read fails).
+        ? <Runs d={d} now={NOW} fetcher={fail} link={link} onLink={report} loaded={loaded} />
         : <Home d={d} now={NOW} fetcher={fail} link={link} onLink={report} loaded={loaded} />
     }
 
@@ -283,22 +282,24 @@ describe('panel review follow-ups (GH-138)', () => {
         rerender(<Linked screenName={screenName} d={LIVE} loaded start="GH-9999" onLink={onLink} />)
         // The Inbox first asks `status {key}` once (an old Done link); here that read fails.
         await vi.waitFor(() => expect(onLink).toHaveBeenCalledWith(null))
-        expect(container.querySelector('[data-panel]')).toBeNull()
-        // The key shows up in a later read: no panel opens by itself.
+        expect(container.querySelector('[data-panel], [data-run-detail]')).toBeNull()
+        // The key shows up in a later read: nothing opens by itself.
         rerender(<Linked screenName={screenName} d={MORE} loaded start="GH-9999" onLink={onLink} />)
         expect(row(container, 'GH-9999')).toBeTruthy()
-        expect(container.querySelector('[data-panel]')).toBeNull()
+        expect(container.querySelector('[data-panel], [data-run-detail]')).toBeNull()
       })
 
-      it(`${screenName}: a listed key still opens its panel, also when it arrives with the loaded data`, () => {
+      // Runs opens a listed run on its own page; the Inbox in its panel.
+      const opened = (key: string) => (screenName === 'Runs' ? `[data-run-detail="${key}"]` : `[data-panel="${key}"]`)
+      it(`${screenName}: a listed key still opens, also when it arrives with the loaded data`, () => {
         const onLink = vi.fn()
         const { container, rerender } = render(<Linked screenName={screenName} d={LIVE} loaded={false} start="GH-9999" onLink={onLink} />)
         rerender(<Linked screenName={screenName} d={MORE} loaded start="GH-9999" onLink={onLink} />)
-        expect(container.querySelector('[data-panel="GH-9999"]')).toBeTruthy()
+        expect(container.querySelector(opened('GH-9999'))).toBeTruthy()
         expect(onLink).not.toHaveBeenCalled()
         cleanup()
         const valid = render(<Linked screenName={screenName} d={LIVE} loaded start="GH-102" onLink={onLink} />)
-        expect(valid.container.querySelector('[data-panel="GH-102"]')).toBeTruthy()
+        expect(valid.container.querySelector(opened('GH-102'))).toBeTruthy()
         expect(onLink).not.toHaveBeenCalled()
       })
     }
