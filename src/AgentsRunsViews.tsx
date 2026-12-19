@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import type { HistoryRow } from './api.ts'
 import { toApps } from './apps/model.ts'
 import { colorVars } from './apps/view.ts'
+import { useAppLabel } from './apps/label.ts'
 import { NA } from './chips.ts'
 import { ItemDetailPanel } from './components/ItemDetailPanel.tsx'
 import { ItemRow } from './components/ItemRow.tsx'
@@ -188,7 +189,7 @@ const runHref = (app: string | null) => (key: string) => (app === null ? itemHas
 function HistoryFoot({ history }: { history: History | null }) {
   const read = history?.read ?? null
   return <>
-    <span>Open runs from <span className="mono">status</span> · finished from <span className="mono">history</span> · spend is the run&apos;s priced calls at list price, not a bill</span>
+    <span>Open runs from <span className="mono">status</span> · finished from <span className="mono">history</span> · spend is the run&apos;s priced calls, else the harness-reported cost (marked <span className="mono">list</span>), at list price, not a bill</span>
     {read?.state === 'loading' && <span data-history-loading>Finished runs loading from /v1/history…</span>}
     {read?.state === 'failed' && <span data-history-unavailable>Finished runs unavailable: /v1/history did not answer. The last merged requests are shown.</span>}
     {read?.state === 'not-found' && <span data-history-not-found>{read.message}</span>}
@@ -205,7 +206,7 @@ function HistoryFoot({ history }: { history: History | null }) {
  * drive it. `history` null: finished runs come from status's last merged requests only.
  */
 export function RunsBody({ runs, history = null, merged = null, items = [], query, onQuery, openKey, onOpen, now, paused = false,
-  open = { detail: { state: 'loading' }, explain: { state: 'loading' } }, app = null, styleOf = NO_STYLE, foot = null, notice = null }: {
+  open = { detail: { state: 'loading' }, explain: { state: 'loading' } }, app = null, styleOf = NO_STYLE, labelOf, foot = null, notice = null }: {
   runs: RunView[]; history?: readonly HistoryRow[] | null; merged?: readonly Item[] | null
   /** Status's open items: a history row whose key is one of them with no run is left out. */
   items?: readonly Item[]
@@ -214,6 +215,8 @@ export function RunsBody({ runs, history = null, merged = null, items = [], quer
   /** One app's Runs (its runs only, no App column or filter); null: every app's. */
   app?: string | null
   styleOf?: (app: string) => CSSProperties
+  /** What to show for an app (`display.name`, else its id). */
+  labelOf?: (app: string) => string
   /** The history read, for the line under the table. */
   foot?: History | null
   /** The missing-run notice, under the heading. */
@@ -225,7 +228,7 @@ export function RunsBody({ runs, history = null, merged = null, items = [], quer
   return (
     <Split item={row?.item} open={open} paused={paused} now={now} close={() => onOpen(null)}>
       <RunsTable rows={rows} shown={shown} query={query} onQuery={onQuery} openKey={openKey} onOpen={onOpen} now={now} app={app}
-        hrefOf={runHref(app)} styleOf={styleOf} footer={<HistoryFoot history={foot} />} notice={notice}
+        hrefOf={runHref(app)} styleOf={styleOf} labelOf={labelOf} footer={<HistoryFoot history={foot} />} notice={notice}
         more={foot?.read.state === 'ok' && !!foot.read.next} />
     </Split>
   )
@@ -261,6 +264,7 @@ export function Runs({ d, initial, now: fixedNow, fetcher, link = null, onLink, 
   const open = useItemDetail(listedOpen, fetcher)
   const colors = useMemo(() => new Map(toApps(d, 0).map(a => [a.id, colorVars(a)])), [d])
   const styleOf = useCallback((a: string): CSSProperties => colors.get(a) ?? colorVars({ color: 'slate' }), [colors])
+  const labelOf = useAppLabel()
   return <>
     {runs === null && <Head size="list" title="Runs" lede="Every run: live, waiting and finished." />}
     {runs === null
@@ -270,7 +274,7 @@ export function Runs({ d, initial, now: fixedNow, fetcher, link = null, onLink, 
       </>
       : <RunsBody runs={runs} history={historyRows} merged={d.merged} items={d.items} query={query} onQuery={setQuery} openKey={openKey} onOpen={setOpen}
         notice={missing && !rows?.some(r => r.key === missing) ? <MissingRun runKey={missing} older={read.state === 'ok' && !!read.next} onClose={dismiss} /> : null}
-        now={now} paused={d.paused === true} open={open} app={app} styleOf={styleOf} foot={history} />}
+        now={now} paused={d.paused === true} open={open} app={app} styleOf={styleOf} labelOf={labelOf} foot={history} />}
   </>
 }
 

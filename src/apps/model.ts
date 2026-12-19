@@ -2,7 +2,7 @@
 // /v1/config answers the console already reads. Pure, so tests can build it from real shapes.
 import type { ConfigApp, ConfigResponse } from '../api.ts'
 import type { ConsoleData, Item, Need } from '../data.ts'
-import { toRequests } from '../inbox.ts'
+import { appSplit, toInboxGroups } from '../inbox.ts'
 import { APP_NAME } from '../nav.ts'
 
 /** The colours an app may have (apps.<app>.display.color); each is a light and a deep end of one gradient. */
@@ -76,6 +76,17 @@ function displayOf(a: ConfigApp): { color: ColorName | null; related: string[] }
 }
 
 /**
+ * What people see for an app: its `apps.<app>.display.name` in /v1/config when set (optional: factory PR pending),
+ * else its id. Only for showing: URLs, filter values and keys keep the id.
+ */
+export function appLabel(appId: string, config: ConfigResponse | null | undefined): string {
+  const apps = Array.isArray(config?.apps) ? config.apps : []
+  const a = apps.find(x => x && x.name === appId)
+  const display = a?.display && typeof a.display === 'object' ? (a.display as { name?: unknown }) : null
+  return typeof display?.name === 'string' && display.name.trim() ? display.name.trim() : appId
+}
+
+/**
  * The colour each app of /v1/config sets (apps.<app>.display.color). An app that sets none is not in it: the app
  * cards pick it one from PALETTE, but a place that shows only a set colour (the Dashboard's spend by app) draws none.
  */
@@ -129,7 +140,8 @@ export function toApps(d: ConsoleData, now: number): AppCard[] {
   }
 
   const needsWhy = d.unavailable?.['needs-you']
-  const forYou = needsWhy ? null : toRequests(d).needs
+  // The Inbox's groups, built once; each app's "for you" is its share of them (as `needSplit` counts it).
+  const groups = needsWhy ? null : toInboxGroups(d, null)
   const liveStep = d.raw?.liveStep ?? null
   // A full merged list whose oldest row is still in the week may have left out older merges of the week.
   const doneFloor = !!d.merged && d.merged.length >= MERGED_CAP && d.merged.every(i => now - time(i.updatedAt) <= WEEK_MS)
@@ -143,7 +155,8 @@ export function toApps(d: ConsoleData, now: number): AppCard[] {
     // Running: its run says so (runState), or it is the step running now; an item's own state stays `running`
     // while its run waits (on CI, say), so that alone is not enough.
     const running = items.filter(i => i.run === 'running' || i.key === liveStep?.key)
-    const mine = forYou?.filter(l => l.app === id).length ?? null
+    // What needs the person in this app: the pill's and the badge's count (`needSplit`), never its failed rows.
+    const mine = groups ? appSplit(groups, id).need : null
     const counts = {
       forYou: mine,
       running: running.length,

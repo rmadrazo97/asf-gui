@@ -109,7 +109,7 @@ describe('the header: one row with the title, the health pill, Sync and New requ
     expect(wide.container.querySelector('[data-local-mode-header]')).toBeNull()
   })
 
-  it('the pill splits the sidebar badge\'s rows into need you and failed, which add up to the badge', () => {
+  it('the sidebar badge says the pill\'s "need you" number, never the failed rows', () => {
     const failed = d.needs.filter(n => FAILED_KINDS.has(n.kind)).length
     expect(failed).toBeGreaterThan(0)
     const { container } = render(<Console view="apps" d={d} link="live" ageMs={0} now={NOW} />)
@@ -117,7 +117,35 @@ describe('the header: one row with the title, the health pill, Sync and New requ
     const m = container.querySelector('.hp-pill')?.textContent?.match(/· (\d+) need you · (\d+) failed ·/)
     expect(m).toBeTruthy()
     expect(Number(m![2])).toBeGreaterThanOrEqual(failed)
-    expect(Number(m![1]) + Number(m![2])).toBe(badge)
+    expect(Number(m![1])).toBe(badge)
+  })
+
+  it('badge and pill agree on one fixture with failed runs and failed triage; each app\'s badge leaves out its failed rows too; while needs-you loads, neither counts', () => {
+    // Fabricated: one row that needs you (run-pr, docs-site), one failed run (web-shop) and one failed triage (docs-site).
+    const triage = { kind: 'failed-triage' as const, id: 'failed-triage:1', key: 'DOCS-9', app: 'docs-site', reason: 'harness' as const }
+    const both = toConsoleData({ status: STATUS, needs: { ...NEEDS, rows: [...NEEDS.rows, triage] }, config: CONFIG }, NOW)
+    expect(both.needs.map(n => n.kind)).toEqual(expect.arrayContaining(['failed-run', 'failed-triage']))
+    const { container } = render(<Console view="apps" d={both} link="live" ageMs={0} now={NOW} />)
+    const m = container.querySelector('.hp-pill')?.textContent?.match(/· (\d+) need you · (\d+) failed ·/)
+    expect(m).toBeTruthy()
+    const badge = container.querySelector('[data-nav="home"] [data-needs-count]')?.textContent
+    expect(badge).toBe(m![1])
+    expect(Number(m![2])).toBeGreaterThanOrEqual(2)
+    cleanup()
+    // One app's Inbox badge: web-shop has only a failed run (no badge); docs-site its run-pr, not its failed triage.
+    const scoped = (app: string) => {
+      const r = render(<Console view="apps" scope={{ app, section: 'runs' }} d={both} link="live" ageMs={0} now={NOW} />)
+      const n = r.container.querySelector('[data-nav="inbox"] [data-needs-count]')?.textContent ?? null
+      cleanup()
+      return n
+    }
+    expect(scoped('web-shop')).toBeNull()
+    expect(scoped('docs-site')).toBe('1')
+    // Needs-you still loading: the pill hides its counts and the sidebar shows no badge.
+    const loading = toConsoleData({ status: STATUS, needs: null, config: CONFIG }, NOW, { 'needs-you': 'loading' })
+    const l = render(<Console view="apps" d={loading} link="live" ageMs={0} now={NOW} />)
+    expect(l.container.querySelector('.hp-pill')?.textContent).not.toMatch(/need you|failed/)
+    expect(l.container.querySelector('[data-needs-count]')).toBeNull()
   })
 
   it('with nothing failed the pill says no failed count', () => {

@@ -2,6 +2,7 @@
 // Each shows what the factory sends, or a fixed list that does not depend on the app; never sample data.
 import { Fragment } from 'react'
 import type { ConfigResponse } from '../../api.ts'
+import { useAppLabel } from '../../apps/label.ts'
 import { CORE_WORKERS, PIPELINE } from '../../apps/pages.ts'
 import { configApp } from '../../apps/scope.ts'
 import { Copy } from '../CopyCommand.tsx'
@@ -23,8 +24,9 @@ export function Pipeline({ app }: { app: string }) {
 }
 
 export function AppAgents({ app }: { app: string }) {
+  const labelOf = useAppLabel()
   return <>
-    <Head title="Agents" lede={`The core pack's ${CORE_WORKERS.length} workers. Each run of ${app} uses the ones its stage needs.`} />
+    <Head title="Agents" lede={`The core pack's ${CORE_WORKERS.length} workers. Each run of ${labelOf(app)} uses the ones its stage needs.`} />
     <Card data-agents-list={app}>
       <div className="list">{CORE_WORKERS.map(([id, what]) => (
         <div key={id} className="row" data-worker={id}><div className="grow"><div className="t mono">core:{id}</div><div className="sub">{what}</div></div></div>
@@ -57,12 +59,13 @@ const DOOR: Record<string, string> = { cli: 'CLI', console: 'Console', mcp: 'MCP
 
 /** Who may decide, and through which doors: /v1/config's decisionDoors and levels, when the factory sends them. */
 export function Security({ app, config, why }: { app: string; config: ConfigResponse | null; why?: 'loading' | 'failed' }) {
+  const labelOf = useAppLabel()
   const doors = config?.decisionDoors
   // `levels` is not in the /v1/config schema yet: shown only if a factory sends it.
   const levels = (config as Record<string, unknown> | null)?.levels
   const lv = levels && typeof levels === 'object' ? Object.entries(levels as Record<string, unknown>) : null
   return <>
-    <Head title="Security & access" lede={`Who may decide on ${app}'s requests, and where. The same for every app of this factory; read-only here.`} />
+    <Head title="Security & access" lede={`Who may decide on ${labelOf(app)}'s requests, and where. The same for every app of this factory; read-only here.`} />
     {why && <Card><div className="card-b sub" data-read-unavailable="config">{why === 'loading' ? 'Reading /v1/config…' : 'Unavailable: /v1/config did not answer.'}</div></Card>}
     {!why && <>
       <Card title="Decision doors" hint={doors ? `set by ${doors.origin}` : undefined} data-doors>

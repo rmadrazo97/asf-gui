@@ -528,7 +528,8 @@ describe('Requests', () => {
       const html = renderToStaticMarkup(createElement(Console, { view, ...toLiveView(s, NOW), now: NOW }))
       check(html)
       expect(html).toContain('Map the API layer')
-      expect(html).toContain('<a href="#inbox" class="sb-item" aria-current="page" data-nav="home" aria-label="Inbox, needs you: 1">')
+      // Its one needs-you row is a failed run: failed, not "needs you", so the Inbox entry has no badge (as the pill says).
+      expect(html).toContain('<a href="#inbox" class="sb-item" aria-current="page" data-nav="home">')
     }
   })
 

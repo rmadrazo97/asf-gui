@@ -2,6 +2,7 @@ import { Link2Icon } from 'lucide-react'
 import type { CSSProperties, Ref } from 'react'
 import { STATE_LABEL, type AppCard as App } from '../../apps/model.ts'
 import { colorVars } from '../../apps/view.ts'
+import { useAppLabel } from '../../apps/label.ts'
 import { ago } from '../../live.ts'
 import { appHash } from '../../nav.ts'
 
@@ -34,13 +35,14 @@ export function AppCard({ app, now, dim = false, onHover, ref, style }: {
   style?: CSSProperties
 }) {
   const { id, state, counts, live } = app
+  const name = useAppLabel()(id)
   const repo = repoName(app.repo)
   return (
     <a ref={ref} href={appHash(id)} className="acard" data-app={id} data-state={state} data-dim={dim || undefined}
-      style={{ ...colorVars(app), ...style }} aria-label={`${id}: ${STATE_LABEL[state]}`}
+      style={{ ...colorVars(app), ...style }} aria-label={`${name}: ${STATE_LABEL[state]}`}
       onMouseEnter={() => onHover?.(id)} onMouseLeave={() => onHover?.(null)} onFocus={() => onHover?.(id)} onBlur={() => onHover?.(null)}>
       <div className="hero">
-        <div className="ht"><b>{id}</b>{repo && <span title={app.repo ?? undefined}>{repo}</span>}</div>
+        <div className="ht"><b>{name}</b>{repo && <span title={app.repo ?? undefined}>{repo}</span>}</div>
         <span className="state" data-pill={state}><i aria-hidden="true" />{STATE_LABEL[state]}</span>
       </div>
       <div className="body">

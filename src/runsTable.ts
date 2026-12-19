@@ -1,8 +1,9 @@
 // The Runs table (the approved Runs mock), from what the factory serves. Open runs come from /v1/status (`items` with a
 // run), finished requests from /v1/history; a key in both shows once, as status has it, and a key status lists with no
-// run is left out. A history row carries no run field, so a finished request that never ran (a draft that expired, a
-// request cancelled before its run) still shows: history rows are finished requests, which may never have run. Pure,
-// so it can be tested. A field the factory does not send for a row stays null and shows as "—", never a guess.
+// run is left out. A history row whose `runId` is null never ran (a draft that expired, a request cancelled before its
+// run) and is left out: this is a table of runs. An older factory sends no `runId`, so it cannot say which finished
+// requests ran: its history rows all show, as before. Pure, so it can be tested. A field the factory does not send for
+// a row stays null and shows as "—", never a guess.
 import type { HistoryRow, HistoryState } from './api.ts'
 import type { Item } from './data.ts'
 import { standInTitle } from './inbox.ts'
@@ -40,10 +41,17 @@ export interface RunTableRow {
   /** The pull request's number, and its GitHub address when it is one. */
   pr: number | null
   prHref: string | null
-  /** Who asked: a person or an agent; null when the factory does not say (history rows). */
+  /** Who asked: a person or an agent; null when the factory does not say. */
   origin: 'person' | 'agent' | null
-  /** `spendUsd`, the run's priced calls, as "$1.84"; null when the factory sends none. */
+  /**
+   * `spendUsd`, the run's priced calls, as "$1.84"; with none, the cost the harness reported (`reportedCostUsd`, list
+   * price), said the same way with `spendReported` set; null when the factory sends neither.
+   */
   spend: string | null
+  /** The amount `spend` shows, for sorting; null with it. */
+  spendValue: number | null
+  /** `spend` is the harness-reported cost at list price, not the run's priced calls. */
+  spendReported: boolean
   /** When it last changed (status `updatedAt`) or finished (history `at`). */
   at: string | null
   atMs: number | null
@@ -56,6 +64,26 @@ export interface RunTableRow {
 const time = (iso: string | null | undefined): number | null => { if (!iso) return null; const t = Date.parse(iso); return Number.isNaN(t) ? null : t }
 const fact = (item: Item, label: string): string | null => item.facts?.find(([l]) => l === label)?.[1] ?? null
 const originOf = (x: unknown): RunTableRow['origin'] => (x === 'person' || x === 'agent' ? x : null)
+const amount = (x: unknown): number | null => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? x : null)
+/**
+ * An item's priced spend. From status (`spendUsd`, as sent): priced only in usage mode or when above 0, since a
+ * count-mode run sends `spendUsd: 0` ("$0, unpriced"). An item built otherwise (no `spendUsd`) reads its spend fact.
+ */
+export function pricedOf(item: Item | null | undefined): number | null {
+  if (!item) return null
+  if (item.spendUsd !== undefined) return item.meterMode === 'usage' || item.spendUsd > 0 ? amount(item.spendUsd) : null
+  const f = fact(item, 'spend')
+  return f ? amount(Number(f.replace('$', ''))) : null
+}
+/**
+ * The Spend cell: the priced spend when there is one, else the harness-reported cost (all steps, list price), marked;
+ * never a made-up number.
+ */
+export function spendOf(priced: number | null, reported: number | null | undefined): Pick<RunTableRow, 'spend' | 'spendValue' | 'spendReported'> {
+  if (priced !== null) return { spend: `$${priced.toFixed(2)}`, spendValue: priced, spendReported: false }
+  const r = amount(reported)
+  return r !== null ? { spend: `$${r.toFixed(2)}`, spendValue: r, spendReported: true } : { spend: null, spendValue: null, spendReported: false }
+}
 const realTitle = (t: string | null | undefined): string | null => (t && t.trim() && t !== '(no title)' ? t : null)
 /** The number at the end of a GitHub pull request address, the only way history names one. */
 const prNumberOf = (href: string | null): number | null => {
@@ -88,7 +116,7 @@ function fromRun(run: RunView): RunTableRow {
       : (status === 'failed' || status === 'blocked') && reason ? { text: reason, bad: true } : null,
     // The factory's progress step; with none, the step running now (status.liveStep) when this is its run.
     step: run.item.progress?.step ?? run.step, percent: run.item.progress?.percent ?? null,
-    pr: run.pr, prHref, origin: run.origin, spend: fact(run.item, 'spend'),
+    pr: run.pr, prHref, origin: run.origin, ...spendOf(pricedOf(run.item), run.item.reportedCostUsd),
     at: run.item.updatedAt, atMs: run.updatedMs, source: 'status', item: run.item,
   }
 }
@@ -104,7 +132,9 @@ export function itemForHistory(h: HistoryRow): Item {
 
 /**
  * A finished request from history. `merged` (status's last merged items) fills what history does not carry for the
- * same key: who asked, the step, the pull request number and the spend. Anything else stays null.
+ * same key: the step, the pull request number, and who asked and the spend when history does not say. Who asked is
+ * history's `origin` when sent; the spend is status's priced spend, else history's `reportedCostUsd`. Anything else
+ * stays null.
  */
 function fromHistory(h: HistoryRow, merged: Item | undefined): RunTableRow {
   const title = realTitle(h.title) ?? realTitle(merged?.title)
@@ -117,7 +147,8 @@ function fromHistory(h: HistoryRow, merged: Item | undefined): RunTableRow {
       : status === 'taken-back' && h.takenBackBy ? { text: `by ${h.takenBackBy}`, bad: false } : null,
     step: merged?.progress?.step ?? null, percent: merged?.progress?.percent ?? null,
     pr: merged?.pr ?? prNumberOf(prHref), prHref,
-    origin: merged ? originOf(fact(merged, 'origin')) : null, spend: merged ? fact(merged, 'spend') : null,
+    origin: originOf(h.origin) ?? (merged ? originOf(fact(merged, 'origin')) : null),
+    ...spendOf(pricedOf(merged), h.reportedCostUsd ?? merged?.reportedCostUsd),
     at: h.at, atMs: time(h.at), source: 'history', item: merged ? { ...merged, ...(h.takenBackBy ? { takenBackBy: h.takenBackBy } : {}) } : itemForHistory(h),
   }
 }
@@ -131,14 +162,14 @@ function fromMerged(m: Item): RunTableRow {
     key: m.key, title: title ?? named?.title ?? 'Untitled', untitled: !title, app: m.app, status: m.takenBackBy ? 'taken-back' : 'merged',
     note: m.takenBackBy ? { text: `by ${m.takenBackBy}`, bad: false } : null,
     step: m.progress?.step ?? null, percent: m.progress?.percent ?? null, pr: m.pr, prHref,
-    origin: originOf(fact(m, 'origin')), spend: fact(m, 'spend'), at: m.updatedAt, atMs: time(m.updatedAt), source: 'status', item: m,
+    origin: originOf(fact(m, 'origin')), ...spendOf(pricedOf(m), m.reportedCostUsd), at: m.updatedAt, atMs: time(m.updatedAt), source: 'status', item: m,
   }
 }
 
 /**
  * The table's rows: every status run, then each history row whose key status does not list. A history row whose key
  * status lists with no run (`items`, an open item whose `run` is null, such as a failed triage) is left out, and so is
- * one in a state this console does not know. With no history (`null`: not read yet, failed, or an older factory),
+ * one in a state this console does not know and one whose `runId` is null (it never ran; absent: an older factory). With no history (`null`: not read yet, failed, or an older factory),
  * status's last merged requests stand in for the finished ones.
  */
 export function toRunTable(runs: readonly RunView[], history: readonly HistoryRow[] | null, merged: readonly Item[] | null,
@@ -148,7 +179,7 @@ export function toRunTable(runs: readonly RunView[], history: readonly HistoryRo
   for (const i of items) if (i.run === null) seen.add(i.key)
   const add = (r: RunTableRow) => { if (!seen.has(r.key)) { seen.add(r.key); rows.push(r) } }
   if (history) {
-    for (const h of history) if (RUN_HISTORY_STATES.includes(h.state)) add(fromHistory(h, merged?.find(m => m.key === h.key)))
+    for (const h of history) if (RUN_HISTORY_STATES.includes(h.state) && h.runId !== null) add(fromHistory(h, merged?.find(m => m.key === h.key)))
   }
   else for (const m of merged ?? []) if (m.state === 'merged') add(fromMerged(m))
   return rows
@@ -169,7 +200,6 @@ export interface RunQuery {
 }
 export const EMPTY_QUERY: RunQuery = { status: new Set(), app: new Set(), origin: new Set(), q: '', sort: 'at', dir: 1 }
 
-const money = (s: string | null) => (s ? Number(s.replace('$', '')) : -1)
 /** A row's value in a column, for sorting; nulls sort last in the natural order. */
 function sortValue(r: RunTableRow, k: SortKey): number | string {
   switch (k) {
@@ -179,7 +209,7 @@ function sortValue(r: RunTableRow, k: SortKey): number | string {
     case 'step': return ended(r.status) ? 101 : r.percent ?? -1
     case 'pr': return r.pr ?? -1
     case 'origin': return r.origin ?? '￿'
-    case 'spend': return -money(r.spend)
+    case 'spend': return -(r.spendValue ?? -1)
     case 'at': return -(r.atMs ?? Number.NEGATIVE_INFINITY)
   }
 }

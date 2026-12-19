@@ -1,5 +1,6 @@
 import { CircleCheckIcon, ListIcon, Undo2Icon } from 'lucide-react'
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
+import { useAppLabel } from '../../apps/label.ts'
 import { prefersReducedMotion } from '../../apps/view.ts'
 import type { Item, Need } from '../../data.ts'
 import { FAILED_KINDS, needLabel, primaryAction, type InboxLine } from '../../inbox.ts'
@@ -78,6 +79,7 @@ export function Deck({ ids, cards, env, fetcher, onSent, onOpen, onExit, paneOpe
   /** The page's banners, shown above the card. */
   banners?: ReactNode
 }) {
+  const labelOf = useAppLabel()
   const [later, setLater] = useState<string[]>([])
   const [front, setFront] = useState<string[]>([])
   const [note, setNote] = useState<string | null>(null)
@@ -207,7 +209,7 @@ export function Deck({ ids, cards, env, fetcher, onSent, onOpen, onExit, paneOpe
     <section ref={root} tabIndex={-1} aria-label="Catch up" onKeyDown={keys} className="ix-deckw outline-none" data-deck data-motion={reduce ? 'reduce' : undefined}>
       <div className="ix-deckmain">
         <header className="ix-top">
-          <h1>Catch up{app ? ` · ${app}` : ''}</h1>
+          <h1>Catch up{app ? ` · ${labelOf(app)}` : ''}</h1>
           <span className="num text-[14px] text-faint" data-deck-position>{card ? `${at} / ${ids.length}` : `${ids.length} / ${ids.length}`}</span>
           <span className="ix-sp" />
           <button type="button" className="ix-btn ghost" onClick={undo} disabled={laterCount === 0} data-deck-undo><Undo2Icon aria-hidden="true" />Undo later</button>
@@ -269,7 +271,7 @@ export function Deck({ ids, cards, env, fetcher, onSent, onOpen, onExit, paneOpe
               <span>
                 <b className={l.untitled && !l.keyTitle && l.title === 'Untitled' ? 'none' : undefined}>{l.title}</b>
                 <span className="ix-sub">{l.label}{l.sentence ? ` · ${l.sentence}` : ''}</span>
-                {showApp && l.app && <em style={styleOf(l.app)}><span className="ix-folder" aria-hidden="true" />{l.app}</em>}
+                {showApp && l.app && <em style={styleOf(l.app)}><span className="ix-folder" aria-hidden="true" />{labelOf(l.app)}</em>}
               </span>
               {age(l) && <i>{age(l)}</i>}
             </button>

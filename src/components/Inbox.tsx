@@ -3,6 +3,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, type Com
 import type { HistoryRow, ItemStatusResponse, StatusItem } from '../api.ts'
 import { toApps } from '../apps/model.ts'
 import { colorVars } from '../apps/view.ts'
+import { useAppLabel } from '../apps/label.ts'
 import { DecideContext } from '../decide.ts'
 import type { ConsoleData, Item, Need } from '../data.ts'
 import { CMD_KEY } from '../commands.ts'
@@ -200,6 +201,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   const groups = useMemo(() => toInboxGroups(d, historyRows), [d, historyRows])
   const colors = useMemo(() => new Map(toApps(d, 0).map(a => [a.id, colorVars(a)])), [d])
   const styleOf = useCallback((a: string): CSSProperties => colors.get(a) ?? colorVars({ color: 'slate' }), [colors])
+  const labelOf = useAppLabel()
   const apps = useMemo(() => [...new Set([...groups.needs, ...groups.failed, ...groups.blocked, ...groups.working, ...groups.done ?? []]
     .map(l => l.app).filter((a): a is string => !!a))].sort(), [groups])
   // The filter holds only while its app has rows: once it has none, the select may be gone, so nothing is filtered.
@@ -438,7 +440,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   const top = (
     <header className="ix-top" data-inbox-top>
       <h1>{app
-        ? <><span className="ix-folder" style={styleOf(app)} aria-hidden="true" />{app} · Inbox</>
+        ? <><span className="ix-folder" style={styleOf(app)} aria-hidden="true" />{labelOf(app)} · Inbox</>
         : greeting(now, viewer.kind === 'signed-in' ? viewer.login : null) ?? 'Inbox'}</h1>
       <span className="ix-sp" />
       {loaded && catchUp && (
@@ -514,13 +516,13 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
               <label className="ix-search">
                 <span className="sr-only">Search requests</span>
                 <SearchIcon aria-hidden="true" />
-                <input type="search" placeholder={`Search ${app ?? 'all apps'}…`} value={query} onChange={e => setQuery(e.target.value)} />
+                <input type="search" placeholder={`Search ${app ? labelOf(app) : 'all apps'}…`} value={query} onChange={e => setQuery(e.target.value)} />
               </label>
               {!app && apps.length > 1 && <label className="ix-appf">
                 <FolderIcon aria-hidden="true" /><span className="sr-only">App</span>
                 <select value={shownApp} onChange={e => setAppFilter(e.target.value)} data-app-filter>
                   <option value="">All apps</option>
-                  {apps.map(a => <option key={a} value={a}>{a}</option>)}
+                  {apps.map(a => <option key={a} value={a}>{labelOf(a)}</option>)}
                 </select>
                 <ChevronDownIcon className="ix-caret" aria-hidden="true" />
               </label>}

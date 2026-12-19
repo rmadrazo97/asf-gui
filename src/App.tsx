@@ -14,9 +14,10 @@ import { Sidebar } from './components/shell/Sidebar.tsx'
 import type { ConsoleData, Unavailable as Why } from './data.ts'
 import { ageText, createDigestCache, fetchConsoleInfo, DIGEST_REFRESH_MS, emptyLiveState, startLive, toLiveView, type ConsoleInfo, type Link, type LiveHandle, type LiveState, type LiveView } from './live.ts'
 import { Dashboard } from './components/dashboard/Dashboard.tsx'
-import { inboxCount, inboxSplit, toInboxGroups } from './inbox.ts'
+import { needSplit } from './inbox.ts'
 import { useRail } from './rail.ts'
 import { setColors, toApps, type AppCard } from './apps/model.ts'
+import { AppLabelContext, labelsOf } from './apps/label.ts'
 import { configFor, contextFor, machinesFor, scopeTo } from './apps/scope.ts'
 import { useSync, type SyncState } from './apps/useSync.ts'
 import { appHash, appsRoute, canonicalHash, itemHash, parseAppHash, parseHash, resolveView, SECTION_VIEW, SETTINGS, type Section, type View, type ViewAlias } from './nav.ts'
@@ -369,6 +370,8 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
   const appNow = useNow(now)
   const cards = useMemo(() => toApps(d, appNow), [d, appNow])
   const colors = useMemo(() => setColors(d.raw?.config), [d.raw?.config])
+  /** What people see for an app (`display.name`, else its id); every screen below reads it from AppLabelContext. */
+  const labelOf = useMemo(() => labelsOf(d.raw?.config), [d.raw?.config])
   const app = scope ? cards.find(a => a.id === scope.app) ?? bareApp(scope.app) : null
   const known = !!scope && cards.some(a => a.id === scope.app)
   const scoped = useMemo(() => scope ? scopeTo(d, scope.app) : d, [d, scope])
@@ -380,9 +383,12 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
   // The Inbox shows its own skeleton rows before any read; the other data views say they are connecting.
   const notLoaded = loaded ? undefined : scope ? (scope.section === 'runs' ? 'Runs' : undefined) : DATA_TITLES[view]
 
-  /** How many rows need the person (Needs you, Failed and Blocked, without budget lines); null, with no badge, while that is not known. */
-  const groups = !d.unavailable?.['needs-you'] ? toInboxGroups(d, null) : null
-  const needs = groups ? inboxCount(groups) : null
+  /**
+   * What needs the person and what failed (`needSplit`): the pill says both, the sidebar's Inbox badge the same "need
+   * you" number (never the failed rows). Null, with no counts and no badge, while needs-you is not known.
+   */
+  const split = needSplit(d)
+  const needs = split?.need ?? null
   const offline = link === 'offline'
   /** Runs going now: their run says so, or it is the step running now. */
   const running = d.items.filter(i => i.run === 'running' || i.key === d.raw?.liveStep?.key).length
@@ -394,7 +400,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
   const dashboard = (one: string | null) => <Dashboard view={offline ? offlineRange(period) : period} status={d.raw ? { dailyRuns: d.raw.dailyRuns as DailyRuns['dailyRuns'] } : null}
     app={one} apps={cards.map(a => a.id)} colors={colors} obs={d.metrics?.obs} link={link} onPeriod={onRange} tab={dashTab} onTab={onDashTab} />
 
-  return <>
+  return <AppLabelContext value={labelOf}>
     <div className="shell" data-rail={collapsed ? 'collapsed' : 'expanded'}>
       {narrow && <div className="scrim" data-open={drawerOpen} aria-hidden="true" onClick={() => setDrawerOpen(false)} />}
       <Sidebar rail={rail} collapsed={collapsed} asideRef={asideRef} closeRef={closeRef} onKeyDown={trapFocus}
@@ -407,11 +413,11 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
             <MenuIcon aria-hidden="true" />
           </button>}
           <div className="crumbs" data-crumbs>{app
-            ? <><a href="#apps" className="proj">All apps</a><span className="sep" aria-hidden="true">/</span><b>{app.id}</b></>
+            ? <><a href="#apps" className="proj">All apps</a><span className="sep" aria-hidden="true">/</span><b>{labelOf(app.id)}</b></>
             : SETTINGS.some(([id]) => id === view)
               ? <><a href="#settings" className="proj">Factory settings</a><span className="sep" aria-hidden="true">/</span><b>{TITLES[view]}</b></>
               : <b>{TITLES[view]}</b>}</div>
-          <HealthPill link={link} ageMs={ageMs} loaded={loaded} health={d.health} paused={d.paused} counts={groups ? inboxSplit(groups) : null} running={running} signedIn={signedIn} until={until}
+          <HealthPill link={link} ageMs={ageMs} loaded={loaded} health={d.health} paused={d.paused} counts={split} running={running} signedIn={signedIn} until={until}
             owner={d.owner} controlRepo={d.controlRepo} settings={settings} settingsWhy={settingsWhy === 'loading' || settingsWhy === 'failed' ? settingsWhy : undefined}
             host={host} apiPort={apiPort} versions={d.versions} />
           {/* Below 1024px the sidebar (and its Local mode line) is a closed drawer, so the header keeps the mark. */}
@@ -464,5 +470,5 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
     </div>
     <NewRequestDialog open={asking} onOpenChange={setAsking} apps={cards} app={scope && known ? app : null} />
     {sync.toast && <div className="toast" role="status" data-toast>{sync.toast}</div>}
-  </>
+  </AppLabelContext>
 }

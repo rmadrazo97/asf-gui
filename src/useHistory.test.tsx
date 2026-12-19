@@ -15,6 +15,22 @@ const older: HistoryRow = { ...HISTORY_ROWS.merged, key: 'SHOP-2', title: 'An ol
 const bodyOf = (init?: RequestInit) => JSON.parse(String(init?.body)) as Record<string, unknown>
 
 describe('fetchHistory', () => {
+  it('keeps the optional runId, origin and reportedCostUsd (factory PR pending) when valid, and drops malformed ones', async () => {
+    const sent = [
+      { ...HISTORY_ROWS.merged, runId: '5b6c7d8e-9f0a-4b1c-8d2e-3f4a5b6c7d8e', origin: 'agent', reportedCostUsd: 0.42 },
+      { ...HISTORY_ROWS.cancelled, runId: null, origin: 'person', reportedCostUsd: null },
+      { ...HISTORY_ROWS.takenBack, runId: 7, origin: 'robot', reportedCostUsd: 'lots' },
+      { ...HISTORY_ROWS.merged, key: 'SHOP-9', reportedCostUsd: -1 },
+    ]
+    const page = await fetchHistory(async () => json({ items: sent, next: null }), 'shop', null)
+    expect(page.state === 'ok' && page.view.items).toEqual([
+      { ...HISTORY_ROWS.merged, runId: '5b6c7d8e-9f0a-4b1c-8d2e-3f4a5b6c7d8e', origin: 'agent', reportedCostUsd: 0.42 },
+      { ...HISTORY_ROWS.cancelled, runId: null, origin: 'person', reportedCostUsd: null },
+      HISTORY_ROWS.takenBack,
+      { ...HISTORY_ROWS.merged, key: 'SHOP-9' },
+    ])
+  })
+
   it('asks for one page of the Done states, for the app and after the cursor, in the schema\'s shape', async () => {
     const f = vi.fn(async (_url: string, _init?: RequestInit) => json(HISTORY_PAGE))
     expect(await fetchHistory(f, 'shop', NEXT)).toEqual({ state: 'ok', view: HISTORY_PAGE })

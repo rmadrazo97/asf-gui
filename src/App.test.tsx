@@ -8,6 +8,7 @@ import type { Item } from './data.ts'
 import { useScreenReads } from './useScreenReads.ts'
 import { GH101 } from './fixtures.ts'
 import { WHOAMI_OWNER } from './fixtures/v1-inbox.ts'
+import { FAILED_KINDS } from './inbox.ts'
 import { resolveView } from './nav.ts'
 import { toLiveView, type LiveState } from './live.ts'
 import { currentWeekOf } from './metrics.ts'
@@ -223,19 +224,19 @@ describe('the sidebar and the Home addresses', () => {
     expect(location.hash).toBe(`#app/${item.app}/inbox/GH-101`)
   })
 
-  it('the count on the Inbox entry equals the rows under Needs you, Failed and Blocked, budget lines left out', () => {
+  it('the count on the Inbox entry equals the rows under Needs you and Blocked, budget lines and Failed left out', () => {
     // A request that waits on you counts too when needs-you has no row for it (here: it was refused a start).
     const extra = { ...SAMPLE.items[0], key: 'GH-99', plain: { text: 'Waiting: the factory is paused', who: 'owner' } }
     const badge = (d = SAMPLE) => {
       const { container } = render(<Console view="home" d={d} link="offline" ageMs={null} />)
       const badges = [...container.querySelectorAll('[data-needs-count]')]
       expect(badges.map(b => [b.closest('a')?.getAttribute('href'), b.getAttribute('title')])).toEqual([['#inbox', 'Needs you']])
-      const counted = '[data-group="Needs you"] [data-row]:not([data-need="budget"]), [data-group="Failed"] [data-row], [data-group="Blocked"] [data-row]'
+      const counted = '[data-group="Needs you"] [data-row]:not([data-need="budget"]), [data-group="Blocked"] [data-row]'
       expect(container.querySelectorAll(counted)).toHaveLength(Number(badges[0].textContent))
       cleanup()
       return badges[0].textContent
     }
-    const rows = SAMPLE.needs.filter(n => n.kind !== 'budget').length
+    const rows = SAMPLE.needs.filter(n => n.kind !== 'budget' && !FAILED_KINDS.has(n.kind)).length
     expect(badge()).toBe(String(rows))
     expect(badge({ ...SAMPLE, items: [...SAMPLE.items, extra] })).toBe(String(rows + 1))
   })
