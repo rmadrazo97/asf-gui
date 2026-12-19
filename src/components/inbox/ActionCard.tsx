@@ -20,7 +20,7 @@ import { DecisionPanel } from '../DecisionPanel.tsx'
 import { SignIn } from '../SignIn.tsx'
 import { TakenBackText } from '../TakenBackText.tsx'
 import { decideCommand, decision } from './cards.ts'
-import { RunControl, WhyLine } from './RunControl.tsx'
+import { CancelControl, RunControl, WhyLine } from './RunControl.tsx'
 
 /** What every card needs besides its own row: who is looking, the open item's read, and what to do after an action. */
 export interface CardEnv {
@@ -157,7 +157,7 @@ function SessionCard({ need, env }: { need: Need; env: CardEnv }) {
   )
 }
 
-/** A failed run or a failed triage: why, the way on when the factory sends one, Retry and the command. */
+/** A failed run or a failed triage: why, the way on when the factory sends one, Retry and Cancel, and the command. */
 function FailedCard({ need, env }: { need: Need; env: CardEnv }) {
   const triage = need.kind === 'failed-triage'
   return (
@@ -172,9 +172,22 @@ function FailedCard({ need, env }: { need: Need; env: CardEnv }) {
           {need.noChange.next && <span className="text-muted-foreground">Next: <span className="mono">{need.noChange.next}</span></span>}
         </div>
       )}
-      {need.prMerged && <p className="m-0 text-[13px] text-muted-foreground" data-pr-merged>Its pull request was merged on GitHub all the same, so this work has likely landed.</p>}
       {triage && <p className="m-0 text-[13px] text-muted-foreground">Retry runs triage again.</p>}
-      <RunControl action="retry" itemKey={need.key} viewer={env.viewer} now={env.now} onSent={env.onSent} primary />
+      {/* Its pull request merged anyway: Cancel leads and clears it, Retry follows as a link. Else Retry leads. */}
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-2" data-failed-actions={need.prMerged ? 'cancel-first' : 'retry-first'}>
+        {need.prMerged ? (
+          <>
+            <CancelControl itemKey={need.key} viewer={env.viewer} now={env.now} detail={env.detail} onSent={env.onSent} onReload={env.onReload} primary />
+            <RunControl action="retry" itemKey={need.key} viewer={env.viewer} now={env.now} onSent={env.onSent} link />
+            <p className="m-0 self-center text-[13px] text-muted-foreground" data-pr-merged>Its pull request merged anyway: cancel clears it.</p>
+          </>
+        ) : (
+          <>
+            <RunControl action="retry" itemKey={need.key} viewer={env.viewer} now={env.now} onSent={env.onSent} primary label={triage ? 'Retry triage' : undefined} />
+            <CancelControl itemKey={need.key} viewer={env.viewer} now={env.now} detail={env.detail} onSent={env.onSent} onReload={env.onReload} link />
+          </>
+        )}
+      </div>
       <div data-card-command><Cmd text={safeCommand(need.cmd, need.key)} /></div>
     </ApprovalCard>
   )

@@ -6,7 +6,7 @@ import type { ItemStatusResponse, NeedsYouRow } from '../../api.ts'
 import { SAMPLE, type ConsoleData, type Item, type Need } from '../../data.ts'
 import { DecideContext, type ConsoleSession, type DecideApi } from '../../decide.ts'
 import { GH101, GH102, GH98 } from '../../fixtures.ts'
-import { BARE_ROWS, BLOCKED, FAILED_RUN_NO_CHANGE, FAILED_TRIAGE, HISTORY_PAGE, QUESTION, RAISED, RUN_PR_CONFLICT, WHOAMI_OWNER } from '../../fixtures/v1-inbox.ts'
+import { BARE_ROWS, BLOCKED, FAILED_RUN_NO_CHANGE, FAILED_RUN_PR_MERGED, FAILED_TRIAGE, HISTORY_PAGE, QUESTION, RAISED, RUN_PR_CONFLICT, WHOAMI_OWNER } from '../../fixtures/v1-inbox.ts'
 import { toNeed } from '../../live.ts'
 import { Home } from '../Inbox.tsx'
 
@@ -153,6 +153,20 @@ describe('the Catch up deck (PRD §4.4, AC 7)', () => {
     expect(container.querySelector('[data-deck]')).toBeNull()
   })
 
+  it('→ on a failed card whose pull request merged opens "Cancel <KEY>?" and sends nothing until confirmed', async () => {
+    const w = world()
+    const { container } = await mount(data([need(FAILED_RUN_PR_MERGED)]), w)
+    await start(container)
+    await vi.waitFor(() => expect(container.querySelector('[data-deck-current] [data-act-open="cancel"]')).toBeTruthy())
+    await key(deckOf(container), 'ArrowRight')
+    expect(container.querySelector('[data-deck-current] [data-act-confirm="cancel"]')?.textContent).toContain('Cancel SHOP-9?')
+    expect(w.writes()).toEqual([])
+    // Escape closes the confirm first, not the deck.
+    await key(deckOf(container), 'Escape')
+    expect(container.querySelector('[data-deck-current] [data-act-confirm="cancel"]')).toBeNull()
+    expect(container.querySelector('[data-deck]')).toBeTruthy()
+  })
+
   it('Up next lists the next three and a count, and a click jumps to one', async () => {
     const more = ['SHOP-101', 'SHOP-102', 'SHOP-103'].map(k => need({ ...FAILED_RUN_NO_CHANGE, key: k, id: `failed-run:${k}`, title: `Fix ${k}` }))
     const { container } = await mount(data([BRIEF_OK, FAILED, TRIAGE, ...more]))
@@ -247,7 +261,7 @@ describe('the Catch up deck (PRD §4.4, AC 7)', () => {
     expect(container.querySelector('[data-deck]')).toBeNull()
   })
 
-  it('reads the item only for decision cards: the current one, and the next one ahead of time', async () => {
+  it('reads the item only for decision and failed cards: the current one, and the next one ahead of time', async () => {
     const question = need(QUESTION)
     const raised = need(RAISED)
     const w = world()
@@ -261,11 +275,11 @@ describe('the Catch up deck (PRD §4.4, AC 7)', () => {
     expect(currentId(container)).toBe('SHOP-20')
     await vi.waitFor(() => expect(w.statusReads()).toContain('SHOP-30'))
     expect(w.statusReads().filter(k => k === 'SHOP-20').length).toBe(before)
-    // A failed card reads nothing: Retry needs no plan.
+    // A failed card reads its item too: its Cancel is sent with the plan it was made on.
     await click(container.querySelector('[data-deck-later]'))
     await click(container.querySelector('[data-deck-later]'))
     expect(currentId(container)).toBe('SHOP-8')
-    expect(w.statusReads()).not.toContain('SHOP-8')
+    await vi.waitFor(() => expect(w.statusReads()).toContain('SHOP-8'))
   })
 
   it('until the read answers, a decision card\'s primary is a skeleton', async () => {
