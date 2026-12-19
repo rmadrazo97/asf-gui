@@ -7,6 +7,7 @@ import { CONFIG, NEEDS, NOW, STATUS } from './apps/fixtures.ts'
 import { healthWord, pillText, roleText } from './shell.ts'
 import type { HealthLine } from './data.ts'
 import { DecideContext } from './decide.ts'
+import { FAILED_KINDS } from './inbox.ts'
 import { toConsoleData } from './live.ts'
 
 beforeEach(() => localStorage.clear())
@@ -31,10 +32,13 @@ describe('the header: one row with the title, the health pill, Sync and New requ
     const warn: HealthLine = { name: 'localMode', tone: 'warn', value: 'local', detail: '' }
     expect(healthWord('live', [], 0, true)).toBe('Live')
     expect(healthWord('live', [ok, warn], 0, true)).toBe('Healthy')
-    expect(pillText('Healthy', 'live', 7, 2)).toBe('Healthy · 7 need you · 2 running')
-    // What needs you is left out while it is not known, never shown as 0.
+    // What needs you and what failed are said apart; "· 0 failed" is left out.
+    expect(pillText('Healthy', 'live', { need: 7, failed: 4 }, 2)).toBe('Healthy · 7 need you · 4 failed · 2 running')
+    expect(pillText('Healthy', 'live', { need: 7, failed: 0 }, 2)).toBe('Healthy · 7 need you · 2 running')
+    expect(pillText('Healthy', 'live', { need: 0, failed: 3 }, 2)).toBe('Healthy · 0 need you · 3 failed · 2 running')
+    // Both are left out while they are not known, never shown as 0.
     expect(pillText('Healthy', 'live', null, 2)).toBe('Healthy · 2 running')
-    expect(pillText('Offline', 'offline', 7, 2)).toBe('Offline')
+    expect(pillText('Offline', 'offline', { need: 7, failed: 4 }, 2)).toBe('Offline')
   })
 
   it('the title row is one line: the screen and its scope, or All apps / the app', () => {
@@ -58,7 +62,10 @@ describe('the header: one row with the title, the health pill, Sync and New requ
     const pill = container.querySelector<HTMLButtonElement>('.hp-pill')!
     const detail = container.querySelector<HTMLElement>('[data-health-detail]')!
     expect(pill.getAttribute('data-link')).toBe('live')
-    expect(pill.textContent).toMatch(/^Healthy · \d+ need you · \d+ running$/)
+    expect(pill.textContent).toMatch(/^Healthy · \d+ need you( · \d+ failed)? · \d+ running$/)
+    expect(pill.title).toContain('Status, needs-you and config are read every 15 s.')
+    expect(pill.title).not.toContain('digest')
+    expect(pill.title).toContain('Failed: runs and triage that failed.')
     expect(pill.getAttribute('aria-expanded')).toBe('false')
     expect(detail.hidden).toBe(true)
     fireEvent.click(pill)
@@ -102,11 +109,24 @@ describe('the header: one row with the title, the health pill, Sync and New requ
     expect(wide.container.querySelector('[data-local-mode-header]')).toBeNull()
   })
 
-  it('the pill and the sidebar badge count the same rows', () => {
+  it('the pill splits the sidebar badge\'s rows into need you and failed, which add up to the badge', () => {
+    const failed = d.needs.filter(n => FAILED_KINDS.has(n.kind)).length
+    expect(failed).toBeGreaterThan(0)
     const { container } = render(<Console view="apps" d={d} link="live" ageMs={0} now={NOW} />)
+    const badge = Number(container.querySelector('[data-nav="home"] [data-needs-count]')?.textContent)
+    const m = container.querySelector('.hp-pill')?.textContent?.match(/· (\d+) need you · (\d+) failed ·/)
+    expect(m).toBeTruthy()
+    expect(Number(m![2])).toBeGreaterThanOrEqual(failed)
+    expect(Number(m![1]) + Number(m![2])).toBe(badge)
+  })
+
+  it('with nothing failed the pill says no failed count', () => {
+    const none = { ...d, needs: d.needs.filter(n => !FAILED_KINDS.has(n.kind)), items: d.items.filter(i => i.state !== 'failed') }
+    const { container } = render(<Console view="apps" d={none} link="live" ageMs={0} now={NOW} />)
     const badge = container.querySelector('[data-nav="home"] [data-needs-count]')?.textContent
-    expect(badge).toBeTruthy()
-    expect(container.querySelector('.hp-pill')?.textContent).toContain(`${badge} need you`)
+    const pill = container.querySelector('.hp-pill')?.textContent
+    expect(pill).toContain(`· ${badge} need you ·`)
+    expect(pill).not.toContain('failed')
   })
 })
 

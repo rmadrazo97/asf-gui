@@ -294,6 +294,15 @@ export function inboxCount(g: Pick<InboxGroups, 'needs' | 'failed' | 'blocked'>)
   return g.needs.filter(l => !l.info).length + g.failed.length + g.blocked.length
 }
 
+/**
+ * The same rows split the way the header pill says them: `need` is what waits on the person (the Needs you rows
+ * without the budget lines, and Blocked), `failed` the Failed rows (failed runs and triage, and failed requests with
+ * no row). The two add up to `inboxCount`.
+ */
+export function inboxSplit(g: Pick<InboxGroups, 'needs' | 'failed' | 'blocked'>): { need: number; failed: number } {
+  return { need: g.needs.filter(l => !l.info).length + g.blocked.length, failed: g.failed.length }
+}
+
 /** "expires in 3 h", soon (shown in red) under 24 h; null when there is no `expiresAt` or it can't be read. */
 export function expiryTag(expiresAt: string | null | undefined, now: number): { text: string; soon: boolean } | null {
   const t = expiresAt ? Date.parse(expiresAt) : Number.NaN

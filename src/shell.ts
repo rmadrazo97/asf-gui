@@ -16,10 +16,13 @@ export function healthWord(link: Link, health: readonly HealthLine[], ageMs: num
   return health.length ? 'Healthy' : 'Live'
 }
 
-/** The pill's whole text: the health word, then what needs the person and what runs (live only, and only when known). */
-export function pillText(word: string, link: Link, needs: number | null, running: number): string {
+/**
+ * The pill's whole text: the health word, then what needs the person, what failed and what runs (live only, and the
+ * counts only when known). "· 0 failed" is left out.
+ */
+export function pillText(word: string, link: Link, counts: { need: number; failed: number } | null, running: number): string {
   if (link !== 'live') return word
-  return [word, needs === null ? null : `${needs} need you`, `${running} running`].filter(Boolean).join(' · ')
+  return [word, counts && `${counts.need} need you`, counts?.failed ? `${counts.failed} failed` : null, `${running} running`].filter(Boolean).join(' · ')
 }
 
 /** A sign-in's end as local HH:MM; null when the time does not parse. */
