@@ -78,3 +78,20 @@ describe('expanded detail panel CSS', () => {
     expect(narrow).toMatch(/\.inbox-back \{ display: inline-flex; \}/)
   })
 })
+
+describe('header CSS', () => {
+  it('a narrow header stays tidy: labels give way to icons, the pill before the app name, and at most two rows', async () => {
+    const css = (await stylesCss()).replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(css).toMatch(/\.strip \{ container: strip \/ inline-size;/)
+    expect(css).toMatch(/\.strip \.hp \{ flex-shrink: 1000; min-width: 96px; \}/)
+    // The labels are hidden from sight only: Sync and New request keep their names for screen readers.
+    const narrow = /@container strip \(max-width: 720px\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? ''
+    expect(narrow).toMatch(/\.strip \.btn-lbl \{ position: absolute;[^}]*clip-path: inset\(50%\)/)
+    expect(narrow).not.toMatch(/display: none/)
+    // Phone width: row one is the menu and the crumbs, row two the pill (which shrinks), Local, Sync and New request.
+    const phone = /@media \(max-width: 760px\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? ''
+    expect(phone).toMatch(/\.strip \.crumbs \{ flex: 1 0 calc\(100% - 48px\); \}/)
+    expect(phone).toMatch(/\.strip \.hp \{ flex: 1 1 0; min-width: 0; \}/)
+    expect(phone).not.toMatch(/hd-local[^}]*display: none/)
+  })
+})

@@ -110,6 +110,43 @@ describe('item deep links (#<screen>/<KEY>)', () => {
     expect(container.querySelector('[data-split="closed"]')).toBeTruthy()
   })
 
+  it('a link to a key not in the list says so above the list, after the key leaves the URL, until a row opens', async () => {
+    stub()
+    location.hash = '#runs/GH-9999'
+    const { container } = render(<App />)
+    await vi.waitFor(() => expect(location.hash).toBe('#runs'))
+    const notice = container.querySelector('[data-run-missing="GH-9999"]')!
+    expect(notice).toBeTruthy()
+    expect(notice.getAttribute('role')).toBe('status')
+    expect(notice.textContent).toContain('Run GH-9999 is not in this list')
+    expect(notice.querySelector('a')?.getAttribute('href')).toBe('#inbox')
+    await act(async () => { fireEvent.click(container.querySelector('[data-row="GH-102"]')!) })
+    expect(container.querySelector('[data-run-missing]')).toBeNull()
+    expect(location.hash).toBe('#runs/GH-102')
+  })
+
+  it('the notice closes with Dismiss, and in one app it points to that app\'s Inbox', async () => {
+    stub()
+    location.hash = '#app/asf-gui/runs/GH-9999'
+    const { container } = render(<App />)
+    await vi.waitFor(() => expect(location.hash).toBe('#app/asf-gui/runs'))
+    const notice = container.querySelector('[data-run-missing="GH-9999"]')!
+    expect(notice.querySelector('a')?.getAttribute('href')).toBe('#app/asf-gui/inbox')
+    await act(async () => { fireEvent.click(notice.querySelector('[data-run-missing-close]')!) })
+    expect(container.querySelector('[data-run-missing]')).toBeNull()
+    expect(container.querySelector('[data-row="GH-102"]')).toBeTruthy()
+  })
+
+  it('the notice of one app\'s Runs does not follow to another app\'s Runs', async () => {
+    stub()
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    location.hash = '#app/asf-gui/runs/GH-9999'
+    const { container } = render(<App />)
+    await vi.waitFor(() => expect(container.querySelector('[data-run-missing="GH-9999"]')).toBeTruthy())
+    await go('#app/factory/runs')
+    expect(container.querySelector('[data-run-missing]')).toBeNull()
+  })
+
   for (const screen of ['runs', 'home', 'agents'] as const) {
     it(`#${screen}/<KEY> with a key not in the loaded list drops the key from the URL once data has loaded`, async () => {
       stub()

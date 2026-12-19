@@ -50,24 +50,44 @@ function RunRow({ run, now, selected, onOpen, compact = false }: { run: RunView;
  * The open row's key, opened by a row click, a deep link (`link`, as `#runs/GH-12`) or the `initial` key tests use.
  * Opening or closing a row reports it to `onLink`, so the hash follows it. `listed` says whether a key is in the
  * loaded list (null while the list has not loaded): a deep link to a key that is not listed is then dropped from
- * the URL, so its panel never opens by itself later.
+ * the URL, so its panel never opens by itself later. The third value is that dropped key, kept so the screen can
+ * say so, until a row is opened, the notice is closed or another key is linked.
  */
 function useLinkedOpen(initial: string | null, link: string | null, onLink: ((key: string | null) => void) | undefined,
-  listed: ((key: string) => boolean) | null): [string | null, (key: string | null) => void] {
+  listed: ((key: string) => boolean) | null): [string | null, (key: string | null) => void, string | null, () => void] {
   const [openKey, setOpenKey] = useState<string | null>(initial ?? link)
   const [linked, setLinked] = useState(link)
+  const [missing, setMissing] = useState<string | null>(null)
   if (link !== linked) {
     setLinked(link)
     setOpenKey(link)
+    // The drop itself turns the link to null: the notice stays. Another key replaces it.
+    if (link !== null && link !== missing) setMissing(null)
   }
   const open = useCallback((key: string | null) => {
     setOpenKey(key)
+    if (key !== null) setMissing(null)
     if (onLink) { setLinked(key); onLink(key) }
   }, [onLink])
   const unknown = !!link && listed !== null && !listed(link)
   if (unknown && openKey === link) setOpenKey(null)
+  if (unknown && missing !== link) setMissing(link)
   useEffect(() => { if (unknown) onLink?.(null) }, [unknown, onLink])
-  return [openKey, open]
+  const dismiss = useCallback(() => setMissing(null), [])
+  return [openKey, open, missing, dismiss]
+}
+
+/** Said in place of a run a link names that is not in the loaded list, never a silent drop; the list stays below. */
+function MissingRun({ runKey, app, onClose }: { runKey: string; app: string | null; onClose: () => void }) {
+  return (
+    <section className="card" role="status" data-run-missing={runKey}>
+      <div className="card-b flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="min-w-0 flex-1">Run <span className="mono">{runKey}</span> is not in this list, so it can't open here.
+          {' '}Merged and closed requests are in the <a href={app === null ? '#inbox' : appHash(app)}>Inbox's Done group</a>.</span>
+        <button type="button" className="btn" onClick={onClose} data-run-missing-close>Dismiss</button>
+      </div>
+    </section>
+  )
 }
 
 /** The panel beside a list: main's ItemDetailPanel for the open run's item. It can expand to the full content area. */
@@ -216,11 +236,12 @@ export function Runs({ d, initial, now: fixedNow, fetcher, link = null, onLink, 
   const now = useNow(fixedNow)
   const [filter, setFilter] = useState<RunFilter>({ state: initial?.state ?? null, app: app === null ? initial?.app ?? null : null })
   const runs = d.runList ?? null
-  const [openKey, setOpen] = useLinkedOpen(initial?.open ?? null, link, onLink,
+  const [openKey, setOpen, missing, dismiss] = useLinkedOpen(initial?.open ?? null, link, onLink,
     loaded && runs !== null ? key => runs.some(r => r.key === key) : null)
   const open = useItemDetail(openKey && runs?.some(r => r.key === openKey) ? openKey : null, fetcher)
   return <>
     <Head size="list" title="Runs" lede="Every run: live first, then waiting, then finished. Items with no run yet are in the Inbox. Cost, when a run reports it, is the harness's figure at list price, not a bill." />
+    {missing && !runs?.some(r => r.key === missing) && <MissingRun runKey={missing} app={app} onClose={dismiss} />}
     {runs === null
       ? <section className="card"><div className="card-b sub" data-unavailable>Run list {NA}: /v1/status gave no items.</div></section>
       : <RunsBody runs={runs} filter={filter} openKey={openKey} onFilter={setFilter} onOpen={setOpen} now={now} paused={d.paused === true} open={open} app={app} />}

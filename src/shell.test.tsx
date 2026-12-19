@@ -47,6 +47,12 @@ describe('the header: one row with the title, the health pill, Sync and New requ
     expect(crumbs.querySelector('a.proj')?.getAttribute('href')).toBe('#apps')
   })
 
+  it('Sync and New request keep their names in a label the narrow header hides from sight only', () => {
+    const { container } = render(<Console view="runs" d={d} link="live" ageMs={0} now={NOW} />)
+    expect(container.querySelector('[data-sync] .btn-lbl')?.textContent).toBe('Sync')
+    expect(container.querySelector('[data-new-request] .btn-lbl')?.textContent).toBe('New request')
+  })
+
   it('pressing the pill shows the detail the header used to show; Escape and a click away hide it', () => {
     const { container } = render(<Console view="apps" d={{ ...d, health: [ok] }} link="live" ageMs={3_000} now={NOW} apiPort={7461} host="127.0.0.1:5174" />)
     const pill = container.querySelector<HTMLButtonElement>('.hp-pill')!

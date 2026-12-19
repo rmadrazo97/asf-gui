@@ -19,7 +19,11 @@ export interface ItemRowProps {
   tags?: ReactNode
 }
 
-/** One row of Agents and Runs: title, one-line sentence, app badge and relative time. A button: click or Enter opens it. */
+/**
+ * One row of Agents and Runs: title, one-line sentence, app badge and relative time. A button: click or Enter opens it.
+ * The row is its own size container: narrower than 36rem (a phone, or beside an open panel) the title and sentence take
+ * the first line and the tags, app and time wrap under them, so the title never shrinks to nothing.
+ */
 export function ItemRow({ itemKey, title, sentence, app, updatedAt, now, fallbackTime, selected, onOpen, tags }: ItemRowProps) {
   const t = title && title.trim() && title !== '(no title)' ? title : itemKey
   const when = updatedAt ? ago(updatedAt, now) : fallbackTime ?? '—'
@@ -32,17 +36,17 @@ export function ItemRow({ itemKey, title, sentence, app, updatedAt, now, fallbac
       className={cn(
         // The row owns its button reset (Tailwind runs without preflight): no default border apart from its divider,
         // inherited font and colour, and token backgrounds for rest (surface), hover and selected.
-        'flex w-full items-center gap-3 px-4 py-3 text-left cursor-pointer border-0 border-solid border-b border-border last:border-b-0 [font:inherit] text-inherit transition-colors',
+        '@container flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3 text-left cursor-pointer border-0 border-solid border-b border-border last:border-b-0 [font:inherit] text-inherit transition-colors',
         selected ? 'bg-accent' : 'bg-card hover:bg-muted',
       )}
     >
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0 flex-1 @max-xl:basis-full" data-head>
         <span className="block truncate font-medium text-foreground">{t}</span>
         <span className="block truncate text-[13px] text-muted-foreground" data-sentence>{sentence}</span>
       </span>
       {tags && <span className="flex shrink-0 items-center gap-1.5" data-tags>{tags}</span>}
       <Badge variant="outline" className="mono text-muted-foreground" data-app>{app ?? '—'}</Badge>
-      <span className="w-24 shrink-0 text-right text-xs text-faint num" data-time>{when}</span>
+      <span className="w-24 shrink-0 text-right text-xs text-faint num @max-xl:ml-auto @max-xl:w-auto" data-time>{when}</span>
     </button>
   )
 }
