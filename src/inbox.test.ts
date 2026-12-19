@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { SAMPLE, type Item, type Need } from './data.ts'
 import { GH100, GH101, GH102, GH103, GH98 } from './fixtures.ts'
 import type { NeedsYouRow } from './api.ts'
-import { BARE_ROWS, FAILED_RUN_NO_CHANGE, FULL_ROWS, HISTORY_ROWS, RUN_PR_CONFLICT, SESSION_BRANCH } from './fixtures/v1-inbox.ts'
+import { BARE_ROWS, FAILED_RUN_NO_CHANGE, FAILED_RUN_PR_MERGED, FULL_ROWS, HISTORY_ROWS, RUN_PR_CONFLICT, SESSION_BRANCH } from './fixtures/v1-inbox.ts'
 import { BULK_CAP, bulkActions, bulkNote, deckEntries, eventActor, expiryShort, expiryTag, standInTitle, historyLine, inboxCount, inboxMatches, inboxSplit, primaryAction, selectable, toEventRows, toInboxGroups } from './inbox.ts'
 import { toViewer } from './viewer.ts'
 import { briefAssumptions, briefQuestions, lineMatches, needHeading, needLabel, orderNeeds, parseBriefQuestion, runQuestions, stateSentence, toRequests, toTimeline, validDoc, waitOf } from './inbox.ts'
@@ -418,7 +418,7 @@ describe('primaryAction (PRD §4.5)', () => {
     ['brief, acceptable', BARE_ROWS[0], 'accept'], ['brief the factory cannot accept', FULL_ROWS[0], null], ['question', FULL_ROWS[1], 'answer'],
     ['raised, no draft yet', FULL_ROWS[2], 'close'], ['blocked', FULL_ROWS[3], 'kill'], ['level-wait', FULL_ROWS[4], null],
     ['failed-triage', FULL_ROWS[5], 'retry'], ['session-pr', FULL_ROWS[6], 'open-pr'], ['session-review', FULL_ROWS[7], 'open-pr'],
-    ['run-pr', RUN_PR_CONFLICT, 'open-pr'], ['failed-run', FAILED_RUN_NO_CHANGE, 'retry'], ['session-branch', SESSION_BRANCH, null],
+    ['run-pr', RUN_PR_CONFLICT, 'open-pr'], ['failed-run', FAILED_RUN_NO_CHANGE, 'retry'], ['failed-run whose pull request merged', FAILED_RUN_PR_MERGED, 'cancel'], ['session-branch', SESSION_BRANCH, null],
   ])('%s', (_, row, want) => {
     expect(primaryAction(lineOf(row))).toBe(want)
   })

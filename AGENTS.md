@@ -160,7 +160,9 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   `src/components/inbox/ActionCard.tsx` (its pure rules in `cards.ts`), on the Beautiful UI items `approval-card`,
   `approval-expired`, `agent-ask`, `chat-composer` and `thinking-state` (`src/components/bui/`).
   `src/components/inbox/RunControl.tsx`: retry, close (a reason picker) and kill ("Stop this run") behind a confirm,
-  through `sendAct`. After any action the row stays pending until status, needs-you (`startLive`'s `read`), history
+  through `sendAct`; and `CancelControl`, Cancel on a failed run or triage (the same reason picker), sent as the
+  brief's cancel decision (`sendDecision`, with the plan from the item's read), gated as that decision. A failed run
+  whose pull request merged (`prMerged`) leads with Cancel, Retry as a link; other failed rows lead with Retry. After any action the row stays pending until status, needs-you (`startLive`'s `read`), history
   page 1, the item and whoami are read again. A refusal shows the factory's message unchanged; an unavailable answer
   (503, 502, no answer) shows it with the command. Commands to copy come only from `src/commands.ts`'s strict builders
   (`CMD_KEY`, `CMD_REF`, the reason enum, a GitHub pull request address; else `factory status <KEY>`).

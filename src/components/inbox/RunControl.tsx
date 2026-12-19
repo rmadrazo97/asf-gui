@@ -1,8 +1,10 @@
 import { LoaderCircleIcon, LockIcon } from 'lucide-react'
 import { useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { closeCommand, killCommand, retryCommand, CLOSE_REASONS, type PersonReason } from '../../commands.ts'
-import { DecideContext, sendAct, unavailable, type ActAction } from '../../decide.ts'
+import { cancelCommand, closeCommand, killCommand, retryCommand, CLOSE_REASONS, type PersonReason } from '../../commands.ts'
+import { DecideContext, seenOf, sendAct, sendDecision, unavailable, type ActAction } from '../../decide.ts'
+import type { ItemDetail } from '../../live.ts'
 import { why, type Action, type Viewer, type Why } from '../../viewer.ts'
+import { ShimmerBar } from '../bui/shimmer.tsx'
 import { Cmd } from '../CopyCommand.tsx'
 import { Button } from '../ui/button.tsx'
 
@@ -34,6 +36,15 @@ function commandFor(action: ActAction, key: string, reason: PersonReason | null)
   }
 }
 
+/** The reasons in words; `data-reason` keeps the factory's value. */
+const REASON_WORDS: Record<PersonReason, string> = { wrong: 'Wrong', 'not-worth-it': 'Not worth it', duplicate: 'Duplicate', later: 'Later' }
+
+/**
+ * Text colour for a filled button: the page's unlayered button reset (`color: inherit`, src/styles.css) beats the
+ * Button variants' layered `text-*` utility, so a filled button names its colour with `!` (as chat-composer.tsx does).
+ */
+const FILLED_INK = { default: 'text-primary-foreground!', destructive: 'text-white!' } as const
+
 /**
  * The four reasons a person closes or cancels for, as a radio group: one tab stop (the picked reason, else the first),
  * and the arrow keys move and pick, as radios do.
@@ -50,12 +61,14 @@ export function ReasonPicker({ value, onChange, label }: { value: PersonReason |
     refs.current[next]?.focus()
   }
   return (
+    // The picked chip's `text-background!`: the page's unlayered button reset (`color: inherit`, src/styles.css) beats a
+    // layered utility, which left the text the colour of the fill (as in src/components/bui/chat-composer.tsx).
     <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1.5" data-reason-picker>
       {CLOSE_REASONS.map((r, i) => (
         <button key={r} ref={el => { refs.current[i] = el }} type="button" role="radio" aria-checked={value === r} onClick={() => onChange(r)} data-reason={r}
           tabIndex={i === (current >= 0 ? current : 0) ? 0 : -1} onKeyDown={e => keys(e, i)}
-          className={`cursor-pointer rounded-full border border-solid px-2.5 py-1 text-xs [font:inherit] ${value === r ? 'border-foreground bg-foreground text-background' : 'border-border bg-card text-foreground hover:bg-muted'}`}>
-          {r}
+          className={`cursor-pointer rounded-full border border-solid px-2.5 py-1 text-xs [font:inherit] ${value === r ? 'border-foreground bg-foreground text-background!' : 'border-border bg-card text-foreground hover:bg-muted'}`}>
+          {REASON_WORDS[r]}
         </button>
       ))}
     </div>
@@ -69,11 +82,15 @@ export function ReasonPicker({ value, onChange, label }: { value: PersonReason |
  * unavailable answer shows it with the command. Not allowed here: the reason and the command to copy instead.
  * Kill's command stays on screen whatever happens.
  */
-export function RunControl({ action, itemKey, viewer, now, onSent, primary = false }: {
+export function RunControl({ action, itemKey, viewer, now, onSent, primary = false, link = false, label }: {
   action: ActAction; itemKey: string; viewer: Viewer; now: number
   /** After it went through: reads the factory again; resolves when the reads land. */
   onSent: () => Promise<void>
   primary?: boolean
+  /** Shown as a link beside another card's primary button. */
+  link?: boolean
+  /** The button's words, when not the action's own ("Retry triage"). */
+  label?: string
 }) {
   const decide = useContext(DecideContext)
   const w = why(action as Action, viewer, now)
@@ -140,9 +157,9 @@ export function RunControl({ action, itemKey, viewer, now, onSent, primary = fal
   if (!open) {
     body = (
       <div>
-        <Button ref={openRef} size="sm" variant={primary ? (action === 'kill' ? 'destructive' : 'default') : 'outline'} onClick={show} disabled={busy}
-          data-act-open={action}>
-          {busy && <LoaderCircleIcon className="bui-spin" aria-hidden="true" />}{words.button}
+        <Button ref={openRef} size="sm" variant={link ? 'link' : primary ? (action === 'kill' ? 'destructive' : 'default') : 'outline'} onClick={show} disabled={busy}
+          className={link ? LINK : primary ? FILLED_INK[action === 'kill' ? 'destructive' : 'default'] : undefined} data-act-open={action}>
+          {busy && <LoaderCircleIcon className="bui-spin" aria-hidden="true" />}{label ?? words.button}
         </Button>
       </div>
     )
@@ -152,7 +169,8 @@ export function RunControl({ action, itemKey, viewer, now, onSent, primary = fal
         <p className="m-0 font-medium">{words.ask(itemKey)}</p>
         {action === 'close' && <ReasonPicker value={reason} onChange={setReason} label={`Reason to close ${itemKey}`} />}
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant={action === 'kill' ? 'destructive' : 'default'} onClick={() => void send()} disabled={busy || (action === 'close' && !reason)} data-act-send={action}>
+          <Button size="sm" variant={action === 'kill' ? 'destructive' : 'default'} className={FILLED_INK[action === 'kill' ? 'destructive' : 'default']}
+            onClick={() => void send()} disabled={busy || (action === 'close' && !reason)} data-act-send={action}>
             {busy && <LoaderCircleIcon className="bui-spin" aria-hidden="true" />}{words.yes(itemKey)}
           </Button>
           <Button size="sm" variant="ghost" onClick={hide} disabled={busy} data-act-keep>{words.keep}</Button>
@@ -171,6 +189,115 @@ export function RunControl({ action, itemKey, viewer, now, onSent, primary = fal
       )}
       {done && <p role="status" className="m-0 text-[13px] text-ok" data-act-done={action}>{done}</p>}
       {action === 'kill' && <div data-kill-command><Cmd text={killCommand(itemKey)} /></div>}
+    </div>
+  )
+}
+
+/** A control shown as a link beside a card's primary button. */
+const LINK = 'px-1 text-muted-foreground! underline underline-offset-4 hover:text-foreground!'
+
+/**
+ * Cancel on an item that is not a brief (a failed run or triage): the owner's cancel decision, sent the same way as the
+ * brief's (`/_console/decide`, action `cancel`, with the plan it was made on when the item has one). The button opens a
+ * confirm with the four reasons; it then stays pending until the page has read the factory again (`onSent`), so the
+ * row leaves the Inbox as a cancelled brief does. A refusal shows the factory's message unchanged (a factory that does
+ * not cancel failed items yet answers `already-decided`); a changed plan reads the item again. Not allowed here: why,
+ * and the command.
+ */
+export function CancelControl({ itemKey, viewer, now, detail, onSent, onReload, primary = false, link = false }: {
+  itemKey: string; viewer: Viewer; now: number
+  /** The item's own read: the plan the cancel is made on. */
+  detail: ItemDetail
+  onSent: () => Promise<void>
+  /** Reads the item again, after the factory said its plan changed. */
+  onReload: () => Promise<void>
+  primary?: boolean
+  link?: boolean
+}) {
+  const decide = useContext(DecideContext)
+  const w = why('cancel', viewer, now)
+  const [open, setOpen] = useState(false)
+  const [reason, setReason] = useState<PersonReason | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState<{ text: string; command: string | null } | null>(null)
+  const [done, setDone] = useState<string | null>(null)
+  const openRef = useRef<HTMLButtonElement>(null)
+  const boxRef = useRef<HTMLDivElement>(null)
+  const focus = useRef<'box' | 'button' | null>(null)
+  useEffect(() => {
+    if (focus.current === 'button' && busy) return
+    const to = focus.current
+    focus.current = null
+    if (to === 'box') boxRef.current?.focus()
+    if (to === 'button') openRef.current?.focus()
+  }, [open, busy])
+  const show = () => { focus.current = 'box'; setOpen(true); setFailed(null); setDone(null) }
+  const hide = () => { focus.current = 'button'; setOpen(false); setReason(null) }
+  const keys = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape') return
+    e.preventDefault()
+    e.stopPropagation()
+    hide()
+  }
+
+  if (w) return <div className="grid gap-2" data-act="cancel" data-act-gated><WhyLine why={w} command={cancelCommand(itemKey)} /></div>
+  if (detail.state === 'loading') {
+    return <div className="grid gap-2" data-act="cancel" data-decide-loading aria-label="Loading"><ShimmerBar className="h-8 w-20 rounded-md" /></div>
+  }
+  if (detail.state !== 'ok' || !decide) {
+    return <div className="grid gap-2" data-act="cancel"><WhyLine why={{ text: 'Could not read this request now' }} command={cancelCommand(itemKey)} /></div>
+  }
+  const seen = seenOf(detail.data.brief)
+
+  const send = async () => {
+    if (busy || !reason) return
+    setBusy(true)
+    setFailed(null)
+    const r = await sendDecision(decide.fetcher, 'cancel', { key: itemKey, reason }, seen)
+    if (r.ok) {
+      setDone('Cancel sent.')
+      focus.current = 'button'
+      setOpen(false)
+      await onSent().catch(() => {})
+      setBusy(false)
+      return
+    }
+    setBusy(false)
+    setFailed({ text: r.message, command: unavailable(r) ? cancelCommand(itemKey, reason) : null })
+    // The plan changed while the person looked: read the item again, so the next cancel is made on the live plan.
+    if (r.status === 409 && r.brief) void onReload()
+    if (r.status === 401) void decide.reload()
+  }
+
+  const body = !open ? (
+    <div>
+      <Button ref={openRef} size="sm" variant={link ? 'link' : primary ? 'default' : 'outline'} onClick={show} disabled={busy}
+        className={link ? LINK : primary ? FILLED_INK.default : undefined} data-act-open="cancel">
+        {busy && <LoaderCircleIcon className="bui-spin" aria-hidden="true" />}Cancel
+      </Button>
+    </div>
+  ) : (
+    <div ref={boxRef} tabIndex={-1} role="group" aria-label={`Cancel ${itemKey}?`} onKeyDown={keys} className="grid gap-2 rounded-md border border-solid border-border p-3 text-[13px] outline-none" data-act-confirm="cancel">
+      <p className="m-0 font-medium">Cancel {itemKey}?</p>
+      <ReasonPicker value={reason} onChange={setReason} label={`Reason to cancel ${itemKey}`} />
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="destructive" className={FILLED_INK.destructive} onClick={() => void send()} disabled={busy || !reason} data-act-send="cancel">
+          {busy && <LoaderCircleIcon className="bui-spin" aria-hidden="true" />}Yes, cancel {itemKey}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={hide} disabled={busy} data-act-keep>Keep it</Button>
+      </div>
+    </div>
+  )
+  return (
+    <div className="grid gap-2" data-act="cancel">
+      {body}
+      {failed && (
+        <div role="alert" className="grid gap-1.5" data-act-error="cancel">
+          <p className="m-0 text-[13px] text-bad">{failed.text}</p>
+          {failed.command && <Cmd text={failed.command} />}
+        </div>
+      )}
+      {done && <p role="status" className="m-0 text-[13px] text-ok" data-act-done="cancel">{done}</p>}
     </div>
   )
 }
