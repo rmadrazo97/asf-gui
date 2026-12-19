@@ -104,6 +104,7 @@ describe('detailState', () => {
     expect(s({ state: 'failed' }, { state: 'failed' })).toEqual({ status: 'failed', wait: null })
     expect(s({ state: 'merged' }, { state: 'done' })).toEqual({ status: 'merged', wait: null })
     expect(s({ state: 'cancelled' }, null)).toEqual({ status: 'cancelled', wait: null })
+    expect(s({ state: 'cancelled', reason: 'expired', runState: null, waitKind: null }, null, { status: 'draft' })).toEqual({ status: 'expired', wait: null })
     // No run yet: a draft brief waits on the owner's accept.
     expect(s({ state: 'triaged', runState: null, waitKind: null }, null, { status: 'draft' })).toEqual({ status: 'waiting', wait: 'accept' })
     expect(detailState({ kind: 'item' })).toBeNull()

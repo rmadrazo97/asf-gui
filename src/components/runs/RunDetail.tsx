@@ -189,7 +189,8 @@ export function RunDetail({ runKey, detail, app, now, styleOf = NO_STYLE, labelO
       {v?.title && <h1 data-f="title">{v.title}</h1>}
       <span className="rd-key mono" data-f="key">{runKey}</span>
       {v?.state && <span className="rd-state" data-status={v.state.status} data-f="state">
-        <StatusMark status={v.state.status} size={14} />{STATUS_LABEL[v.state.status]}{v.state.wait ? ` · ${v.state.wait}` : ''}
+        {/* The mark's own name would repeat the label for screen readers. */}
+        <span aria-hidden="true" className="inline-flex"><StatusMark status={v.state.status} size={14} /></span>{STATUS_LABEL[v.state.status]}{v.state.wait ? ` · ${v.state.wait}` : ''}
       </span>}
     </nav>
   )
