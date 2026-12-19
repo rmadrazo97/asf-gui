@@ -385,7 +385,7 @@ describe('Runs (#runs)', () => {
     expect(html(createElement(Runs, { d: live(), initial: { app: 'getrusty' }, now: NOW }))).toContain('All apps · 2 of 5')
   })
 
-  it("opens main's ItemDetailPanel for the clicked run, and links each row to its address", () => {
+  it('opens the clicked run on its own page, and links each row to its address', () => {
     const onOpen = vi.fn()
     const tree = RunsBody({ runs: runsOf(), query: EMPTY_QUERY, onQuery: () => {}, openKey: null, onOpen, now: NOW })
     const table = find(tree, e => (e.props as { hrefOf?: unknown }).hrefOf !== undefined)!
@@ -393,11 +393,12 @@ describe('Runs (#runs)', () => {
     expect(onOpen).toHaveBeenCalledWith('GH-102')
     expect(body()).toContain('href="#runs/GH-102"')
     expect(body({ app: 'asf-gui' })).toContain('href="#app/asf-gui/runs/GH-102"')
+    // An open run is its own page (the run-detail page), read from /v1/status {"key"}: no side panel, no table.
     const opened = html(createElement(Runs, { d: live(), initial: { open: 'GH-102' }, now: NOW }))
-    expect(opened).toContain('data-panel="GH-102"')
-    expect(opened).toContain('data-split="open"')
-    expect(opened).toContain('aria-current="true"')
-    expect(opened).toContain('Console nav v2 part A: new rail order, Agents and Runs screens')
+    expect(opened).toContain('data-run-detail="GH-102"')
+    expect(opened).toContain('Reading GH-102 from /v1/status')
+    expect(opened).not.toContain('data-panel=')
+    expect(opened).not.toContain('data-runs-table')
   })
 
   it('opens a finished run that only history lists in the same panel, with no write command', () => {
