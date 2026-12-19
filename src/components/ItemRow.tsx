@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { useAppLabel } from '../apps/label.ts'
 import { ago } from '../live.ts'
 import { cn } from '../lib/utils.ts'
 import { Badge } from './ui/badge.tsx'
@@ -27,6 +28,7 @@ export interface ItemRowProps {
 export function ItemRow({ itemKey, title, sentence, app, updatedAt, now, fallbackTime, selected, onOpen, tags }: ItemRowProps) {
   const t = title && title.trim() && title !== '(no title)' ? title : itemKey
   const when = updatedAt ? ago(updatedAt, now) : fallbackTime ?? '—'
+  const labelOf = useAppLabel()
   return (
     <button
       type="button"
@@ -45,7 +47,7 @@ export function ItemRow({ itemKey, title, sentence, app, updatedAt, now, fallbac
         <span className="block truncate text-[13px] text-muted-foreground" data-sentence>{sentence}</span>
       </span>
       {tags && <span className="flex shrink-0 items-center gap-1.5" data-tags>{tags}</span>}
-      <Badge variant="outline" className="mono text-muted-foreground" data-app>{app ?? '—'}</Badge>
+      <Badge variant="outline" className="mono text-muted-foreground" data-app>{app ? labelOf(app) : '—'}</Badge>
       <span className="w-24 shrink-0 text-right text-xs text-faint num @max-xl:ml-auto @max-xl:w-auto" data-time>{when}</span>
     </button>
   )

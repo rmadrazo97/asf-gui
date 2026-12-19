@@ -9,6 +9,7 @@ import {
   type BarListCard, type Card, type DailyRuns, type LineCard, type Period, type PeriodView, PERIODS, type SlotCard, type SplitCard, type StackCard,
   type StepTableCard, type Tab, TABS, toDashboard, type WeekBarsCard, MIN_MERGES_FOR_RATIO,
 } from '../../dashboard.ts'
+import { useAppLabel } from '../../apps/label.ts'
 import type { ColorName } from '../../apps/model.ts'
 import type { Observability } from '../../data.ts'
 import type { Link } from '../../live.ts'
@@ -101,6 +102,7 @@ function Big({ c, size }: { c: LineCard; size: 'lg' | 'md' }) {
 }
 
 function Chart({ c, period, reported, colors }: { c: Card; period: number; reported: number; colors?: ReadonlyMap<string, ColorName> }) {
+  const labelOf = useAppLabel()
   switch (c.kind) {
     case 'line': {
       const l = c as LineCard
@@ -112,7 +114,7 @@ function Chart({ c, period, reported, colors }: { c: Card; period: number; repor
       return <ChartCard c={c} period={period} reported={reported}><Split s={c as SplitCard} /></ChartCard>
     case 'bars': {
       const b = c as BarListCard
-      return <ChartCard c={c} period={period} reported={reported}><div className="mt-1.5"><BarList title={c.title} rows={barRows(b, colors)} unit={UNIT[b.unit]} empty={b.reason ?? undefined} /></div>
+      return <ChartCard c={c} period={period} reported={reported}><div className="mt-1.5"><BarList title={c.title} rows={barRows(b, colors, labelOf)} unit={UNIT[b.unit]} empty={b.reason ?? undefined} /></div>
         {c.id === 'spendByApp' && b.rows.some(r => r.sub) && <p className={NOTE} data-per-change>Per merged change for apps with {MIN_MERGES_FOR_RATIO} or more merges in the period.</p>}
       </ChartCard>
     }
@@ -149,20 +151,21 @@ const ENTRY = 'flex w-full cursor-pointer items-center justify-between gap-3 rou
 /** The app picker ("App · All ⌄", or the app picked): the existing Popover, whose entries only change the hash. */
 function AppPicker({ app, apps }: { app: string | null; apps: readonly string[] }) {
   const [open, setOpen] = useState(false)
+  const labelOf = useAppLabel()
   const list = app && !apps.includes(app) ? [app, ...apps] : apps
-  const entry = (href: string, label: string, current: boolean) => (
+  const entry = (href: string, label: string, current: boolean, shown = label) => (
     <a key={href} href={href} aria-current={current ? 'page' : undefined} onClick={() => setOpen(false)} data-app-entry={label}
-      className={cn(ENTRY, current && 'font-semibold')}>{label}{current && <CheckIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />}</a>
+      className={cn(ENTRY, current && 'font-semibold')}>{shown}{current && <CheckIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />}</a>
   )
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger data-app-picker aria-label={`App: ${app ?? 'all apps'}. Change`} className={SELECT}>
-        {app ? <span data-app-picked>{app}</span> : <>App · <span data-app-picked>All</span></>}
+      <PopoverTrigger data-app-picker aria-label={`App: ${app ? labelOf(app) : 'all apps'}. Change`} className={SELECT}>
+        {app ? <span data-app-picked>{labelOf(app)}</span> : <>App · <span data-app-picked>All</span></>}
         <ChevronDownIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
       </PopoverTrigger>
       <PopoverContent aria-label="Show the dashboard of" data-app-menu className={MENU}>
         {entry('#dashboard', 'All apps', app === null)}
-        {list.map(a => entry(appHash(a, 'dashboard'), a, a === app))}
+        {list.map(a => entry(appHash(a, 'dashboard'), a, a === app, labelOf(a)))}
       </PopoverContent>
     </Popover>
   )

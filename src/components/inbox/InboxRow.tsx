@@ -1,5 +1,6 @@
 import { LoaderCircleIcon } from 'lucide-react'
 import type { CSSProperties, MouseEvent } from 'react'
+import { useAppLabel } from '../../apps/label.ts'
 import { expiryShort, expiryTag, type GroupId, type InboxLine } from '../../inbox.ts'
 import { EXTERNAL_REL, githubHref } from '../../links.ts'
 import { ago } from '../../live.ts'
@@ -13,10 +14,11 @@ export function RowIcon({ mark, sev }: { mark: Mark; sev?: string }) {
   return <span className="ix-ri" data-tone={tone} data-sev={sev}><Icon size={15} className={spin ? 'bui-spin' : undefined} aria-hidden="true" /></span>
 }
 
-/** The app chip: the app's folder mark, in its colour, and its name. */
-export const AppTag = ({ app, style }: { app: string; style?: CSSProperties }) => (
-  <span className="ix-tag" style={style} data-app><span className="ix-folder" aria-hidden="true" />{app}</span>
-)
+/** The app chip: the app's folder mark, in its colour, and its name (`display.name`, else its id). */
+export function AppTag({ app, style }: { app: string; style?: CSSProperties }) {
+  const labelOf = useAppLabel()
+  return <span className="ix-tag" style={style} data-app><span className="ix-folder" aria-hidden="true" />{labelOf(app)}</span>
+}
 
 /**
  * One Inbox row (`<li>`): the icon square (a checkbox on hover when rows can be picked), the title and the age, the kind
