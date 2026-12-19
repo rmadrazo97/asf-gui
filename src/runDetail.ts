@@ -35,6 +35,8 @@ export function detailState(d: ItemStatusResponse): DetailState | null {
   if (runState === 'running') return { status: 'running', wait: null }
   if (runState === 'queued') return { status: 'queued', wait: null }
   if (runState === 'done') return { status: 'done', wait: null }
+  // A request still `created` (no run, its triage not done): running while its step runs, else queued.
+  if (itemState === 'created') return { status: d.step?.state === 'running' ? 'running' : 'queued', wait: null }
   // No run yet: a triaged request whose brief is a draft waits on the owner's accept.
   if (itemState) {
     const w = waitOf({ state: itemState, wait: wait, pr: null, run: run ? 'run' : null }, d.brief ?? null)
@@ -89,12 +91,13 @@ const atOf = (e: ItemEvent): string | null => (typeof e.at === 'string' && !Numb
  * The page's timeline, oldest first, from the `status {key}` events. Steps fold their start and end into one row (a
  * step with no end is still running, or stopped when the run is over); the other rows are the events the mock shows:
  * `item.created`, `brief.accepted`, `run.parked`, `run.answered`, `publish.done`, `tier.chosen`, `run.blocked`, the
- * request's move to merged or failed, `item.cancelled` and `brief.expired`. Everything else the log holds stays out.
+ * request's move to merged or failed, `item.cancelled` and `brief.expired` (or, with neither, its move to cancelled). Everything else the log holds stays out.
  */
 export function toDetailTimeline(events: readonly ItemEvent[] | null | undefined, over: boolean): TimelineEvent[] {
   if (!Array.isArray(events)) return []
   const out: TimelineEvent[] = []
   const open = new Map<string, StepEvent>()
+  const moved: PlainEvent[] = []
   for (const e of events) {
     if (!e || typeof e !== 'object') continue
     const d: Record<string, unknown> = e.data && typeof e.data === 'object' ? e.data : {}
@@ -133,12 +136,15 @@ export function toDetailTimeline(events: readonly ItemEvent[] | null | undefined
       case 'item.transition':
         if (d.to === 'merged') out.push({ type: 'merged', at, by: null, value: null })
         else if (d.to === 'failed') out.push({ type: 'failed', at, by: null, value: str(e.reason) })
+        else if (d.to === 'cancelled') { const row: PlainEvent = { type: 'cancelled', at, by: null, value: str(e.reason) }; moved.push(row); out.push(row) }
         break
     }
   }
   // A step that never ended once the run is over did not finish: it stopped.
   if (over) for (const r of open.values()) r.state = 'stopped'
-  return out
+  // A move to cancelled says so only when no `item.cancelled` or `brief.expired` row already does.
+  const said = out.some(r => r.type === 'expired' || (r.type === 'cancelled' && !moved.includes(r)))
+  return said ? out.filter(r => r.type === 'step' || !moved.includes(r)) : out
 }
 
 /** A step row's words: "Running…", "Completed in 3 min", "Failed after 40 s", "Stopped". */
