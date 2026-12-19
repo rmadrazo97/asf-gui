@@ -17,7 +17,10 @@ export function BarList({ title, rows, unit, empty = 'Nothing in this period.' }
         const pct = r.value === null || max <= 0 ? 0 : Math.max(0, Math.min(100, (r.value / max) * 100))
         return <li key={`${i}-${r.label}`} data-row={r.label} data-null={r.value === null || undefined}
           className="col-span-3 grid grid-cols-subgrid items-center text-[13.5px] leading-5">
-          <span className="truncate text-foreground" title={r.hint}>{r.text ?? r.label}</span>
+          <span className="truncate text-foreground" title={r.hint}>
+            {r.dot && <i className="app-square mr-2 size-2 align-[1px]" style={{ ...r.dot, borderRadius: 999 }} aria-hidden="true" data-dot />}
+            {r.text ?? r.label}
+          </span>
           <span aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-[var(--d-track,var(--sunk))]">
             {r.value !== null && <b className="block h-full rounded-full" data-bar style={{ width: `${Math.round(pct * 10) / 10}%`, background: TONE_VAR[r.tone ?? CYCLE[i % CYCLE.length]] }} />}
           </span>

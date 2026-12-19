@@ -4,7 +4,8 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '../../App.tsx'
-import type { DigestResponse } from '../../api.ts'
+import type { ConfigResponse, DigestResponse } from '../../api.ts'
+import { COLORS, setColors } from '../../apps/model.ts'
 import { type Card, LIST_PRICE, MERGE_RATE_NOTE, NOT_REPORTED, type Period, type PeriodView, periodWeeks, TABS, toDashboard, type Tab } from '../../dashboard.ts'
 import { countsOnlyWeek, digestWeek, fieldsWeek, olderFactoryWeek, peopleHiddenWeek, quietWeek } from '../../fixtures/v1-digest.ts'
 import { LIVE_STATUS } from '../../fixtures/v1-live.ts'
@@ -307,6 +308,20 @@ describe('the N cards with the new digest fields (PRD 8.1)', () => {
     expect(shop.querySelectorAll('[data-row]')).toHaveLength(2)
   })
 
+  it("Spend by app: a dot in the app's own colour (apps.<app>.display.color); none where the app sets no colour", () => {
+    const colors = setColors({ apps: [{ name: 'shop', display: { color: 'teal' } }, { name: 'blog' }] } as unknown as ConfigResponse)
+    const c = render(<Dashboard view={all(fieldsWeek)} status={DAILY} app={null} apps={['shop', 'blog']} colors={colors} obs={OBS} link="live" tab="spend" />).container
+    const card = cardEl(c, 'spendByApp')
+    const dot = card.querySelector<HTMLElement>('[data-row="shop"] [data-dot]')!
+    expect(dot.style.getPropertyValue('--c2')).toBe(COLORS.teal[1])
+    expect(card.querySelector('[data-row="blog"] [data-dot]')).toBeNull()
+    // Only spend by app: the other bar lists name no app.
+    expect(cardEl(c, 'spendByStep').querySelector('[data-dot]')).toBeNull()
+    cleanup()
+    // No colours given (an older factory, or /v1/config not read yet): no dots.
+    expect(cardEl(screen(all(fieldsWeek), { tab: 'spend' }), 'spendByApp').querySelector('[data-dot]')).toBeNull()
+  })
+
   it('Speed: the build median in minutes and the steps table with a sparkline per kind', () => {
     const c = screen(all(fieldsWeek), { tab: 'speed' })
     expect(cardEl(c, 'buildMedian').querySelector('[data-kpi-value]')?.textContent).toBe('15 min')
@@ -498,6 +513,29 @@ describe('reads (AC 11)', () => {
     const read = weeks.length
     await act(async () => { await vi.advanceTimersByTimeAsync(180_000) })
     expect(weeks).toHaveLength(read)
+  })
+
+  it("the console passes /v1/config's app colours to Spend by app", async () => {
+    vi.useFakeTimers({ now: NOW })
+    const config = { apps: [{ name: 'shop', display: { color: 'teal' } }, { name: 'blog' }] }
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const body = typeof init?.body === 'string' ? init.body : ''
+      if (url === '/v1/status') return new Response(JSON.stringify(LIVE_STATUS), { status: 200 })
+      if (url === '/v1/config') return new Response(JSON.stringify(config), { status: 200 })
+      if (url === '/v1/digest' && body.includes('"week"')) {
+        const { week } = JSON.parse(body) as { week: string }
+        return new Response(JSON.stringify(fieldsWeek(week)), { status: 200 })
+      }
+      return new Response('{}', { status: 200 })
+    })
+    location.hash = '#dashboard'
+    const { container } = render(<App />)
+    await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+    act(() => { fireEvent.click(container.querySelector('[aria-label="Dashboard tab"] [data-filter="spend"]')!) })
+    const card = container.querySelector<HTMLElement>('[data-card="spendByApp"]')!
+    expect(card.querySelector<HTMLElement>('[data-row="shop"] [data-dot]')?.style.getPropertyValue('--c2')).toBe(COLORS.teal[1])
+    expect(card.querySelector('[data-row="blog"]')).not.toBeNull()
+    expect(card.querySelector('[data-row="blog"] [data-dot]')).toBeNull()
   })
 
   it('stops reading while the factory is offline and keeps the weeks already read, out of date', async () => {

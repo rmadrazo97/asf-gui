@@ -1,5 +1,6 @@
 // Props of the Dashboard's chart components (PRD §6): plain data, no callbacks. C2b maps the card models of
 // src/dashboard.ts onto these; the components only draw what they are given and never fill a gap with a number.
+import type { CSSProperties } from 'react'
 
 /** How a value is written. `ratio` is 0..1 (the digest's `heartbeat`), `percent` is 0..100 (`heartbeats[]`): never mix them. */
 export type Unit = 'count' | 'usd' | 'hours' | 'minutes' | 'percent' | 'ratio'
@@ -83,6 +84,8 @@ export interface BarListRow {
   hint?: string
   tone?: ChartTone
   reason?: string
+  /** A dot before the label in the app's own colour (its `--c1`/`--c2` gradient ends); absent: no dot. */
+  dot?: CSSProperties
 }
 
 /** Horizontal bars, one per row, on one scale. */
