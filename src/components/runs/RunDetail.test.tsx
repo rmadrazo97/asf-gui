@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ItemStatusResponse } from '../../api.ts'
-import { SHOP40 } from '../../fixtures/run-detail.ts'
+import { SHOP40, SHOP40_SEAT } from '../../fixtures/run-detail.ts'
 import { RunDetail } from './RunDetail.tsx'
 
 afterEach(cleanup)
@@ -60,9 +60,9 @@ describe('RunDetail', () => {
     expect(kv(c, 'key')).toBe('SHOP-40')
     expect(kv(c, 'app')).toBe('shop')
     expect(kv(c, 'run-id')).toBe('00000000-0000-4000-8000-000000000001')
-    expect(kv(c, 'origin')).toBe('you')
+    expect(kv(c, 'origin')).toBe('a person')
     expect(kv(c, 'door')).toBe('cli')
-    expect(kv(c, 'model-route')).toBe('seat')
+    expect(kv(c, 'model-route')).toBe('anthropic-api')
     expect(kv(c, 'model')).toBe('example-model-1')
     expect([kv(c, 'isolation'), kv(c, 'egress'), kv(c, 'containment'), kv(c, 'denied-egress')]).toEqual(['poc-vm', 'allowlist', 'in-sandbox', '0'])
     expect(kv(c, 'run-time')).toBe('31 min')
@@ -72,7 +72,7 @@ describe('RunDetail', () => {
   })
 
   it('spend from reportedCostUsd says list price', async () => {
-    const c = page({ ...SHOP40, item: { ...SHOP40.item, spendUsd: null, budgetUsd: null, reportedCostUsd: 0.42 } })
+    const c = page({ ...SHOP40_SEAT, item: { ...SHOP40_SEAT.item, reportedCostUsd: 0.42 } })
     await tab(c, 'metadata')
     expect(kv(c, 'spend')).toBe('$0.42 list price')
   })
@@ -129,6 +129,13 @@ describe('RunDetail', () => {
     }
     const back = done({ state: 'merged', runState: 'done', takenBackBy: 'SHOP-44' }, { state: 'done' })
     expect(back.querySelector('[data-kv="taken-back"] a')?.getAttribute('href')).toBe('#runs/SHOP-44')
+  })
+
+  it('says when the log was cut short, with how many events it shows', () => {
+    const c = render(<RunDetail runKey="SHOP-40" detail={{ state: 'ok', data: SHOP40, moreEvents: true }} app={null} now={NOW} />).container
+    expect(c.querySelector('[data-events-more]')?.textContent).toBe(`Showing the first ${SHOP40.events!.length} events.`)
+    cleanup()
+    expect(page(SHOP40).querySelector('[data-events-more]')).toBeNull()
   })
 
   it('loading and unavailable reads say so, and never show a run', () => {

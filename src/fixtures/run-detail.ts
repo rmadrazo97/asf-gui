@@ -6,7 +6,10 @@ import type { ItemEvent, ItemStatusResponse } from '../api.ts'
 export const ev = (id: number, event: string, over: Partial<ItemEvent> = {}): ItemEvent =>
   ({ id, at: `2026-12-18T10:${String(id).padStart(2, '0')}:00.000Z`, event, decision: 'ok', reason: null, actor: 'service', runId: null, stepId: null, data: {}, ...over })
 
-/** A request in review: a person asked on the CLI, a rule accepted, three steps ran and a pull request is open. */
+/**
+ * A request in review on a key route (`anthropic-api`, so spend, budget and calls are counted): a person asked on the
+ * CLI, a rule accepted, three steps ran and a pull request is open.
+ */
 export const SHOP40: ItemStatusResponse = {
   kind: 'item',
   item: {
@@ -15,7 +18,7 @@ export const SHOP40: ItemStatusResponse = {
     updatedAt: '2026-12-18T10:40:00.000Z', createdAt: '2026-12-18T10:01:00.000Z', origin: 'person', evidence: null, occurrences: 1,
     wouldAutoMerge: false, autoMergeBlockers: ['not-approve-merge', 'coverage-unknown'],
     isolation: 'poc-vm', egress: 'allowlist', containment: 'in-sandbox', deniedEgress: 0,
-    modelRoute: 'seat', meterMode: null, spendUsd: 1.5, reportedUsd: null, budgetUsd: 15, calls: 41, callCap: 400,
+    modelRoute: 'anthropic-api', meterMode: 'usage', spendUsd: 1.5, reportedUsd: null, budgetUsd: 15, calls: 41, callCap: 400,
     route: 'direct', parentKey: null,
   },
   brief: {
@@ -47,3 +50,9 @@ export const SHOP40: ItemStatusResponse = {
   lastLogId: 12,
 }
 
+
+/** The same request on the `seat` route: the factory counts no spend, budget or calls there (all null). */
+export const SHOP40_SEAT: ItemStatusResponse = {
+  ...SHOP40,
+  item: { ...SHOP40.item, modelRoute: 'seat', meterMode: null, spendUsd: null, reportedUsd: null, budgetUsd: null, calls: null, callCap: null },
+}

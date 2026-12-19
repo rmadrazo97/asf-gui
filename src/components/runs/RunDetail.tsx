@@ -144,7 +144,7 @@ function Metadata({ v, now, styleOf, labelOf }: { v: RunDetailView; now: number;
       <Kv k="Key" f="key"><span className="mono">{v.key}</span><CopyValue text={v.key} /></Kv>
       <Kv k="App" f="app">{v.app ? <><i className="rt-dot" style={styleOf(v.app)} />{labelOf(v.app)}</> : null}</Kv>
       <Kv k="Run ID" f="run-id">{v.runId ? <><span className="mono rd-id" title={v.runId}>{v.runId}</span><CopyValue text={v.runId} /></> : null}</Kv>
-      <Kv k="Requested by" f="origin">{v.origin === 'person' ? 'you' : v.origin === 'agent' ? 'an agent' : null}</Kv>
+      <Kv k="Requested by" f="origin">{v.origin === 'person' ? 'a person' : v.origin === 'agent' ? 'an agent' : null}</Kv>
       <Kv k="Door" f="door">{v.door}</Kv>
       <Kv k="Model route" f="model-route">{v.modelRoute ? <span className="mono">{v.modelRoute}</span> : null}</Kv>
       <Kv k="Model" f="model">{v.modelId ? <span className="mono">{v.modelId}</span> : null}</Kv>
@@ -220,6 +220,8 @@ export function RunDetail({ runKey, detail, app, now, styleOf = NO_STYLE, labelO
             <div className="rd-soft rd-acch">Done when</div>
             <ul>{v.acceptance.map((a, i) => <li key={i}>{a}</li>)}</ul>
           </div>}
+          {detail.state === 'ok' && detail.moreEvents && <p className="rd-soft rd-more" role="status" data-events-more>
+            Showing the first {detail.data.events?.length ?? 0} events.</p>}
           <Timeline rows={v.timeline} v={v} now={now} />
           <div className="rd-comp" data-footer>
             <span className="rd-soft">{v.footer.lead}</span>

@@ -24,7 +24,7 @@
 .rd-state:is([data-status="taken-back"], [data-status="cancelled"], [data-status="expired"]) { color: var(--rt-ended); }
 
 .rd-split { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 28px; align-items: start; }
-.rd-left { min-width: 0; }
+.rd-left { min-width: 0; padding-bottom: 8px; }
 
 .rd-bub { background: var(--sunk); border-radius: 16px; padding: 14px 16px; font-size: 15px; }
 .rd-bub p { margin: 0; overflow-wrap: anywhere; }
@@ -38,8 +38,10 @@
 .rd-acc li { display: flex; gap: 7px; }
 .rd-acc li::before { content: ""; flex: none; width: 9px; height: 9px; margin-top: 5px; border: 1.4px solid var(--muted); border-radius: 2px; }
 
-.rd-evs { margin: 18px 0 90px; display: grid; gap: 4px; }
-.rd-empty { margin: 18px 4px 90px; font-size: 13.5px; }
+/* The space under the last event is taller than the sticky footer, so the last event scrolls clear of it. */
+.rd-evs { margin: 18px 0 0; padding-bottom: 96px; display: grid; gap: 4px; }
+.rd-more { margin: 14px 4px -8px; font-size: 12.5px; }
+.rd-empty { margin: 18px 4px 0; padding-bottom: 96px; font-size: 13.5px; }
 .rd-ev { display: flex; align-items: center; gap: 10px; padding: 8px 4px; font-size: 14px; }
 .rd-evt { margin-left: auto; font-size: 12px; color: var(--faint); white-space: nowrap; }
 .rd-evdot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); margin: 0 6px 0 5px; flex: none; }
@@ -53,7 +55,7 @@
 .rd-note { white-space: nowrap; display: inline-block; font-size: 11.5px; border-radius: 6px; padding: 1px 6px; margin-left: 8px; color: var(--rt-note); background: var(--rt-note-bg); }
 .rd-note.bad { color: var(--rt-bad); background: var(--rt-bad-bg); }
 
-.rd-comp { position: sticky; bottom: 16px; display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); background: var(--panel); border-radius: 14px; padding: 12px 14px; box-shadow: 0 10px 30px -14px #0003; font-size: 13px; flex-wrap: wrap; }
+.rd-comp { position: sticky; bottom: 16px; z-index: 5; isolation: isolate; display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); background-color: var(--panel); border-radius: 14px; padding: 12px 14px; box-shadow: 0 10px 30px -14px #0003; font-size: 13px; flex-wrap: wrap; }
 .rd-comp code { background: var(--sunk); border-radius: 7px; padding: 4px 8px; font-size: 12.5px; overflow-wrap: anywhere; }
 .rd-comp .btn { text-decoration: none; color: var(--fg); font-size: 13px; padding: 6px 12px; border-radius: 9px; }
 
@@ -76,5 +78,4 @@
 @media (max-width: 1100px) {
   .rd-split { grid-template-columns: minmax(0, 1fr); }
   .rd-right { position: static; }
-  .rd-evs { margin-bottom: 24px; }
 }
