@@ -98,6 +98,7 @@ export function toItem(r: StatusItem, now: number): Item {
     reason: str(r.reason) ?? undefined, updated: ago(r.updatedAt, now), facts,
     app: str(r.app), updatedAt: ms(r.updatedAt) === null ? null : r.updatedAt,
     ...plainFields(r),
+    ...(num(r.reportedCostUsd) !== null ? { reportedCostUsd: num(r.reportedCostUsd)! } : {}),
   }
 }
 

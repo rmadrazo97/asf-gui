@@ -21,12 +21,16 @@ const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 
 /** A row kept only with the fields the Inbox reads in the schema's types; anything else is dropped. */
 function row(x: unknown): HistoryRow | null {
   if (!isObj(x)) return null
-  const { key, app, title, state, reason, actor, at, prUrl, takenBackBy } = x
+  const { key, app, title, state, reason, actor, at, prUrl, takenBackBy, runId, origin, reportedCostUsd } = x
   if (typeof key !== 'string' || typeof app !== 'string' || typeof state !== 'string' || typeof at !== 'string') return null
   return {
     key, app, title: typeof title === 'string' ? title : null, state: state as HistoryRow['state'],
     reason: typeof reason === 'string' ? reason as HistoryRow['reason'] : null, actor: typeof actor === 'string' ? actor : null, at,
     prUrl: typeof prUrl === 'string' ? prUrl : null, ...(typeof takenBackBy === 'string' ? { takenBackBy } : {}),
+    // Optional fields (factory PR pending): kept only when sent with a valid value, so an older factory's rows are unchanged.
+    ...(runId === null || typeof runId === 'string' ? { runId } : {}),
+    ...(origin === 'person' || origin === 'agent' ? { origin } : {}),
+    ...(reportedCostUsd === null || (typeof reportedCostUsd === 'number' && Number.isFinite(reportedCostUsd)) ? { reportedCostUsd } : {}),
   }
 }
 

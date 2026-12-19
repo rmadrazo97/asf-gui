@@ -27,6 +27,8 @@ export interface Item {
   plain?: Plain; progress?: Progress;
   /** The key of the request that took this merged one back; absent when it is live. */
   takenBackBy?: string;
+  /** The cost the harness reported for the run (status `reportedCostUsd`, list price); absent when not sent. */
+  reportedCostUsd?: number;
 }
 /** One needs-you row: what it asks, the exact command for it, and its app and review tier when the factory sends them. */
 export interface Need { kind: string; key: string; text: string; cmd: string; sev: 'warn' | 'accent' | 'bad'; facts?: string[]; /** How many assumptions a brief row counts; absent when none. */ assumptionCount?: number; app?: string | null; tier?: string | null;
