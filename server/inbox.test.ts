@@ -9,7 +9,7 @@ import type { HistoryView, WhoamiView } from '../src/api.ts'
 import { questionsDigest } from '../src/decide.ts'
 import { GH98 } from '../src/fixtures.ts'
 import { LIVE_CONFIG } from '../src/fixtures/v1-live.ts'
-import { actInput, ACT_REMOTE_REFUSED, GITHUB_DEVICE_CODE_URL, GITHUB_TOKEN_URL, questionsSha256, SESSION_MS, seenInput, WHOAMI_CACHE_MS } from './decide.ts'
+import { actInput, ACT_ACTIONS, ACT_REMOTE_REFUSED, REQUEST_TEXT_MAX, GITHUB_DEVICE_CODE_URL, GITHUB_TOKEN_URL, questionsSha256, SESSION_MS, seenInput, WHOAMI_CACHE_MS } from './decide.ts'
 import { createProxyServer } from './proxy.ts'
 import type { RemoteAccess } from './remote.ts'
 
@@ -498,7 +498,8 @@ describe('POST /_console/whoami', () => {
 
 describe('POST /_console/act', () => {
   const act = (p: Proxy, body: unknown, headers: Record<string, string> = {}) => go(p, 'POST', '/_console/act', { body, headers })
-  const forwarded = () => factoryCalls().filter(u => ['/v1/retry', '/v1/kill', '/v1/close'].includes(u))
+  const forwarded = () => factoryCalls().filter(u => ACT_ACTIONS.some(a => u === `/v1/${a}`))
+  const REPO = 'https://github.com/octo/shop'
 
   it('checks in order: remote 403, then a live session 401, then the input 400, before anything is forwarded', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
@@ -528,7 +529,17 @@ describe('POST /_console/act', () => {
     ['retry with a bad key', { action: 'retry', input: { key: 'gh-98' } }],
     ['close without a reason', { action: 'close', input: { key: KEY } }],
     ['close with another reason', { action: 'close', input: { key: KEY, reason: 'bored' } }],
-    ['pause', { action: 'pause', input: {} }],
+    ['pause with a field', { action: 'pause', input: { app: 'factory' } }],
+    ['pause with no input', { action: 'pause' }],
+    ['resume {all}', { action: 'resume', input: { all: true } }],
+    ['resume {app, key}', { action: 'resume', input: { app: 'factory', key: KEY } }],
+    ['resume with a bad app', { action: 'resume', input: { app: '../x' } }],
+    ['request with empty text', { action: 'request', input: { app: 'factory', text: '' } }],
+    ['request with text too long', { action: 'request', input: { app: 'factory', text: 'x'.repeat(REQUEST_TEXT_MAX + 1) } }],
+    ['request without an app', { action: 'request', input: { text: 'Add a footer' } }],
+    ['request with another field', { action: 'request', input: { app: 'factory', text: 'Add a footer', chatUser: 'u' } }],
+    ['onboard (config as code, never the console)', { action: 'onboard', input: { repo: REPO, name: 'shop' } }],
+    ['takeover', { action: 'takeover', input: { key: KEY } }],
     ['a decision', { action: 'accept', input: { key: KEY } }],
     ['another top-level field', { action: 'retry', input: { key: KEY }, seen: null }],
     ['no input', { action: 'retry' }],
@@ -548,6 +559,10 @@ describe('POST /_console/act', () => {
     ['retry', { key: KEY }],
     ['kill', { key: KEY }],
     ['close', { key: KEY, reason: 'not-worth-it' }],
+    ['request', { app: 'factory', text: 'Add a footer with the year' }],
+    ['pause', {}],
+    ['resume', {}],
+    ['resume', { app: 'factory' }],
   ])('%s: the console key, the token in the header only, the exact input; the answer comes back redacted', async (action, input) => {
     vi.useFakeTimers({ toFake: ['Date'] })
     fresh({ act: { status: 200, body: { key: KEY, state: 'cancelled', echo: HELD } } })
@@ -607,6 +622,43 @@ describe('POST /_console/act', () => {
     } finally { await stop(p) }
   })
 
+  it.each([
+    ['request', { app: 'factory', text: 'Add a footer' }],
+    ['pause', {}],
+    ['resume', {}],
+  ])('%s is refused remote (403) and signed out (401), and nothing is forwarded', async (action, input) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    fresh()
+    const p = await start()
+    try {
+      calls = []
+      const remote = await act(p, { action, input }, REMOTE_HOST)
+      expect(remote.status).toBe(403)
+      expect(JSON.parse(remote.body)).toEqual({ error: ACT_REMOTE_REFUSED })
+      expect((await act(p, { action, input })).status).toBe(401)
+      expect(calls).toEqual([])
+      const cookie = await signIn(p)
+      calls = []
+      expect((await act(p, { action, input }, { ...CF_LOOPBACK, cookie })).status).toBe(403)
+      await go(p, 'POST', '/_console/signout', { body: {}, headers: { cookie } })
+      expect((await act(p, { action, input }, { cookie })).status).toBe(401)
+      expect(forwarded()).toEqual([])
+    } finally { await stop(p) }
+  })
+
+  it('a request the factory refuses for the person\'s level comes back unchanged', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const refusal = { error: { code: 'refused', message: 'your level does not allow this action', rule: 'level-too-low' } }
+    fresh({ act: { status: 422, body: refusal } })
+    const p = await start()
+    try {
+      const cookie = await signIn(p)
+      const r = await act(p, { action: 'request', input: { app: 'factory', text: 'Add a footer' } }, { cookie })
+      expect(r.status).toBe(422)
+      expect(JSON.parse(r.body)).toEqual(refusal)
+    } finally { await stop(p) }
+  })
+
   it('a factory that dropped its console sign-in since is 403, and nothing is forwarded', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     fresh()
@@ -617,6 +669,17 @@ describe('POST /_console/act', () => {
       expect((await act(p, { action: 'retry', input: { key: KEY } }, { cookie })).status).toBe(403)
       expect(forwarded()).toEqual([])
     } finally { await stop(p) }
+  })
+
+  it('actInput takes exactly request {app, text}, pause {} and resume {} or {app}, and never onboard', () => {
+    expect(actInput('request', { app: 'factory', text: 'x'.repeat(REQUEST_TEXT_MAX) })).toEqual({ app: 'factory', text: 'x'.repeat(REQUEST_TEXT_MAX) })
+    expect(actInput('pause', {})).toEqual({})
+    expect(actInput('pause', null)).toBeNull()
+    expect(actInput('resume', {})).toEqual({})
+    expect(actInput('resume', { app: 'factory' })).toEqual({ app: 'factory' })
+    expect(actInput('request', [{ app: 'factory', text: 'x' }])).toBeNull()
+    expect(actInput('onboard', { repo: REPO, name: 'shop' })).toBeNull()
+    expect(ACT_ACTIONS).not.toContain('onboard')
   })
 
   it('actInput takes exactly retry {key}, kill {key} and close {key, reason}', () => {

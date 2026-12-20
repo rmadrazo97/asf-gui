@@ -1,7 +1,7 @@
 // Decisions and run control from the console on this computer: a GitHub device sign-in, who the
 // signed-in person is (whoami), the four owner decisions (answer, accept, adjust, cancel), run control
-// (retry, close, kill one item) and Sync (the factory reads its control repo now). The console server holds every secret: the read key, the console
-// key, the GitHub token of each signed-in person and the pending device codes. The browser only ever
+// (retry, close, kill one item; pause and resume the factory), a new request, and Sync (the factory reads its control repo now). The console server holds every secret: the read key,
+// the console key, the GitHub token of each signed-in person and the pending device codes. The browser only ever
 // gets a random id in an HttpOnly cookie. Sessions live in memory only, so a restart signs everyone out.
 // Remote requests (the Cloudflare address, or anything carrying a Cloudflare header) never decide or act.
 // Two gates: the sign-in gate (local, the console key, the factory's consoleSignIn) lets a person sign
@@ -26,8 +26,16 @@ export const WHOAMI_CACHE_MS = 15_000
 /** The header that carries the signed-in person's GitHub token to the factory (USER_TOKEN_HEADER in @asf/api). */
 export const USER_TOKEN_HEADER = 'x-asf-user-token'
 export const DECIDE_ACTIONS: readonly string[] = ['answer', 'accept', 'adjust', 'cancel']
-/** Run control the console sends for one item (runControl in docs/api/v1-schemas.json). */
-export const ACT_ACTIONS: readonly string[] = ['retry', 'kill', 'close']
+/**
+ * What the console sends through `act`: run control for one item (runControl in docs/api/v1-schemas.json),
+ * pause and resume, and a new request. All are in the factory's CONSOLE_SIGNED_IN_ACTIONS, so each runs at
+ * the signed-in person's level: with an applied config `request` needs Propose and run control Build; with
+ * none, only the configured owner. The console adds no level or owner check. `onboard` is not here on
+ * purpose: adding a repo or a new product is config as code in the control repo, never the console.
+ */
+export const ACT_ACTIONS: readonly string[] = ['retry', 'kill', 'close', 'request', 'pause', 'resume']
+/** The longest request text the factory takes (STEP_LIMITS.requestText in @asf/api). */
+export const REQUEST_TEXT_MAX = 8000
 const UPSTREAM_TIMEOUT_MS = 10_000
 
 /** Why the console cannot decide here; `no-console-key` is the only one the panel names. */
@@ -81,6 +89,9 @@ const LEVELS = new Set(['ship', 'build', 'propose'])
 const DOORS = new Set(['cli', 'console', 'mcp', 'chat'])
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/
 
+/** AppNameSchema in @asf/api. */
+const APP_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/
+
 const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x)
 const isKey = (x: unknown): x is string => typeof x === 'string' && KEY.test(x)
 const isVersion = (x: unknown): x is number => typeof x === 'number' && Number.isSafeInteger(x) && x > 0
@@ -131,20 +142,32 @@ export function decisionInput(action: string, input: unknown): Record<string, un
   }
 }
 
+const isApp = (x: unknown): x is string => typeof x === 'string' && APP_NAME.test(x)
+
 /**
- * Checks a run control input against runControl in docs/api/v1-schemas.json: exactly `retry {key}`,
- * `kill {key}` (never `{app}` or `{all}`) and `close {key, reason}` with the reason required. Returns
- * the input with only those fields, or null for any other action, field or value.
+ * Checks an `act` input against the factory's input schema for the action (@asf/api ACTIONS):
+ * `retry {key}`, `kill {key}` (never `{app}` or `{all}`), `close {key, reason}` with the reason required,
+ * `request {app, text}` (text 1 to 8000 characters), and `pause {}`, `resume {}` or `resume {app}`.
+ * `onboard` is refused like any other action. Returns a new object with only those fields, or null for
+ * any other action, field or value.
  */
 export function actInput(action: string, input: unknown): Record<string, unknown> | null {
-  if (!isObj(input) || !isKey(input.key)) return null
+  if (!isObj(input)) return null
   switch (action) {
     case 'retry':
     case 'kill':
-      return onlyFields(input, ['key']) ? { key: input.key } : null
+      return onlyFields(input, ['key']) && isKey(input.key) ? { key: input.key } : null
     case 'close':
-      return onlyFields(input, ['key', 'reason']) && typeof input.reason === 'string' && CANCEL_REASONS.has(input.reason)
+      return onlyFields(input, ['key', 'reason']) && isKey(input.key) && typeof input.reason === 'string' && CANCEL_REASONS.has(input.reason)
         ? { key: input.key, reason: input.reason } : null
+    case 'request':
+      return onlyFields(input, ['app', 'text']) && isApp(input.app) && isText(input.text, REQUEST_TEXT_MAX)
+        ? { app: input.app, text: input.text } : null
+    case 'pause':
+      return Object.keys(input).length === 0 ? {} : null
+    case 'resume':
+      if (Object.keys(input).length === 0) return {}
+      return onlyFields(input, ['app']) && isApp(input.app) ? { app: input.app } : null
     default:
       return null
   }
@@ -546,10 +569,11 @@ export function createDecide(opts: DecideOptions): Decide {
   }
 
   /**
-   * Run control for one item: retry, kill or close, on this computer only, for a live session, with the
-   * console key and the person's GitHub token in the header (never the body). The factory checks the
-   * person's level; its answer is passed on redacted. Checks, in order: remote 403, session 401, input
-   * 400, console key 403, a fresh sign-in gate 403; nothing is forwarded before all of them pass.
+   * Run control (retry, kill or close one item; pause and resume) or a new request, on this computer
+   * only, for a live session, with the console key and the person's GitHub token in the header (never
+   * the body). The factory checks the person's level (`request` Propose, run control Build; owner only
+   * when no config is applied); its answer is passed on redacted. Checks, in order: remote 403, session
+   * 401, input 400, console key 403, a fresh sign-in gate 403; nothing is forwarded before all of them pass.
    */
   async function act(req: IncomingMessage, res: ServerResponse, local: boolean, raw: Buffer | null): Promise<number> {
     if (!local) return json(res, 403, { error: ACT_REMOTE_REFUSED })
