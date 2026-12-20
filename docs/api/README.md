@@ -26,7 +26,7 @@ Notes the schemas don't make obvious:
 
 ## Regenerate
 
-The file is generated at factory commit 381a50fd, the head of the factory's context-browser pull requests (#246 to #249, not merged yet), which carry `contextFiles`, `contextFile` and `config.context`; against 4363be01 nothing else changed. Regenerate from the factory's main once those merge.
+The file is generated at factory commit f4625360, the factory's main once its context-browser pull requests (#246 to #249) merged; they brought `contextFiles`, `contextFile` and `config.context`.
 
 From a factory checkout with a built `core/packages/api`:
 
