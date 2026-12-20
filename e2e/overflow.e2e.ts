@@ -1,4 +1,4 @@
-// No horizontal overflow (PRD §8.4) on the Inbox list, the Inbox pane of every fixture row, Runs and a run's own page,
+// No horizontal overflow (PRD §8.4) on the Inbox list, the Inbox pane of every fixture row, Runs, a run's own page and an app's Context files,
 // at each width the console supports. The Catch up deck is not covered yet: C7 builds it.
 // Each test first waits for fixture text, so a page that shows "can't reach the factory" or sample data fails
 // instead of passing on an empty screen.
@@ -91,6 +91,20 @@ for (const width of WIDTHS) {
       await expect(page.getByRole('heading', { name: 'Runs' })).toBeVisible()
       await expect(page.getByText('Make the cart total round half up').first()).toBeVisible()
       expect(await overflowing(page, ['main.page', '.rt'])).toEqual([])
+    })
+
+    test('Context: the tree, an open file and a search in the list; nothing overflows', async ({ page }) => {
+      await page.goto('/#app/shop/context')
+      await expect(page.locator('[data-ctx-dir="long/Shared"]')).toBeVisible()
+      expect(await overflowing(page, ['main.page', '.cx', '.cx-bar', '.cx-pane'])).toEqual([])
+      await page.locator('[data-ctx-file="shared:context/glossary.md"]').click()
+      await expect(page.locator('[data-ctx-body] h2')).toHaveText('Glossary')
+      expect(await overflowing(page, ['main.page', '.cx', '.cx-view', '.cx-meta'])).toEqual([])
+      if (width <= 760) await page.locator('[data-ctx-back]').click()
+      await page.locator('[data-view="list"]').click()
+      await page.locator('[data-ctx-search]').fill('banker')
+      await expect(page.locator('[data-snippet] mark')).toHaveText('banker')
+      expect(await overflowing(page, ['main.page', '.cx', '.cx-pane', '.cx-li'])).toEqual([])
     })
 
     test('run detail: SHOP-40 shows, nothing overflows', async ({ page }) => {

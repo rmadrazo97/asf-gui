@@ -1,5 +1,5 @@
 {
- "$comment": "Generated from @asf/api (core/packages/api) at factory commit 4363be01: `actions` holds the input and output JSON Schema of every read-only factory action the console may call, plus explain.json; `decisions` those of the owner's four decisions on the console door; `runControl` those of retry, close and kill on the console door. The source of truth for /v1 shapes. Regenerate with docs/api/README.md.",
+ "$comment": "Generated from @asf/api (core/packages/api) at factory commit 381a50fd: `actions` holds the input and output JSON Schema of every read-only factory action the console may call, plus explain.json; `decisions` those of the owner's four decisions on the console door; `runControl` those of retry, close and kill on the console door. The source of truth for /v1 shapes. Regenerate with docs/api/README.md.",
  "actions": {
   "/v1/needs-you": {
    "action": "needsYou",
@@ -4649,6 +4649,18 @@
        }
       ]
      },
+     "context": {
+      "type": "object",
+      "properties": {
+       "autoMerge": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "autoMerge"
+      ],
+      "additionalProperties": false
+     },
      "sandbox": {
       "anyOf": [
        {
@@ -8963,6 +8975,328 @@
      "scopes",
      "restartNeeded",
      "drift"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "/v1/context/files": {
+   "action": "contextFiles",
+   "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+     "app": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"
+     },
+     "q": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "app"
+    ],
+    "additionalProperties": false
+   },
+   "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+     "app": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"
+     },
+     "commits": {
+      "type": "object",
+      "properties": {
+       "app": {
+        "anyOf": [
+         {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "shared": {
+        "anyOf": [
+         {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "required": [
+       "app",
+       "shared"
+      ],
+      "additionalProperties": false
+     },
+     "files": {
+      "maxItems": 1500,
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "kind": {
+         "type": "string",
+         "enum": [
+          "short",
+          "medium",
+          "long"
+         ]
+        },
+        "scope": {
+         "type": "string",
+         "enum": [
+          "app",
+          "shared"
+         ]
+        },
+        "path": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 4096
+        },
+        "step": {
+         "type": "string",
+         "format": "uuid",
+         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "key": {
+         "type": "string",
+         "pattern": "^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$"
+        },
+        "modifiedAt": {
+         "anyOf": [
+          {
+           "type": "string",
+           "format": "date-time",
+           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "addedAt": {
+         "type": "string",
+         "format": "date-time",
+         "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "bytes": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 9007199254740991
+        },
+        "staleAfter": {
+         "anyOf": [
+          {
+           "type": "string",
+           "format": "date-time",
+           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "overdue": {
+         "type": "boolean"
+        },
+        "expiresAt": {
+         "type": "string",
+         "format": "date-time",
+         "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "leftOut": {
+         "type": "string",
+         "enum": [
+          "hidden-text",
+          "link",
+          "too-large",
+          "not-text",
+          "no-room",
+          "expired",
+          "denied",
+          "other",
+          "unsafe-path",
+          "hidden-code-point",
+          "not-context",
+          "not-markdown",
+          "forbidden",
+          "folded-denied"
+         ]
+        },
+        "match": {
+         "type": "string",
+         "enum": [
+          "name",
+          "text"
+         ]
+        },
+        "snippet": {
+         "type": "string",
+         "maxLength": 160
+        }
+       },
+       "required": [
+        "kind",
+        "scope",
+        "path",
+        "modifiedAt",
+        "bytes"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "truncated": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "app",
+     "commits",
+     "files",
+     "truncated"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "/v1/context/file": {
+   "action": "contextFile",
+   "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "anyOf": [
+     {
+      "type": "object",
+      "properties": {
+       "app": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"
+       },
+       "scope": {
+        "type": "string",
+        "enum": [
+         "app",
+         "shared"
+        ]
+       },
+       "path": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+       }
+      },
+      "required": [
+       "app",
+       "scope",
+       "path"
+      ],
+      "additionalProperties": false
+     },
+     {
+      "type": "object",
+      "properties": {
+       "app": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"
+       },
+       "step": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+       }
+      },
+      "required": [
+       "app",
+       "step"
+      ],
+      "additionalProperties": false
+     }
+    ]
+   },
+   "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "short",
+       "medium",
+       "long"
+      ]
+     },
+     "scope": {
+      "type": "string",
+      "enum": [
+       "app",
+       "shared"
+      ]
+     },
+     "path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+     },
+     "commit": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+     },
+     "body": {
+      "type": "string"
+     },
+     "behind": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+     },
+     "staleAfter": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time",
+        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "overdue": {
+      "type": "boolean"
+     },
+     "expiresAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+     },
+     "modifiedAt": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time",
+        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "kind",
+     "scope",
+     "path",
+     "body",
+     "modifiedAt"
     ],
     "additionalProperties": false
    }

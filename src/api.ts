@@ -623,6 +623,8 @@ export interface ConfigResponse {
   oauth?: { issuer: string } | null
   budget?: unknown
   sandbox?: SandboxConfig | null
+  /** Whether the factory merges its own context-only pull requests with no person (`policy.spec.context.autoMerge`). Absent: no applied config, or an older factory. */
+  context?: { autoMerge: boolean }
 }
 
 /* ---------- /v1/status with {"key": "<KEY>"}: one item ---------- */
@@ -810,4 +812,74 @@ export interface CiCheckRow {
   rule?: string
   app?: string
   failures?: { file?: string; line?: number | null; rule?: string; fix?: string }[]
+}
+
+/* ---------- POST /v1/context/files and /v1/context/file (the Context screen) ---------- */
+
+/** Short: a run's step report (not in git). Medium: `context/recent/`. Long: `AGENTS.md` and the rest of `context/`. */
+export type ContextKind = 'short' | 'medium' | 'long'
+/** `app`: the app's repo (and its short memory). `shared`: the control repo's root files, factory-wide. */
+export type ContextScope = 'app' | 'shared'
+/** Why a listed file is not readable (the notes reader's reasons, then the path guard's). */
+export type ContextLeftOut =
+  | 'hidden-text' | 'link' | 'too-large' | 'not-text' | 'no-room' | 'expired' | 'denied' | 'other'
+  | 'unsafe-path' | 'hidden-code-point' | 'not-context' | 'not-markdown' | 'forbidden' | 'folded-denied'
+
+/** contextFiles input: `q` is 1 to 200 code points, or left out. */
+export interface ContextFilesInput { app: string; q?: string }
+
+/** One listed file. `path` is repo-relative and already holds the app's root; a short row's is a display name. */
+export interface ContextFileRow {
+  kind: ContextKind
+  scope: ContextScope
+  path: string
+  /** Short rows only (each has one): the step whose report this is. */
+  step?: string
+  /** Short rows, and medium rows whose name carries a key. */
+  key?: string
+  /** Newest commit naming the file (short: the report's time); null when not found within the log cap. */
+  modifiedAt: string | null
+  /** The commit that added the file; absent when not found. */
+  addedAt?: string
+  bytes: number
+  /** Long rows only: the frontmatter's review date; null when it could not be read (then `overdue` is true). */
+  staleAfter?: string | null
+  overdue?: boolean
+  /** Short: kept until. Medium: handed to agents until. */
+  expiresAt?: string
+  /** Listed but not readable, and why. `no-room` still opens. */
+  leftOut?: ContextLeftOut
+  /** Only with `q`: what matched. A name match has no snippet. */
+  match?: 'name' | 'text'
+  /** Only with `match: 'text'`: one masked line, at most 160. */
+  snippet?: string
+}
+
+export interface ContextFilesResponse {
+  app: string
+  /** The commit each repo was read at; null: that repo could not be read (it has no rows then). */
+  commits: { app: string | null; shared: string | null }
+  /** At most 1500. */
+  files: ContextFileRow[]
+  /** A list cap was hit, or a date was left null by the log cap. */
+  truncated: boolean
+}
+
+/** contextFile input: a git file by scope and path, or a short row by its step. */
+export type ContextFileInput = { app: string; scope: ContextScope; path: string } | { app: string; step: string }
+
+export interface ContextFileResponse {
+  kind: ContextKind
+  scope: ContextScope
+  path: string
+  /** A git file always has one; a step report never does. */
+  commit?: string
+  /** Masked, at most 24,000 code points. */
+  body: string
+  /** Commits on the branch since this file last changed. */
+  behind?: number
+  staleAfter?: string | null
+  overdue?: boolean
+  expiresAt?: string
+  modifiedAt: string | null
 }

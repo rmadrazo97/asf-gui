@@ -73,8 +73,8 @@ async function withProxy(fn: (port: string, logs: string[]) => Promise<void>, to
 }
 
 describe('allowlist', () => {
-  const ALLOWED = ['/v1/config', '/v1/digest', '/v1/history', '/v1/learn/suggestions', '/v1/needs-you', '/v1/slots', '/v1/status', '/v1/vm/toolchains']
-  it('forwards exactly the eight read-only actions with POST and a bearer token', async () => {
+  const ALLOWED = ['/v1/config', '/v1/context/file', '/v1/context/files', '/v1/digest', '/v1/history', '/v1/learn/suggestions', '/v1/needs-you', '/v1/slots', '/v1/status', '/v1/vm/toolchains']
+  it('forwards exactly the ten read-only actions with POST and a bearer token', async () => {
     expect([...ALLOWED_ACTIONS].sort()).toEqual(ALLOWED)
     await withProxy(async port => {
       for (const path of ALLOWED_ACTIONS) {
@@ -288,7 +288,7 @@ describe('token stays private', () => {
       expect(logs.length).toBeGreaterThan(0)
       expect(logs.join('\n')).not.toContain(TOKEN)
     })
-    expect(seen).toHaveLength(8)
+    expect(seen).toHaveLength(10)
   })
 
   it('answers 503 without contacting the factory when there is no token', async () => {

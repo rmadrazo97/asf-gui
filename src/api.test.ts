@@ -2,6 +2,8 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import schemas from '../docs/api/v1-schemas.json'
 import { NEED_KINDS } from './inbox.ts'
+import type { ConfigResponse, ContextFileResponse, ContextFileRow, ContextFilesResponse, ContextLeftOut } from './api.ts'
+import { CONTEXT_BODIES, CONTEXT_FILES, contextFileFor, contextFilesFor, CONTEXT_ROWS } from './fixtures/v1-context.ts'
 import type {
   AppHeartbeat, AppHeartbeatRow, BlockedRow, BriefRow, CloseReason, DigestResponse, DigestResults, DigestWindow, EndedRow, FailedRunRow, FailedRuns, HandOver, HistoryInput, HistoryState, KillInput, Level, LevelWaitRow, NoChange, NeedsYouResponse, Plain, Progress,
   QuestionRow, RaisedRow, RunEndReason, RunPrRow, SessionPrRow, SpendRow, StepKind, StepsRow, TakenBackRow, WhoamiView, StatusItem, StatusResponse,
@@ -379,5 +381,62 @@ describe('the Dashboard\'s new digest fields are the schema, field for field, al
     expect(misfits(prop('spend').items!, { ...SPEND, stepKind: 'merge' })).not.toEqual([])
     expect(misfits(prop('spend').items!, { ...SPEND, usd: -1 })).not.toEqual([])
     expect(misfits(prop('failedRuns'), { total: 1, byReason: [{ app: 'shop', reason: 'cancelled', count: 1 }] })).not.toEqual([])
+  })
+})
+
+describe('the Context screen\'s types are the schema, field for field', () => {
+  const files = () => part('actions', '/v1/context/files')
+  const file = () => part('actions', '/v1/context/file')
+  const row = () => files().output.properties!.files.items!
+  // One value with every field; `satisfies` fails the type-check when api.ts names other fields.
+  const FULL_ROW = {
+    kind: 'long', scope: 'app', path: 'AGENTS.md', step: '00000000-0000-4000-8000-000000000001', key: 'SHOP-1', modifiedAt: null, addedAt: '2026-12-01T00:00:00Z',
+    bytes: 1, staleAfter: null, overdue: true, expiresAt: '2026-12-01T00:00:00Z', leftOut: 'no-room', match: 'text', snippet: 'x',
+  } satisfies Required<ContextFileRow>
+  const FULL_FILE = {
+    kind: 'long', scope: 'app', path: 'AGENTS.md', commit: 'a'.repeat(40), body: '', behind: 0, staleAfter: null, overdue: false,
+    expiresAt: '2026-12-01T00:00:00Z', modifiedAt: null,
+  } satisfies Required<ContextFileResponse>
+  const LEFT_OUT = {
+    'hidden-text': 1, link: 1, 'too-large': 1, 'not-text': 1, 'no-room': 1, expired: 1, denied: 1, other: 1, 'unsafe-path': 1,
+    'hidden-code-point': 1, 'not-context': 1, 'not-markdown': 1, forbidden: 1, 'folded-denied': 1,
+  } satisfies Record<ContextLeftOut, 1>
+
+  it('a row and a file: every field the schema lists is typed, the required ones required, and nothing else', () => {
+    expect(sorted(Object.keys(FULL_ROW))).toEqual(sorted(Object.keys(row().properties!)))
+    expect(sorted(row().required!)).toEqual(['bytes', 'kind', 'modifiedAt', 'path', 'scope'])
+    expect(sorted(Object.keys(FULL_FILE))).toEqual(sorted(Object.keys(file().output.properties!)))
+    expect(sorted(file().output.required!)).toEqual(['body', 'kind', 'modifiedAt', 'path', 'scope'])
+    expect(sorted(files().output.required!)).toEqual(['app', 'commits', 'files', 'truncated'])
+    expect(values(row().properties!.leftOut!)).toEqual(Object.keys(LEFT_OUT))
+    expectTypeOf<ContextFilesResponse['files']>().toEqualTypeOf<ContextFileRow[]>()
+  })
+
+  it('the inputs are {app, q?} and {app, scope, path} | {app, step}, strict', () => {
+    const fin = files().input
+    expect(sorted(Object.keys(fin.properties!))).toEqual(['app', 'q'])
+    expect(fin.required).toEqual(['app'])
+    expect(fin.additionalProperties).toBe(false)
+    expect(file().input.anyOf!.map(x => sorted(Object.keys(x.properties!)))).toEqual([['app', 'path', 'scope'], ['app', 'step']])
+    expect(file().input.anyOf!.every(x => x.additionalProperties === false)).toBe(true)
+  })
+
+  it('every fixture answer fits the vendored schema', () => {
+    expect(misfits(files().output, CONTEXT_FILES)).toEqual([])
+    expect(misfits(files().output, contextFilesFor('tax'))).toEqual([])
+    expect(contextFilesFor('tax').files.some(r => r.match === 'text' && r.snippet)).toBe(true)
+    for (const r of CONTEXT_ROWS) {
+      const one = contextFileFor('step' in r ? { app: 'shop', step: r.step } : { app: 'shop', scope: r.scope, path: r.path })
+      if ('leftOut' in r) expect(one).toBeNull()
+      else expect(misfits(file().output, one), r.path).toEqual([])
+    }
+    expect(Object.keys(CONTEXT_BODIES)).toHaveLength(CONTEXT_ROWS.length - 1)
+  })
+
+  it('config.context is {autoMerge}, optional', () => {
+    const cfg = part('actions', '/v1/config').output
+    expect(cfg.required).not.toContain('context')
+    expect(cfg.properties!.context!.required).toEqual(['autoMerge'])
+    expectTypeOf<ConfigResponse['context']>().toEqualTypeOf<{ autoMerge: boolean } | undefined>()
   })
 })

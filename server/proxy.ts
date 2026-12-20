@@ -28,6 +28,9 @@ export const CONSOLE_INFO_PATH = '/_console.json'
 export const ALLOWED_ACTIONS: ReadonlySet<string> = new Set([
   '/v1/status', '/v1/needs-you', '/v1/history', '/v1/config', '/v1/digest',
   '/v1/slots', '/v1/vm/toolchains', '/v1/learn/suggestions',
+  // The app's context files (the Context screen): the list, and one file's text. Both are on the cli and console
+  // doors, so the read key reaches them; they are not on MCP, the session door or Slack.
+  '/v1/context/files', '/v1/context/file',
 ])
 
 /** Reads forwarded with the console key, when there is one, for a local request only; remote requests always use the read key. */

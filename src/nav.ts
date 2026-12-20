@@ -20,7 +20,7 @@ export const ALL_MENU: [View, string][] = [['apps', 'Home'], ['home', 'Inbox'], 
 export const SETTINGS: [View, string, string][] = [
   ['agents', 'Agents', 'Who does the work: the lanes, the model and the review agent.'],
   ['machines', 'Machines', 'The virtual machines, their tools and the CI runner check.'],
-  ['context', 'Context', 'What agents are given for each app.'],
+  ['context', 'Context', 'Accept-rule suggestions and design diagrams across apps; open an app to browse its context files.'],
   ['health', 'Health', 'Whether each part of the factory works.'],
   ['config', 'Configuration', 'What the factory applied from its control repo.'],
 ]

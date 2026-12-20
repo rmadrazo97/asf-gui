@@ -19,9 +19,14 @@ Notes the schemas don't make obvious:
 - `health.export` is `{on, backlog, oldestAgeSeconds}`.
 - `needs-you` rows: `title` is optional on `question`, `raised`, `blocked` and `level-wait` (an agent item's title shows only on the CLI and the console door), and `failed-triage` and `session-branch` have none. `session-pr`'s `key` may be null; `session-review`'s may not.
 - `needs-you` `failed-run` rows may carry `prMerged`: the run's pull request was merged on GitHub all the same. The factory sends only `true`; absent means not merged, not looked up yet, or an older factory.
+- `context/files` (`contextFiles`) takes `{app, q?}`; `q` is 1 to 200 code points, so send no `q` for an empty search. A row's `path` is repo-relative and already holds the app's root (`apps/web/AGENTS.md`): send it back verbatim to `context/file`, and link it on GitHub as `<repo>/blob/<commit>/<path>`, never root + path. A short row's `path` is a display name (`<KEY>/<kind>-<seq>.md`, or `<KEY> (run <8 hex>)/…` when two runs of one key clash) and is opened by `{app, step}`. `step` is on short rows only, `staleAfter` and `overdue` on long rows only, `snippet` only with `match: "text"` (a name match has none). `commits.shared` is the app's commit when the app's repo is the control repo at its root; null only when that repo could not be read. A `leftOut` row does not open, except `no-room`, which the factory reads on its own when opened. A medium file past its 30 days is still listed and opens; `expiresAt` says until when agents were handed it.
+- `context/file` (`contextFile`) takes `{app, scope, path}` or `{app, step}`, nothing else. A git file always has `commit`; a step report never does. An unknown app, a path that is not a listed readable row, another app's step and an expired report all answer 404 `not-found` with a message other than "no such action"; a factory without the action answers 404 "no such action".
+- `config.context` is `{autoMerge}` (the policy's `spec.context.autoMerge`), absent on an older factory or with no applied config.
 - `history` pages with `before`, the `next` of the page before; `next` is null on the last page. A row's `title` is null when the door may not show it.
 
 ## Regenerate
+
+The file is generated at factory commit 381a50fd, the head of the factory's context-browser pull requests (#246 to #249, not merged yet), which carry `contextFiles`, `contextFile` and `config.context`; against 4363be01 nothing else changed. Regenerate from the factory's main once those merge.
 
 From a factory checkout with a built `core/packages/api`:
 

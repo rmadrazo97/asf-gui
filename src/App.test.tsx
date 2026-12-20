@@ -314,7 +314,7 @@ describe('Context explain reads', () => {
     const b: Item = { ...base, key: 'GH-102', updatedAt: '2026-12-02T00:00:00Z' }
     function Screen({ items }: { items: Item[] }) {
       const { context } = useScreenReads('context', 'live', items)
-      return <Context config={null} items={items} reads={context} live />
+      return <Context items={items} reads={context} live />
     }
     const { container, rerender } = render(<Screen items={[a, b]} />)
     await vi.waitFor(() => expect(container.querySelector('[data-loading="explain"]')?.textContent).toContain('Checking 1 item for a diagram'))

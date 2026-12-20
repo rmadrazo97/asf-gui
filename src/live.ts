@@ -2,7 +2,7 @@
 // read-only responses every screen needs (status, needs-you, config) onto the console's view data. Pure mapping lives here so it can be tested.
 import {
   HEALTH_COMPONENTS,
-  type BlockedRow, type CiCheckHealth, type ConfigResponse, type DigestResponse, type ExplainView, type ItemStatusResponse, type FailedRunRow, type HandOver, type HealthCheck, type LocalModeHealth,
+  type BlockedRow, type CiCheckHealth, type ConfigResponse, type ContextFileInput, type ContextFileResponse, type ContextFilesResponse, type DigestResponse, type ExplainView, type ItemStatusResponse, type FailedRunRow, type HandOver, type HealthCheck, type LocalModeHealth,
   type Level, type NeedsYouResponse, type NeedsYouRow, type NoChange, type RunPrRow, type SessionBranchRow, type StatusItem, type StatusResponse,
 } from './api.ts'
 import { prAddress } from './commands.ts'
@@ -823,4 +823,45 @@ export async function readScreen<T>(action: ScreenAction, f: Fetch = fetch, sign
   } catch {
     return { state: 'failed' }
   }
+}
+
+/* ---------- reads of an app's Context screen ---------- */
+
+/**
+ * One read of `context/files` or `context/file`. `off`: this factory does not serve the action (the 404 an unknown
+ * route gets, "no such action", or the door refusing it). `not-found`: the factory's own not-found for this app or file
+ * (a file no longer listed, or left out); it never means the action is off.
+ */
+export type ContextRead<T> = { state: 'ok'; data: T } | { state: 'off' } | { state: 'not-found' } | { state: 'failed' }
+
+/** contextFiles' `q`: 1 to 200 code points, so an empty search is left out and a long one is cut. */
+export const CONTEXT_Q_MAX = 200
+export const contextQuery = (q: string): string | undefined => {
+  const t = q.trim()
+  return t ? [...t].slice(0, CONTEXT_Q_MAX).join('') : undefined
+}
+
+async function postContext<T>(path: '/v1/context/files' | '/v1/context/file', body: object, f: Fetch, signal?: AbortSignal): Promise<ContextRead<T>> {
+  try {
+    const res = await f(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal })
+    const json: unknown = await res.json().catch(() => null)
+    const error = json && typeof json === 'object' && 'error' in json ? (json as { error?: { code?: unknown; message?: unknown; rule?: unknown } }).error : null
+    if (res.status === 404) return error?.code === 'not-found' && error.message !== 'no such action' ? { state: 'not-found' } : { state: 'off' }
+    if (!res.ok) return error?.code === 'forbidden' && error.rule === 'door' ? { state: 'off' } : { state: 'failed' }
+    return json && typeof json === 'object' && !Array.isArray(json) ? { state: 'ok', data: json as T } : { state: 'failed' }
+  } catch {
+    return { state: 'failed' }
+  }
+}
+
+/** POST /v1/context/files `{app, q?}`; `q` only when the search holds something. Never throws. */
+export function readContextFiles(app: string, q: string, f: Fetch = fetch, signal?: AbortSignal): Promise<ContextRead<ContextFilesResponse>> {
+  const query = contextQuery(q)
+  return postContext('/v1/context/files', query === undefined ? { app } : { app, q: query }, f, signal)
+}
+
+/** POST /v1/context/file with exactly the schema's fields: `{app, step}` for a short row, else `{app, scope, path}`. Never throws. */
+export function readContextFile(input: ContextFileInput, f: Fetch = fetch, signal?: AbortSignal): Promise<ContextRead<ContextFileResponse>> {
+  const body = 'step' in input ? { app: input.app, step: input.step } : { app: input.app, scope: input.scope, path: input.path }
+  return postContext('/v1/context/file', body, f, signal)
 }

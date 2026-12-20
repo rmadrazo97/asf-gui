@@ -1,6 +1,6 @@
 import { ActivityIcon, BotIcon, ContainerIcon, HeartPulseIcon, LightbulbIcon, MenuIcon, PlusIcon, RefreshCwIcon, SlidersHorizontalIcon, type LucideIcon } from 'lucide-react'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
-import { Context, type ContextReads } from './components/Context.tsx'
+import { AppContext, Context, type ContextReads } from './components/Context.tsx'
 import { Agents, Runs } from './AgentsRunsViews.tsx'
 import { AppsHome } from './components/AppsHome.tsx'
 import { Cmd } from './components/CopyCommand.tsx'
@@ -246,8 +246,8 @@ export default function App() {
   const [range, setRange] = usePeriodDigests(rangeReadsOn(view, live.link))
   // The Dashboard tab outlives the hash change of the app picker (the all-apps and one-app screens are two mounts).
   const [dashTab, setDashTab] = useState<DashboardTab>('overview')
-  // In an app's scope, the Context screen checks only that app's items.
-  const items = useMemo(() => scope ? live.d.items.filter(i => i.app === scope.app) : live.d.items, [live.d.items, scope])
+  // Only the factory-wide Context screen checks items for a diagram; an app's Context screen shows its files instead.
+  const items = useMemo(() => scope ? [] : live.d.items, [live.d.items, scope])
   const screens = useScreenReads(view, live.link, items)
   const decide = useDecideApi(globalFetch)
   const sync = useSync(globalFetch)
@@ -446,7 +446,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
               {scope.section === 'inbox' && <Home d={scoped} now={now} link={item} onLink={onItem} loaded={loaded} app={scope.app} remote={!!remoteEmail} offline={offline} reread={reread} />}
               {loaded && scope.section === 'runs' && <Runs key={scope.app} d={scoped} now={now} link={item} onLink={onItem} loaded app={scope.app} />}
               {scope.section === 'dashboard' && dashboard(scope.app)}
-              {scope.section === 'context' && <Context config={configFor(d.raw?.config ?? null, scope.app)} items={scoped.items} reads={contextFor(screens.context, scope.app)} now={now} live={screenLive} />}
+              {scope.section === 'context' && <AppContext key={scope.app} app={scope.app} config={configFor(d.raw?.config ?? null, scope.app)} reads={contextFor(screens.context, scope.app)} now={now} live={screenLive} offline={offline} />}
               {scope.section === 'machines' && <Machines health={d.raw?.health} reads={machinesFor(screens.machines, scope.app)} now={now} live={screenLive} />}
               {scope.section === 'pipeline' && <Pipeline app={scope.app} />}
               {scope.section === 'agents' && <AppAgents app={scope.app} />}
@@ -459,7 +459,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
             {loaded && view === 'agents' && <Agents d={d} now={now} link={item} onLink={onItem} loaded />}
             {loaded && view === 'runs' && <Runs d={d} now={now} link={item} onLink={onItem} loaded />}
             {view === 'machines' && <Machines health={d.raw?.health} reads={screens.machines} now={now} live={screenLive} />}
-            {view === 'context' && <Context config={d.raw?.config ?? null} items={d.items} reads={screens.context} now={now} live={screenLive} />}
+            {view === 'context' && <Context items={d.items} reads={screens.context} now={now} live={screenLive} />}
             {loaded && view === 'config' && <Config d={d} />}
             {loaded && view === 'health' && <Health d={d} />}
             {view === 'settings' && <Settings />}
