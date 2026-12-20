@@ -40,7 +40,8 @@ function OpsSrc({ ops, links }: { ops: OpsState; links: Links }) {
 
 function Running({ config, status, ops, links }: { config: ConfigResponse | null; status: StatusFacts | null; ops: OpsState; links: Links }) {
   const pause = pauseOf(ops, status, config)
-  const pausedInCode = pauseInCode(ops)
+  const inCode = pauseInCode(ops)
+  const pausedInCode = !!pause?.paused && inCode.factory
   const cap = capOf(ops, status?.dailyRuns, config)
   const share = capShare(cap)
   const budget = budgetOf(config)
@@ -59,7 +60,8 @@ function Running({ config, status, ops, links }: { config: ConfigResponse | null
           ? <><Tag tone="warn">Paused</Tag>{pause.reason && <span className="st-mut"> “{pause.reason}”</span>}</>
           : <><Tag tone="ok">Running</Tag> <span className="st-mut">not paused</span></>
         : <NotSent />}
-      {pause && pause.apps.length > 0 && <div className="st-sub" data-paused-apps="">Paused apps: <span className="mono">{pause.apps.join(', ')}</span></div>}
+      {pause && pause.apps.length > 0 && <div className="st-sub" data-paused-apps="">Paused apps: <span className="mono">{pause.apps.join(', ')}</span>
+        {inCode.apps.length > 0 && <span className="st-mut" data-apps-in-code=""> · in code: <span className="mono">{inCode.apps.join(', ')}</span>; resume opens a pull request</span>}</div>}
     </Row>
     <Row label="Daily run cap" data-st-row="cap"
       sub={cap.inCode === false && cap.cap !== null ? `Not set in code: the default, ${cap.cap}.` : cap.inCode ? 'Set in code.' : undefined}

@@ -89,12 +89,24 @@ export function toOperations(x: unknown): OperationsResponse | null {
 /** Paused or not, and why: the operations read's effective value first, else /v1/status, else /v1/config. */
 export interface PauseFact { paused: boolean; reason: string | null; apps: string[] }
 
-/** Whether the applied code holds the pause (so resuming opens a pull request): from the operations read only. */
-export function pauseInCode(ops: OpsState): boolean {
-  if (ops.state !== 'ok') return false
+/**
+ * Which pauses the applied code holds (resuming those opens a pull request), from the operations read only: `factory`
+ * for the whole factory (`code.paused`, or the factory scope's code pause), `apps` for the apps (`code.pausedApps`, or
+ * an app scope's code pause). An emergency pause is neither.
+ */
+export interface CodePause { factory: boolean; apps: string[] }
+
+export function pauseInCode(ops: OpsState): CodePause {
+  if (ops.state !== 'ok') return { factory: false, apps: [] }
   const code = obj(ops.data.code)
-  if (code?.paused === true || (strings(code?.pausedApps)?.length ?? 0) > 0) return true
-  return Array.isArray(ops.data.scopes) && ops.data.scopes.some(s => obj(s)?.codePaused === true)
+  const scopes = Array.isArray(ops.data.scopes) ? ops.data.scopes.map(obj).filter(s => s !== null) : []
+  const factory = code?.paused === true || scopes.some(s => obj(s.scope)?.kind === 'factory' && s.codePaused === true)
+  const apps = new Set(strings(code?.pausedApps) ?? [])
+  for (const s of scopes) {
+    const sc = obj(s.scope)
+    if (sc?.kind === 'app' && typeof sc.app === 'string' && s.codePaused === true) apps.add(sc.app)
+  }
+  return { factory, apps: [...apps] }
 }
 
 export function pauseOf(ops: OpsState, status: { paused?: unknown; pauseReason?: unknown } | null, config: ConfigResponse | null): PauseFact | null {
@@ -144,7 +156,7 @@ export function budgetOf(config: ConfigResponse | null): BudgetFact {
 export const usd = (n: number): string => n < 10 && n % 1 ? `$${n.toFixed(2)}` : `$${Math.round(n)}`
 
 /** Dollars spent: rounded down, so a spend under the budget never reads as the budget. */
-export const usdSpent = (n: number): string => n < 10 && n % 1 ? `$${(Math.floor(n * 100) / 100).toFixed(2)}` : `$${Math.floor(n)}`
+export const usdSpent = (n: number): string => n < 10 && n % 1 ? `$${(Math.floor(n * 100 + 1e-6) / 100).toFixed(2)}` : `$${Math.floor(n)}`
 
 /** Restart-needed keys, or null when the operations read does not report them. */
 export const restartOf = (ops: OpsState): string[] | null =>

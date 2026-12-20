@@ -56,11 +56,15 @@ describe('Running: pause, cap, budget, restart and drift', () => {
     expect(pauseOf({ state: 'loading' }, { paused: false, pauseReason: 'old' }, null)).toEqual({ paused: false, reason: null, apps: [] })
   })
   it('pause in code: the applied code, a paused app in code, or a scope\'s code pause; never without the read', () => {
-    expect(pauseInCode(ok(OPERATIONS_BUSY))).toBe(true)
-    expect(pauseInCode(ok())).toBe(false)
-    expect(pauseInCode(ok({ ...OPERATIONS_CALM, code: { pausedApps: ['shop'] } }))).toBe(true)
-    expect(pauseInCode(ok({ ...OPERATIONS_CALM, scopes: [{ ...OPERATIONS_BUSY.scopes[0], scope: { kind: 'app' as const, app: 'shop' } }] } as typeof OPERATIONS_CALM))).toBe(true)
-    expect(pauseInCode({ state: 'not-served' })).toBe(false)
+    expect(pauseInCode(ok(OPERATIONS_BUSY))).toEqual({ factory: true, apps: [] })
+    expect(pauseInCode(ok())).toEqual({ factory: false, apps: [] })
+    // An app paused in code is not the factory paused in code.
+    expect(pauseInCode(ok({ ...OPERATIONS_CALM, code: { pausedApps: ['shop'] } }))).toEqual({ factory: false, apps: ['shop'] })
+    const appScope = { ...OPERATIONS_BUSY.scopes[0], scope: { kind: 'app' as const, app: 'admin' } }
+    // An emergency factory pause with one app paused in code: the factory pause is not in code.
+    const emergency = { ...OPERATIONS_CALM, scopes: [{ ...OPERATIONS_BUSY.scopes[0], codePaused: false, emergency: true }, appScope] } as typeof OPERATIONS_CALM
+    expect(pauseInCode(ok(emergency))).toEqual({ factory: false, apps: ['admin'] })
+    expect(pauseInCode({ state: 'not-served' })).toEqual({ factory: false, apps: [] })
   })
   it('cap: in force now, today\'s runs from status, and whether code sets it', () => {
     expect(capOf(ok(), { used: 3, cap: 100 }, cfg())).toEqual({ cap: 100, used: 3, inCode: false })
@@ -82,7 +86,7 @@ describe('Running: pause, cap, budget, restart and drift', () => {
     expect(budgetOf(cfg({ budget: { route: 'seat' } }))).toBeNull()
     expect((budgetOf(cfg({ budget: { ...SETTINGS_CONFIG.budget, monthlyBudgetUsd: null } })) as ConfigBudget).monthlyBudgetUsd).toBeNull()
     expect([usd(184), usd(2.5), usd(400)]).toEqual(['$184', '$2.50', '$400'])
-    expect([usdSpent(399.6), usdSpent(2.509), usdSpent(184)]).toEqual(['$399', '$2.50', '$184'])
+    expect([usdSpent(399.6), usdSpent(2.509), usdSpent(184), usdSpent(0.29), usdSpent(1.15)]).toEqual(['$399', '$2.50', '$184', '$0.29', '$1.15'])
   })
   it('restart and drift: only from the operations read', () => {
     expect(restartOf(ok())).toEqual([])

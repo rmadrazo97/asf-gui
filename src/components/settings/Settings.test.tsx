@@ -89,6 +89,16 @@ describe('Factory settings: the operations read', () => {
     expect(calls).toHaveLength(4)
   })
 
+  it('an emergency factory pause with an app paused in code: the factory chip is the command, the app line says in code', async () => {
+    const appScope = { ...OPERATIONS_BUSY.scopes[0], scope: { kind: 'app' as const, app: 'shop' } }
+    const data = { ...OPERATIONS_BUSY, code: { pausedApps: ['shop'] }, scopes: [{ ...OPERATIONS_BUSY.scopes[0], codePaused: false, emergency: true }, appScope] }
+    const { f } = answering(data)
+    const c = factory(f)
+    await waitFor(() => expect(q(c, '[data-apps-in-code]')?.textContent).toBe(' · in code: shop; resume opens a pull request'))
+    expect(src(c, 'paused').textContent).toBe('set with factory pause / resume')
+    expect(value(c, 'paused')).not.toContain('Paused in code')
+  })
+
   it('a meter over its cap: the value is clamped, the text says the count', async () => {
     const { f } = answering(OPERATIONS_CALM)
     const c = factory(f, cfg(), { status: { paused: false, dailyRuns: { used: 130, cap: 100 } } })
