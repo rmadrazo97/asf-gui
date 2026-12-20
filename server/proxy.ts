@@ -1,5 +1,5 @@
 // A small local door to the factory API. It serves the built console and forwards only read-only
-// routes to the factory: fourteen actions with POST (status also answers one item for a {"key"} body)
+// routes to the factory: fifteen actions with POST (status also answers one item for a {"key"} body)
 // and one item's explain.json with GET, adding the read key itself; an item's visuals (mocks) go through visuals.ts
 // with GET, on this computer only, with the console key. On this computer only, needs-you,
 // history and status go with the console key when there is one (the console door shows raised titles),
