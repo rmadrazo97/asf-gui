@@ -141,7 +141,7 @@ describe('stats', () => {
   it("the read's `wait` decides when sent: a wait with nobody is \"0 waiting\", a step is never a wait", () => {
     const st = { steps30d: 0, live: 0, medianMs: null, recent: [], wait: true }
     expect(isWait(st)).toBe(true)
-    expect(nodeCount(st)).toEqual({ text: '0 waiting', live: true })
+    expect(nodeCount(st)).toEqual({ text: '0 waiting', live: false })
     expect(isWait({ steps30d: 0, live: 2, medianMs: null, recent: [], wait: false })).toBe(false)
     expect(toPipeline({ stages: [{ id: 'm' }], stats: { m: st } }).stats.m.wait).toBe(true)
     expect(toPipeline({ stages: [{ id: 'm' }], stats: { m: { ...st, wait: 'yes' } } }).stats.m).not.toHaveProperty('wait')

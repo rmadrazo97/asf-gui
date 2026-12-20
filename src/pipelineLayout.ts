@@ -23,14 +23,37 @@ export const ELK_OPTIONS: Readonly<Record<string, string>> = {
 
 let elkOnce: Promise<Elk> | null = null
 let inPage: Promise<Elk> | null = null
-let inWorker = false
+let worker: { elk: Elk; w: Worker } | null = null
+/** The in-flight worker layouts: each settles through the page's ELK at once when the worker fails. */
+const inFlight = new Set<(e: Error) => void>()
 /** ELK in the page: the bundled build, a lazy chunk. */
 const loadInPage = (): Promise<Elk> => (inPage ??= import('elkjs/lib/elk.bundled.js').then(m => new m.default()))
+
+/** The worker is gone (it failed to load, errored or timed out): later layouts run in the page, pending ones at once. */
+function dropWorker(why: Error) {
+  if (!worker) return
+  const { w } = worker
+  worker = null
+  elkOnce = loadInPage()
+  w.terminate()
+  for (const fail of [...inFlight]) fail(why)
+}
+
 /** One ELK for the page, loaded the first time a diagram is laid out: in a worker where the browser has one. */
 export function loadElk(): Promise<Elk> {
   elkOnce ??= typeof Worker === 'undefined' ? loadInPage()
     : Promise.all([import('elkjs/lib/elk-api.js'), import('elkjs/lib/elk-worker.min.js?url')])
-      .then(([api, url]) => { const e = new api.default({ workerUrl: url.default }); inWorker = true; return e })
+      .then(([api, url]) => {
+        // The worker is made here, not by elk-api, so a script that fails to load or a message that cannot be read
+        // rejects the pending layouts now rather than after the timeout.
+        const w = new Worker(url.default)
+        const gone = (e: Event) => dropWorker(new Error(`ELK worker ${e.type}`))
+        w.addEventListener('error', gone)
+        w.addEventListener('messageerror', gone)
+        const elk = new api.default({ workerUrl: url.default, workerFactory: () => w })
+        worker = { elk, w }
+        return elk
+      })
       .catch(() => loadInPage())
   return elkOnce
 }
@@ -41,17 +64,25 @@ export const WORKER_TIMEOUT_MS = 20_000
 /** Lays out on the shared ELK; a worker that fails or does not answer in time is dropped for the page's ELK. */
 async function runShared(root: ElkNode): Promise<ElkNode> {
   const engine = await loadElk()
-  if (!inWorker) return engine.layout(root)
+  if (!worker || worker.elk !== engine) return engine.layout(root)
   let timer: ReturnType<typeof setTimeout> | undefined
+  let fail: ((e: Error) => void) | undefined
   try {
     return await Promise.race([
       engine.layout(root),
-      new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error('ELK worker timed out')), WORKER_TIMEOUT_MS) }),
+      new Promise<never>((_, no) => {
+        fail = no
+        inFlight.add(no)
+        timer = setTimeout(() => no(new Error('ELK worker timed out')), WORKER_TIMEOUT_MS)
+      }),
     ])
-  } catch {
-    if (inWorker) { inWorker = false; elkOnce = loadInPage(); engine.terminateWorker() }
+  } catch (e) {
+    dropWorker(e instanceof Error ? e : new Error(String(e)))
     return (await loadInPage()).layout(root)
-  } finally { clearTimeout(timer) }
+  } finally {
+    clearTimeout(timer)
+    if (fail) inFlight.delete(fail)
+  }
 }
 
 /** A laid-out node; `tag` names its group when the group's box is left out. */

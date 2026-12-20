@@ -176,7 +176,7 @@ function Flow({ p, lay, sel, onSel, narrow, yaml }: {
         const stage = byId.get(n.stage)
         if (!stage) continue
         out.push({ id: n.id, type: 'stage', position: { x: box.x, y: box.y }, draggable: false, zIndex: 10, width: box.width, height: box.height,
-          ariaLabel: stage.displayName, ariaRole: 'button',
+          ariaLabel: stage.displayName, ariaRole: 'button', domAttributes: { 'aria-expanded': n.id === selNode },
           data: { stage, stats: statsOf(p, n.stage), uncounted: uncountedText(p, n.stage), height: nodeSize(n, p).height, sel: n.id === selNode, dim, ...(tag ? { tag } : {}) } })
       } else {
         const label = n.kind === 'unknown' ? `unknown: ${n.target}` : n.kind === 'start' ? 'Request' : 'End'

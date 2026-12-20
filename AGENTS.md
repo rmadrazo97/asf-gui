@@ -131,9 +131,9 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   (`constructor`, `__proto__`): id-keyed objects have no prototype and are read through `statsOf`/`Object.hasOwn`,
   edge ids are `JSON.stringify([from, to])`, and the screen sits in a `ScreenBoundary`. Stage nodes are buttons
   (Enter/Space opens the panel, its heading takes focus, Escape returns to the node). `src/pipelineLayout.ts` is the
-  ELK layout, run in a web worker (the bundled build in the page as a fallback); a group box that would take in
+  ELK layout, run in a web worker it makes itself (a worker error or timeout settles every pending layout in the page at once); a group box that would take in
   another shown group's stage is left out and its stages are tagged instead. `src/fixtures/v1-pipeline.ts` is a
-  trimmed example of the core blueprint's shape with made-up counts, and `src/fixtures/v1-pipeline-cases.ts` the
+  example blueprint in the core pipeline's shape, with illustrative wording and counts, and `src/fixtures/v1-pipeline-cases.ts` the
   blueprints of every shape the layout and e2e tests draw. At 900 px of screen and below the YAML is hidden and the
   panel is a sheet.
 - `src/components/`: the one component set. The Requests page and its parts (`RequestRow`, `ItemRow`, `StatusChip` (filter chip

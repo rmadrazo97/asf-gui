@@ -332,7 +332,7 @@ export function includedNames(p: Pick<Pipeline, 'stages' | 'stats'>, id: string)
 /** What a node's corner says: runs waiting at a wait, else runs here now, else the 30-day count; null when not counted. */
 export function nodeCount(st: PipelineStats | null | undefined): { text: string; live: boolean } | null {
   if (!st) return null
-  if (isWait(st)) return { text: `${st.live} waiting`, live: true }
+  if (isWait(st)) return { text: `${st.live} waiting`, live: st.live > 0 }
   return st.live > 0 ? { text: `${st.live} now`, live: true } : { text: `${st.steps30d} in 30d`, live: false }
 }
 

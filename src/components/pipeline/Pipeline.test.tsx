@@ -152,6 +152,7 @@ describe('Pipeline screen', () => {
     const node = nodeEl(container, 'verify')!
     expect(node.getAttribute('aria-label')).toBe('Verify')
     expect(node.getAttribute('role')).toBe('button')
+    expect(node.getAttribute('aria-expanded')).toBe('false')
     expect(node.tabIndex).toBe(0)
     // Request and End are not tab stops.
     for (const t of container.querySelectorAll<HTMLElement>('.react-flow__node-term')) expect(t.tabIndex).toBe(-1)
@@ -160,6 +161,7 @@ describe('Pipeline screen', () => {
     const panel = () => container.querySelector('[data-panel]')
     expect(panel()?.getAttribute('data-panel')).toBe('verify')
     expect(document.activeElement).toBe(panel()!.querySelector('h2'))
+    expect(nodeEl(container, 'verify')!.getAttribute('aria-expanded')).toBe('true')
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
     expect(panel()).toBeNull()
     await waitFor(() => expect(document.activeElement?.getAttribute('data-id')).toBe('s:verify'))
