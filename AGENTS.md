@@ -223,6 +223,10 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   decide, sync), the in-memory sessions, the two gates (sign-in; decisions = sign-in plus the console in
   `decisionDoors`), and the nonce, plan and questions checks before each decision. The `/v1/status` forward drops
   `decisionNonce`. Its tests: `decide.test.ts`, and `inbox.test.ts` for the Inbox routes.
+  `server/visuals.ts`: an item's visuals (mocks), GET `/v1/items/<KEY>/visuals` (the list, bodies stripped) and
+  `/v1/items/<KEY>/visuals/<name>` (the raw body), on this computer only, with the console key and the person's
+  token (never the read key), the response headers set from a fixed list (the visual CSP plus `frame-ancestors 'self'`).
+  Its tests: `visuals.test.ts`.
 - `src/decide.ts`: the browser's calls to `/_console/` (`fetchSession`, whose `decisions` says whether the factory takes
   decisions from the console; `fetchWhoami`; `sendDecision`; `sendAct`), the answer builders, `questionsDigest` (the
   questions an answer was made on) and `DecideContext` (the session, read when `App` starts; without it the panel is
