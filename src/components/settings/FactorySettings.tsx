@@ -10,7 +10,8 @@ import { useAppLabel } from '../../apps/label.ts'
 import { colorVars } from '../../apps/view.ts'
 import { appHash, SETTINGS, type View } from '../../nav.ts'
 import {
-  budgetOf, capOf, capShare, configAppNames, driftOf, factoryPrompt, linksOf, packOf, pauseOf, problemsOf, restartOf, usd, type Links, type OpsState,
+  budgetOf, capOf, capShare, configAppNames, driftOf, factoryPrompt, linksOf, packOf, pauseInCode, pauseOf, problemsOf, restartOf, usd, usdSpent,
+  type Links, type OpsState,
 } from '../../settings.ts'
 import type { Fetch } from '../../useItemDetail.ts'
 import { Applied, ConfigUnavailable, FileSrc, NoSrc, NotSent, Out, Refused, Row, SCard, SHead, Sha, Tag, TreeSrc } from './parts.tsx'
@@ -39,6 +40,7 @@ function OpsSrc({ ops, links }: { ops: OpsState; links: Links }) {
 
 function Running({ config, status, ops, links }: { config: ConfigResponse | null; status: StatusFacts | null; ops: OpsState; links: Links }) {
   const pause = pauseOf(ops, status, config)
+  const pausedInCode = pauseInCode(ops)
   const cap = capOf(ops, status?.dailyRuns, config)
   const share = capShare(cap)
   const budget = budgetOf(config)
@@ -46,8 +48,12 @@ function Running({ config, status, ops, links }: { config: ConfigResponse | null
   const drift = driftOf(ops)
   return <SCard title="Running" hint="pause, cap, budget" data-st-card="running">
     <Row label="Paused" data-st-row="paused"
-      sub={pause ? pause.paused ? 'No new run starts while it is paused.' : 'New runs start as work is accepted.' : '/v1/status has not answered.'}
-      src={<NoSrc>set with <span className="mono">factory pause</span> / <span className="mono">resume</span></NoSrc>}>
+      sub={pause
+        ? pause.paused ? pausedInCode ? 'No new run starts while it is paused. Paused in code: resume opens a pull request.' : 'No new run starts while it is paused.'
+          : 'New runs start as work is accepted.'
+        : '/v1/status has not answered.'}
+      src={pausedInCode ? <FileSrc file="factory.yaml" links={links} note="paused in code" />
+        : <NoSrc>set with <span className="mono">factory pause</span> / <span className="mono">resume</span></NoSrc>}>
       {pause
         ? pause.paused
           ? <><Tag tone="warn">Paused</Tag>{pause.reason && <span className="st-mut"> “{pause.reason}”</span>}</>
@@ -61,17 +67,21 @@ function Running({ config, status, ops, links }: { config: ConfigResponse | null
       {cap.cap === null ? <NotSent />
         : <div className="st-cap">
           <span>{cap.used === null ? <>Cap of <b>{cap.cap}</b> runs a day <span className="st-mut">· runs today not reported</span></> : <><b>{cap.used}</b> of {cap.cap} runs today</>}</span>
-          {share !== null && <div className="st-bar" role="meter" aria-label="Runs today" aria-valuemin={0} aria-valuemax={cap.cap} aria-valuenow={cap.used ?? 0}>
+          {share !== null && <div className="st-bar" role="meter" aria-label="Runs today" aria-valuemin={0} aria-valuemax={cap.cap}
+            aria-valuenow={Math.min(cap.used ?? 0, cap.cap)} aria-valuetext={`${cap.used ?? 0} of ${cap.cap}`}>
             <i style={{ width: `${cap.used ? Math.max(share, 2) : 0}%` }} />
           </div>}
         </div>}
     </Row>
     <Row label="Budget" data-st-row="budget"
-      sub={budget ? budget.route === 'seat' ? 'Seat route: runs use your Claude plan and are not counted in dollars.' : <>Route: <span className="mono">{budget.route}</span>{budget.monthCounted ? '' : '. This month is not counted yet.'}</> : undefined}
-      src={<FileSrc file="models.yaml" links={links} />}>
-      {!budget ? <NotSent />
-        : budget.monthlyBudgetUsd === null ? <span className="st-none">No budget set</span>
-          : <><b>{usd(budget.monthSpentUsd)}</b> <span className="st-mut">of {usd(budget.monthlyBudgetUsd)} this month</span></>}
+      sub={budget === 'uncounted' ? 'The factory reports no budget, as it does on the seat route: runs are not counted in dollars.'
+        : budget ? <>Route: <span className="mono">{budget.route}</span>{budget.monthCounted ? '' : '. This month is not counted yet.'}</> : undefined}
+      src={ops.state === 'ok' ? <FileSrc file="factory.yaml" links={links} note="x-asf.models" />
+        : ops.state === 'not-served' ? <FileSrc file="models.yaml" links={links} /> : <OpsSrc ops={ops} links={links} />}>
+      {budget === 'uncounted' ? <span className="st-none">Not counted in dollars</span>
+        : !budget ? <NotSent />
+          : budget.monthlyBudgetUsd === null ? <span className="st-none">No budget set</span>
+            : <><b>{usdSpent(budget.monthSpentUsd)}</b> <span className="st-mut">of {usd(budget.monthlyBudgetUsd)} this month</span></>}
     </Row>
     <Row label="Restart needed" data-st-row="restart"
       sub={restart ? restart.length ? 'Takes effect after the factory restarts.' : 'Every applied setting is in effect.' : opsWhy(ops)}
@@ -103,7 +113,7 @@ function Configuration({ config, links }: { config: ConfigResponse; links: Links
   const repo = links.repo
   return <SCard title="Configuration" hint="what the factory applied" data-st-card="configuration">
     <Row label="Applied commit" data-st-row="applied" src={<TreeSrc links={links} />}
-      sub={links.commit ? 'Every link on this page points at this commit.' : 'The factory has not applied a configuration.'}>
+      sub={links.commit ? 'Every .factory/ file link on this page points at this commit.' : 'The factory has not applied a configuration.'}>
       {links.commit ? <Sha sha={links.commit} links={links} /> : <span className="st-none">None</span>}
     </Row>
     <Row label="Last failed commit" data-st-row="failed"

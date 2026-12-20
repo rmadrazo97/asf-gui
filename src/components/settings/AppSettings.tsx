@@ -5,7 +5,7 @@ import type { ConfigResponse } from '../../api.ts'
 import { configApp } from '../../apps/scope.ts'
 import { appHash } from '../../nav.ts'
 import { appFactsOf, appPrompt, linksOf, short } from '../../settings.ts'
-import { Applied, ConfigUnavailable, FileSrc, NotSent, Out, Refused, Row, SCard, SHead, Tag } from './parts.tsx'
+import { Applied, ConfigUnavailable, FileSrc, NoSrc, NotSent, Out, Refused, Row, SCard, SHead, Tag } from './parts.tsx'
 import './settings.css'
 
 /** What one trigger means; a trigger the console does not know is shown as sent, with no line. */
@@ -33,7 +33,7 @@ export function AppSettings({ app, config, why }: { app: string; config: ConfigR
   const known = a.triggers?.filter(t => Object.hasOwn(TRIGGER, t)) ?? []
   return <div className="st" data-settings="app" data-app-config={app}>
     <SHead title="App settings" sub={sub} config={config} prompt={appPrompt(config, app, true)} />
-    <Refused config={config} links={links} />
+    <Refused config={config} links={links} problemsHere={false} />
     <Applied links={links} />
     <SCard title="This app" hint={<>from <span className="mono">apps.{app}</span></>} data-st-card="app">
       <Row label="Repository" data-st-row="repo" src={<FileSrc file="factory.yaml" links={links} />}>
@@ -43,7 +43,7 @@ export function AppSettings({ app, config, why }: { app: string; config: ConfigR
         sub={a.path ? 'The folder runs work in.' : 'The folder runs work in. Not set: the whole repo.'}>
         {a.path ? <span className="mono">{a.path}</span> : <span className="st-none">Repo root</span>}
       </Row>
-      <Row label="Triggers" data-st-row="triggers" src={<FileSrc file="policies/local.yaml" links={links} />}
+      <Row label="Triggers" data-st-row="triggers" src={<NoSrc>in <span className="mono">.factory/</span>; the file depends on the tree</NoSrc>}
         sub={a.triggers === null ? undefined : a.triggers.length
           ? <>What starts a run.{known.map(t => <span key={t}> {t}: {TRIGGER[t]}.</span>)}</>
           : 'Nothing starts a run for this app.'}>

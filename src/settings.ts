@@ -65,7 +65,7 @@ export function factoryPrompt(config: ConfigResponse | null): string {
 export function appPrompt(config: ConfigResponse | null, app: string, listed: boolean): string {
   const repo = repoText(config?.controlRepo) ?? 'my factory\'s control repo'
   return listed
-    ? `Change <what you want> for the ${app} app in .factory/ of ${repo} (factory.yaml; triggers in policies/local.yaml) and open a PR. Don't merge it.`
+    ? `Change <what you want> for the ${app} app in .factory/ of ${repo} and open a PR. Don't merge it.`
     : `Add the ${app} app to .factory/factory.yaml of ${repo} and open a PR. Don't merge it.`
 }
 
@@ -88,6 +88,14 @@ export function toOperations(x: unknown): OperationsResponse | null {
 
 /** Paused or not, and why: the operations read's effective value first, else /v1/status, else /v1/config. */
 export interface PauseFact { paused: boolean; reason: string | null; apps: string[] }
+
+/** Whether the applied code holds the pause (so resuming opens a pull request): from the operations read only. */
+export function pauseInCode(ops: OpsState): boolean {
+  if (ops.state !== 'ok') return false
+  const code = obj(ops.data.code)
+  if (code?.paused === true || (strings(code?.pausedApps)?.length ?? 0) > 0) return true
+  return Array.isArray(ops.data.scopes) && ops.data.scopes.some(s => obj(s)?.codePaused === true)
+}
 
 export function pauseOf(ops: OpsState, status: { paused?: unknown; pauseReason?: unknown } | null, config: ConfigResponse | null): PauseFact | null {
   if (ops.state === 'ok' && typeof ops.data.operations?.paused === 'boolean') {
@@ -117,8 +125,15 @@ export function capOf(ops: OpsState, dailyRuns: unknown, config: ConfigResponse 
 export const capShare = (c: CapFact): number | null =>
   c.cap === null || c.used === null ? null : c.cap === 0 ? 100 : Math.min(100, Math.round(c.used / c.cap * 100))
 
-/** /v1/config's budget, when it has the fields the row shows; null otherwise (shown as not reported). */
-export function budgetOf(config: ConfigResponse | null): ConfigBudget | null {
+/**
+ * /v1/config's budget: the budget when it has the fields the row shows; `uncounted` when the factory sends `budget: null`
+ * (it counts no dollars: the seat route, no applied config, or no budget view); null when absent or malformed (not
+ * reported: an older factory).
+ */
+export type BudgetFact = ConfigBudget | 'uncounted' | null
+
+export function budgetOf(config: ConfigResponse | null): BudgetFact {
+  if (config && 'budget' in config && config.budget === null) return 'uncounted'
   const b = obj(config?.budget)
   if (!b || typeof b.route !== 'string' || typeof b.monthCounted !== 'boolean' || int(b.monthSpentUsd) === null) return null
   if (b.monthlyBudgetUsd !== null && int(b.monthlyBudgetUsd) === null) return null
@@ -127,6 +142,9 @@ export function budgetOf(config: ConfigResponse | null): ConfigBudget | null {
 
 /** Dollars as the factory counts them: whole dollars, cents only under 10. */
 export const usd = (n: number): string => n < 10 && n % 1 ? `$${n.toFixed(2)}` : `$${Math.round(n)}`
+
+/** Dollars spent: rounded down, so a spend under the budget never reads as the budget. */
+export const usdSpent = (n: number): string => n < 10 && n % 1 ? `$${(Math.floor(n * 100) / 100).toFixed(2)}` : `$${Math.floor(n)}`
 
 /** Restart-needed keys, or null when the operations read does not report them. */
 export const restartOf = (ops: OpsState): string[] | null =>

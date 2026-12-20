@@ -32,9 +32,16 @@ describe('Factory settings: the operations read', () => {
     expect(value(c, 'restart')).toContain('Not reported')
     await waitFor(() => expect(value(c, 'restart')).toBe('Yes liveSteps' + 'Takes effect after the factory restarts.'))
     expect(calls).toEqual(['POST /v1/operations {}'])
-    expect(value(c, 'paused')).toBe('Paused “Waiting for the release window”Paused apps: shopNo new run starts while it is paused.')
+    expect(value(c, 'paused')).toBe('Paused “Waiting for the release window”Paused apps: shopNo new run starts while it is paused. Paused in code: resume opens a pull request.')
+    // Code holds the pause: the chip is its file, not the pause command.
+    expect((src(c, 'paused') as HTMLAnchorElement).href).toBe(`${BASE}/blob/${APPLIED}/.factory/factory.yaml`)
+    expect(src(c, 'paused').textContent).toBe('factory.yamlpaused in code')
+    // An OFS tree: the budget is set in factory.yaml (x-asf.models), not models.yaml.
+    expect((src(c, 'budget') as HTMLAnchorElement).href).toBe(`${BASE}/blob/${APPLIED}/.factory/factory.yaml`)
+    expect(src(c, 'budget').textContent).toBe('factory.yamlx-asf.models')
     expect(value(c, 'cap')).toBe('3 of 40 runs todaySet in code.')
     expect(q(c, '[data-st-row="cap"] [role="meter"]')?.getAttribute('aria-valuenow')).toBe('3')
+    expect(q(c, '[data-st-row="cap"] [role="meter"]')?.getAttribute('aria-valuetext')).toBe('3 of 40')
     expect(row(c, 'drift').querySelectorAll('li')).toHaveLength(2)
     expect(row(c, 'drift').textContent).toContain('app-ci · shop (notice): The app repo has no required check named ci.')
     expect((src(c, 'restart') as HTMLAnchorElement).href).toBe(`${BASE}/blob/${APPLIED}/.factory/factory.yaml`)
@@ -45,6 +52,7 @@ describe('Factory settings: the operations read', () => {
     const c = factory(f)
     await waitFor(() => expect(value(c, 'restart')).toBe('NoEvery applied setting is in effect.'))
     expect(value(c, 'paused')).toBe('Running not pausedNew runs start as work is accepted.')
+    expect(src(c, 'paused').textContent).toBe('set with factory pause / resume')
     expect(value(c, 'cap')).toBe('3 of 100 runs todayNot set in code: the default, 100.')
     expect(src(c, 'cap').textContent).toBe('factory.yamldefault')
     expect(value(c, 'drift')).toBe('NoneCode and what runs agree.')
@@ -71,13 +79,22 @@ describe('Factory settings: the operations read', () => {
     expect(value(c, 'cap')).toBe('3 of 100 runs today')
   })
 
-  it('a factory without the read is not asked again', async () => {
+  it('a factory without the read (a legacy tree): the budget links models.yaml, and it is asked again at the same pace', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const { f, calls } = answering({ error: { code: 'not-found', message: 'no such action' } }, 404)
     const c = factory(f)
     await waitFor(() => expect(src(c, 'restart').textContent).toBe('needs an OFS tree'))
+    expect((src(c, 'budget') as HTMLAnchorElement).href).toBe(`${BASE}/blob/${APPLIED}/.factory/models.yaml`)
     await act(async () => { vi.advanceTimersByTime(180_000) })
-    expect(calls).toHaveLength(1)
+    expect(calls).toHaveLength(4)
+  })
+
+  it('a meter over its cap: the value is clamped, the text says the count', async () => {
+    const { f } = answering(OPERATIONS_CALM)
+    const c = factory(f, cfg(), { status: { paused: false, dailyRuns: { used: 130, cap: 100 } } })
+    await waitFor(() => expect(value(c, 'restart')).toContain('No'))
+    const meter = q(c, '[data-st-row="cap"] [role="meter"]')!
+    expect([meter.getAttribute('aria-valuenow'), meter.getAttribute('aria-valuemax'), meter.getAttribute('aria-valuetext')]).toEqual(['100', '100', '130 of 100'])
   })
 
   it('offline: nothing is read, and the rows say the factory can\'t be reached', () => {
@@ -99,21 +116,29 @@ describe('Factory settings: what the config says', () => {
     expect(row(c, 'failed').textContent).toContain('.factory/factory.yaml:12 · apps.shop.toolchains.node')
     expect(value(c, 'pack')).toBe('v1.2.0 @ddddddd' + 'Pinned with a content hash; the factory refuses a pack that does not match it.')
     expect((src(c, 'pack') as HTMLAnchorElement).href).toBe(`${BASE}/blob/${APPLIED}/.factory/factory.lock`)
-    expect((src(c, 'budget') as HTMLAnchorElement).href).toBe(`${BASE}/blob/${APPLIED}/.factory/models.yaml`)
     expect(value(c, 'budget')).toBe('$184 of $400 this monthRoute: anthropic-api')
+    // Before the operations read answers, the tree format (so the budget's file) is not known.
+    expect(src(c, 'budget').tagName).toBe('SPAN')
     expect(q<HTMLAnchorElement>(c, '[data-st-row="control"] .st-v a')?.href).toBe(BASE)
     // Every external link opens apart, with the external rel.
     for (const a of c.querySelectorAll<HTMLAnchorElement>('a[href^="https:"]')) expect([a.target, a.rel]).toEqual(['_blank', 'noopener noreferrer'])
     await waitFor(() => expect(value(c, 'restart')).toContain('No'))
   })
 
-  it('no problems: no banner; a failed commit says no open problem; the seat route has no dollars', () => {
+  it('no problems: no banner; a failed commit says no open problem; budget null is not counted in dollars', () => {
     const { f } = answering(OPERATIONS_CALM)
-    const c = factory(f, cfg({ problems: [], budget: { ...SETTINGS_CONFIG.budget, route: 'seat', monthlyBudgetUsd: null } }))
+    const c = factory(f, cfg({ problems: [], budget: null }))
     expect(q(c, '[data-refused]')).toBeNull()
     expect(value(c, 'failed')).toBe(`${FAILED.slice(0, 7)}The factory reports no open problem for it.`)
     expect(src(c, 'failed').textContent).toBe('no open problem')
-    expect(value(c, 'budget')).toBe('No budget setSeat route: runs use your Claude plan and are not counted in dollars.')
+    expect(value(c, 'budget')).toBe('Not counted in dollarsThe factory reports no budget, as it does on the seat route: runs are not counted in dollars.')
+  })
+
+  it('a key route with no monthly budget: No budget set; spend rounds down', () => {
+    const { f } = answering(OPERATIONS_CALM)
+    expect(value(factory(f, cfg({ budget: { ...SETTINGS_CONFIG.budget, monthlyBudgetUsd: null } })), 'budget')).toBe('No budget setRoute: anthropic-api')
+    cleanup()
+    expect(value(factory(f, cfg({ budget: { ...SETTINGS_CONFIG.budget, monthSpentUsd: 399.6 } })), 'budget')).toContain('$399 of $400 this month')
   })
 
   it('fields the config does not send are Not reported, never a default', () => {
@@ -186,14 +211,17 @@ describe('App settings', () => {
     expect(q<HTMLAnchorElement>(c, '[data-st-row="repo"] .st-v a')?.href).toBe('https://github.com/example/shop')
     expect(value(c, 'path')).toBe('webThe folder runs work in.')
     expect(value(c, 'triggers')).toBe('requestWhat starts a run. request: someone asks through the CLI, MCP or console.')
-    expect((src(c, 'triggers') as HTMLAnchorElement).href).toBe(`${BASE}/blob/${APPLIED}/.factory/policies/local.yaml`)
+    // Where triggers live depends on the tree format, which App settings does not read: no file link.
+    expect(src(c, 'triggers').tagName).toBe('SPAN')
+    expect(src(c, 'triggers').textContent).toBe('in .factory/; the file depends on the tree')
     expect(value(c, 'display')).toBe('Shop front · tealThe name and colour on cards and in the app menu.')
     expect(q(c, '[data-st-row="related"] a')?.getAttribute('href')).toBe('#app/admin/settings')
     for (const id of ['repo', 'path', 'display', 'related']) {
       expect((src(c, id) as HTMLAnchorElement).href, id).toBe(`${BASE}/blob/${APPLIED}/.factory/factory.yaml`)
       expect(src(c, id).textContent, id).toBe('factory.yaml')
     }
-    expect(q(c, '[data-refused]')).toBeTruthy()
+    expect(q(c, '[data-refused]')?.textContent).toContain('the problems are on Factory settings')
+    expect(q<HTMLAnchorElement>(c, '[data-refused] a[href="#settings"]')).toBeTruthy()
   })
 
   it('nothing optional set: Repo root, None, Not set, each marked not set', () => {

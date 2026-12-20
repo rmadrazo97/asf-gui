@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { ConfigResponse } from './api.ts'
+import type { ConfigBudget } from './settingsApi.ts'
 import { APPLIED, FAILED, OPERATIONS_BUSY, OPERATIONS_CALM, SETTINGS_CONFIG } from './fixtures/v1-operations.ts'
 import {
   appFactsOf, appPrompt, budgetOf, capOf, capShare, configAppNames, driftOf, factoryPrompt, linksOf, packOf, pauseOf, problemsOf, restartOf, toOperations, usd,
-  type OpsState,
+  pauseInCode, usdSpent, type OpsState,
 } from './settings.ts'
 
 const cfg = (x: Partial<ConfigResponse> = {}): ConfigResponse => ({ ...SETTINGS_CONFIG, ...x } as ConfigResponse)
@@ -39,7 +40,7 @@ describe('links: every value at the applied commit, built only from checked part
 describe('the prompts name the control repo and never ask to merge', () => {
   it('factory, app, and an app the config does not list', () => {
     expect(factoryPrompt(cfg())).toBe("Change <what you want> in .factory/factory.yaml of example/factory-control and open a PR. Don't merge it.")
-    expect(appPrompt(cfg(), 'shop', true)).toContain('for the shop app in .factory/ of example/factory-control')
+    expect(appPrompt(cfg(), 'shop', true)).toBe("Change <what you want> for the shop app in .factory/ of example/factory-control and open a PR. Don't merge it.")
     expect(appPrompt(cfg(), 'nope', false)).toBe("Add the nope app to .factory/factory.yaml of example/factory-control and open a PR. Don't merge it.")
     expect(factoryPrompt(null)).toContain("my factory's control repo")
   })
@@ -53,6 +54,13 @@ describe('Running: pause, cap, budget, restart and drift', () => {
     expect(pauseOf({ state: 'failed' }, null, cfg({ paused: undefined }))).toBeNull()
     // A reason is never shown for a factory that runs.
     expect(pauseOf({ state: 'loading' }, { paused: false, pauseReason: 'old' }, null)).toEqual({ paused: false, reason: null, apps: [] })
+  })
+  it('pause in code: the applied code, a paused app in code, or a scope\'s code pause; never without the read', () => {
+    expect(pauseInCode(ok(OPERATIONS_BUSY))).toBe(true)
+    expect(pauseInCode(ok())).toBe(false)
+    expect(pauseInCode(ok({ ...OPERATIONS_CALM, code: { pausedApps: ['shop'] } }))).toBe(true)
+    expect(pauseInCode(ok({ ...OPERATIONS_CALM, scopes: [{ ...OPERATIONS_BUSY.scopes[0], scope: { kind: 'app' as const, app: 'shop' } }] } as typeof OPERATIONS_CALM))).toBe(true)
+    expect(pauseInCode({ state: 'not-served' })).toBe(false)
   })
   it('cap: in force now, today\'s runs from status, and whether code sets it', () => {
     expect(capOf(ok(), { used: 3, cap: 100 }, cfg())).toEqual({ cap: 100, used: 3, inCode: false })
@@ -68,12 +76,13 @@ describe('Running: pause, cap, budget, restart and drift', () => {
     expect(capShare({ cap: 10, used: null, inCode: null })).toBeNull()
   })
   it('budget: read only when it has its fields', () => {
-    expect(budgetOf(cfg())?.monthlyBudgetUsd).toBe(400)
+    expect((budgetOf(cfg()) as ConfigBudget).monthlyBudgetUsd).toBe(400)
     expect(budgetOf(cfg({ budget: undefined }))).toBeNull()
-    expect(budgetOf(cfg({ budget: null }))).toBeNull()
+    expect(budgetOf(cfg({ budget: null }))).toBe('uncounted')
     expect(budgetOf(cfg({ budget: { route: 'seat' } }))).toBeNull()
-    expect(budgetOf(cfg({ budget: { ...SETTINGS_CONFIG.budget, monthlyBudgetUsd: null } }))?.monthlyBudgetUsd).toBeNull()
+    expect((budgetOf(cfg({ budget: { ...SETTINGS_CONFIG.budget, monthlyBudgetUsd: null } })) as ConfigBudget).monthlyBudgetUsd).toBeNull()
     expect([usd(184), usd(2.5), usd(400)]).toEqual(['$184', '$2.50', '$400'])
+    expect([usdSpent(399.6), usdSpent(2.509), usdSpent(184)]).toEqual(['$399', '$2.50', '$184'])
   })
   it('restart and drift: only from the operations read', () => {
     expect(restartOf(ok())).toEqual([])

@@ -116,14 +116,15 @@ export function Applied({ links }: { links: Links }) {
 }
 
 /** The factory refused a commit to `.factory/`: it still runs on the applied one. Shown only while it reports problems. */
-export function Refused({ config, links }: { config: ConfigResponse | null; links: Links }) {
+export function Refused({ config, links, problemsHere = true }: { config: ConfigResponse | null; links: Links; problemsHere?: boolean }) {
   const failed = config?.lastFailedCommit
   if (typeof failed !== 'string' || !Array.isArray(config?.problems) || !config.problems.length) return null
   return <div className="st-fail" role="alert" data-refused={failed}>
     <AlertCircleIcon aria-hidden="true" />
     <div><b>The factory refused commit <Sha sha={failed} links={links} /> to <span className="mono">.factory/</span>.</b>{' '}
       {links.commit ? <>It still runs on <Sha sha={links.commit} links={links} />. </> : null}
-      Fix the problem below by pull request; nothing changed until then.</div>
+      {problemsHere ? 'Fix the problem below by pull request; nothing changed until then.'
+        : <>Fix it by pull request (the problems are on <a href="#settings">Factory settings</a>); nothing changed until then.</>}</div>
   </div>
 }
 

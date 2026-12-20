@@ -49,8 +49,11 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(page.locator('[data-st-row="restart"] .st-v')).toContainText('Yes liveSteps')
         await expect(page.locator('[data-st-row="drift"] li')).toHaveCount(2)
         await expect(page.locator('[data-st-row="budget"] .st-v')).toHaveText('Not reported')
-        await expect(page.locator('[data-st-row="paused"] .st-s')).toHaveText('set with factory pause / resume')
-        await expect(page.locator('[data-st-row="paused"] .st-s a')).toHaveCount(0)
+        // The stub's code holds the pause: the chip is factory.yaml, and resuming opens a pull request.
+        await expect(page.locator('[data-st-row="paused"] .st-s a')).toHaveAttribute('href', `${BLOB}factory.yaml`)
+        await expect(page.locator('[data-st-row="paused"] .st-v')).toContainText('resume opens a pull request')
+        // An OFS tree (the operations read answers): the budget is set in factory.yaml.
+        await expect(page.locator('[data-st-row="budget"] .st-s a')).toHaveAttribute('href', `${BLOB}factory.yaml`)
         await expect(page.locator('[data-st-row="cap"] .st-s a')).toHaveAttribute('href', `${BLOB}factory.yaml`)
         await expect(page.locator('[data-st-row="applied"] .st-s a')).toHaveAttribute('href', `https://github.com/example/factory-control/tree/${APPLIED}/.factory`)
         await expect(page.locator('[data-setting]')).toHaveCount(5)
@@ -68,7 +71,7 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(page.locator('[data-st-row="repo"] .st-v')).toContainText('example/shop')
         await expect(page.locator('[data-st-row="path"] .st-v')).toContainText('Repo root')
         await expect(page.locator('[data-st-row="triggers"] .st-v')).toContainText('request')
-        await expect(page.locator('[data-st-row="triggers"] .st-s a')).toHaveAttribute('href', `${BLOB}policies/local.yaml`)
+        await expect(page.locator('[data-st-row="triggers"] .st-s a')).toHaveCount(0)
         await expect(page.locator('[data-st-row="display"] .st-s a')).toHaveAttribute('href', `${BLOB}factory.yaml`)
         expect(await overflowing(page, AREAS)).toEqual([])
         await shot(page, `app-${width}-${theme}`)
@@ -82,6 +85,8 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(page.locator('[data-st-row="restart"] .st-s')).toHaveText('needs an OFS tree')
         await expect(page.locator('[data-st-row="drift"] .st-v')).toContainText('Not reported')
         await expect(page.locator('[data-st-row="cap"] .st-s a')).toHaveCount(0)
+        await expect(page.locator('[data-st-row="budget"] .st-s a')).toHaveAttribute('href', `${BLOB}models.yaml`)
+        await expect(page.locator('[data-st-row="paused"] .st-s')).toHaveText('set with factory pause / resume')
         // Pause and the cap come from status and config.
         await expect(page.locator('[data-st-row="paused"] .st-v')).toContainText('Running')
         await expect(page.locator('[data-st-row="cap"] .st-v')).toContainText('3 of 100 runs today')
@@ -137,7 +142,7 @@ test.describe('Settings: keyboard, the Read-only note and the prompt', () => {
     await page.locator('[data-copy-prompt]').click()
     await expect(page.locator('[data-copy-prompt]')).toHaveText('Prompt copied')
     expect(await page.evaluate(() => navigator.clipboard.readText()))
-      .toBe("Change <what you want> for the shop app in .factory/ of example/factory-control (factory.yaml; triggers in policies/local.yaml) and open a PR. Don't merge it.")
+      .toBe("Change <what you want> for the shop app in .factory/ of example/factory-control and open a PR. Don't merge it.")
   })
 })
 
