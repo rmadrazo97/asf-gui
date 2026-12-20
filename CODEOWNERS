@@ -1,2 +1,5 @@
-# Every path needs the owner's code-owner review (plan §11). Written by poc-setup.sh --init-repo.
-* @rmadrazo97
+# The owner reviews factory configuration and repository settings (owner decision 2026-12-20).
+# Every other path merges without a required review (the ruleset requires 0 approvals).
+/.factory/ @rmadrazo97
+/.github/ @rmadrazo97
+/CODEOWNERS @rmadrazo97
