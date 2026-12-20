@@ -25,12 +25,12 @@ const base = {
 } as const
 
 export const WORKSPACE_1: MachineRow = {
-  ...base, id: 'asf', role: 'workspace', slot: 1, state: 'running', cpus: 4, memoryBytes: 6 * GB, diskBytes: 40 * GB,
-  os: 'Ubuntu 24.04 LTS', memoryUsedBytes: 700 * MB, diskUsedBytes: 9 * GB, uptimeSeconds: 6 * 86_400 + 3_600, isolation: PLAIN_ISOLATION,
+  ...base, id: 'asf', role: 'workspace', slot: 1, state: 'running', cpus: 6, memoryBytes: 6 * GB, diskBytes: 40 * GB,
+  os: 'Debian GNU/Linux 12', memoryUsedBytes: 700 * MB, diskUsedBytes: 9 * GB, uptimeSeconds: 6 * 86_400 + 3_600, isolation: PLAIN_ISOLATION,
 }
 export const WORKSPACE_2: MachineRow = {
-  ...base, id: 'asf-2', role: 'workspace', slot: 2, state: 'running', cpus: 4, memoryBytes: 6 * GB, diskBytes: 40 * GB,
-  os: 'Ubuntu 24.04 LTS', memoryUsedBytes: 500 * MB, diskUsedBytes: 5 * GB, uptimeSeconds: 2 * 86_400, isolation: PLAIN_ISOLATION,
+  ...base, id: 'asf-2', role: 'workspace', slot: 2, state: 'running', cpus: 6, memoryBytes: 6 * GB, diskBytes: 40 * GB,
+  os: 'Debian GNU/Linux 12', memoryUsedBytes: 500 * MB, diskUsedBytes: 5 * GB, uptimeSeconds: 2 * 86_400, isolation: PLAIN_ISOLATION,
 }
 export const CI_RUNNER: MachineRow = {
   ...base, id: CLONE_ID, role: 'ci-runner', slot: null, ciSlot: 1, state: 'running', cpus: 2, memoryBytes: 4 * GB, diskBytes: 50 * GB,

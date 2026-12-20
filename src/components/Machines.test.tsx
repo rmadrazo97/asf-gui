@@ -48,7 +48,7 @@ describe('Machines: the grid', () => {
     const one = container.querySelector('[data-machine="asf"]')!
     expect(one.getAttribute('data-slot')).toBe('1')
     expect(one.textContent).toContain('Slot 1')
-    expect(one.textContent).toContain('Ubuntu 24.04 LTS · 4 CPU · 6 GB · 40 GB')
+    expect(one.textContent).toContain('Debian GNU/Linux 12 · 6 CPU · 6 GB · 40 GB')
     expect(one.querySelector('[data-step]')?.textContent).toBe('SHOP-70 · build step')
     expect(one.querySelector('[data-bar="memory"]')?.textContent).toContain('700 MB of 6 GB')
     expect(one.querySelector('[data-bar="disk"]')?.textContent).toContain('9 GB of 40 GB')
@@ -68,7 +68,7 @@ describe('Machines: the grid', () => {
     const { container } = show()
     const clone = container.querySelector(`[data-machine="${CLONE_ID}"]`)!
     expect(clone.querySelector('[data-bar]')).toBeNull()
-    expect(clone.textContent).not.toContain('Ubuntu')
+    expect(clone.textContent).not.toContain('Debian')
     expect(clone.textContent).toContain('2 CPU · 4 GB · 50 GB')
     expect(clone.textContent).toContain('created 22 min ago')
     const tpl = container.querySelector('[data-machine="asf-ci-base"]')!
@@ -167,6 +167,23 @@ describe('Machines: every fact stays visible whatever the machines read says', (
     facts(container)
   })
 
+  it.each([['not served (404)', null], ['not-local', machinesWith('not-local')], ['no-lima', machinesWith('no-lima')], ['failed', machinesWith('failed')]] as [string, MachinesResponse | null][])(
+    '%s: a slot card\'s detail keeps its toolchains, check, connectivity and security', (_n, answer) => {
+      const { container } = show({ reads: { machines: ok(answer) }, selected: 'slot-2' })
+      expect(container.querySelector('#mx-det-title')?.textContent).toBe('Slot 2')
+      expect(container.querySelector('[data-field="cpu"] [data-not-reported]')).toBeTruthy()
+      expect(container.querySelector('[data-field="now"]')?.textContent).toBe('Idle, waiting for a step')
+      tab(container, 'toolchains')
+      expect(container.querySelector('[data-toolchain="shop/rust"]')?.getAttribute('data-state')).toBe('mismatch')
+      expect(container.querySelector('[data-held]')?.textContent).toBe('In this VM: node 24.2.0, rust missing. ')
+      expect(container.querySelector('[data-check-status]')?.textContent).toBe('ok')
+      tab(container, 'connectivity')
+      expect(container.querySelector('[data-row="vm"] .mx-tag')?.textContent).toBe('OK')
+      expect(container.querySelector('[data-row="login"] .mx-tag')?.textContent).toBe('OK')
+      tab(container, 'security')
+      expect([...container.querySelectorAll('[data-row]')].map(r => r.getAttribute('data-row'))).toEqual(['microvm', 'egress-proxy', 'login-separation', 'repos'])
+    })
+
   it('one slot (no slots route): slot 1 joins status.health.vm and status.liveStep; login not reported', () => {
     const one = { ...MACHINES, machines: MACHINES.machines.filter(m => m.id !== 'asf-2') }
     const { container, rerender } = show({ reads: { machines: ok(one), slots: ok<SlotsResponse | null>(null) } })
@@ -204,7 +221,7 @@ describe('Machines: every fact stays visible whatever the machines read says', (
     rerender(<Machines status={{ ...status, health: { postgres: {} }, liveStep: null, dailyRuns: null, config: null }} reads={reads({ machines: ok(MACHINES_NULLS), slots: ok({ slots: [{ slot: 1 } as never] }) })} live now={MACHINES_NOW} selected="asf" />)
     const dl = container.querySelector('[data-overview="asf"]')!
     for (const f of ['os', 'cpu', 'memory', 'disk', 'sandbox', 'agent', 'model', 'limits', 'now']) expect(dl.querySelector(`[data-field="${f}"] [data-not-reported]`), f).toBeTruthy()
-    expect(container.textContent).not.toMatch(/Sample data|Ubuntu|claude|tier\//)
+    expect(container.textContent).not.toMatch(/Sample data|Debian|claude|tier\//)
   })
 
   it('without a live factory reads nothing into the screen and shows no sample data', () => {
@@ -229,7 +246,7 @@ describe('Machines: one machine\'s detail', () => {
     expect(container.querySelector('h2#mx-det-title')?.textContent).toBe('asf')
     expect([...container.querySelectorAll('[role="tab"]')].map(t => t.textContent)).toEqual(['Overview', 'Toolchains', 'Connectivity', 'Security3'])
     const f = (n: string) => container.querySelector(`[data-overview="asf"] [data-field="${n}"]`)?.textContent
-    expect(f('os')).toBe('Ubuntu 24.04 LTS (aarch64)')
+    expect(f('os')).toBe('Debian GNU/Linux 12 (aarch64)')
     expect(f('runs-on')).toBe('Lima VM · This machine')
     expect(f('sandbox')).toBe('poc-vm')
     expect(f('agent')).toBe('claude-code 1.0.0 · matches the pin')
@@ -250,6 +267,34 @@ describe('Machines: one machine\'s detail', () => {
     expect(state('shop/postgres')).toBe('unreported')
     expect(container.querySelector('[data-toolchain="shop/postgres"]')?.textContent).toContain('not compared')
     expect(container.querySelector('[data-check-status]')?.textContent).toBe('ok')
+  })
+
+  it('compares other versions and lists what is not compared (rust components, packages, postgres), with the check\'s rule', () => {
+    const declared: VmToolchainsResponse = {
+      appliedCommit: null,
+      apps: [{ name: 'shop', toolchains: { node: 22, rust: '1.80.0', rustComponents: ['clippy'], packages: ['libssl-dev'], postgres: 16 } }],
+      check: { status: 'fail', rule: 'vm-toolchain-drift', wanted: { node: 22, rust: '1.80.0' }, found: { node: 'v24.2.0', rust: '1.80.0' } },
+    }
+    const { container } = show({ reads: { toolchains: ok(declared), slots: ok<SlotsResponse | null>(null) }, selected: 'asf' })
+    tab(container, 'toolchains')
+    const row = (k: string) => container.querySelector(`[data-toolchain="${k}"]`)
+    expect(row('shop/node')?.getAttribute('data-state')).toBe('mismatch')
+    expect(row('shop/node')?.textContent).toContain('mismatch: other version')
+    expect(row('shop/rust')?.getAttribute('data-state')).toBe('match')
+    for (const k of ['shop/rust components', 'shop/packages', 'shop/postgres']) {
+      expect(row(k)?.getAttribute('data-state'), k).toBe('unreported')
+      expect(row(k)?.textContent, k).toContain('not compared')
+    }
+    expect(row('shop/packages')?.textContent).toContain('libssl-dev')
+    expect(container.querySelectorAll('.mx-tr.bad')).toHaveLength(1)
+    expect(container.querySelector('[data-check]')?.textContent).toContain('vm-toolchain-drift')
+    expect(container.querySelector('[data-check-status]')?.textContent).toBe('fail')
+  })
+
+  it('the factory service row says OK only while the status read answers', () => {
+    const { container } = render(<Machines status={status} reads={reads()} live answered={false} now={MACHINES_NOW} selected="asf" />)
+    tab(container, 'connectivity')
+    expect(container.querySelector('[data-row="service"] .mx-tag')?.textContent).toBe('Not reported')
   })
 
   it('a workspace\'s Connectivity: service, database, VM, login, internet from runs; no GitHub row', () => {
@@ -276,7 +321,7 @@ describe('Machines: one machine\'s detail', () => {
     expect(container.querySelector('[data-field="os"]')).toBeNull()
     expect(container.querySelector('[data-bar]')).toBeNull()
     expect(container.querySelector('[data-use="not-measured"]')?.textContent).toBe('Use not measured: the factory never enters a CI job VM.')
-    expect(container.querySelector('[data-field="use"]')?.textContent).toBe('One CI job · created 22 min ago')
+    expect(container.querySelector('[data-field="created"]')?.textContent).toBe('22 min ago')
     tab(container, 'security')
     const row = (id: string) => container.querySelector(`[data-row="${id}"]`)
     expect(row('fresh')?.textContent).toContain('Declared by ci-local, not verified')
@@ -284,6 +329,13 @@ describe('Machines: one machine\'s detail', () => {
     expect(row('mounts')?.textContent).toContain('None')
     expect(row('loopback')?.textContent).toContain('Blocked')
     expect(row('ports')?.textContent).toContain('None')
+  })
+
+  it('the CI template says what it is for and has no created time', () => {
+    const { container } = show({ selected: 'asf-ci-base' })
+    expect(container.querySelector('[data-field="use"]')?.textContent).toBe('Template: each job clones it')
+    expect(container.querySelector('[data-field="created"]')).toBeNull()
+    expect(container.querySelector('.mx-det .mx-slot')?.textContent).toBe('CI template')
   })
 
   it('tabs move with the arrow keys; Back returns to the grid', () => {

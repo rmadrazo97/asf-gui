@@ -98,6 +98,29 @@ for (const width of [1440, 390] as const) {
       expect(errors).toEqual([])
     })
 
+    test('an older factory (machines 404): slot cards, the notice, and the chip reaching slot 1\'s Security tab', async ({ page }) => {
+      const errors = watchErrors(page)
+      await page.route('**/v1/machines', r => r.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: { code: 'not-found', message: 'no such action' } }) }))
+      await page.goto('/#machines')
+      await expect(page.locator('[data-notice="not-served"]')).toBeVisible()
+      await expect(page.locator('[data-group="workspaces"] [data-machine]')).toHaveCount(2)
+      await expect(page.locator('[data-machine="slot-1"] [data-step]')).toHaveText('SHOP-70 · build step')
+      await expect(page.locator('[data-machine="slot-2"] [data-mismatch]')).toBeVisible()
+      await expect(page.locator('[data-group="ci"] [data-machine]')).toHaveCount(0)
+      await expect(page.locator('[data-ci="shop"]')).toBeVisible()
+      expect(await overflowing(page, ['main.page', '.mx', '.mx-grid', '.mx-card'])).toEqual([])
+      await shot(page, `fallback-grid-${width}`)
+      await page.locator('[data-protections-chip]').click()
+      await expect(page).toHaveURL(/#machines\/slot-1$/)
+      await expect(page.locator('[data-panel="security"] [data-row="microvm"]')).toBeVisible()
+      await page.getByRole('tab', { name: /^toolchains/i }).click()
+      await expect(page.locator('[data-toolchain="shop/rust"]')).toHaveAttribute('data-state', 'match')
+      expect(await overflowing(page, ['main.page', '.mx', '.mx-det', '.mx-body'])).toEqual([])
+      await shot(page, `fallback-toolchains-${width}`)
+      // The browser reports the 404 itself; nothing else.
+      expect(errors.filter(e => !/status of 404/.test(e))).toEqual([])
+    })
+
     test('the Read-only note by keyboard: Tab opens it, Escape closes it, for both buttons', async ({ page }) => {
       const errors = watchErrors(page)
       await page.goto('/#machines')

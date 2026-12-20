@@ -64,7 +64,9 @@ function Overview({ card, s }: { card: MachineCard; s: DetailSources }) {
         <dt>Now</dt><dd data-field="now">{step === undefined ? <NotReported /> : step === null ? 'Idle, waiting for a step'
           : <>{step.key ? <a href={itemHash('runs', step.key)}>{step.key}</a> : 'key not reported'} · {step.kind ?? 'kind not reported'} step{app && <> · {app}</>}{since && <> · started {since}</>}</>}</dd>
       </> : <>
-        <dt>Use</dt><dd data-field="use">{card.role === 'ci-template' ? 'Template: each job clones it' : created ? `One CI job · created ${created}` : 'One CI job · created not reported'}</dd>
+        {card.role === 'ci-template'
+          ? <><dt>Use</dt><dd data-field="use">Template: each job clones it</dd></>
+          : <><dt>Created</dt><dd data-field="created"><Or v={created} /></dd></>}
       </>}
     </dl>
     <div>
@@ -99,7 +101,8 @@ function Toolchains({ card, s }: { card: MachineCard; s: DetailSources }) {
         ))}
       </div>}
     <div className="mx-sub mx-note" data-check="">
-      {card.found === null && <>This slot does not report what its VM holds. </>}
+      {card.found === null ? <>This slot does not report what its VM holds. </>
+        : <span data-held>In this VM: {[card.found.node === undefined ? null : `node ${card.found.node ?? 'missing'}`, card.found.rust === undefined ? null : `rust ${card.found.rust ?? 'missing'}`].filter(Boolean).join(', ') || 'nothing reported'}. </span>}
       Toolchain check {check.ran ? <b data-check-status>{check.status ?? 'not reported'}</b> : 'not run'}{check.rule && <> · <span className="mono">{check.rule}</span></>}.
       {' '}Declared per app in <span className="mono">apps.&lt;app&gt;.toolchains</span>.
     </div>

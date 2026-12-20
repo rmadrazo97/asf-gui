@@ -457,7 +457,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
               {scope.section === 'dashboard' && dashboard(scope.app)}
               {scope.section === 'context' && <AppContext key={scope.app} app={scope.app} config={configFor(d.raw?.config ?? null, scope.app)} reads={contextFor(screens.context, scope.app)} now={now} live={screenLive} offline={offline} />}
               {scope.section === 'skills' && <ScreenBoundary key={scope.app} what="Skills & tools"><AppSkills app={scope.app} live={screenLive} offline={offline} /></ScreenBoundary>}
-              {scope.section === 'machines' && <ScreenBoundary what="Machines"><Machines status={machinesStatus} reads={screens.machines} now={now} live={screenLive} app={scope.app} selected={machine} /></ScreenBoundary>}
+              {scope.section === 'machines' && <ScreenBoundary what="Machines"><Machines status={machinesStatus} reads={screens.machines} now={now} live={screenLive} answered={link === 'live'} app={scope.app} selected={machine} /></ScreenBoundary>}
               {scope.section === 'pipeline' && <ScreenBoundary key={scope.app} what="The pipeline"><Suspense fallback={<PipelineLoading />}><AppPipeline app={scope.app} live={screenLive} offline={offline} /></Suspense></ScreenBoundary>}
               {scope.section === 'agents' && <AppAgents app={scope.app} />}
               {scope.section === 'settings' && <AppSettings app={scope.app} config={d.raw?.config ?? null} why={configWhy} />}
@@ -468,7 +468,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
             {view === 'home' && <Home d={d} now={now} link={item} onLink={onItem} loaded={loaded} remote={!!remoteEmail} offline={offline} reread={reread} />}
             {loaded && view === 'agents' && <Agents d={d} now={now} link={item} onLink={onItem} loaded />}
             {loaded && view === 'runs' && <Runs d={d} now={now} link={item} onLink={onItem} loaded />}
-            {view === 'machines' && <ScreenBoundary what="Machines"><Machines status={machinesStatus} reads={screens.machines} now={now} live={screenLive} selected={machine} /></ScreenBoundary>}
+            {view === 'machines' && <ScreenBoundary what="Machines"><Machines status={machinesStatus} reads={screens.machines} now={now} live={screenLive} answered={link === 'live'} selected={machine} /></ScreenBoundary>}
             {view === 'context' && <Context items={d.items} reads={screens.context} now={now} live={screenLive} />}
             {loaded && view === 'config' && <Config d={d} />}
             {loaded && view === 'health' && <Health d={d} />}

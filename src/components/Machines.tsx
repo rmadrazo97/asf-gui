@@ -65,8 +65,10 @@ function Group({ title, sub, cards, now, onOpen, children, ...rest }: {
 /** Goes to a Machines hash: the browser's history keeps it, so Back returns to the grid. */
 const go = (hash: string) => { if (typeof location !== 'undefined' && location.hash !== hash) location.hash = hash }
 
-export function Machines({ status, reads, live, now: fixed, app = null, selected = null }: {
+export function Machines({ status, reads, live, answered = live, now: fixed, app = null, selected = null }: {
   status: MachinesStatus; reads: MachinesReads; live: boolean; now?: number
+  /** The status read answered on its last try (the console's link is live); default: `live`. */
+  answered?: boolean
   /** The app scope the screen is shown in (the hash keeps it); the screen itself is factory-wide. */
   app?: string | null
   /** The machine whose detail is open (from the hash). */
@@ -114,7 +116,7 @@ export function Machines({ status, reads, live, now: fixed, app = null, selected
     </div>
     {selected ? (card
       ? <MachineDetail card={card} tab={tab} onTab={setTab} onBack={() => go(machineHash(app, null))} protectionsOff={off}
-        s={{ health, config: live ? status.config : null, liveStep: live ? status.liveStep : undefined, items: status.items, toolchains, oneSlot: model.oneSlot, answered: live, now }} />
+        s={{ health, config: live ? status.config : null, liveStep: live ? status.liveStep : undefined, items: status.items, toolchains, oneSlot: model.oneSlot, answered: live && answered, now }} />
       : <>
         <button type="button" className="mx-back" onClick={() => go(machineHash(app, null))} data-mx-back>‹ Machines</button>
         <div className="card card-b sub" data-machine-missing>No machine named <span className="mono">{selected}</span> is reported now.</div>
