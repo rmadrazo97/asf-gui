@@ -116,7 +116,12 @@ describe('Machines: the grid', () => {
     const none = show({ reads: { machines: ok({ ...MACHINES, machines: [] }), slots: ok({ slots: [{ slot: 1, vm: 'ok', toolchains: null, login: 'ok', liveStep: null }, { slot: 2 } as never] }) } })
     expect(none.container.querySelector('button[data-protections-chip]')).toBeTruthy()
     cleanup()
-    const nothing = show({ reads: { machines: ok({ ...MACHINES, machines: [] }), slots: { state: 'failed' } } })
+    // Slots unread and no machine: slot 1 still gets a card from health, so the chip opens it.
+    const unread = show({ reads: { machines: ok({ ...MACHINES, machines: [] }), slots: { state: 'failed' } } })
+    expect(unread.container.querySelector('button[data-protections-chip]')).toBeTruthy()
+    cleanup()
+    // A slots answer with no usable slot number and no machine: nothing to open.
+    const nothing = show({ reads: { machines: ok({ ...MACHINES, machines: [] }), slots: ok({ slots: [{ slot: 0 } as never] }) } })
     expect(nothing.container.querySelector('span[data-protections-chip]')?.textContent).toBe('3 protections off')
     cleanup()
     const allOn = show({ status: { health: { ...MACHINES_HEALTH, localMode: undefined } } })
@@ -183,6 +188,48 @@ describe('Machines: every fact stays visible whatever the machines read says', (
       tab(container, 'security')
       expect([...container.querySelectorAll('[data-row]')].map(r => r.getAttribute('data-row'))).toEqual(['microvm', 'egress-proxy', 'login-separation', 'repos'])
     })
+
+  // The slots read not answering (loading or failed) against each machines state: slot 1 keeps the toolchain check's
+  // rows and status.health.vm, the mode, route and protections keep their place, and the CI checks stay.
+  const unread: [string, Read<SlotsResponse | null>][] = [['loading', { state: 'loading' }], ['failed', { state: 'failed' }]]
+  const machinesStates: [string, Read<MachinesResponse | null>][] = [
+    ['404', ok<MachinesResponse | null>(null)], ['not-local', ok(machinesWith('not-local'))], ['no-lima', ok(machinesWith('no-lima'))],
+    ['reason failed', ok(machinesWith('failed'))], ['read failed', { state: 'failed' }], ['ok', ok(MACHINES)],
+  ]
+  it.each(unread.flatMap(([sn, sr]) => machinesStates.map(([mn, mr]) => [sn, mn, sr, mr] as const)))(
+    'slots %s, machines %s: slot 1 keeps its toolchains, check, VM check, mode, route and protections; the CI checks stay', (_sn, mn, sr, mr) => {
+      const id = mn === 'ok' ? 'asf' : 'slot-1'
+      const { container, rerender } = show({ reads: { machines: mr, slots: sr } })
+      expect(cards(container, 'workspaces')[0]).toBe(id)
+      if (mn !== 'ok') expect(container.querySelector('[data-summary]')?.textContent).toContain('slots not reported')
+      expect(container.querySelector(`[data-machine="${id}"] [data-step="unknown"]`)).toBeTruthy()
+      expect(container.querySelector('[data-ci="shop"]')).toBeTruthy()
+      const chip = container.querySelector('button[data-protections-chip]')!
+      expect(chip.textContent).toBe('3 protections off')
+      act(() => { fireEvent.click(chip) })
+      expect(location.hash).toBe(`#machines/${id}`)
+      rerender(<Machines status={status} reads={reads({ machines: mr, slots: sr })} live now={MACHINES_NOW} selected={id} />)
+      expect(container.querySelector('[data-panel]')?.getAttribute('data-panel')).toBe('security')
+      expect(container.querySelector('[data-protections-off]')?.textContent).toContain('Local mode: 3 protections are off')
+      expect([...container.querySelectorAll('[data-row]')].map(r => r.getAttribute('data-row'))).toEqual(['microvm', 'egress-proxy', 'login-separation', 'repos'])
+      expect(container.querySelector('[data-row="repos"]')?.textContent).toContain('Seat route')
+      tab(container, 'toolchains')
+      expect([...container.querySelectorAll('[data-toolchain]')].map(r => `${r.getAttribute('data-toolchain')}=${r.getAttribute('data-state')}`))
+        .toEqual(['asf-gui/node=match', 'shop/node=match', 'shop/rust=match', 'shop/postgres=unreported'])
+      expect(container.querySelector('[data-toolchain="shop/rust"]')?.textContent).toContain('1.80.0')
+      expect(container.querySelector('[data-held]')?.textContent).toBe('In this VM: node v24.2.0, rust 1.80.0. ')
+      expect(container.querySelector('[data-check-status]')?.textContent).toBe('ok')
+      tab(container, 'connectivity')
+      expect(container.querySelector('[data-row="vm"] .mx-tag')?.textContent).toBe('OK')
+      expect(container.querySelector('[data-row="login"] .mx-tag')?.textContent).toBe('Not reported')
+    })
+
+  it('slots failed: slot 1 shows a real mismatch the toolchain check found', () => {
+    const drift: VmToolchainsResponse = { ...TOOLCHAINS, check: { status: 'fail', rule: 'vm-toolchain-drift', wanted: { node: 24, rust: '1.80.0' }, found: { node: 'v24.2.0', rust: null } } }
+    const { container } = show({ reads: { slots: { state: 'failed' }, toolchains: ok(drift) } })
+    expect(container.querySelector('[data-machine="asf"] [data-mismatch]')).toBeTruthy()
+    expect(container.querySelector('[data-machine="asf-2"] [data-mismatch]')).toBeNull()
+  })
 
   it('one slot (no slots route): slot 1 joins status.health.vm and status.liveStep; login not reported', () => {
     const one = { ...MACHINES, machines: MACHINES.machines.filter(m => m.id !== 'asf-2') }
@@ -355,6 +402,29 @@ describe('Machines: one machine\'s detail', () => {
     expect(container.querySelector('[data-machine-missing]')?.textContent).toContain('asf-9')
     expect(container.querySelector('[data-mx-back]')).toBeTruthy()
   })
+
+  it.each([['loading', { state: 'loading' }], ['failed', { state: 'failed' }]] as [string, Read<MachinesResponse | null>][])(
+    'a deep link while the reads are %s claims nothing about the machine', (_n, read) => {
+      const { container } = show({ reads: { machines: read, slots: read as Read<SlotsResponse | null>, toolchains: read as Read<VmToolchainsResponse> }, selected: 'asf' })
+      expect(container.querySelector('[data-machine-missing]')).toBeNull()
+      expect(container.querySelector('[data-mx-back]')).toBeTruthy()
+      cleanup()
+      const offline = show({ live: false, selected: 'asf' })
+      expect(offline.container.querySelector('[data-machine-missing]')).toBeNull()
+    })
+
+  it('a VM limactl reports as neither running nor stopped: muted, use not reported, never "Not running"', () => {
+    const other = { ...MACHINES, machines: MACHINES.machines.map(m => m.id === 'asf' ? { ...m, state: 'other' as const } : m) }
+    const { container, rerender } = show({ reads: { machines: ok(other) } })
+    const one = container.querySelector('[data-machine="asf"]')!
+    expect(one.className).toContain('off')
+    expect(one.querySelector('[data-state="other"]')?.textContent).toBe('Not reported')
+    expect(one.querySelector('[data-use]')?.textContent).toBe('Use not reported')
+    expect(one.textContent).not.toContain('Not running')
+    rerender(<Machines status={status} reads={reads({ machines: ok(other) })} live now={MACHINES_NOW} selected="asf" />)
+    expect(container.querySelector('[data-overview]')?.parentElement?.textContent).not.toContain('Not running')
+    expect(container.querySelector('[data-use="not-reported"]')).toBeTruthy()
+  })
 })
 
 describe('Machines: the Read-only note', () => {
@@ -378,6 +448,19 @@ describe('Machines: the Read-only note', () => {
     act(() => { fireEvent.click(head) })
     expect(document.querySelector('[data-ro-panel]')).toBeTruthy()
     act(() => { head.blur() })
+    expect(document.querySelector('[data-ro-panel]')).toBeNull()
+  })
+
+  it('stays open while focus moves into its panel (to select its text); a note, not a dialog', () => {
+    const { container } = show()
+    const head = container.querySelector<HTMLButtonElement>('[data-ro="head"]')!
+    act(() => { fireEvent.click(head); head.focus() })
+    expect(head.getAttribute('aria-haspopup')).toBeNull()
+    expect(head.getAttribute('aria-expanded')).toBeNull()
+    const panel = document.querySelector<HTMLElement>('[data-ro-panel]')!
+    act(() => { fireEvent.blur(head, { relatedTarget: panel }) })
+    expect(document.querySelector('[data-ro-panel]')).toBeTruthy()
+    act(() => { fireEvent.blur(head, { relatedTarget: document.body }) })
     expect(document.querySelector('[data-ro-panel]')).toBeNull()
   })
 })

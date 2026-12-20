@@ -119,7 +119,8 @@ export function Machines({ status, reads, live, answered = live, now: fixed, app
         s={{ health, config: live ? status.config : null, liveStep: live ? status.liveStep : undefined, items: status.items, toolchains, oneSlot: model.oneSlot, answered: live && answered, now }} />
       : <>
         <button type="button" className="mx-back" onClick={() => go(machineHash(app, null))} data-mx-back>‹ Machines</button>
-        <div className="card card-b sub" data-machine-missing>No machine named <span className="mono">{selected}</span> is reported now.</div>
+        {/* Only both reads answering can say a machine is not there; otherwise the read lines above say why. */}
+        {machines.state === 'ok' && slots.state === 'ok' && <div className="card card-b sub" data-machine-missing>No machine named <span className="mono">{selected}</span> is reported now.</div>}
       </>)
       : <>
         {model.workspaces.length > 0

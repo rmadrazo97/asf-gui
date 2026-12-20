@@ -164,6 +164,10 @@ export function toMachines(src: MachinesSources): MachinesModel {
       found = Array.isArray(s.toolchains) ? slotFound(s.toolchains) : k === 1 ? checkFound(declared) : null
     } else if (oneSlot && (k === 1 || k === null)) {
       vm = str(hvm?.status); vmRule = str(hvm?.rule); login = null; liveStep = stepOf(src.liveStep); found = checkFound(declared)
+    } else if (src.slots === undefined && (k === 1 || k === null)) {
+      // The slots read has not answered (loading, failed, offline): slot 1's VM check and what it holds still come
+      // from status.health.vm and the toolchain check; its login and step stay not reported.
+      vm = str(hvm?.status); vmRule = str(hvm?.rule); login = null; liveStep = undefined; found = checkFound(declared)
     } else {
       vm = null; vmRule = null; login = null; liveStep = undefined; found = null
     }
@@ -177,6 +181,10 @@ export function toMachines(src: MachinesSources): MachinesModel {
   const extra: number[] = slotRows?.length ? [...bySlot.keys()].filter(k => !covered.has(k)).sort((a, b) => a - b)
     : oneSlot && !covered.has(1) && !workspaces.length ? [1] : []
   for (const k of extra) workspaces.push(join(slotCard(k)))
+  const counted = workspaces.length
+  // No workspace card yet and the slots read has not answered, but health or the toolchains were read: slot 1 (every
+  // factory has it) gets a card, so the toolchains, the check, the mode and the protections keep a place on the screen.
+  if (!workspaces.length && src.slots === undefined && (health || declared)) workspaces.push(join(slotCard(1)))
 
   const blank = { vm: null, vmRule: null, login: null, liveStep: undefined, found: null, toolchains: null, mismatch: false }
   const ci = [
@@ -187,7 +195,7 @@ export function toMachines(src: MachinesSources): MachinesModel {
   const known = workspaces.filter(w => w.liveStep !== undefined)
   return {
     workspaces, ci, notice, oneSlot,
-    slotCount: workspaces.length || (slotRows || oneSlot ? workspaces.length : null),
+    slotCount: counted || (slotRows || oneSlot ? counted : null),
     working: known.length ? known.filter(w => w.liveStep).length : null,
     ciChecks: ciChecksOf(src.health),
     protectionsOff: localModeOf(src.health)?.protectionsOff ?? null,

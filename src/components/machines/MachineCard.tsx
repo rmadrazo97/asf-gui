@@ -48,7 +48,7 @@ export function MachineCard({ card, now, onOpen }: { card: Card; now: number; on
       ? (percentOf(card.memoryUsedBytes, card.memoryBytes) === null && percentOf(card.diskUsedBytes, card.diskBytes) === null
         ? <div className="mx-sub" data-use="not-reported">Use not reported</div>
         : <><UseBar label="Memory" used={card.memoryUsedBytes} total={card.memoryBytes} /><UseBar label="Disk" used={card.diskUsedBytes} total={card.diskBytes} /></>)
-      : <div className="mx-sub" data-use={off ? 'not-running' : 'not-reported'}>{off ? 'Not running' : 'Use not reported'}</div>)}
+      : <div className="mx-sub" data-use={card.state === 'stopped' ? 'not-running' : 'not-reported'}>{card.state === 'stopped' ? 'Not running' : 'Use not reported'}</div>)}
     <div className="mx-c3">
       {work ? <StepText card={card} />
         : <span className="mx-sub">{card.role === 'ci-template' ? 'Template: each job clones it' : created ? `created ${created}` : 'Created not reported'}</span>}

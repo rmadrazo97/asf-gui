@@ -71,7 +71,7 @@ function Overview({ card, s }: { card: MachineCard; s: DetailSources }) {
     </dl>
     <div>
       {!work ? <div className="mx-sub" data-use="not-measured">Use not measured: the factory never enters a CI job VM.</div>
-        : card.state === 'stopped' || card.state === 'other' ? <div className="mx-sub">Not running.</div>
+        : card.state === 'stopped' ? <div className="mx-sub" data-use="not-running">Not running.</div>
           : running && (card.memoryUsedBytes !== null || card.diskUsedBytes !== null)
             ? <><UseBar label="Memory" used={card.memoryUsedBytes} total={card.memoryBytes} /><UseBar label="Disk" used={card.diskUsedBytes} total={card.diskBytes} />
               {card.uptimeSeconds !== null && <div className="mx-sub mx-note">Up {durationText(card.uptimeSeconds)}</div>}</>

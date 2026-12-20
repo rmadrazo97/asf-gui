@@ -121,6 +121,25 @@ for (const width of [1440, 390] as const) {
       expect(errors.filter(e => !/status of 404/.test(e))).toEqual([])
     })
 
+    test('today\'s factory with the slots read failing (machines 404, slots 500): slot 1 keeps the toolchains, check and protections', async ({ page }) => {
+      const errors = watchErrors(page)
+      await page.route('**/v1/machines', r => r.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: { code: 'not-found', message: 'no such action' } }) }))
+      await page.route('**/v1/slots', r => r.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal', message: 'down' } }) }))
+      await page.goto('/#machines')
+      await expect(page.locator('[data-group="workspaces"] [data-machine]')).toHaveCount(1)
+      await expect(page.locator('[data-machine="slot-1"]')).toBeVisible()
+      await expect(page.locator('[data-summary]')).toContainText('slots not reported')
+      await expect(page.locator('[data-ci="shop"]')).toBeVisible()
+      await page.locator('[data-protections-chip]').click()
+      await expect(page).toHaveURL(/#machines\/slot-1$/)
+      await expect(page.locator('[data-panel="security"] [data-row="microvm"]')).toBeVisible()
+      await page.getByRole('tab', { name: /^toolchains/i }).click()
+      await expect(page.locator('[data-toolchain="shop/rust"]')).toHaveAttribute('data-state', 'match')
+      await expect(page.locator('[data-check-status]')).toBeVisible()
+      expect(await overflowing(page, ['main.page', '.mx', '.mx-det', '.mx-body'])).toEqual([])
+      expect(errors.filter(e => !/status of (404|500)/.test(e))).toEqual([])
+    })
+
     test('the Read-only note by keyboard: Tab opens it, Escape closes it, for both buttons', async ({ page }) => {
       const errors = watchErrors(page)
       await page.goto('/#machines')
@@ -173,6 +192,24 @@ for (const width of [1440, 390] as const) {
       expect(errors).toEqual([])
     })
 
+    test('the Read-only note after a click stays open for a press inside its panel; a click outside closes it', async ({ page }) => {
+      test.skip(width === 390, 'tapped below')
+      const errors = watchErrors(page)
+      await page.goto('/#machines')
+      await expect(page.locator('[data-machine="asf"]')).toBeVisible()
+      const panel = page.locator('[data-ro-panel]')
+      const head = page.locator('[data-ro="head"]')
+      await head.click()
+      await expect(head).toBeFocused()
+      await expect(head).not.toHaveAttribute('aria-haspopup', /.*/)
+      await expect(head).not.toHaveAttribute('aria-expanded', /.*/)
+      await panel.click()
+      await expect(panel).toBeVisible()
+      await page.locator('.mx h1').click()
+      await expect(panel).toHaveCount(0)
+      expect(errors).toEqual([])
+    })
+
     test('the Read-only note by tap opens, stays on a second tap, and closes on a tap outside', async ({ page }) => {
       test.skip(width !== 390, 'tapped on the phone width')
       const errors = watchErrors(page)
@@ -185,6 +222,9 @@ for (const width of [1440, 390] as const) {
         await insideViewport(page)
         await shot(page, `ro-tap-${which}-${width}`)
         await page.locator(`[data-ro="${which}"]`).tap()
+        await expect(panel, which).toBeVisible()
+        // A tap inside the panel (to select its text) keeps it open.
+        await panel.tap()
         await expect(panel, which).toBeVisible()
         await page.locator('.mx h1').tap()
         await expect(panel, which).toHaveCount(0)
