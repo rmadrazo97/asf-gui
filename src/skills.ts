@@ -217,13 +217,27 @@ export const nextSkSort = (cur: SkSort, key: SkSortKey): SkSort =>
 
 /* ---------- tools ---------- */
 
+export type ToolsMode = 'legacy' | 'ofs' | null
 export interface ToolGroup { group: 'run' | 'mcp'; title: string; lede: string; tools: ToolRow[] }
+const RUN_LEDE = 'Tools the factory gives an agent during a step.'
+/** Where run tools are set, by the factory's config mode; nothing when the factory does not say. */
+const RUN_SOURCE: Record<'legacy' | 'ofs', string> = {
+  legacy: "Set per agent in the pack agent's spec.tools.",
+  ofs: "Set per worker in the worker's x-asf.tools.",
+}
 export const TOOL_GROUPS: readonly Omit<ToolGroup, 'tools'>[] = [
-  { group: 'run', title: 'In runs', lede: "Tools the factory gives an agent during a step. Set per worker in the worker's x-asf.tools." },
+  { group: 'run', title: 'In runs', lede: RUN_LEDE },
   { group: 'mcp', title: 'For your agents', lede: "The factory's MCP door: what your own agents can call." },
 ]
-export const toolGroups = (tools: readonly ToolRow[]): ToolGroup[] =>
-  TOOL_GROUPS.map(g => ({ ...g, tools: tools.filter(t => t.group === g.group) }))
+export const toolGroups = (tools: readonly ToolRow[], mode: ToolsMode = null): ToolGroup[] =>
+  TOOL_GROUPS.map(g => ({
+    ...g,
+    lede: g.group === 'run' && mode ? `${g.lede} ${RUN_SOURCE[mode]}` : g.lede,
+    tools: tools.filter(t => t.group === g.group),
+  }))
+/** The file that sets run tools, by mode: the pack agent's (legacy) or the worker's (OFS); null when unknown. */
+export const toolsSourceFile = (mode: ToolsMode): { file: string; key: string } | null =>
+  mode === 'legacy' ? { file: 'agents/<name>.md', key: 'spec.tools' } : mode === 'ofs' ? { file: 'workers/<id>/worker.md', key: 'x-asf.tools' } : null
 
 /** Who gets a run tool: "every step" for `*`, else the workers; an MCP tool says the door. */
 export function toolUsers(t: ToolRow): string {

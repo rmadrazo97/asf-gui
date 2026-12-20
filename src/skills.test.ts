@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { PACK_REF, SKILLS_ANSWER } from './fixtures/v1-skills.ts'
 import {
   allowedText, buildSkillTree, DEFAULT_SK_SORT, matches, nextSkSort, NOT_ALLOWED, NOT_ATTACHED, NOT_LOADED_LOCAL, packTab, shownSkills, sizeText, skillRef,
-  skillTabs, sortSkills, sourceLabel, statusLines, toCatalogue, toolGroups, toolUsers, usedChips, usedCount, type SkTree,
+  skillTabs, sortSkills, sourceLabel, statusLines, toCatalogue, toolGroups, toolsSourceFile, toolUsers, usedChips, usedCount, type SkTree,
 } from './skills.ts'
 import type { SkillRow, SkillsResponse } from './skillsApi.ts'
 
@@ -184,5 +184,16 @@ describe('tools', () => {
     // The factory said nothing: no claim either way.
     expect(allowedText({ name: 'x', group: 'mcp', description: '', workers: [], path: null })).toBeNull()
     expect(toolUsers({ name: 'x', group: 'run', description: '', workers: [], path: null })).toBe('no worker lists it')
+  })
+  it('says where run tools are set by the factory mode, and nothing when the mode is unknown', () => {
+    const lede = (m: 'legacy' | 'ofs' | null) => toolGroups(CAT.tools, m)[0]?.lede
+    expect(lede('legacy')).toContain("pack agent's spec.tools")
+    expect(lede('legacy')).not.toContain('x-asf')
+    expect(lede('ofs')).toContain("worker's x-asf.tools")
+    expect(lede(null)).toBe('Tools the factory gives an agent during a step.')
+    expect(toolGroups(CAT.tools, 'ofs')[1]?.lede).toBe("The factory's MCP door: what your own agents can call.")
+    expect(toolsSourceFile('legacy')).toEqual({ file: 'agents/<name>.md', key: 'spec.tools' })
+    expect(toolsSourceFile('ofs')).toEqual({ file: 'workers/<id>/worker.md', key: 'x-asf.tools' })
+    expect(toolsSourceFile(null)).toBeNull()
   })
 })

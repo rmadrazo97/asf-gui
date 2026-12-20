@@ -71,7 +71,7 @@ export function SkillsView({ app, cat, stale }: { app: string; cat: Catalogue; s
       <span className="sk-ro" title={READ_ONLY_TITLE} data-read-only><InfoIcon className="size-3.5" aria-hidden="true" />{READ_ONLY_TEXT}</span>
     </div>
     {stale && <div className="cx-stale" data-out-of-date="skills">Out of date: the last read failed.</div>}
-    {top === 'tools' ? <ToolsView tools={cat.tools} /> : <div className="cx-w">
+    {top === 'tools' ? <ToolsView tools={cat.tools} mode={cat.mode} /> : <div className="cx-w">
       <div className="cx-bar">
         <div className="sk-tabs">
           <SegmentedControl label="Source" value={onTab} onChange={v => { setTab(v); setSel(null) }} className="cx-seg"
