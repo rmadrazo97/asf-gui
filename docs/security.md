@@ -107,6 +107,33 @@ remote address included, gets 403 `decisions are only possible on this computer`
 routes (`sync is only possible on this computer` from sync, `run control is only possible on this computer`
 from act), `{viewer: "remote"}` from whoami, and `off` from the session route. Nothing is started or forwarded for it.
 
+## Mocks (an item's visuals)
+
+The visual pack's mocks and flows are agent-written text. `server/visuals.ts` forwards them with GET,
+apart from the JSON forward in `server/proxy.ts`, which drops upstream headers and could not set its own:
+
+- **Routes**: `GET /v1/items/<KEY>/visuals` (the list) and `GET /v1/items/<KEY>/visuals/<name>` (one raw
+  body). Any other method falls through to 404.
+- **On this computer only.** A remote request (the Cloudflare address, or anything with a `cf-*` header) gets 403
+  and nothing is forwarded.
+- **Checked before forwarding**: the key against the factory's work item key pattern and the name against its
+  visual name pattern (`explain` refused); anything else gets 400 and is not forwarded.
+- **Keys**: the console key, and the signed-in person's GitHub token in `x-asf-user-token` when there is a session.
+  Never the read key: without a console key the routes answer 503.
+- **Response headers**: set by the console from a fixed list, never copied from the factory: the factory's visual
+  CSP plus `frame-ancestors 'self'`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`,
+  `Referrer-Policy: no-referrer` and `Cross-Origin-Resource-Policy: same-origin`. The type is `text/html` for an
+  HTML mock and `text/plain` for Mermaid, from the factory's type; any other type gets 502. The CSP's `sandbox`
+  gives a raw mock opened on its own an opaque origin, so it cannot read the console's session. The console UI
+  still shows a mock only in `<iframe sandbox="">`, and Mermaid as text.
+- **The list** is rebuilt field by field (`name`, `kind`, `stepKind`, `bytes`, `createdAt`) without `body`, for
+  the item asked about only; entries of another kind are left out, and a malformed list gets 502.
+- **Bounds**: at most 64 KiB of a raw body, 1 MiB of a list and 16 KiB of an error is read from the factory;
+  anything longer is cut off and gets 502. Each call times out after 10 s and stops when the browser goes away.
+- **Errors**: the factory's status with its JSON error, redacted; a non-JSON error becomes `{"error": "factory error"}`.
+- Every body is redacted of both keys, every live GitHub token and every device code and used nonce.
+  `server/visuals.test.ts` checks all of this.
+
 ## Session cookies
 
 The only cookie is `asf_console`, holding a random id (a pending sign-in or a session), never a token,
@@ -129,7 +156,7 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
   The Agents screen's `/v1/agents` goes too: each agent's charter and stage prompt text (untrusted data, shown
   as text only), its tools, lanes, runner and each app's step counts and live step.
   This is on purpose until access follows GitHub repo permission; `server/inbox.test.ts` pins it.
-- **Console key**: decisions, their nonce-carrying `/v1/status` read, whoami, run control and Sync use only the key
+- **Console key**: decisions, their nonce-carrying `/v1/status` read, whoami, run control, Sync and an item's visuals use only the key
   from `--console-token-file` or `ASF_API_CONSOLE_TOKEN_FILE` (default `~/.config/asf/api-token-console`),
   read once at start. A local request's `/v1/needs-you`, `/v1/history` and `/v1/status` reads go with it too when
   it is there (the console door shows raised titles); the status forward still drops `decisionNonce`. A 401 to the
@@ -138,7 +165,7 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
 - **GitHub sign-in**: the GitHub token stays in server memory. It never appears in HTML, JS, local
   storage, a URL, a response or a log line; the browser holds only the session cookie's random id. It leaves the
   server only to the factory: in the body of a decision (the schema's `userToken`), and in the `x-asf-user-token`
-  header of whoami, run control and Sync.
+  header of whoami, run control, Sync and an item's visuals.
 - **Decision nonce**: read with the console key just before each decision and never sent to the
   browser; the `/v1/status` forward removes `decisionNonce` from what it returns.
 - Every body sent to the browser is redacted of both keys, every live GitHub token, every device code

@@ -1,6 +1,7 @@
 // A small local door to the factory API. It serves the built console and forwards only read-only
 // routes to the factory: fourteen actions with POST (status also answers one item for a {"key"} body)
-// and one item's explain.json with GET, adding the read key itself. On this computer only, needs-you,
+// and one item's explain.json with GET, adding the read key itself; an item's visuals (mocks) go through visuals.ts
+// with GET, on this computer only, with the console key. On this computer only, needs-you,
 // history and status go with the console key when there is one (the console door shows raised titles),
 // and the /_console/ routes in decide.ts add a GitHub sign-in, whoami, the owner's decisions and run
 // control, sent with the console key. Keys are read once at startup and never reach the browser, a response or a log line.
@@ -12,6 +13,7 @@ import { extname, join, normalize, resolve, sep } from 'node:path'
 import { createDecide, redactSecrets, SESSION_COOKIE, stripNonce, type Decide } from './decide.ts'
 import { checkPostHeaders, isRemoteRequest, jsonBodyOk, sessionCookieFor } from './guard.ts'
 import { JWT_HEADER, type RemoteAccess } from './remote.ts'
+import { createVisuals } from './visuals.ts'
 
 export const HOST = '127.0.0.1'
 export const FACTORY_API = 'http://127.0.0.1:7461'
@@ -282,6 +284,11 @@ export function createProxyServer(opts: ProxyOptions): Server {
     upstream: opts.upstream ?? FACTORY_API, fetch: opts.fetch ?? fetch,
     cookie: (req, value, maxAgeS) => sessionCookieFor(req, opts.remote, SESSION_COOKIE, value, maxAgeS),
   })
+  // An item's visuals (mocks), local only, with the console key and the person's token: see visuals.ts.
+  const visuals = createVisuals({
+    consoleToken: opts.consoleToken ?? null, upstream: opts.upstream ?? FACTORY_API, fetch: opts.fetch ?? fetch,
+    personToken: req => decide.personToken(req), secrets: () => decide.secrets(),
+  })
   const server = createServer((req, res) => {
     const method = req.method ?? 'GET'
     let pathname = '/'
@@ -327,6 +334,8 @@ export function createProxyServer(opts: ProxyOptions): Server {
             ? forward(res, pathname, opts, opts.consoleToken ?? null, decide.secrets(), 'POST', body, opts.token)
             : forward(res, pathname, opts, opts.token, decide.secrets(), 'POST', body)
         }
+        const visual = visuals.handle(req, res, pathname, method, local)
+        if (visual) return visual
         if (method === 'GET' && EXPLAIN_PATH.test(pathname)) return forward(res, pathname, opts, opts.token, decide.secrets(), 'GET')
         notFound(res)
         return 404

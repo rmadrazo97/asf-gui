@@ -223,6 +223,8 @@ async function readJson(r: Response): Promise<unknown> {
 export interface Decide {
   /** Every secret the server holds now, for redacting any body sent to the browser. */
   secrets(): string[]
+  /** The signed-in person's GitHub token for this request's live session, or null (server side only: visuals.ts). */
+  personToken(req: IncomingMessage): string | null
   /** Answers a /_console/... route; null when the path is not one of them. */
   handle(req: IncomingMessage, res: ServerResponse, pathname: string, method: string, local: boolean, body: Buffer | null): Promise<number> | null
 }
@@ -615,6 +617,7 @@ export function createDecide(opts: DecideOptions): Decide {
 
   return {
     secrets,
+    personToken: req => liveSession(req)?.githubToken ?? null,
     handle(req, res, pathname, method, local, body) {
       if (pathname === '/_console/session' && method === 'GET') return session(req, res, local)
       if (method !== 'POST') return null
