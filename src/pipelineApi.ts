@@ -1,9 +1,5 @@
-// POST /v1/pipeline (`pipeline`): HAND-WRITTEN types, until docs/api/v1-schemas.json carries the action.
-//
-// The factory's `pipeline` read is being built to the Pipeline screen's contract and is not deployed yet, so its JSON
-// Schema is not vendored. These types follow that contract field for field. Once the factory merges the read,
-// regenerate docs/api/v1-schemas.json (docs/api/README.md), move these types into src/api.ts beside the other /v1
-// shapes, and let src/api.test.ts check them and src/fixtures/v1-pipeline.ts against the schema.
+// POST /v1/pipeline (`pipeline`): the screen's types. docs/api/v1-schemas.json now carries the action (regenerated at
+// factory 7aead75b); src/api.test.ts checks the input, the top-level fields and src/fixtures/v1-pipeline.ts against it.
 
 /** pipeline input: the app whose stats to count. The blueprint itself is factory-wide. */
 export interface PipelineInput { app: string }

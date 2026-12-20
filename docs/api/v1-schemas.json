@@ -1,5 +1,5 @@
 {
- "$comment": "Generated from @asf/api (core/packages/api) at factory commit f4625360: `actions` holds the input and output JSON Schema of every read-only factory action the console may call, plus explain.json; `decisions` those of the owner's four decisions on the console door; `runControl` those of retry, close and kill on the console door. The source of truth for /v1 shapes. Regenerate with docs/api/README.md.",
+ "$comment": "Generated from @asf/api (core/packages/api) at factory commit 7aead75b: `actions` holds the input and output JSON Schema of every read-only factory action the console may call, plus explain.json; `decisions` those of the owner's four decisions on the console door; `runControl` those of retry, close and kill on the console door. The source of truth for /v1 shapes. Regenerate with docs/api/README.md.",
  "actions": {
   "/v1/needs-you": {
    "action": "needsYou",
@@ -9297,6 +9297,387 @@
      "path",
      "body",
      "modifiedAt"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "/v1/pipeline": {
+   "action": "pipeline",
+   "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+     "app": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"
+     }
+    },
+    "required": [
+     "app"
+    ],
+    "additionalProperties": false
+   },
+   "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+     "source": {
+      "type": "object",
+      "properties": {
+       "path": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+       },
+       "repo": {
+        "anyOf": [
+         {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "ref": {
+        "type": "string",
+        "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+       },
+       "url": {
+        "anyOf": [
+         {
+          "type": "string",
+          "maxLength": 4096,
+          "format": "uri"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "required": [
+       "path",
+       "repo",
+       "ref",
+       "url"
+      ],
+      "additionalProperties": false
+     },
+     "yaml": {
+      "type": "string"
+     },
+     "truncated": {
+      "type": "boolean"
+     },
+     "firstLine": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+     },
+     "worker": {
+      "type": "string",
+      "maxLength": 4096
+     },
+     "start": {
+      "type": "string",
+      "maxLength": 4096
+     },
+     "stages": {
+      "maxItems": 200,
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 200
+        },
+        "displayName": {
+         "type": "string",
+         "maxLength": 4096
+        },
+        "description": {
+         "type": "string",
+         "maxLength": 4096
+        },
+        "worker": {
+         "type": "string",
+         "maxLength": 4096
+        },
+        "prompt": {
+         "anyOf": [
+          {
+           "type": "string",
+           "maxLength": 4096
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "compose": {
+         "maxItems": 50,
+         "type": "array",
+         "items": {
+          "type": "string",
+          "maxLength": 4096
+         }
+        },
+        "gates": {
+         "maxItems": 50,
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+           },
+           "when": {
+            "type": "string",
+            "maxLength": 4096
+           },
+           "prompt": {
+            "type": "string",
+            "maxLength": 4096
+           },
+           "outputs": {
+            "anyOf": [
+             {
+              "type": "string",
+              "maxLength": 4096
+             },
+             {
+              "type": "null"
+             }
+            ]
+           }
+          },
+          "required": [
+           "id",
+           "when",
+           "prompt",
+           "outputs"
+          ],
+          "additionalProperties": false
+         }
+        },
+        "to": {
+         "maxItems": 50,
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "stage": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+           },
+           "when": {
+            "anyOf": [
+             {
+              "type": "string",
+              "maxLength": 4096
+             },
+             {
+              "type": "null"
+             }
+            ]
+           }
+          },
+          "required": [
+           "stage",
+           "when"
+          ],
+          "additionalProperties": false
+         }
+        },
+        "lines": {
+         "anyOf": [
+          {
+           "type": "array",
+           "prefixItems": [
+            {
+             "type": "integer",
+             "exclusiveMinimum": 0,
+             "maximum": 9007199254740991
+            },
+            {
+             "type": "integer",
+             "exclusiveMinimum": 0,
+             "maximum": 9007199254740991
+            }
+           ],
+           "items": false,
+           "minItems": 2,
+           "maxItems": 2
+          },
+          {
+           "type": "null"
+          }
+         ]
+        }
+       },
+       "required": [
+        "id",
+        "displayName",
+        "description",
+        "worker",
+        "prompt",
+        "compose",
+        "gates",
+        "to",
+        "lines"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "stagesTruncated": {
+      "type": "boolean"
+     },
+     "workers": {
+      "type": "object",
+      "propertyNames": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      },
+      "additionalProperties": {
+       "type": "object",
+       "properties": {
+        "description": {
+         "anyOf": [
+          {
+           "type": "string",
+           "maxLength": 4096
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "role": {
+         "anyOf": [
+          {
+           "type": "string",
+           "maxLength": 4096
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "agentRef": {
+         "anyOf": [
+          {
+           "type": "string",
+           "maxLength": 4096
+          },
+          {
+           "type": "null"
+          }
+         ]
+        }
+       },
+       "required": [
+        "description",
+        "role",
+        "agentRef"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "stats": {
+      "type": "object",
+      "propertyNames": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      },
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "object",
+         "properties": {
+          "steps30d": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 9007199254740991
+          },
+          "live": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 9007199254740991
+          },
+          "medianMs": {
+           "anyOf": [
+            {
+             "type": "number",
+             "minimum": 0
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "recent": {
+           "maxItems": 12,
+           "type": "array",
+           "items": {
+            "type": "string",
+            "enum": [
+             "passed",
+             "failed",
+             "waiting",
+             "running"
+            ]
+           }
+          },
+          "wait": {
+           "type": "boolean"
+          },
+          "includes": {
+           "maxItems": 200,
+           "type": "array",
+           "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+           }
+          }
+         },
+         "required": [
+          "steps30d",
+          "live",
+          "medianMs",
+          "recent",
+          "wait",
+          "includes"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     }
+    },
+    "required": [
+     "source",
+     "yaml",
+     "truncated",
+     "firstLine",
+     "worker",
+     "start",
+     "stages",
+     "stagesTruncated",
+     "workers",
+     "stats"
     ],
     "additionalProperties": false
    }
