@@ -1,7 +1,8 @@
 // The Pipeline diagram's layout (the approved mock's): ELK layered, top to bottom, one flat graph with no compound
 // nodes, nodes and edges in model order (the groups' order, then file order). Group boxes are drawn around their
 // members after layout, and edges follow ELK's orthogonal sections. ELK (elkjs, EPL-2.0) is loaded on first use from
-// its bundled build, which runs in the page without a worker file, so Vite bundles it as one lazy chunk.
+// its bundled build, which runs in the page without a worker file, so Vite bundles it as one lazy chunk. elkjs is
+// pinned at 0.9.3, the version the approved mock was laid out with: 0.12 places the event-run stages differently.
 import type { ELK as Elk, ElkNode } from 'elkjs/lib/elk-api'
 import {
   graphOf, groupBox, nodeSize, type Box, type Graph, type GraphEdge, type GraphNode, type Pipeline, type Point, type Shown, type StageGroup,

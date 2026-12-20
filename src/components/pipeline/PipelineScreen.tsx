@@ -33,6 +33,8 @@ type Mode = 'diagram' | 'split'
 const FIT_PADDING = '5%'
 /** What could not be drawn: the first few lines, the rest behind "N more". */
 const NOTES_SHOWN = 3
+/** Half the floating panel and its margin, in screen px. */
+const PANEL_SHIFT = (360 + 12 + 12) / 2
 
 /** #app/<name>/pipeline: live data only, never sample data. */
 export function AppPipeline({ app, live, offline, f = globalFetch }: { app: string; live: boolean; offline?: boolean; f?: Fetch }) {
@@ -127,7 +129,7 @@ function Screen({ p, app, stale }: { p: Pipeline; app: string; stale?: boolean }
       <div className="pl-canvas">
         {!p.stages.length ? <div className="pl-empty" data-pipeline-empty>This blueprint has no stages.</div>
           : layErr ? <div className="pl-empty" data-layout-failed>The diagram could not be laid out. The YAML is still shown.</div>
-            : <Flow p={p} lay={lay} sel={selStage} onSel={setSel} narrow={narrow} />}
+            : <Flow p={p} lay={lay} sel={selStage} onSel={setSel} narrow={narrow} yaml={showYaml} />}
         <div className="pl-legend" aria-hidden="true">
           <span><i data-o="passed" />passed</span><span><i data-o="failed" />failed</span>
           <span><i data-o="waiting" />waiting on a person</span><span><i data-o="running" />running</span>
@@ -139,8 +141,10 @@ function Screen({ p, app, stale }: { p: Pipeline; app: string; stale?: boolean }
   </div>
 }
 
-function Flow({ p, lay, sel, onSel, narrow }: {
+function Flow({ p, lay, sel, onSel, narrow, yaml }: {
   p: Pipeline; lay: Layout | null; sel: string | null; onSel: (id: string | null) => void; narrow: boolean
+  /** The YAML pane is open: the canvas changed width, so the view is fitted again. */
+  yaml: boolean
 }) {
   const rf = useReactFlow()
   const selNode = sel ? stageNode(sel) : null
@@ -180,12 +184,13 @@ function Flow({ p, lay, sel, onSel, narrow }: {
   }) : []), [lay, selNode])
 
   // A new layout fits the view, or centres the selected stage; a re-read with the same shape keeps the view.
-  const canvasW = useRef(0)
   const center = useCallback((id: string) => {
     const n = lay?.nodes.find(x => x.node.id === id)
     if (!n) return
     const z = Math.max(rf.getZoom(), 0.8)
-    const shift = !narrow && canvasW.current > 700 ? 190 / z : 0
+    // The floating panel (360 px and its 12 px margin) covers the right: the stage is centred in what is left of it.
+    // As a sheet (narrow) the panel covers the canvas, so the stage is centred in the canvas.
+    const shift = narrow ? 0 : PANEL_SHIFT / z
     void rf.setCenter(n.box.x + n.box.width / 2 + shift, n.box.y + 40, { zoom: z, duration: 350 })
   }, [lay, rf, narrow])
   const fitted = useRef<Layout | null>(null)
@@ -196,8 +201,17 @@ function Flow({ p, lay, sel, onSel, narrow }: {
     return () => clearTimeout(t)
   }, [lay, selNode, center, rf])
   useEffect(() => { if (selNode && fitted.current === lay) center(selNode) }, [selNode]) // eslint-disable-line react-hooks/exhaustive-deps
+  const fitNow = useEffectEvent(() => { if (selNode) center(selNode); else void rf.fitView({ padding: FIT_PADDING, duration: 300 }) })
+  const firstYaml = useRef(yaml)
+  useEffect(() => {
+    if (firstYaml.current === yaml) return
+    firstYaml.current = yaml
+    // After the canvas has its new width.
+    const t = setTimeout(() => fitNow(), 60)
+    return () => clearTimeout(t)
+  }, [yaml])
 
-  return <div className="pl-rf" ref={el => { if (el) canvasW.current = el.clientWidth }}>
+  return <div className="pl-rf">
     <Markers />
     <ReactFlow<PlNode, CondEdgeT> nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
       onNodeClick={(_, n) => { const id = stageOf(n.id); if (id) onSel(id) }} onPaneClick={() => onSel(null)}
