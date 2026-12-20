@@ -538,14 +538,7 @@ describe('POST /_console/act', () => {
     ['request with text too long', { action: 'request', input: { app: 'factory', text: 'x'.repeat(REQUEST_TEXT_MAX + 1) } }],
     ['request without an app', { action: 'request', input: { text: 'Add a footer' } }],
     ['request with another field', { action: 'request', input: { app: 'factory', text: 'Add a footer', chatUser: 'u' } }],
-    ['onboard with a .git repo', { action: 'onboard', input: { repo: `${REPO}.git`, name: 'shop' } }],
-    ['onboard with another host', { action: 'onboard', input: { repo: 'https://gitlab.com/octo/shop', name: 'shop' } }],
-    ['onboard with credentials in the repo', { action: 'onboard', input: { repo: 'https://x:y@github.com/octo/shop', name: 'shop' } }],
-    ['onboard without a name', { action: 'onboard', input: { repo: REPO } }],
-    ['onboard with another colour', { action: 'onboard', input: { repo: REPO, name: 'shop', display: { color: 'pink' } } }],
-    ['onboard with a display name', { action: 'onboard', input: { repo: REPO, name: 'shop', display: { name: 'Shop' } } }],
-    ['onboard with a related app twice', { action: 'onboard', input: { repo: REPO, name: 'shop', related: ['web', 'web'] } }],
-    ['onboard with another field', { action: 'onboard', input: { repo: REPO, name: 'shop', accept: true } }],
+    ['onboard (config as code, never the console)', { action: 'onboard', input: { repo: REPO, name: 'shop' } }],
     ['takeover', { action: 'takeover', input: { key: KEY } }],
     ['a decision', { action: 'accept', input: { key: KEY } }],
     ['another top-level field', { action: 'retry', input: { key: KEY }, seen: null }],
@@ -570,8 +563,6 @@ describe('POST /_console/act', () => {
     ['pause', {}],
     ['resume', {}],
     ['resume', { app: 'factory' }],
-    ['onboard', { repo: REPO, name: 'shop' }],
-    ['onboard', { repo: REPO, name: 'shop', display: { color: 'teal' }, related: ['factory'] }],
   ])('%s: the console key, the token in the header only, the exact input; the answer comes back redacted', async (action, input) => {
     vi.useFakeTimers({ toFake: ['Date'] })
     fresh({ act: { status: 200, body: { key: KEY, state: 'cancelled', echo: HELD } } })
@@ -635,7 +626,6 @@ describe('POST /_console/act', () => {
     ['request', { app: 'factory', text: 'Add a footer' }],
     ['pause', {}],
     ['resume', {}],
-    ['onboard', { repo: REPO, name: 'shop' }],
   ])('%s is refused remote (403) and signed out (401), and nothing is forwarded', async (action, input) => {
     vi.useFakeTimers({ toFake: ['Date'] })
     fresh()
@@ -656,18 +646,16 @@ describe('POST /_console/act', () => {
     } finally { await stop(p) }
   })
 
-  it('a request or onboard the factory refuses for the person\'s level comes back unchanged', async () => {
+  it('a request the factory refuses for the person\'s level comes back unchanged', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     const refusal = { error: { code: 'refused', message: 'your level does not allow this action', rule: 'level-too-low' } }
     fresh({ act: { status: 422, body: refusal } })
     const p = await start()
     try {
       const cookie = await signIn(p)
-      for (const body of [{ action: 'request', input: { app: 'factory', text: 'Add a footer' } }, { action: 'onboard', input: { repo: REPO, name: 'shop' } }]) {
-        const r = await act(p, body, { cookie })
-        expect(r.status).toBe(422)
-        expect(JSON.parse(r.body)).toEqual(refusal)
-      }
+      const r = await act(p, { action: 'request', input: { app: 'factory', text: 'Add a footer' } }, { cookie })
+      expect(r.status).toBe(422)
+      expect(JSON.parse(r.body)).toEqual(refusal)
     } finally { await stop(p) }
   })
 
@@ -683,16 +671,15 @@ describe('POST /_console/act', () => {
     } finally { await stop(p) }
   })
 
-  it('actInput takes exactly request {app, text}, pause {}, resume {} or {app} and onboard {repo, name, display?, related?}', () => {
+  it('actInput takes exactly request {app, text}, pause {} and resume {} or {app}, and never onboard', () => {
     expect(actInput('request', { app: 'factory', text: 'x'.repeat(REQUEST_TEXT_MAX) })).toEqual({ app: 'factory', text: 'x'.repeat(REQUEST_TEXT_MAX) })
     expect(actInput('pause', {})).toEqual({})
     expect(actInput('pause', null)).toBeNull()
     expect(actInput('resume', {})).toEqual({})
     expect(actInput('resume', { app: 'factory' })).toEqual({ app: 'factory' })
-    expect(actInput('onboard', { repo: REPO, name: 'shop', display: {} })).toEqual({ repo: REPO, name: 'shop', display: {} })
-    expect(actInput('onboard', { repo: `https://github.com/octo/${'a'.repeat(190)}`, name: 'shop' })).toBeNull()
-    expect(actInput('onboard', { repo: REPO, name: 'shop', related: Array.from({ length: 65 }, (_, i) => `a${i}`) })).toBeNull()
     expect(actInput('request', [{ app: 'factory', text: 'x' }])).toBeNull()
+    expect(actInput('onboard', { repo: REPO, name: 'shop' })).toBeNull()
+    expect(ACT_ACTIONS).not.toContain('onboard')
   })
 
   it('actInput takes exactly retry {key}, kill {key} and close {key, reason}', () => {

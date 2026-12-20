@@ -66,26 +66,24 @@ There are two gates:
   `{viewer: "no-access", message}`; a 404 or a `door` refusal gives `{viewer: "old-factory"}`; anything else
   (unavailable, 502, a timeout, a malformed answer) gives `{viewer: "unknown"}`. A good answer is reused for 15 s
   for the same session only, and dropped on sign-in, sign-out and after every act or decide.
-- `POST /_console/act` `{action, input}`: run control for one item, pause and resume, a new request and onboarding
-  a repo. The checks, in order: a remote request is
+- `POST /_console/act` `{action, input}`: run control for one item, pause and resume, and a new request. The
+  checks, in order: a remote request is
   403 `run control is only possible on this computer`; no live session (expired sessions are dropped first) is
   401 `sign in again`; an input other than exactly `retry {key}`, `kill {key}`, `close {key, reason}` (reason
   one of `wrong`, `not-worth-it`, `duplicate`, `later`), `request {app, text}` (text 1 to 8000 characters),
-  `pause {}`, `resume {}`, `resume {app}` or `onboard {repo, name, display?, related?}` (repo
-  `https://github.com/<owner>/<name>` with no `.git`, `display` only `{color?}`) is 400, as is any other action
-  (`kill {app}` and `{all}` included); no console key
+  `pause {}`, `resume {}` or `resume {app}` is 400, as is any other action (`kill {app}`, `{all}` and `onboard`
+  included); no console key
   is 403; a closed sign-in gate, from a fresh `/v1/config`, is 403. Only then does the server post `/v1/<action>`
   with the console key, the input's fields only in the body and the person's GitHub token in the
   `x-asf-user-token` header (never the body), with a 10 s timeout and no redirects. The factory checks the person's
   level; its status and redacted body come back (a refusal's `error.message` is shown unchanged). The factory
   checks no proof age for these actions, so the 8-hour in-memory session is its only freshness bound.
-  The console grants no right of its own: all seven are the factory's `CONSOLE_SIGNED_IN_ACTIONS`, run at the
-  signed-in person's level. With an applied config, `request` needs Propose level or above, and `onboard`,
-  retry, kill, close, pause and resume need Build level or above; with no applied config only the configured
-  owner may act. So any member signed in on this computer with that level can file a request or propose
-  onboarding; the console adds no owner check of its own. An `onboard` only proposes an estimate for the owner
-  to accept. Request text is the person's own words, untrusted, and is masked by
-  the factory, not the console.
+  The console grants no right of its own: all six are the factory's `CONSOLE_SIGNED_IN_ACTIONS`, run at the
+  signed-in person's level. With an applied config, `request` needs Propose level or above, and retry, kill,
+  close, pause and resume need Build level or above; with no applied config only the configured owner may act.
+  So any member signed in on this computer with that level can file a request; the console adds no owner check
+  of its own. Request text is the person's own words, untrusted, and is masked by the factory, not the console.
+  The console never forwards `onboard`: adding a repo or a new product is config as code in the control repo.
 - `POST /_console/decide` `{action, input, seen}`: needs a live session (else 401 `sign in again`).
   Before every decision it checks again, from a fresh `/v1/config` (no 15 s reuse), that the decision gate is
   open; otherwise 403 with the reason and nothing is read or forwarded.
