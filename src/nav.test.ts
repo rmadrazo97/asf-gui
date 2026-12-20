@@ -564,8 +564,9 @@ describe('app scope: #app/<name>/<section>', () => {
     // One app's Context is its files browser (its title for screen readers; the header names the app).
     expect(scopedPage('asf-gui', 'context', d)).toMatch(/data-context-browser="asf-gui"[^>]*><h1 class="sr-only" id="cx-title">asf-gui · Context<\/h1>/)
     expect(scopedPage('asf-gui', 'machines', d)).toContain('<h1>Machines</h1>')
+    // The Pipeline screen loads on its own (React Flow and ELK), so a server render shows its loading line.
     const pipeline = scopedPage('asf-gui', 'pipeline', d)
-    expect([...pipeline.matchAll(/data-stage="([^"]+)"/g)].map(m => m[1])).toEqual(['triage', 'spec', 'build', 'verify', 'fix', 'review', 'merge'])
+    expect(pipeline).toContain('data-loading="pipeline"')
     expect([...scopedPage('asf-gui', 'agents', d).matchAll(/data-worker="([^"]+)"/g)]).toHaveLength(11)
     const settings = scopedPage('asf-gui', 'settings', d)
     expect(settings).toContain('<h1>App settings</h1>')

@@ -1,16 +1,5 @@
 // Fixed lists and small helpers of the sidebar's app pages: they do not depend on the app or on any read.
 
-/** The stages every request goes through, in order (the blueprint's stages). */
-export const PIPELINE: [string, string][] = [
-  ['triage', 'Drafts a brief from the request: route, title, intent, acceptance criteria and questions.'],
-  ['spec', 'Writes the spec for an accepted brief.'],
-  ['build', 'Makes the change in a sandbox and opens a pull request.'],
-  ['verify', 'Checks the change against its accepted brief.'],
-  ['fix', 'Fixes what verify or CI found, in a few rounds at most.'],
-  ['review', 'An independent review of the change.'],
-  ['merge', 'You merge the pull request, or an accept rule does.'],
-]
-
 /** The core pack's workers (packs/core/skills), each with what it does. */
 export const CORE_WORKERS: [string, string][] = [
   ['triage', 'Drafts a brief from one request.'],

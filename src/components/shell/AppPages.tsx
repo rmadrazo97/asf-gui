@@ -1,26 +1,15 @@
-// The app scope's pages that have no screen of their own yet: Pipeline, Agents, App settings and Security & access.
+// The app scope's pages that have no screen of their own yet: Agents, App settings and Security & access.
 // Each shows what the factory sends, or a fixed list that does not depend on the app; never sample data.
 import { Fragment } from 'react'
 import type { ConfigResponse } from '../../api.ts'
 import { useAppLabel } from '../../apps/label.ts'
-import { CORE_WORKERS, PIPELINE } from '../../apps/pages.ts'
+import { CORE_WORKERS } from '../../apps/pages.ts'
 import { configApp } from '../../apps/scope.ts'
 import { Copy } from '../CopyCommand.tsx'
 import { Card, NotReported } from '../Panel.tsx'
 
 function Head({ title, lede }: { title: string; lede: string }) {
   return <div className="head"><div><h1>{title}</h1><p className="lede">{lede}</p></div></div>
-}
-
-export function Pipeline({ app }: { app: string }) {
-  return <>
-    <Head title="Pipeline" lede="The stages every request goes through. The same for every app; read-only here." />
-    <Card data-pipeline={app}>
-      <ol className="pipeline">{PIPELINE.map(([id, what], i) => (
-        <li key={id} data-stage={id}><span className="n" aria-hidden="true">{i + 1}</span><b className="mono">{id}</b><span className="sub">{what}</span></li>
-      ))}</ol>
-    </Card>
-  </>
 }
 
 export function AppAgents({ app }: { app: string }) {

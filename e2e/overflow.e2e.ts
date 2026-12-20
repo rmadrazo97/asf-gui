@@ -1,41 +1,14 @@
-// No horizontal overflow (PRD §8.4) on the Inbox list, the Inbox pane of every fixture row, Runs, a run's own page and an app's Context files,
-// at each width the console supports. The Catch up deck is not covered yet: C7 builds it.
+// No horizontal overflow (PRD §8.4) on the Inbox list, the Inbox pane of every fixture row, Runs, a run's own page, and an
+// app's Context files and Pipeline, at each width the console supports. The Catch up deck is not covered yet: C7 builds it.
 // Each test first waits for fixture text, so a page that shows "can't reach the factory" or sample data fails
 // instead of passing on an empty screen.
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { NEEDS_ROWS, ROW_KINDS, UNTITLED_ROWS } from './fixtures.ts'
+import { overflowing } from './overflowing.ts'
 
 const WIDTHS = [390, 820, 1024, 1280] as const
 /** "N h ago" and the expiry tags are measured against this time, so the text, and so its width, does not drift. */
 const NOW = new Date('2026-12-18T12:00:00.000Z')
-
-/** Elements whose content is wider than their own box, by a short description; the document first. */
-async function overflowing(page: Page, selectors: string[]): Promise<string[]> {
-  return page.evaluate((sels: string[]) => {
-    const out: string[] = []
-    const doc = document.documentElement
-    if (doc.scrollWidth > doc.clientWidth) out.push(`document ${doc.scrollWidth} > ${doc.clientWidth}`)
-    for (const sel of sels) {
-      const found = Array.from(document.querySelectorAll<HTMLElement>(sel))
-      // A selector that matches nothing would check nothing: say so instead.
-      if (found.length === 0) out.push(`${sel} matches no element`)
-      for (const el of found) {
-        if (el.scrollWidth > el.clientWidth) {
-          const name = el.getAttribute('data-row') ?? el.getAttribute('data-need') ?? el.getAttribute('data-panel') ?? el.getAttribute('class')
-          // Name the innermost element that sticks out past the box's right edge, to say what to fix.
-          const right = el.getBoundingClientRect().right
-          const past = Array.from(el.querySelectorAll<HTMLElement>('*')).filter(c => c.getBoundingClientRect().right > right + 1)
-          // An icon's parts name nothing to fix: name the element holding the svg instead.
-          const last = past.at(-1)
-          const culprit = last?.closest('svg')?.parentElement ?? last
-          const what = culprit ? ` by ${culprit.tagName.toLowerCase()}.${culprit.getAttribute('class') || '?'}` : ''
-          out.push(`${sel} (${name}) ${el.scrollWidth} > ${el.clientWidth}${what}`)
-        }
-      }
-    }
-    return out
-  }, selectors)
-}
 
 test('the fixtures hold every row kind, titled and title-less', () => {
   expect(new Set(NEEDS_ROWS.map(r => r.kind))).toEqual(new Set(ROW_KINDS))
@@ -115,6 +88,19 @@ for (const width of WIDTHS) {
         expect(mark.y + mark.height).toBeLessThanOrEqual(box.y + box.height + 1)
       }
       expect(await overflowing(page, ['main.page', '.cx', '.cx-pane', '.cx-li'])).toEqual([])
+    })
+
+    test('Pipeline: the diagram, a stage panel and the YAML; nothing overflows', async ({ page }) => {
+      await page.goto('/#app/shop/pipeline')
+      await expect(page.locator('[data-stage="verify"]')).toBeVisible()
+      expect(await overflowing(page, ['main.page', '.pl', '.pl-bar', '.pl-main'])).toEqual([])
+      await page.locator('[data-stage="verify"]').click()
+      await expect(page.locator('[data-panel="verify"] h2')).toHaveText('Verify')
+      expect(await overflowing(page, ['main.page', '.pl', '.pl-side'])).toEqual([])
+      await page.locator('[data-filter="split"]').click()
+      // At 900 px of screen and below the YAML is hidden (the screen is narrower than the window: the sidebar).
+      if (width >= 1280) await expect(page.locator('[data-yaml] [data-l="55"]')).toBeInViewport()
+      expect(await overflowing(page, ['main.page', '.pl', '.pl-main'])).toEqual([])
     })
 
     test('run detail: SHOP-40 shows, nothing overflows', async ({ page }) => {

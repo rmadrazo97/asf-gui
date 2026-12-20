@@ -841,7 +841,7 @@ export const contextQuery = (q: string): string | undefined => {
   return t ? [...t].slice(0, CONTEXT_Q_MAX).join('') : undefined
 }
 
-async function postContext<T>(path: '/v1/context/files' | '/v1/context/file', body: object, f: Fetch, signal?: AbortSignal): Promise<ContextRead<T>> {
+async function postRead<T>(path: '/v1/context/files' | '/v1/context/file' | '/v1/pipeline', body: object, f: Fetch, signal?: AbortSignal): Promise<ContextRead<T>> {
   try {
     const res = await f(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal })
     const json: unknown = await res.json().catch(() => null)
@@ -857,11 +857,23 @@ async function postContext<T>(path: '/v1/context/files' | '/v1/context/file', bo
 /** POST /v1/context/files `{app, q?}`; `q` only when the search holds something. Never throws. */
 export function readContextFiles(app: string, q: string, f: Fetch = fetch, signal?: AbortSignal): Promise<ContextRead<ContextFilesResponse>> {
   const query = contextQuery(q)
-  return postContext('/v1/context/files', query === undefined ? { app } : { app, q: query }, f, signal)
+  return postRead('/v1/context/files', query === undefined ? { app } : { app, q: query }, f, signal)
 }
 
 /** POST /v1/context/file with exactly the schema's fields: `{app, step}` for a short row, else `{app, scope, path}`. Never throws. */
 export function readContextFile(input: ContextFileInput, f: Fetch = fetch, signal?: AbortSignal): Promise<ContextRead<ContextFileResponse>> {
   const body = 'step' in input ? { app: input.app, step: input.step } : { app: input.app, scope: input.scope, path: input.path }
-  return postContext('/v1/context/file', body, f, signal)
+  return postRead('/v1/context/file', body, f, signal)
+}
+
+/* ---------- the Pipeline screen's read ---------- */
+
+/**
+ * POST /v1/pipeline `{app}`: the blueprint the factory runs and this app's counts per stage. The same answer states as
+ * the context reads: `off` when the factory does not serve the action (404 "no such action", or the door refusing it),
+ * `not-found` for the factory's own not-found (an unknown app). The answer is read defensively by `toPipeline`
+ * (src/pipeline.ts), so it is passed on as it came. Never throws.
+ */
+export function readPipeline(app: string, f: Fetch = fetch, signal?: AbortSignal): Promise<ContextRead<unknown>> {
+  return postRead('/v1/pipeline', { app }, f, signal)
 }

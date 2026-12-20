@@ -1,0 +1,118 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { BLUEPRINT_CASES } from '../../fixtures/v1-pipeline-cases.ts'
+import { PIPELINE } from '../../fixtures/v1-pipeline.ts'
+import type { Fetch } from '../../useItemDetail.ts'
+import { AppPipeline } from './PipelineScreen.tsx'
+
+afterEach(cleanup)
+
+// jsdom has no ResizeObserver or DOMMatrixReadOnly, which React Flow uses.
+beforeAll(() => {
+  globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver
+  globalThis.DOMMatrixReadOnly ??= class { m22 = 1; constructor() {} } as unknown as typeof DOMMatrixReadOnly
+})
+
+const json = (status: number, b: unknown) => new Response(JSON.stringify(b), { status })
+const answering = (body: unknown, status = 200): { f: Fetch; calls: { path: string; body: unknown }[] } => {
+  const calls: { path: string; body: unknown }[] = []
+  const f: Fetch = async (path, init) => { calls.push({ path, body: JSON.parse(String(init?.body)) }); return json(status, body) }
+  return { f, calls }
+}
+
+describe('Pipeline screen', () => {
+  it('reads POST /v1/pipeline {app} and shows the bar, the groups and the source', async () => {
+    const { f, calls } = answering(PIPELINE)
+    const { container } = render(<AppPipeline app="shop" live f={f} />)
+    expect(container.querySelector('[data-loading="pipeline"]')).toBeTruthy()
+    await waitFor(() => expect(container.querySelector('[data-group="g-req"]')).toBeTruthy())
+    expect(calls).toEqual([{ path: '/v1/pipeline', body: { app: 'shop' } }])
+    expect([...container.querySelectorAll('[data-group]')].map(b => [b.textContent, b.getAttribute('aria-pressed')]))
+      .toEqual([['Request runs', 'true'], ['Event runs', 'false'], ['One-step runs', 'false']])
+    expect(container.querySelector('.pl-src')?.textContent).toBe('Source packs/core/ofs/blueprint.yaml')
+    expect(container.querySelector('[data-edit-github]')?.getAttribute('href')).toBe(PIPELINE.source.url)
+    expect(container.querySelector('h1')?.textContent).toBe('shop · Pipeline')
+    // The nodes come once ELK has laid them out.
+    await waitFor(() => expect(container.querySelector('[data-stage="verify"]')).toBeTruthy())
+    expect(container.querySelector('[data-stage="verify"] [data-count]')?.textContent).toBe('1 now')
+    expect(container.querySelector('[data-stage="conflict-fix"] [data-not-counted]')?.textContent).toBe('not counted separately')
+    expect(container.querySelector('[data-stage="conflict-fix"] [data-count]')).toBeNull()
+    expect(container.querySelector('[data-stage="event-fix"]')).toBeNull()
+  })
+
+  it('Diagram + YAML: a stage line selects it, the panel shows it, and a next stage in the panel selects that one', async () => {
+    const { f } = answering(PIPELINE)
+    const { container, getByLabelText } = render(<AppPipeline app="shop" live f={f} />)
+    await waitFor(() => expect(container.querySelector('[data-filter="split"]')).toBeTruthy())
+    expect(container.querySelector('[data-yaml]')).toBeNull()
+    fireEvent.click(container.querySelector('[data-filter="split"]')!)
+    expect(container.querySelectorAll('[data-yaml] [data-l]')).toHaveLength(164)
+    fireEvent.click(container.querySelector('[data-l="55"]')!)
+    const panel = () => container.querySelector('[data-panel]')
+    expect(panel()?.getAttribute('data-panel')).toBe('verify')
+    expect(panel()?.querySelector('h2')?.textContent).toBe('Verify')
+    expect([...panel()!.querySelectorAll('.pl-stat b')].map(b => b.textContent)).toEqual(['58', '1', '6 min'])
+    expect(panel()!.querySelector('h3')?.textContent).toBe('Last 30 days · shop')
+    expect([...panel()!.querySelectorAll('[data-sec="next"] li')].map(li => li.textContent)).toEqual([
+      '1End · PR merged or closed', '2Conflict fix (event run) · Conflict (event run)', '3Conflict fix · Conflict with base',
+      '4Fix (event run) · Checks failed (event run)', '5Fix · Checks failed', '6End · Checks failed, no fixes left', '7Merge · Checks passed',
+    ])
+    expect(panel()!.querySelector('[data-sec="source"]')?.textContent).toContain('packs/core/ofs/blueprint.yaml · stages.verify')
+    expect(panel()!.querySelector('[data-sec="source"]')?.textContent).toContain('Lines 55–68, at 5e1f0c2.')
+    // The stage's lines are highlighted.
+    const hl = [...container.querySelectorAll('[data-yaml] [data-hl]')].map(l => Number(l.getAttribute('data-l')))
+    expect([hl[0], hl.at(-1), hl.length]).toEqual([55, 68, 14])
+
+    // A hidden stage picked in the panel turns its group on.
+    fireEvent.click(panel()!.querySelector('[data-go="event-fix"]')!)
+    expect(panel()?.getAttribute('data-panel')).toBe('event-fix')
+    expect(container.querySelector('[data-group="g-evt"]')?.getAttribute('aria-pressed')).toBe('true')
+    expect(panel()!.querySelector('[data-sec="stats"] [data-not-counted]')?.textContent).toContain('Not counted separately')
+    expect(panel()!.querySelector('.pl-stat')).toBeNull()
+
+    fireEvent.click(getByLabelText('Close'))
+    expect(panel()).toBeNull()
+  })
+
+  it.each([
+    ['the factory does not serve the action', 404, { error: { code: 'not-found', message: 'no such action' } }, '[data-pipeline-off]', "This factory doesn't serve its pipeline yet."],
+    ['the app is unknown', 404, { error: { code: 'not-found', message: 'no such app' } }, '[data-read-unavailable="pipeline"]', 'The factory does not know this app.'],
+    ['the factory fails', 500, { error: { code: 'internal' } }, '[data-read-unavailable="pipeline"]', 'Pipeline unavailable: the factory did not answer.'],
+  ])('%s', async (_n, status, body, sel, text) => {
+    const { f } = answering(body, status)
+    const { container } = render(<AppPipeline app="shop" live f={f} />)
+    await waitFor(() => expect(container.querySelector(sel)?.textContent).toBe(text))
+  })
+
+  it('not live: no read, no sample data', () => {
+    const f = vi.fn<Fetch>()
+    const { container } = render(<AppPipeline app="shop" live={false} f={f} />)
+    expect(container.querySelector('[data-not-live]')?.textContent).toContain('never sample data')
+    expect(f).not.toHaveBeenCalled()
+  })
+
+  it('offline: unreachable, nothing read', () => {
+    const f = vi.fn<Fetch>()
+    const { container } = render(<AppPipeline app="shop" live offline f={f} />)
+    expect(container.querySelector('[data-read-unavailable="pipeline"]')?.textContent).toBe("Pipeline unavailable: the factory can't be reached.")
+    expect(f).not.toHaveBeenCalled()
+  })
+
+  it('a malformed blueprint draws what it can and says what it could not', async () => {
+    const bad = BLUEPRINT_CASES.find(c => c.name === 'malformed stages and edges')!.raw
+    const { f } = answering(bad)
+    const { container } = render(<AppPipeline app="shop" live f={f} />)
+    await waitFor(() => expect(container.querySelector('[data-stage="ghosted"]')).toBeTruthy())
+    expect([...container.querySelectorAll('[data-pipeline-note]')].map(n => n.textContent)).toContain('Ghosted goes to ghost, which is not a stage of this blueprint.')
+    expect(container.querySelector('[data-group="g-more"]')?.getAttribute('aria-pressed')).toBe('true')
+    expect(container.querySelector('.pl-term[data-kind="unknown"]')?.textContent).toMatch(/unknown: (ghost|phantom)/)
+    expect(container.querySelector('[data-edit-github]')).toBeNull()
+  })
+
+  it('no stages: an empty state', async () => {
+    const { f } = answering({ ...PIPELINE, stages: [], stats: {} })
+    const { container } = render(<AppPipeline app="shop" live f={f} />)
+    await waitFor(() => expect(container.querySelector('[data-pipeline-empty]')?.textContent).toBe('This blueprint has no stages.'))
+  })
+})

@@ -1,5 +1,5 @@
 import { ActivityIcon, BotIcon, ContainerIcon, HeartPulseIcon, LightbulbIcon, MenuIcon, PlusIcon, RefreshCwIcon, SlidersHorizontalIcon, type LucideIcon } from 'lucide-react'
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { AppContext, Context, type ContextReads } from './components/Context.tsx'
 import { Agents, Runs } from './AgentsRunsViews.tsx'
 import { AppsHome } from './components/AppsHome.tsx'
@@ -7,7 +7,7 @@ import { Cmd } from './components/CopyCommand.tsx'
 import { Home } from './components/Inbox.tsx'
 import { Machines, type MachinesReads } from './components/Machines.tsx'
 import { Card, Status, StatusRow } from './components/Panel.tsx'
-import { AppAgents, AppSettings, Pipeline, Security } from './components/shell/AppPages.tsx'
+import { AppAgents, AppSettings, Security } from './components/shell/AppPages.tsx'
 import { HealthPill } from './components/shell/HealthPill.tsx'
 import { NewRequestDialog } from './components/shell/NewRequestDialog.tsx'
 import { Sidebar } from './components/shell/Sidebar.tsx'
@@ -28,6 +28,10 @@ import { offlineRange, rangeReadsOn } from './metrics.ts'
 import { type DailyRuns, DEFAULT_PERIOD, loadPeriod, periodView, periodWeeks, type Period, type PeriodView, type Tab as DashboardTab } from './dashboard.ts'
 
 /* ---------- small parts ---------- */
+/** The Pipeline screen and its diagram libraries (React Flow, ELK) load only when the screen is opened. */
+const AppPipeline = lazy(() => import('./components/pipeline/PipelineScreen.tsx').then(m => ({ default: m.AppPipeline })))
+const PipelineLoading = () => <section data-pipeline-loading><div className="card card-b sub" data-loading="pipeline">Reading the pipeline…</div></section>
+
 /** Shown wherever the live API gives no data, instead of sample data. */
 function Unavailable({ what }: { what: string }) {
   return <div className="card-b sub" data-unavailable>{what} unavailable: the factory API does not provide it.</div>
@@ -448,7 +452,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
               {scope.section === 'dashboard' && dashboard(scope.app)}
               {scope.section === 'context' && <AppContext key={scope.app} app={scope.app} config={configFor(d.raw?.config ?? null, scope.app)} reads={contextFor(screens.context, scope.app)} now={now} live={screenLive} offline={offline} />}
               {scope.section === 'machines' && <Machines health={d.raw?.health} reads={machinesFor(screens.machines, scope.app)} now={now} live={screenLive} />}
-              {scope.section === 'pipeline' && <Pipeline app={scope.app} />}
+              {scope.section === 'pipeline' && <Suspense fallback={<PipelineLoading />}><AppPipeline key={scope.app} app={scope.app} live={screenLive} offline={offline} /></Suspense>}
               {scope.section === 'agents' && <AppAgents app={scope.app} />}
               {scope.section === 'settings' && <AppSettings app={scope.app} config={d.raw?.config ?? null} why={configWhy} />}
               {scope.section === 'security' && <Security app={scope.app} config={d.raw?.config ?? null} why={configWhy} />}
