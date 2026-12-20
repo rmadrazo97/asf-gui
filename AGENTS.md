@@ -160,10 +160,13 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
 - `src/components/agents/`: an app's `#app/<name>/agents[/<id>]` (`AppAgents`, lazy-loaded, in a `ScreenBoundary`), the
   approved Agents mock: the factory's agents as workers, every fact from code, nothing editable. Read once, every 60 s
   and when the status poll's live step changes, from POST `/v1/agents {app}` (`readAgents` in `src/live.ts`,
-  `useAgents.ts`); its types are hand-written in `src/agentsApi.ts` until `docs/api/v1-schemas.json` carries the action.
-  `toAgents` (`src/agents.ts`) reads the answer defensively and holds the pure rules (groups by kind, counts, the
+  `useAgents.ts`); `src/agentsApi.ts` mirrors the factory's A1 contract, vendored in `docs/api/v1-schemas.json`, and
+  `src/api.test.ts` checks the fixture against it. `toAgents` (`src/agents.ts`) reads the answer defensively: a field
+  it cannot read is "not reported", never a default; where the contract's null is a fact (no model step, publishes
+  nothing, no sandbox configured) a missing field is `undefined`. It holds the pure rules (groups by kind, counts, the
   "What you never do" band found in the charter by the console, gate labels, handoffs, stats, turns, live line). The
-  list groups With a charter (◆), Composed (◇) and the No model rail (▫); each card is one link. The detail
+  list groups With a charter (◆), Composed (◇), Kind not reported, and the No model rail (▫); each card is one link.
+  The curator's fixed line is the console's own copy, keyed on its agentRef `core:context-review`. The detail
   (`AgentDetail.tsx`): hero, handoff flow (agent nodes are links), the Made of stack ending in the Runs as bar, the
   charter with Read | Source, and the side column. The detail id is `agentOfHash`/`agentHash` in `src/nav.ts`; on open
   its heading takes focus and Back returns focus to the card. Charter text renders through `MdBlocks`

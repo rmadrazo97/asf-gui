@@ -4,7 +4,7 @@
 import { UserIcon } from 'lucide-react'
 import { Fragment, useEffect, useRef, type ReactNode } from 'react'
 import {
-  agentById, corePin, countLine, engineLine, groupByKind, handoffSide, KIND_META, liveText, neverCount, neversText,
+  agentById, corePin, countLine, engineLine, groupByKind, handoffSide, KIND_META, kindOf, liveTexts, neverCount, neversText,
   runtimeText, STATUS_WORD, stepsTotal, unpinnedLines, waitsText, type Agent, type Agents,
 } from '../../agents.ts'
 import { AGENT_ID, agentHash, appHash } from '../../nav.ts'
@@ -69,7 +69,7 @@ export function AgentsView({ a, app, agent = null, stale, now }: { a: Agents; ap
 }
 
 function AgentList({ a, app }: { a: Agents; app: string }) {
-  const working = a.agents.filter(x => x.live)
+  const working = a.agents.filter(x => x.live.length > 0)
   const groups = groupByKind(a.agents)
   return <>
     <div className="ag-head">
@@ -78,7 +78,7 @@ function AgentList({ a, app }: { a: Agents; app: string }) {
         <div className="ag-meta" data-agents-meta>
           <span data-counts>{countLine(a.agents)}</span>
           {unpinnedLines(a).map(l => <span key={l} data-unpinned>· {l}</span>)}
-          {working.length ? working.map(x => <span key={x.id} className="ag-working" data-working={x.id}><Pulse />{x.id} on {x.live?.key}</span>)
+          {working.length ? working.map(x => <span key={x.id} className="ag-working" data-working={x.id}><Pulse />{x.id} on {x.live.map(l => l.key).join(', ')}</span>)
             : <span data-none-working>· none working now</span>}
         </div>
       </div>
@@ -107,7 +107,7 @@ function AgentList({ a, app }: { a: Agents; app: string }) {
 }
 
 function AgentCard({ a, app }: { a: Agent; app: string }) {
-  const live = liveText(a, null)
+  const live = liveTexts(a, null).join(', ')
   const from = handoffSide(a.from, a, 'from'), next = handoffSide(a.next, a, 'next')
   const nevers = neverCount(a.charter?.body)
   const steps = stepsTotal(a)
@@ -115,10 +115,10 @@ function AgentCard({ a, app }: { a: Agent; app: string }) {
   const dim = a.status === 'off'
   // An id the factory could not address has no detail: the card is shown, not linked.
   const Tag = AGENT_ID.test(a.id) ? 'a' : 'div'
-  return <Tag className="ag-card" href={Tag === 'a' ? agentHash(app, a.id) : undefined} data-agent-card={a.id} data-off={dim || undefined} data-live={!!a.live || undefined}
+  return <Tag className="ag-card" href={Tag === 'a' ? agentHash(app, a.id) : undefined} data-agent-card={a.id} data-off={dim || undefined} data-live={a.live.length > 0 || undefined}
     data-no-detail={Tag === 'div' || undefined} role={Tag === 'div' ? 'group' : undefined}
     aria-label={`${a.id}, ${STATUS_WORD[a.status]}: ${a.statusReason}`} aria-describedby={`ag-role-${a.id}`}>
-    <span className="ag-c1"><Glyph kind={a.kind} size={13} /><span className="ag-nm">{a.id}</span>{a.live && <Pulse />}<span className="ag-sp" /><StatusMark a={a} /></span>
+    <span className="ag-c1"><Glyph kind={kindOf(a)} size={13} /><span className="ag-nm">{a.id}</span>{a.live.length > 0 && <Pulse />}<span className="ag-sp" /><StatusMark a={a} /></span>
     <span className="ag-role" id={`ag-role-${a.id}`}>{a.description}</span>
     {dim && <span className="ag-why" data-reason>{a.statusReason}</span>}
     <span className="ag-flow" data-handoff>

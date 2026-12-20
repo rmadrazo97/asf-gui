@@ -1,7 +1,7 @@
 // The factory's `agents` answer for the Agents screen's tests and the Playwright stub factory. Invented example
 // agents in the answer's shape: the charters, descriptions, reasons, pins, versions and model names are made up for
-// these tests and copy no pack's text. Repos are `example/...`, apps `shop` and `docs` only. The shape is the
-// hand-written contract in src/agentsApi.ts until docs/api/v1-schemas.json carries `agents`.
+// these tests and copy no pack's text. Repos are `example/...`, apps `shop` and `docs` only. The shape is the factory's
+// contract (A1): src/api.test.ts checks this answer against `/v1/agents` in docs/api/v1-schemas.json.
 import type { AgentLayer, AgentRow, AgentsResponse, AgentStage } from '../agentsApi.ts'
 
 export const AGENTS_PIN = '0a1b2c3d4e5f60718293a4b5c6d7e8f901234567'
@@ -10,10 +10,11 @@ const blob = (path: string) => `https://github.com/${PACKS}/blob/${AGENTS_PIN}/$
 const src = (path: string) => ({ repo: PACKS, ref: AGENTS_PIN, path, url: blob(path) })
 
 const stage = (id: string, name: string, x: Partial<AgentStage> = {}): AgentStage => ({
-  id, name, steps30d: null, medianMs: null, countedWith: null, builtinTools: ['Read', 'Grep'], mcp: true, turns: 'runner', writeScope: null, ...x,
+  id, name, stepKind: null, steps30d: null, medianMs: null, countedWith: null, builtinTools: ['Read', 'Grep'], mcpTools: [], mcp: true, turns: 'runner',
+  writeScope: null, ...x,
 })
 const layer = (kind: AgentLayer['kind'], ref: string, x: Partial<AgentLayer> = {}): AgentLayer => ({
-  kind, ref, path: null, url: null, description: '', condition: null, body: null, truncated: false, apps: [], ...x,
+  kind, ref, path: null, url: null, description: '', condition: null, stages: [], body: null, truncated: false, problem: null, apps: [], ...x,
 })
 const prompt = (name: string, body: string): AgentLayer =>
   layer('stage-prompt', `packs/core/stages/${name}.md`, { path: `packs/core/stages/${name}.md`, url: blob(`packs/core/stages/${name}.md`), body })
@@ -80,7 +81,7 @@ const WATCH_CHARTER = [
 const base = (id: string, x: Partial<AgentRow>): AgentRow => ({
   id, pack: 'core', agentRef: null, workerRole: null, kind: 'composed', description: '', definedIn: src(`packs/core/workers/${id}/worker.md`),
   status: 'active', statusReason: 'Runs on the development lane', stages: [], from: [], next: [], gates: [], layers: [], charter: null,
-  tools: [], autonomy: null, lanes: [], startsWith: null, live: null, ...x,
+  tools: [], autonomy: null, lanes: [], startsWith: null, live: [], ...x,
 })
 
 const DEV_LANE = { name: 'development', triggers: ['requests'], maxOpenPRs: 4 }
@@ -91,8 +92,8 @@ export const AGENTS_RESPONSE: AgentsResponse = {
   unpinnedPacks: ['security'],
   runner: {
     harness: 'Example Harness', harnessVersion: '3.1.4', modelTier: 'tier/large', modelId: 'example-model-7',
-    route: 'seat', plan: 'uncounted', maxTurns: 150, timeoutMinutes: 90, maxBudgetUsd: null,
-    sandbox: { isolation: 'vm', egress: 'allow-list', allowHosts: ['registry.example.org'], delivered: true },
+    route: 'seat', plan: null, spendNote: 'seat, uncounted', maxTurns: 150, timeoutMinutes: 90, maxBudgetUsd: null, host: 'seat-box',
+    sandbox: { isolation: 'vm', egress: 'package-mirrors', allowHosts: ['registry.example.org'], delivered: { isolation: 'poc-vm', egress: 'package-mirrors' } },
     next: null,
   },
   agentsTruncated: false,
@@ -102,36 +103,36 @@ export const AGENTS_RESPONSE: AgentsResponse = {
       description: 'Takes a brief someone approved and ships it as a small, tested edit.',
       definedIn: src('packs/core/agents/builder.md'),
       stages: [
-        stage('build', 'Build', { steps30d: 12, medianMs: 840_000, builtinTools: ['Read', 'Edit', 'Bash'], turns: 'runner', writeScope: 'the checkout' }),
-        stage('fix', 'Fix', { steps30d: 9, medianMs: 1_260_000, builtinTools: ['Read', 'Edit', 'Bash'], turns: 'runner', writeScope: 'the checkout' }),
-        stage('conflict-fix', 'Conflict fix', { countedWith: 'fix', builtinTools: ['Read', 'Edit'], writeScope: 'the checkout' }),
+        stage('build', 'Build', { stepKind: 'build', steps30d: 12, medianMs: 840_000, builtinTools: ['Read', 'Edit', 'Bash'], mcpTools: ['get_step_input'], turns: 'runner', writeScope: 'repo' }),
+        stage('fix', 'Fix', { stepKind: 'fix', steps30d: 9, medianMs: 1_260_000, builtinTools: [], mcpTools: ['box_read', 'box_edit'], turns: 'runner', writeScope: 'repo' }),
+        stage('conflict-fix', 'Conflict fix', { stepKind: 'fix', countedWith: 'fix', builtinTools: ['Read', 'Edit'], writeScope: 'repo' }),
       ],
       from: ['planner', 'spec', 'checker', 'reviewer'], next: ['checker'],
       layers: [
         prompt('build', 'You get one brief. Read it, then make the change.\n\nYou have the runner\'s turns.'),
         layer('charter', 'packs/core/agents/builder.md', { path: 'packs/core/agents/builder.md', url: blob('packs/core/agents/builder.md') }),
-        layer('checks-rule', 'checks-rule', { condition: 'every build and fix step' }),
+        layer('checks-rule', 'checks-rule', { condition: 'every build and fix step', stages: ['build', 'fix'] }),
         layer('raise-skill', 'raise-skill', { condition: 'when the step carries the raise tool' }),
         layer('app-skill', 'shop:style', { description: 'House style for the shop code.', apps: ['shop'], condition: 'build and fix steps of these apps' }),
       ],
-      charter: { path: 'packs/core/agents/builder.md', sourcePath: 'packs/core/agents/builder.md', url: blob('packs/core/agents/builder.md'), body: BUILDER_CHARTER, truncated: false },
+      charter: { path: 'packs/core/agents/builder.md', sourcePath: 'packs/core/agents/builder.md', url: blob('packs/core/agents/builder.md'), body: BUILDER_CHARTER, truncated: false, problem: null },
       tools: [{ name: 'raise', allowed: false, reason: 'Not in the tool ceiling of the policy' }],
       autonomy: { fixSteps: 3, conflictSteps: 2, reviewFixOn: null, raisedPerDay: 2, openRaised: 5 },
       lanes: [{ ...DEV_LANE, role: 'agent' }],
-      live: { key: 'SHOP-8', stage: 'fix', startedAt: '2026-12-20T11:48:00Z' },
+      live: [{ key: 'SHOP-8', stage: 'fix', startedAt: '2026-12-20T11:48:00Z' }, { key: 'SHOP-11', stage: 'build', startedAt: null }],
     }),
     base('mender', {
       kind: 'charter', agentRef: 'core:mender', workerRole: 'maintenance',
       description: 'Answers an upkeep event for one app with a small, tested repair.',
       status: 'off', statusReason: 'Event triggers are off in every app',
       definedIn: src('packs/core/agents/mender.md'),
-      stages: [stage('event-fix', 'Event fix', { steps30d: 0, writeScope: 'the checkout' })],
+      stages: [stage('event-fix', 'Event fix', { stepKind: 'fix', steps30d: 0, writeScope: 'repo' })],
       from: ['checker'], next: ['checker'],
       layers: [
         layer('kit-text', 'packs/core/kit/fix.md', { path: 'packs/core/kit/fix.md', body: 'One event in, one fix out.' }),
         layer('charter', 'packs/core/agents/mender.md', { path: 'packs/core/agents/mender.md' }),
       ],
-      charter: { path: 'packs/core/agents/mender.md', sourcePath: 'packs/core/agents/mender.md', url: blob('packs/core/agents/mender.md'), body: MENDER_CHARTER, truncated: false },
+      charter: { path: 'packs/core/agents/mender.md', sourcePath: 'packs/core/agents/mender.md', url: blob('packs/core/agents/mender.md'), body: MENDER_CHARTER, truncated: false, problem: null },
       tools: [{ name: 'raise', allowed: true, reason: null }],
       autonomy: { fixSteps: 2, conflictSteps: null, reviewFixOn: null, raisedPerDay: 1, openRaised: 3 },
       lanes: [{ name: 'maintenance', triggers: [], role: 'maintenance', maxOpenPRs: null }],
@@ -139,16 +140,16 @@ export const AGENTS_RESPONSE: AgentsResponse = {
     base('helper', {
       kind: 'charter', agentRef: 'core:helper', description: 'Looks up an answer in the notes an app keeps, and quotes where it found it.',
       status: 'active', statusReason: 'Questions are switched on',
-      stages: [stage('ask', 'Ask', { steps30d: 3, medianMs: 40_000, builtinTools: ['Read'], turns: { fixed: 12 } })],
+      stages: [stage('ask', 'Ask', { stepKind: 'ask', steps30d: 3, medianMs: 40_000, builtinTools: ['Read'], turns: { fixed: 12 } })],
       layers: [layer('charter', 'packs/core/agents/helper.md', { path: 'packs/core/agents/helper.md' })],
-      charter: { path: 'packs/core/agents/helper.md', sourcePath: 'packs/core/agents/helper.md', url: 'https://example.org/not-github', body: HELPER_CHARTER, truncated: false },
+      charter: { path: 'packs/core/agents/helper.md', sourcePath: 'packs/core/agents/helper.md', url: 'https://example.org/not-github', body: HELPER_CHARTER, truncated: false, problem: null },
       tools: [{ name: 'raise', allowed: null, reason: null }],
       startsWith: 'Starts when a person asks a question',
     }),
     base('planner', {
       description: 'Reads a new request and writes it up as a brief a person can approve.', workerRole: 'intake',
       statusReason: 'Takes in requests for the development lane',
-      stages: [stage('triage', 'Triage', { steps30d: 20, medianMs: 55_000, builtinTools: ['Read'], mcp: false, turns: { fixed: 2 } })],
+      stages: [stage('triage', 'Triage', { stepKind: 'triage', steps30d: 20, medianMs: 55_000, builtinTools: ['Read'], mcp: false, turns: { min: 2, max: 4 } })],
       next: ['end', 'spec', 'builder'],
       gates: [{ stage: 'triage', id: 'accept', when: 'asf:no-standing-accept-rule' }],
       layers: [
@@ -161,14 +162,14 @@ export const AGENTS_RESPONSE: AgentsResponse = {
     }),
     base('spec', {
       description: 'Breaks an approved brief into a written plan.',
-      stages: [stage('spec', 'Spec', { steps30d: 2, medianMs: 300_000, turns: { fixed: 40 }, writeScope: 'specs/<key>/**' })],
+      stages: [stage('spec', 'Spec', { stepKind: 'spec', steps30d: 2, medianMs: 300_000, turns: { fixed: 40 }, writeScope: ['specs/**'] })],
       from: ['planner'], next: ['checker', 'builder'],
       gates: [{ stage: 'spec', id: 'accept-spec', when: 'asf:criteria-changed' }],
       layers: [prompt('spec', 'Write the spec.'), layer('skill', 'kit-spec', { description: 'Writes a spec in small parts.' })],
     }),
     base('checker', {
       description: 'Compares a finished edit with the brief it came from, after the checks pass.',
-      stages: [stage('verify', 'Verify', { steps30d: 11, medianMs: 80_000, turns: { min: 30, max: 60 } }), stage('review', 'Review', { countedWith: 'verify' })],
+      stages: [stage('verify', 'Verify', { stepKind: 'verify', steps30d: 11, medianMs: 80_000, turns: { min: 30, max: 60 } }), stage('review', 'Review', { stepKind: 'verify', countedWith: 'verify' })],
       from: ['spec', 'builder', 'mender'], next: ['mender', 'builder', 'end'],
       gates: [{ stage: 'verify', id: 'approve-merge', when: 'asf:merge-tier-needs-human' }, { stage: 'verify', id: 'second-look', when: null }],
       layers: [prompt('verify', 'Check the change.')],
@@ -179,7 +180,7 @@ export const AGENTS_RESPONSE: AgentsResponse = {
       stages: [stage('review-agent', 'Review agent')],
       from: ['foreman'], next: ['mender', 'builder'],
       autonomy: { fixSteps: null, conflictSteps: null, reviewFixOn: ['blocking'], raisedPerDay: null, openRaised: null },
-      layers: [prompt('review', 'Review the head.')],
+      layers: [layer('stage-prompt', 'packs/core/stages/review.md', { path: 'packs/core/stages/review.md', body: '', problem: 'unreadable' })],
       tools: [{ name: 'raise', allowed: false, reason: 'Its step kind cannot carry this tool' }],
     }),
     base('session', {
@@ -192,10 +193,10 @@ export const AGENTS_RESPONSE: AgentsResponse = {
     base('watch', {
       kind: 'charter', agentRef: 'core:watch', description: 'Looks over one app every night for a single issue someone should see.',
       status: 'unknown', statusReason: 'not reported',
-      stages: [stage('scan', 'Scan', { steps30d: 1, medianMs: 600_000, turns: { fixed: 30 } })],
+      stages: [stage('scan', 'Scan', { stepKind: 'scan', steps30d: 1, medianMs: 600_000, turns: { fixed: 30 } })],
       layers: [layer('charter', 'packs/core/agents/watch.md', { path: 'packs/core/agents/watch.md' })],
       definedIn: { repo: 'example/factory-control', ref: AGENTS_PIN, path: '.factory/workers/watch/worker.md', url: `https://github.com/example/factory-control/blob/${AGENTS_PIN}/.factory/workers/watch/worker.md` },
-      charter: { path: '.factory/workers/watch/worker.md', sourcePath: 'packs/core/agents/watch.md', url: blob('packs/core/agents/watch.md'), body: WATCH_CHARTER, truncated: true },
+      charter: { path: '.factory/workers/watch/worker.md', sourcePath: 'packs/core/agents/watch.md', url: blob('packs/core/agents/watch.md'), body: WATCH_CHARTER, truncated: true, problem: null },
       tools: [{ name: 'raise', allowed: true, reason: null }],
       lanes: [{ name: 'nightly', triggers: ['schedule'], role: 'scan', maxOpenPRs: null }],
     }),
@@ -204,9 +205,9 @@ export const AGENTS_RESPONSE: AgentsResponse = {
       statusReason: 'Always on', next: ['planner'],
     }),
     base('curator', {
-      kind: 'engine', description: 'Tidies the notes of an app on a timer (a small edit each time).',
+      kind: 'engine', agentRef: 'core:context-review', description: 'Tidies the notes of an app on a timer (a small edit each time).',
       status: 'off', statusReason: 'Curator switched off for shop',
-      startsWith: 'Runs on the service\'s own schedule; no model step is wired yet',
+      stages: [stage('context-review', 'Context review', { builtinTools: [], mcp: false, turns: null })],
     }),
   ],
 }

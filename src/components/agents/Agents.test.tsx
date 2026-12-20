@@ -95,14 +95,14 @@ describe('Agents screen: the list', () => {
     const c = view()
     expect(q(c, '[data-counts]')?.textContent).toBe('7 active · 3 off · 1 not reported')
     expect(texts(c, '[data-unpinned]')).toEqual(['· security pack not pinned'])
-    expect(q(c, '[data-working="builder"]')?.textContent).toBe('builder on SHOP-8')
+    expect(q(c, '[data-working="builder"]')?.textContent).toBe('builder on SHOP-8, SHOP-11')
     expect(q(c, '[data-working] [data-pulse]')).toBeTruthy()
     expect(q(c, '[data-runtime]')?.getAttribute('href')).toBe('#app/shop/machines')
     expect(q(c, '[data-runtime]')?.textContent).toBe('Example Harness 3.1.4 · example-model-7')
     expect(q(c, '[data-agents-readonly]')?.textContent).toBe('Read-only')
   })
   it('none working now', () => {
-    const c = view(null, withAgents(AGENTS_RESPONSE.agents.map(a => ({ ...a, live: null }))))
+    const c = view(null, withAgents(AGENTS_RESPONSE.agents.map(a => ({ ...a, live: [] }))))
     expect(q(c, '[data-none-working]')?.textContent).toBe('· none working now')
   })
   it('groups by kind with their captions; an empty group is not drawn', () => {
@@ -138,7 +138,7 @@ describe('Agents screen: the list', () => {
   it('the footer: live key and stage, nevers, tools (not allowed visible), waits, steps', () => {
     const c = view()
     const b = card(c, 'builder')
-    expect(q(b, '[data-live-line]')?.textContent).toBe('SHOP-8 · Fix')
+    expect(q(b, '[data-live-line]')?.textContent).toBe('SHOP-8 · Fix, SHOP-11 · Build')
     expect(q(b, '[data-nevers]')?.textContent).toBe('3 nevers')
     expect(q(b, '[data-tool="raise"]')?.textContent).toBe('raise not allowed')
     expect(q(b, '[data-tool="raise"] s')?.textContent).toBe('raise')
@@ -179,7 +179,7 @@ describe('Agents screen: one agent', () => {
     expect(q(c, '[data-agent-heading]')?.textContent).toBe('buildercore:builder')
     expect(document.activeElement).toBe(q(c, '[data-agent-heading]'))
     expect(texts(c, '[data-chips] span')).toEqual(['With a charter', 'core pack', 'role: agent', 'Build · Fix · Conflict fix', 'tool: raise'])
-    expect(q(c, '.ag-hero-s [data-live-line]')?.textContent).toBe('Working on SHOP-8 · Fix · 12 min')
+    expect(texts(c, '.ag-hero-s [data-live-line]')).toEqual(['Working on SHOP-8 · Fix · 12 min', 'Working on SHOP-11 · Build'])
     // Every from and next, no cap; agent nodes are links, the others are not focusable.
     expect(texts(c, '[data-from] [data-node]')).toEqual(['planner', 'spec', 'checker', 'reviewer'])
     expect([...c.querySelectorAll('[data-from] [data-node]')].every(n => n.tagName === 'A')).toBe(true)
@@ -188,11 +188,16 @@ describe('Agents screen: one agent', () => {
       .toEqual(['stage-prompt', 'charter', 'checks-rule', 'raise-skill', 'app-skill'])
     expect(q(c, '[data-layer="charter"] .ag-d')?.textContent).toBe('Who it is, what it delivers, 3 nevers, when it stops.')
     expect(q(c, '[data-layer="checks-rule"] [data-condition]')?.textContent).toBe('Added every build and fix step')
+    expect(q(c, '[data-layer="checks-rule"] [data-joins]')?.textContent).toBe('Joins Build, Fix')
+    expect(q(c, '[data-layer="stage-prompt"] [data-joins]')).toBeNull()
     expect(q(c, '[data-layer="app-skill"] [data-apps]')?.textContent).toBe('Attached by shop')
     expect(q(c, '[data-runs-as] .ag-run-main')?.textContent)
-      .toBe('Example Harness 3.1.4 · example-model-7 (tier/large) · seat, uncounted · 150 turns (build, fix, onboard) · 90 min')
-    expect(q(c, '[data-stage-run="build"]')?.textContent).toBe('Build tools Read, Edit, Bash · MCP yes · turns runner limit (150) · writes the checkout')
-    expect(q(c, '[data-sandbox]')?.textContent).toBe('Sandbox: vm, egress allow-list (registry.example.org)')
+      .toBe('Example Harness 3.1.4 · example-model-7 (tier/large) · seat, uncounted · on seat-box · 150 turns (build, fix, onboard) · 90 min')
+    expect(q(c, '[data-stage-run="build"]')?.textContent)
+      .toBe('Build tools Read, Edit, Bash · MCP get_step_input · turns runner limit (150) · writes the repo, except forbidden paths')
+    expect(q(c, '[data-stage-run="fix"]')?.textContent)
+      .toBe('Fix tools none · MCP box_read, box_edit · turns runner limit (150) · writes the repo, except forbidden paths')
+    expect(q(c, '[data-sandbox]')?.textContent).toBe('Sandbox: vm, egress package-mirrors (registry.example.org) · delivered: poc-vm, egress package-mirrors')
     expect(q(c, '[data-autonomy]')?.textContent).toBe('Autonomy: 3 fix steps · 2 conflict-fix steps · raises 2 a day at most · 5 raised open at most')
     expect(q(c, '[data-never-band]')?.textContent).toBe('Never')
     expect(q(c, '[data-never] li')?.textContent).toBe('Never edit a file the brief leaves out.')
@@ -225,7 +230,7 @@ describe('Agents screen: one agent', () => {
     expect(q(c, '[data-no-charter]')).toBeTruthy()
     expect(q(c, '[data-skill="kit-plan"]')?.textContent).toBe('kit-planTurns a request into a short plan with a goal and its checks.')
     expect(q(c, '[data-step-input]')).toBeNull()
-    expect(q(c, '[data-stage-run="triage"]')?.textContent).toBe('Triage tools Read · MCP no · turns 2 · writes nothing')
+    expect(q(c, '[data-stage-run="triage"]')?.textContent).toBe('Triage tools Read · MCP no · turns 2 to 4 · writes nothing')
     expect(q(c, '[data-lane="intake"]')?.textContent).toBe('development · intakerequests · 4 open PRs')
     fireEvent.click([...c.querySelectorAll('button')].find(b => b.textContent === 'Source')!)
     expect(texts(c, '[data-source] .ag-srcl')).toEqual(['1# Triage\n', '2\n', '3Read the request. Write a brief.\n'])
@@ -237,12 +242,34 @@ describe('Agents screen: one agent', () => {
   it('an engine: nothing is sent to a model, no charter, its fixed line', () => {
     const c = view('curator')
     expect(q(c, '[data-no-model]')?.textContent).toBe(
-      "Nothing is sent to a model.Tidies the notes of an app on a timer (a small edit each time).Runs on the service's own schedule; no model step is wired yet")
+      "Nothing is sent to a model.Tidies the notes of an app on a timer (a small edit each time).Runs as the service's own scheduled job; its model step is not wired yet")
     // The fixed line shows once, in the box, not again in the hero.
     expect(q(c, '[data-starts]')).toBeNull()
     expect(q(c, '[data-doc]')).toBeNull()
     expect(q(c, '[data-stack]')).toBeNull()
     expect(q(c, '[data-reason]')?.textContent).toBe('Curator switched off for shop')
+  })
+  it('a text the factory withheld is named, never shown as an empty document', () => {
+    const c = view('reviewer')
+    expect(q(c, '[data-doc-problem]')?.textContent).toBe('Text not shown: unreadable.')
+    expect(q(c, '[data-layer="stage-prompt"] [data-layer-problem]')?.textContent).toBe('Text not shown: unreadable.')
+    expect(q(c, '[role="group"][aria-label="Charter view"]')).toBeNull()
+    expect(q(c, '[data-source]')).toBeNull()
+    cleanup()
+    const b = AGENTS_RESPONSE.agents[0]!
+    const d = view('builder', withAgents([{ ...b, charter: { ...b.charter!, body: '', problem: 'over the size limit' } }]))
+    expect(q(d, '[data-doc-problem]')?.textContent).toBe('Text not shown: over the size limit.')
+    expect(q(d, '[data-charter]')).toBeNull()
+  })
+  it('an unknown kind gets its own group, and an unknown mode no mode-specific copy', () => {
+    const raw = { ...AGENTS_RESPONSE, mode: 'other', agents: [{ ...AGENTS_RESPONSE.agents[3]!, kind: 'robot' }] }
+    const c = render(<AgentsView a={toAgents(raw)!} app="shop" now={NOW} />).container
+    expect([...c.querySelectorAll<HTMLElement>('[data-group]')].map(g => g.dataset.group)).toEqual(['unknown'])
+    expect(q(c, '[data-group="unknown"]')?.textContent).toBe('Kind not reportedThe factory did not say how these are built')
+    cleanup()
+    const d = render(<AgentsView a={toAgents(raw)!} app="shop" agent="planner" now={NOW} />).container
+    expect(texts(d, '[data-chips] span')[0]).toBe('Kind not reported')
+    expect(q(d, '[data-stack]')).toBeTruthy()
   })
   it('a charter with no never section: no band; a non-github url has no link; a cut charter says so', () => {
     const c = view('helper')
@@ -268,7 +295,7 @@ describe('Agents screen: one agent', () => {
     expect(q(c, '[data-layer="pack-skill"]')?.textContent).toBe('Pack skillextras:diagramAdded at launch.Added on triage while the extras pack is pinned')
   })
   it('an agent whose id the factory cannot address is shown without a link, and no node links to it', () => {
-    const odd = { ...AGENTS_RESPONSE.agents[0]!, id: '_odd one', live: null }
+    const odd = { ...AGENTS_RESPONSE.agents[0]!, id: '_odd one', live: [] }
     const r = withAgents([odd, { ...AGENTS_RESPONSE.agents[3]!, next: ['_odd one'] }])
     const c = view(null, r)
     const k = card(c, '_odd one')
@@ -292,8 +319,8 @@ describe('Agents screen: one agent', () => {
   })
   it('__proto__ and constructor agents open like any other', () => {
     const r = withAgents([
-      { ...AGENTS_RESPONSE.agents[0]!, id: 'constructor', from: ['__proto__'], next: ['end'], live: null },
-      { ...AGENTS_RESPONSE.agents[0]!, id: '__proto__', from: [], next: ['constructor'], live: null },
+      { ...AGENTS_RESPONSE.agents[0]!, id: 'constructor', from: ['__proto__'], next: ['end'], live: [] },
+      { ...AGENTS_RESPONSE.agents[0]!, id: '__proto__', from: [], next: ['constructor'], live: [] },
     ])
     const c = view('constructor', r)
     expect(q(c, '[data-agent-heading]')?.textContent).toContain('constructor')
@@ -329,7 +356,7 @@ describe('Agents screen: one agent', () => {
 describe('Agents screen: every field shows', () => {
   const r: AgentsResponse = {
     ...AGENTS_RESPONSE,
-    runner: { ...AGENTS_RESPONSE.runner, maxBudgetUsd: 12, next: { harness: 'Other Harness', modelTier: 'tier/small' }, sandbox: { ...AGENTS_RESPONSE.runner.sandbox!, delivered: false } },
+    runner: { ...AGENTS_RESPONSE.runner, maxBudgetUsd: 12, next: { harness: 'Other Harness', harnessVersion: '9.9', modelTier: 'tier/small' }, sandbox: { ...AGENTS_RESPONSE.runner.sandbox!, delivered: null } },
   }
   const AGENT_FIELDS: Record<keyof AgentRow, string> = {
     id: '[data-agent-heading]', pack: '[data-chips]', agentRef: '[data-agent-heading] .ag-ref', workerRole: '[data-worker-role]',
@@ -348,8 +375,8 @@ describe('Agents screen: every field shows', () => {
   it('each runner and top-level field has its words', () => {
     const c = view('builder', r)
     expect(q(c, '[data-runs-as] .ag-run-main')?.textContent).toBe(
-      'Example Harness 3.1.4 · example-model-7 (tier/large) · seat, uncounted · 150 turns (build, fix, onboard) · 90 min · budget $12 · then Other Harness tier/small')
-    expect(q(c, '[data-sandbox]')?.textContent).toBe('Sandbox: vm, egress allow-list (registry.example.org), not delivered yet')
+      'Example Harness 3.1.4 · example-model-7 (tier/large) · seat, uncounted · on seat-box · 150 turns (build, fix, onboard) · 90 min · budget $12 · then Other Harness 9.9 tier/small')
+    expect(q(c, '[data-sandbox]')?.textContent).toBe('Sandbox: vm, egress package-mirrors (registry.example.org) · delivered: none, no sandbox configured')
     expect(Object.keys(AGENTS_RESPONSE).sort()).toEqual(['agents', 'agentsTruncated', 'mode', 'packs', 'runner', 'unpinnedPacks'])
   })
 })
