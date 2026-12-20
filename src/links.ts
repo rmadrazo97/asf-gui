@@ -16,3 +16,20 @@ export function githubHref(url: unknown): string | null {
   if (u.protocol !== 'https:' || u.hostname !== 'github.com' || u.username || u.password || u.port) return null
   return u.href
 }
+
+const REPO_PART = /^[A-Za-z0-9._-]{1,100}$/
+const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
+
+/**
+ * A file at one commit on GitHub (`https://github.com/<owner>/<name>/blob/<commit>/<path>`), or null when the repo,
+ * commit or path is not one a link can be built from. `path` is repo-relative, as the factory serves it (it already
+ * holds an app's root); each segment is encoded.
+ */
+export function githubBlobHref(repo: unknown, commit: unknown, path: unknown): string | null {
+  const r = repo && typeof repo === 'object' ? repo as { owner?: unknown; name?: unknown } : null
+  if (!r || typeof r.owner !== 'string' || typeof r.name !== 'string' || !REPO_PART.test(r.owner) || !REPO_PART.test(r.name)) return null
+  if (typeof commit !== 'string' || !COMMIT.test(commit) || typeof path !== 'string' || !path) return null
+  const parts = path.split('/')
+  if (parts.some(p => !p || p === '.' || p === '..')) return null
+  return githubHref(`https://github.com/${r.owner}/${r.name}/blob/${commit}/${parts.map(encodeURIComponent).join('/')}`)
+}

@@ -99,6 +99,19 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   `src/components/Home.fields.test.tsx` maps every field of the old Work and Needs you views to its place.
 - `src/components/Machines.tsx`, `Context.tsx`: the Machines and Context screens; their pure mapping is in
   `src/machines.ts`. `src/components/Panel.tsx`: the shared `Card`, `Status`, `StatusRow` and `NotReported` parts.
+  Context has two scopes. Factory settings `#context` (`Context`): the accept-rule suggestions and explain diagrams
+  across apps, and a line pointing to an app. An app's `#app/<name>/context` (`AppContext`): the context files browser
+  of the Context mock (`src/components/context/`: `ContextBrowser` (All/Short/Medium/Long tabs with counts on the bui
+  `segmented-control`, search over names and text sent as `q` after 250 ms, Tree or List; tab, view and sort kept in
+  localStorage, the open file not), `FileTree`, `FileList` (Name with the search's snippet, Where, Date modified or
+  added), `FileView` (meta from served fields only, a GitHub link at the file's commit, a text-only Markdown reader),
+  `useContextFiles.ts` (the list every 60 s and on each search; the open file) and `context.css`). Its pure rules are
+  `src/contextFiles.ts` (tree, sorts, dates, meta, Markdown), its fixtures `src/fixtures/v1-context.ts`. Short memory is
+  the run's build and fix reports, Medium `context/recent/`, Long `AGENTS.md` and `context/` with the control repo's
+  files in a Shared folder last. The only mark is a red dot for a file past its review date (`overdue`). The footer
+  opens the app's accept-rule suggestions in a dialog (hidden when they are off) and says who merges context changes
+  when `/v1/config` carries `context.autoMerge`. A factory without the two actions shows "This factory doesn't serve
+  context files yet." At 760 px and below the open file replaces the tree or list, with a Back button.
 - `src/components/`: the one component set. The Requests page and its parts (`RequestRow`, `ItemRow`, `StatusChip` (filter chip
   with a count), `ItemDetailPanel`, `StepTimeline`, `QuestionCard`, `DiagramView`, `CopyCommand`), each with its
   own test, plus `StatePill` (a state word as a pill) and `OriginTag` ("by you" or "by agent"). `src/components/ui/`
@@ -138,7 +151,8 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   Machines or Context read (`src/useScreenReads.ts`, 12 s too) marks its card; offline only after 3 failed status reads in a row or 60 s with no good read. Before any good read
   the page says the factory can't be reached.
 - `server/`: the local proxy (node:http, no dependency). Forwards only POST `/v1/status`,
-  `/v1/needs-you`, `/v1/history`, `/v1/config`, `/v1/digest`, `/v1/slots`, `/v1/vm/toolchains`, `/v1/learn/suggestions`
+  `/v1/needs-you`, `/v1/history`, `/v1/config`, `/v1/digest`, `/v1/slots`, `/v1/vm/toolchains`, `/v1/learn/suggestions`,
+  `/v1/context/files`, `/v1/context/file`
   and GET `/v1/items/<KEY>/explain.json` to the factory API
   (default `127.0.0.1:7461`), adding the bearer token: the read key, except that a local request's needs-you,
   history and status go with the console key when there is one (the console door shows raised titles).

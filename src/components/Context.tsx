@@ -3,7 +3,9 @@ import type { ConfigResponse, LearnSuggestionsResponse } from '../api.ts'
 import type { Item } from '../data.ts'
 import { expiryTag } from '../inbox.ts'
 import type { ExplainState } from '../live.ts'
-import { appContexts, explainCandidates, pinnedPack, shownRead, suggestionsByApp, type Read } from '../machines.ts'
+import { explainCandidates, shownRead, suggestionsByApp, type Read } from '../machines.ts'
+import type { Fetch } from '../useItemDetail.ts'
+import { ContextBrowser } from './context/ContextBrowser.tsx'
 import { DiagramView } from './DiagramView.tsx'
 import { useNow } from '../useNow.ts'
 import { Card, NotReported, OutOfDate, Status } from './Panel.tsx'
@@ -20,31 +22,6 @@ export interface ContextReads {
 
 /** "1 item", "3 items". */
 const itemCount = (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`
-
-function Skills({ config }: { config: ConfigResponse | null }) {
-  const apps = appContexts(config)
-  const pack = pinnedPack(config)
-  return <Card title="Skills and packs" hint="as the control repo sets them" data-card="skills">
-    <dl className="kv card-b" data-field="pack">
-      <dt>Pinned pack</dt>
-      <dd>{pack === undefined ? <NotReported /> : pack === null ? <span className="sub">none pinned</span>
-        : <><span className="mono">{pack.ref ?? 'ref not reported'}</span>{pack.commit && <span className="sub mono"> · {pack.commit.slice(0, 12)}</span>}</>}</dd>
-    </dl>
-    {apps === null ? <div className="card-b"><NotReported /></div>
-      : !apps.length ? <div className="card-b sub">No apps configured.</div>
-        : <div className="tbl-wrap"><table>
-          <thead><tr><th>App</th><th>Skills</th></tr></thead>
-          <tbody>{apps.map(a => (
-            <tr key={a.app} data-app-skills={a.app}>
-              <td className="mono">{a.app}</td>
-              <td>{a.skills === null ? <NotReported /> : a.skills.length
-                ? <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>{a.skills.map(s => <span className="tag" key={s}>{s}</span>)}</span>
-                : <span className="sub">none</span>}</td>
-            </tr>
-          ))}</tbody>
-        </table></div>}
-  </Card>
-}
 
 /** "expires in 83 days" when the date can be read; the date as sent otherwise. */
 const expiryText = (expires: string, now: number): string => expiryTag(expires, now)?.text ?? `expires ${expires}`
@@ -114,15 +91,36 @@ function Diagrams({ items, explains, offline }: { items: Item[]; explains: Recor
   </Card>
 }
 
-/** #context: what agents get as context per app. Read-only. */
-export function Context({ config, items, reads, live, now: fixed }: { config: ConfigResponse | null; items: Item[]; reads: ContextReads; live: boolean; now?: number }) {
+/** #context (Factory settings): the cross-app cards, accept-rule suggestions and explain diagrams. Read-only. */
+export function Context({ items, reads, live, now: fixed }: { items: Item[]; reads: ContextReads; live: boolean; now?: number }) {
   const now = useNow(fixed, 1_000)
   return <>
-    <div className="head"><div><h1>Context</h1><p className="lede">What agents get as context for each app: skills and the pinned pack, standing accept-rule suggestions, and the design diagrams items carry.</p></div></div>
+    <div className="head"><div><h1>Context</h1><p className="lede">Standing accept-rule suggestions and the design diagrams items carry, across every app.</p></div></div>
     {!live && <p className="note" data-not-live>The factory is not live: Context shows live data only, never sample data.</p>}
-    <Skills config={live ? config : null} />
+    <p className="note" data-open-an-app>Open an app to browse its context files.</p>
     <Suggestions read={shownRead(reads.suggestions, live)} off={live && reads.suggestionsOff} now={now} />
     <Diagrams items={live ? items : []} explains={reads.explains} offline={reads.offline} />
-    <p className="note">Change skills, packs or accept rules by pull request to the control repo; the console only shows them. <Status tone="mute" label="read-only" /></p>
+    <p className="note">Change accept rules by pull request to the control repo; the console only shows them. <Status tone="mute" label="read-only" /></p>
   </>
+}
+
+/** The accept-rule suggestions read as a count; null while not read. */
+const suggestionCount = (read: Read<LearnSuggestionsResponse>): number | null => {
+  if (read.state !== 'ok') return null
+  const by = suggestionsByApp(read.data)
+  return by === null ? null : [...by.values()].reduce((n, l) => n + l.length, 0)
+}
+
+/**
+ * #app/<name>/context: the app's context files (short, medium and long memory) in one browser. The footer opens the
+ * app's accept-rule suggestions in a dialog, unless the factory has none turned on. Live data only.
+ */
+export function AppContext({ app, config, reads, live, offline, now: fixed, f }: {
+  app: string; config: ConfigResponse | null; reads: ContextReads; live: boolean; offline?: boolean; now?: number; f?: Fetch
+}) {
+  const now = useNow(fixed, 30_000)
+  if (!live) return <p className="note" data-not-live>The factory is not live: Context shows live data only, never sample data.</p>
+  const read = shownRead(reads.suggestions, live)
+  const suggestions = reads.suggestionsOff ? null : { count: suggestionCount(read), card: <Suggestions read={read} now={now} /> }
+  return <ContextBrowser app={app} config={config} live={!offline} now={now} suggestions={suggestions} {...(f ? { f } : {})} />
 }

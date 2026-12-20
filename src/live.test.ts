@@ -12,7 +12,8 @@ import {
 import {
   ago, duration, fetchExplain, fetchItem, fetchLive, REFRESH_MS, requestCommand, toBudgetNeeds, toConsoleData, toHealth, toItem, toNeed,
 } from './live.ts'
-import { fetchApiPort, fetchConsoleInfo, repoName } from './live.ts'
+import { CONTEXT_Q_MAX, fetchApiPort, fetchConsoleInfo, readContextFile, readContextFiles, repoName } from './live.ts'
+import { CONTEXT_FILES, STEP_BUILD } from './fixtures/v1-context.ts'
 
 const NOW = Date.parse('2026-12-04T14:00:00Z')
 const minAgo = (m: number) => new Date(NOW - m * 60_000).toISOString()
@@ -468,5 +469,48 @@ describe('one item for the detail panel', () => {
     expect(await fetchExplain('GH-92', reply(200, 'not json'))).toEqual({ state: 'unavailable' })
     expect(await fetchExplain('GH-92', async () => { throw new TypeError('fetch failed') })).toEqual({ state: 'unavailable' })
     expect(seen.every(([u, m]) => u === '/v1/items/GH-92/explain.json' && m === 'GET')).toBe(true)
+  })
+})
+
+describe('the Context screen\'s reads', () => {
+  const calls: { url: string; method?: string; body: unknown; headers?: HeadersInit }[] = []
+  const reply = (status: number, body: unknown) => async (url: string, init?: RequestInit) => {
+    calls.push({ url, method: init?.method, body: JSON.parse(String(init?.body)), headers: init?.headers })
+    return new Response(typeof body === 'string' ? body : JSON.stringify(body), { status })
+  }
+  const notFound = (message: string) => ({ error: { code: 'not-found', message } })
+
+  it('sends {app} alone for an empty search, {app, q} otherwise, q cut to 200 code points; POST, JSON, no token', async () => {
+    calls.length = 0
+    expect(await readContextFiles('shop', '  ', reply(200, CONTEXT_FILES))).toEqual({ state: 'ok', data: CONTEXT_FILES })
+    await readContextFiles('shop', ' tax ', reply(200, CONTEXT_FILES))
+    await readContextFiles('shop', '🙂'.repeat(250), reply(200, CONTEXT_FILES))
+    expect(calls.map(c => c.body)).toEqual([{ app: 'shop' }, { app: 'shop', q: 'tax' }, { app: 'shop', q: '🙂'.repeat(CONTEXT_Q_MAX) }])
+    expect(calls.every(c => c.url === '/v1/context/files' && c.method === 'POST')).toBe(true)
+    expect(JSON.stringify(calls.map(c => c.headers))).not.toMatch(/authorization/i)
+  })
+
+  it('a factory without the action (404 "no such action", a bare 404, or the door refusing it) is off', async () => {
+    expect(await readContextFiles('shop', '', reply(404, notFound('no such action')))).toEqual({ state: 'off' })
+    expect(await readContextFiles('shop', '', reply(404, 'Not found'))).toEqual({ state: 'off' })
+    expect(await readContextFiles('shop', '', reply(403, { error: { code: 'forbidden', message: 'x', rule: 'door' } }))).toEqual({ state: 'off' })
+  })
+
+  it('the factory\'s own not-found is not-found, never off; other failures fail', async () => {
+    expect(await readContextFiles('shop', '', reply(404, notFound('no such app')))).toEqual({ state: 'not-found' })
+    expect(await readContextFile({ app: 'shop', scope: 'app', path: 'AGENTS.md' }, reply(404, notFound('no such file')))).toEqual({ state: 'not-found' })
+    expect(await readContextFiles('shop', '', reply(500, { error: { code: 'internal', message: 'x' } }))).toEqual({ state: 'failed' })
+    expect(await readContextFiles('shop', '', reply(502, 'bad gateway'))).toEqual({ state: 'failed' })
+    expect(await readContextFiles('shop', '', async () => { throw new TypeError('fetch failed') })).toEqual({ state: 'failed' })
+  })
+
+  it('asks for one file with exactly the schema\'s fields', async () => {
+    calls.length = 0
+    await readContextFile({ app: 'shop', step: STEP_BUILD }, reply(200, {}))
+    await readContextFile({ app: 'shop', scope: 'shared', path: 'context/glossary.md' }, reply(200, {}))
+    expect(calls.map(c => [c.url, c.body])).toEqual([
+      ['/v1/context/file', { app: 'shop', step: STEP_BUILD }],
+      ['/v1/context/file', { app: 'shop', scope: 'shared', path: 'context/glossary.md' }],
+    ])
   })
 })

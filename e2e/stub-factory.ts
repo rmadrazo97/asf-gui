@@ -2,6 +2,7 @@
 // with the fixtures in fixtures.ts. It checks the bearer key the console adds, so a test that passes proves the real
 // proxy sent the read key. Anything that would change state, and any route it does not know, gets 404.
 import { createServer, type IncomingMessage, type Server } from 'node:http'
+import { contextFileFor, contextFilesFor } from '../src/fixtures/v1-context.ts'
 import { CONFIG, HISTORY, itemStatus, NEEDS, SLOTS, STATUS } from './fixtures.ts'
 
 const readBody = async (req: IncomingMessage): Promise<Record<string, unknown>> => {
@@ -31,6 +32,8 @@ export function answer(path: string, body: Record<string, unknown>): unknown {
     case '/v1/config': return CONFIG
     case '/v1/history': return HISTORY
     case '/v1/slots': return SLOTS
+    case '/v1/context/files': return body.app === 'shop' ? contextFilesFor(typeof body.q === 'string' ? body.q : undefined) : null
+    case '/v1/context/file': return body.app === 'shop' ? contextFileFor(body) : null
     default: return null
   }
 }
@@ -45,6 +48,8 @@ export function createStubFactory(readKey: string): Server {
     const path = new URL(req.url ?? '/', 'http://stub').pathname
     if (req.method !== 'POST') return send(404, { error: 'not-found' })
     const value = answer(path, await readBody(req))
+    // The factory's own not-found for a context file or app (not the "no such action" of a route it lacks).
+    if (value === null && path.startsWith('/v1/context/')) return send(404, { error: { code: 'not-found', message: 'no such file' } })
     return value === null ? send(404, { error: 'not-found' }) : send(200, value)
   })
 }

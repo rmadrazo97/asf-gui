@@ -2,7 +2,7 @@
 // ("not reported"); nothing here ever fills in a value of its own.
 import type { Item } from './data.ts'
 import type {
-  CiCheckRow, ConfigResponse, DeclaredToolchains, LearnSuggestion, LearnSuggestionsResponse, LocalModeHealth, SlotsResponse, VmToolchainsResponse,
+  CiCheckRow, DeclaredToolchains, LearnSuggestion, LearnSuggestionsResponse, LocalModeHealth, SlotsResponse, VmToolchainsResponse,
 } from './api.ts'
 
 const str = (x: unknown): string | null => (typeof x === 'string' && x.trim() ? x : null)
@@ -139,33 +139,7 @@ export function ciChecksOf(health: unknown): CiCheckLine[] | null {
   }))
 }
 
-/* ---------- Context: skills, packs, suggestions ---------- */
-
-export interface AppContext {
-  app: string
-  /** apps.<app>.skills as the factory serves it; null when it does not report the field. */
-  skills: string[] | null
-}
-
-/** One entry per configured app; null when config has no app list. */
-export function appContexts(config: ConfigResponse | null | undefined): AppContext[] | null {
-  if (!config || !Array.isArray(config.apps)) return null
-  return config.apps.filter(a => !!obj(a) && !!str(a.name)).map(a => {
-    const raw = (a as Record<string, unknown>).skills
-    const skills = Array.isArray(raw)
-      ? raw.map(s => str(s) ?? str(obj(s)?.name)).filter((s): s is string => s !== null)
-      : null
-    return { app: a.name, skills }
-  })
-}
-
-/** The pinned core pack; undefined when config does not report it, null when none is pinned. */
-export function pinnedPack(config: ConfigResponse | null | undefined): { ref: string | null; commit: string | null } | null | undefined {
-  if (!config || !('pack' in config)) return undefined
-  if (config.pack === null) return null
-  const p = obj(config.pack)
-  return p ? { ref: str(p.ref), commit: str(p.commit) } : undefined
-}
+/* ---------- Context: suggestions ---------- */
 
 /** Suggestions grouped by app, in the order the factory sent them; null when the list is missing. */
 export function suggestionsByApp(r: LearnSuggestionsResponse | null | undefined): Map<string | null, LearnSuggestion[]> | null {

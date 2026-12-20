@@ -1,5 +1,5 @@
 // A small local door to the factory API. It serves the built console and forwards only read-only
-// routes to the factory: eight actions with POST (status also answers one item for a {"key"} body)
+// routes to the factory: ten actions with POST (status also answers one item for a {"key"} body)
 // and one item's explain.json with GET, adding the read key itself. On this computer only, needs-you,
 // history and status go with the console key when there is one (the console door shows raised titles),
 // and the /_console/ routes in decide.ts add a GitHub sign-in, whoami, the owner's decisions and run
@@ -22,12 +22,16 @@ export const CONSOLE_INFO_PATH = '/_console.json'
 /**
  * The only actions forwarded with POST. With EXPLAIN_PATH they are the whole allowlist: every other path or method gets 404.
  * Each is a read-only action of @asf/api (listed in docs/api/v1-schemas.json): slots, vm/toolchains and
- * learn/suggestions feed the Machines and Context screens, history the Inbox's Done group.
+ * learn/suggestions feed the Machines and Context screens, context/files and context/file the Context screen's
+ * file browser, history the Inbox's Done group. All ten go remote too, with the read key (docs/security.md).
  * `/v1/whoami` is never here: only the console server asks it, through POST /_console/whoami.
  */
 export const ALLOWED_ACTIONS: ReadonlySet<string> = new Set([
   '/v1/status', '/v1/needs-you', '/v1/history', '/v1/config', '/v1/digest',
   '/v1/slots', '/v1/vm/toolchains', '/v1/learn/suggestions',
+  // The app's context files (the Context screen): the list, and one file's text. Both are on the cli and console
+  // doors, so the read key reaches them; they are not on MCP, the session door or Slack.
+  '/v1/context/files', '/v1/context/file',
 ])
 
 /** Reads forwarded with the console key, when there is one, for a local request only; remote requests always use the read key. */

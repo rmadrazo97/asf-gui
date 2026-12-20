@@ -96,7 +96,7 @@ export const CONFIG = {
   apps: [{ name: 'shop', repo: { owner: 'example', name: 'shop' }, url: 'https://github.com/example/shop', triggers: ['request'] }],
   runner: { harnessType: 'claude-code', harnessVersion: '1.0.0', modelTier: 'tier/coding-mid', modelId: 'example-model-1', maxTurns: 200, timeoutMinutes: 180 },
   lanes: { development: { maxOpenPRs: 10 }, attended: { maxOpenPRs: 2 } },
-  dailyRunCap: 100, paused: false, decisionDoors: { doors: ['cli'], origin: 'default' },
+  dailyRunCap: 100, paused: false, decisionDoors: { doors: ['cli'], origin: 'default' }, context: { autoMerge: true },
 } satisfies ConfigResponse
 
 /** The history page; the expired row is renamed, since SHOP-9 is also a failed run here and a key shows in one group only. */

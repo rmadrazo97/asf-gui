@@ -561,7 +561,8 @@ describe('app scope: #app/<name>/<section>', () => {
     expect(new Set(apps)).toEqual(new Set(['asf-gui']))
     expect(scopedPage('asf-gui', 'runs', d)).toContain('<h1 class="title-list">Runs</h1>')
     expect(scopedPage('asf-gui', 'dashboard', d)).toMatch(/data-view="dashboard"[\s\S]*data-app-picker[^>]*>.*asf-gui/)
-    expect(scopedPage('asf-gui', 'context', d)).toContain('<h1>Context</h1>')
+    // One app's Context is its files browser (its title for screen readers; the header names the app).
+    expect(scopedPage('asf-gui', 'context', d)).toMatch(/data-context-browser="asf-gui"[^>]*><h1 class="sr-only" id="cx-title">asf-gui · Context<\/h1>/)
     expect(scopedPage('asf-gui', 'machines', d)).toContain('<h1>Machines</h1>')
     const pipeline = scopedPage('asf-gui', 'pipeline', d)
     expect([...pipeline.matchAll(/data-stage="([^"]+)"/g)].map(m => m[1])).toEqual(['triage', 'spec', 'build', 'verify', 'fix', 'review', 'merge'])

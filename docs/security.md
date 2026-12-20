@@ -120,6 +120,11 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
 - **Read key**: forwarded reads use the key from `--token-file` or `ASF_API_TOKEN_FILE`
   (default `~/.config/asf/api-token`), read once at start. Remote requests always get read-key answers, so
   agent titles show there as the CLI door's read key shows them.
+  Every forwarded read goes to remote viewers too, the Context screen's `/v1/context/files` and
+  `/v1/context/file` included: a person let in through Cloudflare Access reads the context files of
+  every app and of the control repo, and the build and fix step reports (short memory), as the read key
+  reads them. This is on purpose until access follows GitHub repo permission; `server/inbox.test.ts`
+  pins it.
 - **Console key**: decisions, their nonce-carrying `/v1/status` read, whoami, run control and Sync use only the key
   from `--console-token-file` or `ASF_API_CONSOLE_TOKEN_FILE` (default `~/.config/asf/api-token-console`),
   read once at start. A local request's `/v1/needs-you`, `/v1/history` and `/v1/status` reads go with it too when
