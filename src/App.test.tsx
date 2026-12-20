@@ -259,7 +259,7 @@ describe('the sidebar and the Home addresses', () => {
 
 describe('the Settings, Machines and Context screens only read', () => {
   it.each([
-    ['#settings', [], '[data-setting="agents"]'],
+    ['#settings', ['POST /v1/operations {}'], '[data-st-row="restart"]'],
     ['#machines', ['POST /v1/machines {}', 'POST /v1/slots {}', 'POST /v1/vm/toolchains {}'], '[data-slot="1"]'],
     ['#context', ['GET /v1/items/GH-101/explain.json', 'POST /v1/learn/suggestions {}'], '[data-suggestion="asf-gui"]'],
   ])('%s calls only the allowed read-only routes', async (hash, own, shown) => {
@@ -283,6 +283,7 @@ describe('the Settings, Machines and Context screens only read', () => {
     const { container } = render(<App />)
     await vi.waitFor(() => expect(container.querySelector(shown)).toBeTruthy())
     if (hash === '#context') await vi.waitFor(() => expect(seen).toContain('GET /v1/items/GH-101/explain.json'))
+    if (hash === '#settings') await vi.waitFor(() => expect(seen).toContain('POST /v1/operations {}'))
 
     // The sidebar's slot count is read on every screen once the factory answers (the Machines screen reads it too).
     await vi.waitFor(() => expect(seen).toContain('POST /v1/slots {}'))

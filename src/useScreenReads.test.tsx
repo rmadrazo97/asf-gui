@@ -129,16 +129,16 @@ describe('useScreenReads: the sidebar slot count on the other screens', () => {
   beforeEach(() => { vi.useFakeTimers({ now: NOW }) })
   afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
-  function Shell({ view, link }: { view: 'settings'; link: Link }) {
+  function Shell({ view, link }: { view: 'health'; link: Link }) {
     return <Console view={view} d={d} link={link} ageMs={null} apiPort={7461} screens={useScreenReads(view, link, items)} />
   }
 
   it('reads only /v1/slots, at once and then every SLOTS_MS, never offline, and the This factory panel counts them', async () => {
     const ctl = stub()
-    const { container, rerender } = render(<Shell view="settings" link="offline" />)
+    const { container, rerender } = render(<Shell view="health" link="offline" />)
     await tick(SLOTS_MS)
     expect(ctl.calls).toEqual([])
-    rerender(<Shell view="settings" link="live" />)
+    rerender(<Shell view="health" link="live" />)
     await tick(0)
     expect(ctl.calls).toEqual(['/v1/slots'])
     expect(container.querySelector('[data-factory-panel] [data-status]')?.textContent).toBe('1 slot · :7461')
@@ -151,7 +151,7 @@ describe('useScreenReads: the sidebar slot count on the other screens', () => {
   it('a failed slots read is tried again on the next REFRESH_MS tick, not a minute later', async () => {
     const ctl = stub()
     ctl.mode = 'fail'
-    render(<Shell view="settings" link="live" />)
+    render(<Shell view="health" link="live" />)
     await tick(0)
     expect(ctl.calls).toEqual(['/v1/slots'])
     ctl.mode = 'ok'

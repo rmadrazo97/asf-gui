@@ -92,7 +92,7 @@ describe('sidebar', () => {
     const behind: View[] = ['agents', 'machines', 'context', 'health', 'config']
     expect(SETTINGS.map(([id]) => id)).toEqual(behind)
     const out = page('settings')
-    expect(out).toContain('<h1 class="title-hello">Factory settings</h1>')
+    expect(out).toContain('<h1>Factory settings</h1>')
     expect([...out.matchAll(/<a href="#([^"]+)" data-setting=/g)].map(m => m[1])).toEqual(behind)
     for (const v of ['settings', ...behind] as const) {
       expect(menuEntry(v)).toBe('settings')
@@ -612,7 +612,8 @@ describe('app scope: #app/<name>/<section>', () => {
     expect(agents).not.toContain('data-worker=')
     const settings = scopedPage('asf-gui', 'settings', d)
     expect(settings).toContain('<h1>App settings</h1>')
-    expect(settings).toContain('<dt class="mono">name</dt><dd class="mono">asf-gui</dd>')
+    expect(settings).toContain('data-app-config="asf-gui"')
+    expect(settings).toContain('data-st-row="repo"')
     const security = scopedPage('asf-gui', 'security', d)
     expect(security).toContain('<h1>Security &amp; access</h1>')
     // The capture has no decisionDoors and no levels: both say "not reported".

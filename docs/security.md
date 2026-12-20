@@ -166,6 +166,8 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
   The Machines screen's `/v1/machines` goes too: the factory's VM names, sizes, use and isolation settings.
   The Agents screen's `/v1/agents` goes too: each agent's charter and stage prompt text (untrusted data, shown
   as text only), its tools, lanes, runner and each app's step counts and live step.
+  Factory settings' `/v1/operations` goes too: pause and its reason, the run cap, restart-needed keys, drift
+  reasons and the emergency stop and resume pull requests.
   This is on purpose until access follows GitHub repo permission; `server/inbox.test.ts` pins it.
 - **Console key**: decisions, their nonce-carrying `/v1/status` read, whoami, run control, Sync and an item's visuals use only the key
   from `--console-token-file` or `ASF_API_CONSOLE_TOKEN_FILE` (default `~/.config/asf/api-token-console`),

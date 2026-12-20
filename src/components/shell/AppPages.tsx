@@ -1,10 +1,8 @@
-// The app scope's pages that have no screen of their own yet: App settings and Security & access.
+// The app scope's page that has no screen of its own yet: Security & access (App settings is src/components/settings/).
 // Each shows what the factory sends, or a fixed list that does not depend on the app; never sample data.
 import { Fragment } from 'react'
 import type { ConfigResponse } from '../../api.ts'
 import { useAppLabel } from '../../apps/label.ts'
-import { configApp } from '../../apps/scope.ts'
-import { Copy } from '../CopyCommand.tsx'
 import { Card, NotReported } from '../Panel.tsx'
 
 function Head({ title, lede }: { title: string; lede: string }) {
@@ -12,24 +10,6 @@ function Head({ title, lede }: { title: string; lede: string }) {
 }
 
 const show = (v: unknown): string => typeof v === 'string' ? v : JSON.stringify(v)
-
-/** One app's entry in /v1/config, as the factory sent it, and the text that asks a coding agent to change it. */
-export function AppSettings({ app, config, why }: { app: string; config: ConfigResponse | null; why?: 'loading' | 'failed' }) {
-  const entry = configApp(config, app)
-  const ask = `Change the ${app} app in my factory: <what you want>. Edit .factory/ through the factory MCP, open the PR, don't merge.`
-  return <>
-    <Head title="App settings" lede="This app's configuration, as the factory applied it. Read-only: change it as code, through your coding agent." />
-    <Card title="Configuration" hint={config?.appliedCommit ? `applied ${config.appliedCommit.slice(0, 7)}` : undefined} data-app-config={app}>
-      {why ? <div className="card-b sub" data-read-unavailable="config">{why === 'loading' ? 'Reading /v1/config…' : 'Configuration unavailable: /v1/config did not answer.'}</div>
-        : !entry ? <div className="card-b sub">The factory&apos;s configuration does not list <span className="mono">{app}</span>.</div>
-          : <dl className="kv card-b">{Object.entries(entry).map(([k, v]) => <Fragment key={k}><dt className="mono">{k}</dt><dd className="mono">{show(v)}</dd></Fragment>)}</dl>}
-    </Card>
-    <Card title="Change it">
-      <div className="card-b"><div className="cmd"><code>{ask}</code><Copy text={ask} /></div>
-        <p className="sub">Paste this into your coding agent, then merge its pull request.</p></div>
-    </Card>
-  </>
-}
 
 const DOOR: Record<string, string> = { cli: 'CLI', console: 'Console', mcp: 'MCP', chat: 'Chat' }
 
