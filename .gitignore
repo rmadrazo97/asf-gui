@@ -25,3 +25,7 @@ dist-ssr
 
 # Remote access config: holds real emails and the Access aud tag. Stays local, never committed.
 .factory/console/remote.yaml
+
+# Playwright output
+/test-results/
+/playwright-report/

@@ -158,7 +158,8 @@
 .ix-refused { color: var(--bad); font-size: 13px; }
 .ix-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
 .ix-tag { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; line-height: 18px; background: var(--ix-tag); border: 1px solid var(--line); border-radius: 7px; padding: 1px 8px; color: var(--ix-tag-fg); white-space: nowrap; }
-.ix-tag.mono { font-family: var(--font-mono); font-size: 11.5px; }
+/* The key chip: a session row with no request key shows its branch here, which may be long and has no spaces. */
+.ix-tag.mono { font-family: var(--font-mono); font-size: 11.5px; display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .ix-tag svg { width: 11px; height: 11px; flex: none; }
 .ix-tag.warm { background: var(--ix-warm); border-color: var(--ix-warm-line); color: var(--ix-warm-fg); }
 .ix-tag.soon { background: var(--ix-ban-err); border-color: var(--ix-ban-err-line); color: var(--ix-ban-err-fg); }

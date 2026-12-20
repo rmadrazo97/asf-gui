@@ -29,6 +29,12 @@ Node 24, pnpm (CI pins pnpm 11.1.3).
 - Type-check: `pnpm typecheck` (`tsc -b`: the root tsconfig lists no files, so a plain `tsc --noEmit` checks nothing)
 - Build (type-check + bundle): `pnpm build`
 - Tests: `pnpm test` (Vitest); keep `pnpm build` and `pnpm lint` green.
+- Browser tests: `pnpm test:e2e` (Playwright, Chromium; once: `pnpm exec playwright install chromium`). It builds `dist/`,
+  then `e2e/serve.ts` runs the real console server in front of a stub factory (`e2e/stub-factory.ts`, answers from
+  `e2e/fixtures.ts`: example data, one row of each needs-you kind, titled and title-less) on 127.0.0.1:5299 (`E2E_PORT`),
+  with a made-up read key and no console key. `e2e/overflow.e2e.ts` checks the Inbox, Runs and a run's page at 390, 820,
+  1024 and 1280 px for horizontal overflow. Test files are `e2e/*.e2e.ts`, so Vitest never collects them; CI runs them
+  in the `e2e` job.
 - Run: `pnpm start` builds, then serves the app and the `/v1` proxy on the first free port from
   `127.0.0.1:5174` to `5199` and prints the URL it chose.
 - Dev: `pnpm dev:proxy` (proxy on `127.0.0.1:5175`) and `pnpm dev` (Vite on `127.0.0.1:5174`,
