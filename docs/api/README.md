@@ -23,6 +23,7 @@ Notes the schemas don't make obvious:
 - `context/file` (`contextFile`) takes `{app, scope, path}` or `{app, step}`, nothing else. A git file always has `commit`; a step report never does. An unknown app, a path that is not a listed readable row, another app's step and an expired report all answer 404 `not-found` with a message other than "no such action"; a factory without the action answers 404 "no such action".
 - `config.context` is `{autoMerge}` (the policy's `spec.context.autoMerge`), absent on an older factory or with no applied config.
 - `pipeline` (POST `/v1/pipeline`, `{app}`) is not in `v1-schemas.json` yet: the factory's read is being built to the Pipeline screen's contract. Its types are hand-written in `src/pipelineApi.ts`; regenerate this file once the read merges, then move them into `src/api.ts` and check the fixtures against the schema in `src/api.test.ts`.
+- `skills` (POST `/v1/skills`, `{app}`) is not in `v1-schemas.json` yet: the factory's read is being built to the Skills & tools screen's contract. Its types are hand-written in `src/skillsApi.ts`; regenerate this file once the read merges, then check `src/fixtures/v1-skills.ts` against the schema in `src/api.test.ts`.
 - `history` pages with `before`, the `next` of the page before; `next` is null on the last page. A row's `title` is null when the door may not show it.
 
 ## Regenerate

@@ -71,16 +71,16 @@ describe('sidebar', () => {
     }
   })
 
-  it('in an app scope shows the way back, then Inbox, Runs, Dashboard | Context (CMS), Pipeline, Machines, Agents | App settings, Security & access', () => {
+  it('in an app scope shows the way back, then Inbox, Runs, Dashboard | Context (CMS), Skills & tools, Pipeline, Machines, Agents | App settings, Security & access', () => {
     expect(APP_MENU.map(g => g.map(([, l]) => l))).toEqual([
-      ['Inbox', 'Runs', 'Dashboard'], ['Context', 'Pipeline', 'Machines', 'Agents'], ['App settings', 'Security & access'],
+      ['Inbox', 'Runs', 'Dashboard'], ['Context', 'Skills & tools', 'Pipeline', 'Machines', 'Agents'], ['App settings', 'Security & access'],
     ])
     const out = scopedPage('asf-gui', 'pipeline')
     expect(out).toContain('<a class="sb-back" href="#apps" data-back="true">')
     const groups = [...out.matchAll(/<div class="sb-group">([\s\S]*?)<\/div>(?=<div class="sb-group">|<\/nav>)/g)].map(m => menu(`<nav class="sb-nav">${m[1]}</nav>`).map(([h]) => h))
     expect(groups).toEqual([
       ['#app/asf-gui/inbox', '#app/asf-gui/runs', '#app/asf-gui/dashboard'],
-      ['#app/asf-gui/context', '#app/asf-gui/pipeline', '#app/asf-gui/machines', '#app/asf-gui/agents'],
+      ['#app/asf-gui/context', '#app/asf-gui/skills', '#app/asf-gui/pipeline', '#app/asf-gui/machines', '#app/asf-gui/agents'],
       ['#app/asf-gui/settings', '#app/asf-gui/security'],
     ])
     expect(out).toMatch(/data-nav="context"[^>]*>[\s\S]*?<span class="sb-tag"[^>]*>CMS<\/span>/)

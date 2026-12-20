@@ -77,11 +77,11 @@ export function appsRoute(hash: string): { add: boolean; app: string | null } {
 /* ---------- one app: #app/<name>/<section> ---------- */
 
 /** The sidebar's sections in an app's scope. */
-export type Section = 'inbox' | 'runs' | 'dashboard' | 'context' | 'pipeline' | 'machines' | 'agents' | 'settings' | 'security'
+export type Section = 'inbox' | 'runs' | 'dashboard' | 'context' | 'skills' | 'pipeline' | 'machines' | 'agents' | 'settings' | 'security'
 /** The app scope's menu, in order, in three groups. */
 export const APP_MENU: [Section, string][][] = [
   [['inbox', 'Inbox'], ['runs', 'Runs'], ['dashboard', 'Dashboard']],
-  [['context', 'Context'], ['pipeline', 'Pipeline'], ['machines', 'Machines'], ['agents', 'Agents']],
+  [['context', 'Context'], ['skills', 'Skills & tools'], ['pipeline', 'Pipeline'], ['machines', 'Machines'], ['agents', 'Agents']],
   [['settings', 'App settings'], ['security', 'Security & access']],
 ]
 const SECTIONS = APP_MENU.flat().map(([id]) => id)
@@ -89,7 +89,7 @@ export const SECTION_LABEL = Object.fromEntries(APP_MENU.flat()) as Record<Secti
 /** The screen whose reads a section needs (Machines and Context read on their own, Dashboard reads the digests). */
 export const SECTION_VIEW: Record<Section, View | null> = {
   inbox: 'home', runs: 'runs', dashboard: 'dashboard', context: 'context', machines: 'machines',
-  pipeline: null, agents: null, settings: 'config', security: null,
+  skills: null, pipeline: null, agents: null, settings: 'config', security: null,
 }
 /** Sections whose rows open the item detail panel. */
 const ITEM_SECTIONS: readonly Section[] = ['inbox', 'runs']

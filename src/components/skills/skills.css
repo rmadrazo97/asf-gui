@@ -1,0 +1,38 @@
+/* The Skills & tools screen of one app (the approved mock): the Context screen's panel (`.cx`, context.css) with a top
+   row (Skills or Tools, and the read-only pill), the skill viewer's lead, status lines and used-by chips, and the Tools
+   list. Neutrals are the shell's tokens, so both themes follow. Every rule is scoped under `.sk`. */
+
+.sk-top { display: flex; align-items: center; gap: 10px; padding: 0 0 10px; min-width: 0; }
+.sk-ro { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; color: var(--muted); white-space: nowrap; cursor: help; }
+.sk-tabs { max-width: 100%; overflow-x: auto; scrollbar-width: none; flex: none; }
+.sk-mono { font-family: var(--font-mono); font-size: 11.5px; }
+.sk .cx-foot code { background: var(--sunk); padding: 1px 5px; border-radius: 4px; }
+
+/* The open skill. */
+.sk-lead { font-size: 14px; color: var(--muted); max-width: 720px; margin: 2px 0 10px; }
+.sk-status { font-size: 13px; color: var(--faint); margin: 0 0 8px; }
+.sk-h { font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--faint); font-weight: 600; margin: 14px 0 6px; }
+.sk-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0 14px; }
+.sk-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; border: 1px solid var(--line); border-radius: 99px; padding: 2px 9px; color: var(--fg); background: var(--panel); max-width: 100%; overflow-wrap: anywhere; }
+.sk-chip i { font-style: normal; color: var(--faint); }
+.sk-off { display: inline-block; width: 6px; height: 6px; border-radius: 50%; flex: none; border: 1px solid var(--faint); }
+
+/* The Tools tab. */
+.sk-tl { flex: 1; min-height: 0; overflow: auto; padding: 14px 20px; }
+.sk-tg { max-width: 860px; margin: 0 0 18px; }
+.sk-tg .sk-h { margin-top: 4px; }
+.sk-tlhd { font-size: 12px; color: var(--muted); margin: 2px 0 8px; max-width: 860px; }
+.sk-tr { display: grid; grid-template-columns: 180px minmax(0, 1fr) 220px; gap: 12px; align-items: baseline; padding: 9px 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.sk-tn { font-family: var(--font-mono); font-size: 12.5px; overflow-wrap: anywhere; }
+.sk-td { min-width: 0; overflow-wrap: anywhere; }
+.sk-tu { color: var(--muted); font-size: 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.sk-ok { color: var(--ok); }
+.sk-no { color: var(--bad); }
+
+@media (max-width: 760px) {
+  .sk-top { flex-wrap: wrap; }
+  .sk-ro { margin-left: 0; white-space: normal; }
+  .sk .cx-bar .sk-tabs { flex: 1 1 100%; order: 0; }
+  .sk-tl { padding: 12px; }
+  .sk-tr { grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 9px 4px; }
+}

@@ -841,7 +841,7 @@ export const contextQuery = (q: string): string | undefined => {
   return t ? [...t].slice(0, CONTEXT_Q_MAX).join('') : undefined
 }
 
-async function postRead<T>(path: '/v1/context/files' | '/v1/context/file' | '/v1/pipeline', body: object, f: Fetch, signal?: AbortSignal): Promise<ContextRead<T>> {
+async function postRead<T>(path: '/v1/context/files' | '/v1/context/file' | '/v1/pipeline' | '/v1/skills', body: object, f: Fetch, signal?: AbortSignal): Promise<ContextRead<T>> {
   try {
     const res = await f(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal })
     const json: unknown = await res.json().catch(() => null)
@@ -877,16 +877,35 @@ export type PipelineRead = ContextRead<unknown> | { state: 'unavailable'; messag
  * not-found (an unknown app), `unavailable` for its 503 (no blueprint readable, or the step counts not readable).
  * The answer is read defensively by `toPipeline` (src/pipeline.ts), so it is passed on as it came. Never throws.
  */
-export async function readPipeline(app: string, f: Fetch = fetch, signal?: AbortSignal): Promise<PipelineRead> {
+export function readPipeline(app: string, f: Fetch = fetch, signal?: AbortSignal): Promise<PipelineRead> {
+  return readOrUnavailable('/v1/pipeline', app, f, signal)
+}
+
+/** One `{app}` read whose 503 `unavailable` has its own state; otherwise as `postRead`. Never throws. */
+async function readOrUnavailable(path: '/v1/pipeline' | '/v1/skills', app: string, f: Fetch, signal?: AbortSignal): Promise<PipelineRead> {
   try {
-    const res = await f('/v1/pipeline', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ app }), signal })
+    const res = await f(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ app }), signal })
     if (res.status === 503) {
       const json: unknown = await res.clone().json().catch(() => null)
       const error = json && typeof json === 'object' && 'error' in json ? (json as { error?: { code?: unknown; message?: unknown } }).error : null
       if (error?.code === 'unavailable') return { state: 'unavailable', message: typeof error.message === 'string' ? error.message : null }
     }
-    return await postRead('/v1/pipeline', { app }, async () => res, signal)
+    return await postRead(path, { app }, async () => res, signal)
   } catch {
     return { state: 'failed' }
   }
+}
+
+/* ---------- the Skills & tools screen's read ---------- */
+
+/** The skills read: the pipeline read's states (`unavailable`: the factory's 503, a source it could not read). */
+export type SkillsRead = PipelineRead
+
+/**
+ * POST /v1/skills `{app}`: every skill and tool the factory gives its agents, where each is defined and who uses it.
+ * `off` when the factory does not serve the action, `not-found` for an unknown app, `unavailable` for its 503. The
+ * answer is read defensively by `toCatalogue` (src/skills.ts), so it is passed on as it came. Never throws.
+ */
+export function readSkills(app: string, f: Fetch = fetch, signal?: AbortSignal): Promise<SkillsRead> {
+  return readOrUnavailable('/v1/skills', app, f, signal)
 }

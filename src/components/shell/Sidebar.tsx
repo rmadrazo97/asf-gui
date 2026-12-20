@@ -1,7 +1,7 @@
 import {
   ActivityIcon, BotIcon, ChartColumnIncreasingIcon, ChevronLeftIcon, ContainerIcon, HouseIcon, InboxIcon, LayoutDashboardIcon, LightbulbIcon,
   ListIcon, LogInIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, Settings2Icon, SettingsIcon, ShieldCheckIcon, SlidersHorizontalIcon, UserIcon,
-  WaypointsIcon, XIcon, type LucideIcon,
+  WaypointsIcon, WrenchIcon, XIcon, type LucideIcon,
 } from 'lucide-react'
 import { useContext, useState, type KeyboardEvent as ReactKeyboardEvent, type Ref } from 'react'
 import type { AppCard } from '../../apps/model.ts'
@@ -20,7 +20,7 @@ import { ThemeButton } from './ThemeButton.tsx'
 // The all-apps menu's icons; one app's sections keep their own (activity for Runs, the layout for Dashboard), as the mock does.
 const VIEW_ICON: Partial<Record<View, LucideIcon>> = { apps: HouseIcon, home: InboxIcon, dashboard: ChartColumnIncreasingIcon, runs: ListIcon }
 const SECTION_ICON: Record<Section, LucideIcon> = {
-  inbox: InboxIcon, runs: ActivityIcon, dashboard: LayoutDashboardIcon, context: LightbulbIcon, pipeline: WaypointsIcon,
+  inbox: InboxIcon, runs: ActivityIcon, dashboard: LayoutDashboardIcon, context: LightbulbIcon, skills: WrenchIcon, pipeline: WaypointsIcon,
   machines: ContainerIcon, agents: BotIcon, settings: SlidersHorizontalIcon, security: ShieldCheckIcon,
 }
 /** What the status dot says for each state of the link to the factory. */

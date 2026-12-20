@@ -114,14 +114,16 @@ describe('sidebar scopes', () => {
     expect(container.querySelector('.crumbs')?.textContent).toBe('All apps')
   })
 
-  it("an app's scope has the way back and its nine sections, with that app's counts", () => {
+  it("an app's scope has the way back and its ten sections, with that app's counts", () => {
     const { container } = at({ app: 'billing-api', section: 'runs' })
     expect(container.querySelector('[data-back]')?.getAttribute('href')).toBe('#apps')
-    expect(items(container)).toEqual(['Inbox', 'Runs', 'Dashboard', 'Context', 'Pipeline', 'Machines', 'Agents', 'App settings', 'Security & access'])
+    expect(items(container)).toEqual(['Inbox', 'Runs', 'Dashboard', 'Context', 'Skills & tools', 'Pipeline', 'Machines', 'Agents', 'App settings', 'Security & access'])
     expect(container.querySelector('[data-nav="inbox"] [data-needs-count]')?.textContent).toBe('1')
     expect(container.querySelector('[data-nav="runs"] [data-running-count]')?.textContent).toBe('1')
     expect(container.querySelector('[data-nav="runs"]')?.getAttribute('aria-current')).toBe('page')
     expect(container.querySelector('[data-nav="context"] .sb-tag')?.textContent).toBe('CMS')
+    expect(container.querySelector('[data-nav="skills"] svg')?.classList.contains('lucide-wrench')).toBe(true)
+    expect(container.querySelector('[data-nav="skills"]')?.getAttribute('href')).toBe('#app/billing-api/skills')
     expect(container.querySelector('.crumbs')?.textContent).toBe('All apps/billing-api')
     expect(container.querySelector('[data-scope-trigger] .sb-lbl')?.textContent).toBe('billing-api')
   })
