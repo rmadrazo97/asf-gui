@@ -12,7 +12,7 @@ import {
 import {
   ago, duration, fetchExplain, fetchItem, fetchLive, REFRESH_MS, requestCommand, toBudgetNeeds, toConsoleData, toHealth, toItem, toNeed,
 } from './live.ts'
-import { CONTEXT_Q_MAX, fetchApiPort, fetchConsoleInfo, readContextFile, readContextFiles, repoName } from './live.ts'
+import { CONTEXT_Q_MAX, fetchApiPort, fetchConsoleInfo, readContextFile, readContextFiles, readPipeline, repoName } from './live.ts'
 import { CONTEXT_FILES, STEP_BUILD } from './fixtures/v1-context.ts'
 
 const NOW = Date.parse('2026-12-04T14:00:00Z')
@@ -512,5 +512,29 @@ describe('the Context screen\'s reads', () => {
       ['/v1/context/file', { app: 'shop', step: STEP_BUILD }],
       ['/v1/context/file', { app: 'shop', scope: 'shared', path: 'context/glossary.md' }],
     ])
+  })
+})
+
+describe('the Pipeline screen\'s read', () => {
+  const calls: { url: string; method?: string; body: unknown }[] = []
+  const reply = (status: number, body: unknown) => async (url: string, init?: RequestInit) => {
+    calls.push({ url, method: init?.method, body: JSON.parse(String(init?.body)) })
+    return new Response(typeof body === 'string' ? body : JSON.stringify(body), { status })
+  }
+  it('POST /v1/pipeline with {app} alone; the answer is passed on as it came', async () => {
+    calls.length = 0
+    const data = { stages: [], start: 'triage' }
+    expect(await readPipeline('shop', reply(200, data))).toEqual({ state: 'ok', data })
+    expect(calls).toEqual([{ url: '/v1/pipeline', method: 'POST', body: { app: 'shop' } }])
+  })
+  it('off, not-found and failed, as the context reads', async () => {
+    expect(await readPipeline('shop', reply(404, { error: { code: 'not-found', message: 'no such action' } }))).toEqual({ state: 'off' })
+    expect(await readPipeline('shop', reply(403, { error: { code: 'forbidden', message: 'x', rule: 'door' } }))).toEqual({ state: 'off' })
+    expect(await readPipeline('nope', reply(404, { error: { code: 'not-found', message: 'no such app' } }))).toEqual({ state: 'not-found' })
+    expect(await readPipeline('shop', reply(503, { error: { code: 'unavailable', message: 'the blueprint could not be read' } })))
+      .toEqual({ state: 'unavailable', message: 'the blueprint could not be read' })
+    expect(await readPipeline('shop', reply(503, 'Service Unavailable'))).toEqual({ state: 'failed' })
+    expect(await readPipeline('shop', reply(200, [1, 2]))).toEqual({ state: 'failed' })
+    expect(await readPipeline('shop', reply(500, 'oops'))).toEqual({ state: 'failed' })
   })
 })

@@ -180,11 +180,7 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .crumbs .sep { font-weight: 500; }
 .crumbs a.proj { text-decoration: none; }
 .crumbs a.proj:hover { color: var(--fg); }
-/* The app pages of the sidebar: Pipeline's stages and the decision doors. */
-.pipeline { list-style: none; margin: 0; padding: 4px 0; }
-.pipeline li { display: grid; grid-template-columns: 24px 6rem minmax(0, 1fr); align-items: baseline; gap: 10px; padding: 9px 16px; border-bottom: 1px solid var(--line); }
-.pipeline li:last-child { border-bottom: 0; }
-.pipeline .n { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 99px; background: var(--fg); color: var(--panel); font-size: 12px; font-weight: 600; }
+/* The app pages of the sidebar: the decision doors. */
 .door-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .mode { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--warn); background: var(--warn-soft); border-radius: 99px; padding: 3px 10px; cursor: help; }
 .ro { font-size: 11px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 2px 8px; cursor: help; }

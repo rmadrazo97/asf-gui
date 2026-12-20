@@ -32,8 +32,10 @@ Node 24, pnpm (CI pins pnpm 11.1.3).
 - Browser tests: `pnpm test:e2e` (Playwright, Chromium; once: `pnpm exec playwright install chromium`). It builds `dist/`,
   then `e2e/serve.ts` runs the real console server in front of a stub factory (`e2e/stub-factory.ts`, answers from
   `e2e/fixtures.ts`: example data, one row of each needs-you kind, titled and title-less) on 127.0.0.1:5299 (`E2E_PORT`),
-  with a made-up read key and no console key. `e2e/overflow.e2e.ts` checks the Inbox, Runs and a run's page at 390, 820,
-  1024 and 1280 px for horizontal overflow. Test files are `e2e/*.e2e.ts`, so Vitest never collects them; CI runs them
+  with a made-up read key and no console key. `e2e/overflow.e2e.ts` checks the Inbox, Runs, a run's page, Context and
+  Pipeline at 390, 820, 1024 and 1280 px for horizontal overflow (the helper is `e2e/overflowing.ts`);
+  `e2e/pipeline.e2e.ts` draws the core, a 60-stage and a malformed blueprint at 1440 and 390 px (`PIPELINE_SHOTS=<dir>`
+  saves screenshots). Test files are `e2e/*.e2e.ts`, so Vitest never collects them; CI runs them
   in the `e2e` job.
 - Run: `pnpm start` builds, then serves the app and the `/v1` proxy on the first free port from
   `127.0.0.1:5174` to `5199` and prints the URL it chose.
@@ -76,7 +78,7 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
 - The sidebar (`src/components/shell/`): `Sidebar.tsx` (dark in both themes, its own `--sb-*` tokens; collapsed to a
   72px icon rail with tooltips, kept in localStorage by `src/rail.ts`; a drawer below 1024 px), `ScopeSwitcher.tsx`
   (shadcn Popover, `src/components/ui/popover.tsx`, portalled over the page), `ThemeButton.tsx` (light or dark, through
-  `src/theme.ts`), `AppPages.tsx` (Pipeline, Agents, App settings, Security & access; their fixed lists are in
+  `src/theme.ts`), `AppPages.tsx` (Agents, App settings, Security & access; their fixed lists are in
   `src/apps/pages.ts`) and `NewRequestDialog.tsx` (texts to copy from `src/apps/request.ts`; the console never sends a
   request). `src/apps/scope.ts` filters the reads to one app; `src/apps/useSync.ts` is the header's Sync and its toast.
 - The header is one row: the screen and its scope, the health pill ("Healthy · N need you · F failed · M running", no failed part at 0; pressed, it shows
@@ -112,6 +114,28 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   opens the app's accept-rule suggestions in a dialog (hidden when they are off) and says who merges context changes
   when `/v1/config` carries `context.autoMerge`. A factory without the two actions shows "This factory doesn't serve
   context files yet." At 760 px and below the open file replaces the tree or list, with a Back button.
+- `src/components/pipeline/`: an app's `#app/<name>/pipeline` (`AppPipeline`, lazy-loaded with its libraries), the
+  approved Pipeline mock: the blueprint as a diagram (`@xyflow/react`, laid out by `elkjs`: layered, down, one flat
+  graph, model order; group boxes drawn around their members after layout; edges from ELK's orthogonal routes with
+  rounded corners), Diagram or Diagram + YAML, group toggles, the selected stage's panel (centred beside it, its
+  outgoing edges labelled) and the YAML linked both ways. Read once and every 60 s from POST `/v1/pipeline {app}`
+  (`readPipeline` in `src/live.ts`, `usePipeline.ts`). Its types are hand-written in `src/pipelineApi.ts` until
+  `docs/api/v1-schemas.json` carries the action. It draws any OFS blueprint: `toPipeline` (`src/pipeline.ts`) reads
+  the answer defensively, the three groups are only a presentation of the core pack's ids, every other stage is in
+  "Other stages" (shown), and an edge to a stage that does not exist goes to an "unknown: <id>" marker. Stats come
+  only from the read; a stage without them says "not counted separately", or "counted with <stage>" when another
+  stage's `includes` names it (that stage's panel says what it includes), never a number. A wait (the read's `wait`,
+  else inferred: no steps, no outcomes, no median, runs here) says "N waiting". `firstLine` numbers the YAML pane (the
+  stage `lines` are file lines) and `stagesTruncated` adds a note. A 503 `unavailable` (no blueprint readable, or no
+  step counts) and the not-found of an unknown app each have their own empty state. Stage ids may be any name
+  (`constructor`, `__proto__`): id-keyed objects have no prototype and are read through `statsOf`/`Object.hasOwn`,
+  edge ids are `JSON.stringify([from, to])`, and the screen sits in a `ScreenBoundary`. Stage nodes are buttons
+  (Enter/Space opens the panel, its heading takes focus, Escape returns to the node). `src/pipelineLayout.ts` is the
+  ELK layout, run in a web worker it makes itself (a worker error or timeout settles every pending layout in the page at once); a group box that would take in
+  another shown group's stage is left out and its stages are tagged instead. `src/fixtures/v1-pipeline.ts` is a
+  example blueprint in the core pipeline's shape, with illustrative wording and counts, and `src/fixtures/v1-pipeline-cases.ts` the
+  blueprints of every shape the layout and e2e tests draw. At 900 px of screen and below the YAML is hidden and the
+  panel is a sheet.
 - `src/components/`: the one component set. The Requests page and its parts (`RequestRow`, `ItemRow`, `StatusChip` (filter chip
   with a count), `ItemDetailPanel`, `StepTimeline`, `QuestionCard`, `DiagramView`, `CopyCommand`), each with its
   own test, plus `StatePill` (a state word as a pill) and `OriginTag` ("by you" or "by agent"). `src/components/ui/`
@@ -152,7 +176,7 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   the page says the factory can't be reached.
 - `server/`: the local proxy (node:http, no dependency). Forwards only POST `/v1/status`,
   `/v1/needs-you`, `/v1/history`, `/v1/config`, `/v1/digest`, `/v1/slots`, `/v1/vm/toolchains`, `/v1/learn/suggestions`,
-  `/v1/context/files`, `/v1/context/file`
+  `/v1/context/files`, `/v1/context/file`, `/v1/pipeline`
   and GET `/v1/items/<KEY>/explain.json` to the factory API
   (default `127.0.0.1:7461`), adding the bearer token: the read key, except that a local request's needs-you,
   history and status go with the console key when there is one (the console door shows raised titles).

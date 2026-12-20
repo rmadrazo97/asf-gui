@@ -4,6 +4,7 @@ import schemas from '../docs/api/v1-schemas.json'
 import { NEED_KINDS } from './inbox.ts'
 import type { ConfigResponse, ContextFileResponse, ContextFileRow, ContextFilesResponse, ContextLeftOut } from './api.ts'
 import { CONTEXT_BODIES, CONTEXT_FILES, contextFileFor, contextFilesFor, CONTEXT_ROWS } from './fixtures/v1-context.ts'
+import { PIPELINE } from './fixtures/v1-pipeline.ts'
 import type {
   AppHeartbeat, AppHeartbeatRow, BlockedRow, BriefRow, CloseReason, DigestResponse, DigestResults, DigestWindow, EndedRow, FailedRunRow, FailedRuns, HandOver, HistoryInput, HistoryState, KillInput, Level, LevelWaitRow, NoChange, NeedsYouResponse, Plain, Progress,
   QuestionRow, RaisedRow, RunEndReason, RunPrRow, SessionPrRow, SpendRow, StepKind, StepsRow, TakenBackRow, WhoamiView, StatusItem, StatusResponse,
@@ -88,6 +89,8 @@ interface Json { type?: string | string[]; const?: unknown; enum?: unknown[]; pa
   items?: Json; anyOf?: Json[]; oneOf?: Json[] }
 /** Every place `value` breaks `s`, as paths; empty when it fits. */
 function misfits(s: Json, value: unknown, at = '$'): string[] {
+  if ((s as unknown) === true) return []
+  if ((s as unknown) === false) return [`${at}: not allowed`]
   if (s.anyOf || s.oneOf) {
     const fits = (s.anyOf ?? s.oneOf)!.filter(x => misfits(x, value, at).length === 0).length
     return (s.oneOf ? fits === 1 : fits > 0) ? [] : [`${at}: fits ${fits} of the alternatives`]
@@ -114,6 +117,8 @@ function misfits(s: Json, value: unknown, at = '$'): string[] {
     case 'array': {
       if (!Array.isArray(value)) return bad('not an array')
       if ((s.minItems !== undefined && value.length < s.minItems) || (s.maxItems !== undefined && value.length > s.maxItems)) return bad('item count')
+      const pre = (s as { prefixItems?: Json[] }).prefixItems
+      if (pre) return value.flatMap((v, i) => misfits(i < pre.length ? pre[i] : (s.items ?? (true as unknown as Json)), v, `${at}[${i}]`))
       return value.flatMap((v, i) => misfits(s.items!, v, `${at}[${i}]`))
     }
     case 'object': {
@@ -121,7 +126,7 @@ function misfits(s: Json, value: unknown, at = '$'): string[] {
       const o = value as Record<string, unknown>, props = s.properties ?? {}
       return [
         ...(s.required ?? []).filter(k => !(k in o)).map(k => `${at}.${k}: missing`),
-        ...Object.keys(o).flatMap(k => (k in props ? misfits(props[k], o[k], `${at}.${k}`) : s.additionalProperties === false ? [`${at}.${k}: not in the schema`] : [])),
+        ...Object.keys(o).flatMap(k => (k in props ? misfits(props[k], o[k], `${at}.${k}`) : s.additionalProperties === false ? [`${at}.${k}: not in the schema`] : s.additionalProperties && typeof s.additionalProperties === 'object' ? misfits(s.additionalProperties as Json, o[k], `${at}.${k}`) : [])),
       ]
     }
   }
@@ -438,5 +443,27 @@ describe('the Context screen\'s types are the schema, field for field', () => {
     expect(cfg.required).not.toContain('context')
     expect(cfg.properties!.context!.required).toEqual(['autoMerge'])
     expectTypeOf<ConfigResponse['context']>().toEqualTypeOf<{ autoMerge: boolean } | undefined>()
+  })
+})
+
+describe('the Pipeline screen\'s answer fits the schema the factory serves', () => {
+  const pipe = () => part('actions', '/v1/pipeline')
+
+  it('the input is {app}, strict', () => {
+    const i = pipe().input
+    expect(Object.keys(i.properties!)).toEqual(['app'])
+    expect(i.required).toEqual(['app'])
+    expect(i.additionalProperties).toBe(false)
+  })
+
+  it('every top-level field the screen reads is in the schema', () => {
+    const o = pipe().output
+    for (const k of ['source', 'yaml', 'truncated', 'worker', 'start', 'stages', 'workers', 'stats', 'firstLine', 'stagesTruncated']) {
+      expect(Object.keys(o.properties!)).toContain(k)
+    }
+  })
+
+  it('the fixture answer fits the vendored schema', () => {
+    expect(misfits(pipe().output, PIPELINE)).toEqual([])
   })
 })
