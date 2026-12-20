@@ -1,31 +1,36 @@
 // The floating detail panel of the selected stage (a sheet on narrow screens): its description, this app's 30-day
 // figures (or "not counted separately"), the gates, the next transitions in order ("the first that holds"), where it
-// comes from, its worker and kit, and its lines in the source.
+// comes from, its worker and kit, and its lines in the source. Its heading takes focus when it opens, so a keyboard
+// user lands in it; Escape (handled by the screen) closes it and returns to the stage's node.
 import { UserIcon, XIcon } from 'lucide-react'
+import { useEffect, useRef } from 'react'
 import {
-  comesFrom, COUNTED_WITH, END, gateWords, isWait, OUTCOME_WORD, shortRef, squares, stageKey, stageRange, statFigures, whenText, words, yamlLines,
-  type Pipeline,
+  comesFrom, countedWith, END, gateWords, includedNames, isWait, OUTCOME_WORD, shortRef, squares, stageKey, stageRange, statFigures, statsOf,
+  whenText, words, yamlLines, type Pipeline,
 } from '../../pipeline.ts'
 
 export function StagePanel({ p, sel, app, onPick, onClose }: {
   p: Pipeline; sel: string; app: string; onPick: (id: string) => void; onClose: () => void
 }) {
+  const head = useRef<HTMLHeadingElement>(null)
+  useEffect(() => { head.current?.focus({ preventScroll: true }) }, [sel])
   const s = p.stages.find(x => x.id === sel)
   if (!s) return null
   const byId = new Map(p.stages.map(x => [x.id, x]))
-  const st = p.stats[s.id] ?? null
+  const st = statsOf(p, s.id)
   const fig = statFigures(st)
-  const other = Object.hasOwn(COUNTED_WITH, s.id) ? byId.get(COUNTED_WITH[s.id]) : undefined
+  const other = countedWith(p, s.id)
+  const incl = includedNames(p, s.id)
   const sq = squares(st)
   const w = Object.hasOwn(p.workers, s.worker) ? p.workers[s.worker] : null
   const into = comesFrom(p, s.id)
-  const range = stageRange(s.lines, yamlLines(p.yaml).length)
+  const range = stageRange(s.lines, yamlLines(p.yaml).length, p.firstLine)
   const target = (id: string) => id === END ? <span className="pl-to-end">End</span>
     : byId.has(id) ? <button type="button" className="pl-to" onClick={() => onPick(id)} data-go={id}>{byId.get(id)!.displayName}</button>
       : <span className="pl-to-unknown" data-unknown={id}>unknown: {id}</span>
   return <aside className="pl-side" aria-labelledby="pl-side-title" data-panel={s.id}>
     <div className="pl-hd">
-      <div className="pl-hd-t"><h2 id="pl-side-title">{s.displayName}</h2>{s.description && <p>{s.description}</p>}</div>
+      <div className="pl-hd-t"><h2 id="pl-side-title" ref={head} tabIndex={-1}>{s.displayName}</h2>{s.description && <p>{s.description}</p>}</div>
       <button type="button" className="pl-x" onClick={onClose} aria-label="Close" data-close><XIcon aria-hidden="true" /></button>
     </div>
     <section className="pl-sec" data-sec="stats">
@@ -39,7 +44,9 @@ export function StagePanel({ p, sel, app, onPick, onClose }: {
           <div><b className="num">{fig.live}</b><span>here now</span></div>
           <div><b className="num">{fig.median}</b><span>median</span></div>
         </div>
-        {sq.length > 0 && <div className="pl-sq pl-sq-big">{sq.map((o, i) => <i key={i} data-o={o} title={OUTCOME_WORD[o]} />)}</div>}
+        {sq.length > 0 && <div className="pl-sq pl-sq-big" role="img" aria-label={`Last ${sq.length} steps: ${sq.map(o => OUTCOME_WORD[o]).join(', ')}`}>
+          {sq.map((o, i) => <i key={i} data-o={o} title={OUTCOME_WORD[o]} />)}</div>}
+        {incl.length > 0 && <p className="pl-note" data-includes>Includes {incl.join(' and ')} steps: the factory counts them here.</p>}
       </> : <p className="pl-note" data-not-counted>{other
         ? `Not counted separately: its steps are counted with ${other.displayName}.`
         : "Not counted separately: the factory does not tell this stage's steps apart from another stage's."}</p>}

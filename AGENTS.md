@@ -123,13 +123,19 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   `docs/api/v1-schemas.json` carries the action. It draws any OFS blueprint: `toPipeline` (`src/pipeline.ts`) reads
   the answer defensively, the three groups are only a presentation of the core pack's ids, every other stage is in
   "Other stages" (shown), and an edge to a stage that does not exist goes to an "unknown: <id>" marker. Stats come
-  only from the read; a stage without them says "not counted separately" ("counted with Verify" for review, "counted
-  with Fix" for the conflict fixes), never a number. A wait (no steps, no outcomes, no median, runs here: `merge`)
-  says "N waiting". A 503 `unavailable` (no blueprint readable, or no step counts) and the not-found of an unknown app
-  each have their own empty state. `src/pipelineLayout.ts`
-  is the ELK layout; `src/fixtures/v1-pipeline.ts` is the core pack's blueprint with made-up counts, and
-  `src/fixtures/v1-pipeline-cases.ts` the blueprints of every shape the layout and e2e tests draw. At 900 px of
-  screen and below the YAML is hidden and the panel is a sheet.
+  only from the read; a stage without them says "not counted separately", or "counted with <stage>" when another
+  stage's `includes` names it (that stage's panel says what it includes), never a number. A wait (the read's `wait`,
+  else inferred: no steps, no outcomes, no median, runs here) says "N waiting". `firstLine` numbers the YAML pane (the
+  stage `lines` are file lines) and `stagesTruncated` adds a note. A 503 `unavailable` (no blueprint readable, or no
+  step counts) and the not-found of an unknown app each have their own empty state. Stage ids may be any name
+  (`constructor`, `__proto__`): id-keyed objects have no prototype and are read through `statsOf`/`Object.hasOwn`,
+  edge ids are `JSON.stringify([from, to])`, and the screen sits in a `ScreenBoundary`. Stage nodes are buttons
+  (Enter/Space opens the panel, its heading takes focus, Escape returns to the node). `src/pipelineLayout.ts` is the
+  ELK layout, run in a web worker (the bundled build in the page as a fallback); a group box that would take in
+  another shown group's stage is left out and its stages are tagged instead. `src/fixtures/v1-pipeline.ts` is a
+  trimmed example of the core blueprint's shape with made-up counts, and `src/fixtures/v1-pipeline-cases.ts` the
+  blueprints of every shape the layout and e2e tests draw. At 900 px of screen and below the YAML is hidden and the
+  panel is a sheet.
 - `src/components/`: the one component set. The Requests page and its parts (`RequestRow`, `ItemRow`, `StatusChip` (filter chip
   with a count), `ItemDetailPanel`, `StepTimeline`, `QuestionCard`, `DiagramView`, `CopyCommand`), each with its
   own test, plus `StatePill` (a state word as a pill) and `OriginTag` ("by you" or "by agent"). `src/components/ui/`

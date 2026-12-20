@@ -64,6 +64,15 @@ export interface BlueprintCase {
 const linear = Array.from({ length: 10 }, (_, i) => stage(`step-${i + 1}`, [go(i === 9 ? 'end' : `step-${i + 2}`)]))
 const LONG = 'a-stage-with-a-very-long-name-that-goes-on-and-on-past-any-node-width-without-a-single-space-in-it'
 
+/** Stage ids that are Object.prototype members: a lookup on a plain object would find the inherited one. */
+export const PROTO_IDS = ['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__'] as const
+/** A blueprint of those ids, some with stats (`__proto__` as an own key, as JSON.parse makes it). */
+export const PROTO_BLUEPRINT: PipelineResponse = answer(
+  PROTO_IDS.map((id, i) => stage(id, [go(PROTO_IDS[i + 1] ?? 'end', i ? 'custom:next' : null)], { worker: id })),
+  'constructor',
+  { stats: JSON.parse(JSON.stringify({ toString: { steps30d: 4, live: 1, medianMs: 60_000, recent: ['passed', 'failed'] } }).replace('}}', '},"__proto__":{"steps30d":2,"live":0,"medianMs":null,"recent":["passed"]}}')) },
+)
+
 /** Every stage of every case, with all groups shown. */
 export const BLUEPRINT_CASES: readonly BlueprintCase[] = [
   { name: 'the core pack', raw: PIPELINE, stages: PIPELINE.stages.map(s => s.id) },
@@ -115,4 +124,10 @@ export const BLUEPRINT_CASES: readonly BlueprintCase[] = [
   { name: 'stages as a map, to as a string', raw: { start: 'a', stages: { a: { to: 'b' }, b: { to: 'end' } } }, stages: ['a', 'b'] },
   { name: 'not an object', notes: false, raw: null, stages: [] },
   { name: 'an array', notes: false, raw: [], stages: [] },
+  { name: 'ids named like Object.prototype members', notes: false, raw: PROTO_BLUEPRINT, stages: [...PROTO_IDS] },
+  {
+    name: 'names that would collide as `from>to` edge ids', stages: ['a', 'b>s:c', 'a>s:b', 'c'],
+    raw: answer([stage('a', [go('b>s:c'), go('a>s:b')]), stage('b>s:c', [go('end')]), stage('a>s:b', [go('c')]), stage('c', [go('end')])], 'a'),
+  },
+  { name: 'two hundred stages, seeded', raw: randomBlueprint(200, 13), stages: randomBlueprint(200, 13).stages.map(s => s.id) },
 ]

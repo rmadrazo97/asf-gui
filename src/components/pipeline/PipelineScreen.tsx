@@ -4,10 +4,11 @@
 import { Background, Controls, ReactFlow, ReactFlowProvider, useReactFlow } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { ExternalLinkIcon, UserIcon } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useEffectEvent, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useEffectEvent, useState, type KeyboardEvent, type RefObject } from 'react'
 import { githubHref, EXTERNAL_REL } from '../../links.ts'
 import {
-  anyWaiting, edgeLabel, graphOf, unavailableText, uncountedText, groupOf, groupsFor, initialShown, layoutKey, nearOf, nodeSize, stageNode, stageOf, type Pipeline,
+  anyWaiting, edgeLabel, graphOf, unavailableText, uncountedText, groupOf, groupsFor, initialShown, layoutKey, nearOf, nodeSize, stageNode, stageOf, statsOf,
+  type Pipeline,
 } from '../../pipeline.ts'
 import { layoutPipeline, type Layout } from '../../pipelineLayout.ts'
 import type { Fetch } from '../../useItemDetail.ts'
@@ -101,6 +102,16 @@ function Screen({ p, app, stale }: { p: Pipeline; app: string; stale?: boolean }
     return () => { gone = true }
   }, [key])
 
+  // Escape closes the panel and gives focus back to the stage's node.
+  const close = useCallback(() => {
+    const id = selStage
+    setSel(null)
+    if (!id) return
+    requestAnimationFrame(() => [...(root.current?.querySelectorAll<HTMLElement>('.react-flow__node') ?? [])]
+      .find(el => el.getAttribute('data-id') === stageNode(id))?.focus({ preventScroll: true }))
+  }, [selStage])
+  const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && selStage) { e.preventDefault(); close() } }
+
   const pick = useCallback((id: string) => {
     const g = groupOf(groups, id)
     if (g && !shown[g.id]) setShown(s => ({ ...s, [g.id]: true }))
@@ -109,7 +120,7 @@ function Screen({ p, app, stale }: { p: Pipeline; app: string; stale?: boolean }
 
   const showYaml = mode === 'split' && !narrow
   const href = githubHref(p.source?.url)
-  return <div className="pl-w" ref={root} data-narrow={narrow || undefined}>
+  return <div className="pl-w" ref={root} data-narrow={narrow || undefined} onKeyDown={onKey}>
     <div className="pl-bar">
       <SegmentedControl label="View" value={mode} onChange={setMode} className="pl-seg"
         options={[{ value: 'diagram', label: 'Diagram' }, { value: 'split', label: 'Diagram + YAML' }]} />
@@ -131,12 +142,12 @@ function Screen({ p, app, stale }: { p: Pipeline; app: string; stale?: boolean }
         {!p.stages.length ? <div className="pl-empty" data-pipeline-empty>This blueprint has no stages.</div>
           : layErr ? <div className="pl-empty" data-layout-failed>The diagram could not be laid out. The YAML is still shown.</div>
             : <Flow p={p} lay={lay} sel={selStage} onSel={setSel} narrow={narrow} yaml={showYaml} />}
-        <div className="pl-legend" aria-hidden="true">
-          <span><i data-o="passed" />passed</span><span><i data-o="failed" />failed</span>
-          {anyWaiting(p) && <span><i data-o="waiting" />waiting on a person</span>}<span><i data-o="running" />running</span>
-          <span className="pl-you"><UserIcon />a person decides</span>
+        <div className="pl-legend" role="list" aria-label="Legend">
+          <span role="listitem"><i data-o="passed" />passed</span><span role="listitem"><i data-o="failed" />failed</span>
+          {anyWaiting(p) && <span role="listitem"><i data-o="waiting" />waiting on a person</span>}<span role="listitem"><i data-o="running" />running</span>
+          <span role="listitem" className="pl-you"><UserIcon aria-hidden="true" />a person decides</span>
         </div>
-        {selStage && <StagePanel p={p} sel={selStage} app={app} onPick={pick} onClose={() => setSel(null)} />}
+        {selStage && <StagePanel p={p} sel={selStage} app={app} onPick={pick} onClose={close} />}
       </div>
     </div>
   </div>
@@ -159,16 +170,17 @@ function Flow({ p, lay, sel, onSel, narrow, yaml }: {
       width: g.box.width, height: g.box.height,
       style: { width: g.box.width, height: g.box.height, pointerEvents: 'none' as const }, selectable: false, draggable: false, focusable: false, zIndex: -1,
     }))
-    for (const { node: n, box } of lay.nodes) {
+    for (const { node: n, box, tag } of lay.nodes) {
       const dim = !!near && !near.has(n.id)
       if (n.kind === 'stage') {
         const stage = byId.get(n.stage)
         if (!stage) continue
         out.push({ id: n.id, type: 'stage', position: { x: box.x, y: box.y }, draggable: false, zIndex: 10, width: box.width, height: box.height,
-          data: { stage, stats: p.stats[n.stage] ?? null, uncounted: uncountedText(p, n.stage), height: nodeSize(n, p).height, sel: n.id === selNode, dim } })
+          ariaLabel: stage.displayName, ariaRole: 'button',
+          data: { stage, stats: statsOf(p, n.stage), uncounted: uncountedText(p, n.stage), height: nodeSize(n, p).height, sel: n.id === selNode, dim, ...(tag ? { tag } : {}) } })
       } else {
         const label = n.kind === 'unknown' ? `unknown: ${n.target}` : n.kind === 'start' ? 'Request' : 'End'
-        out.push({ id: n.id, type: 'term', position: { x: box.x, y: box.y }, draggable: false, selectable: false, zIndex: 10, width: box.width, height: box.height,
+        out.push({ id: n.id, type: 'term', position: { x: box.x, y: box.y }, draggable: false, selectable: false, focusable: false, zIndex: 10, width: box.width, height: box.height,
           data: { kind: n.kind, label, dim } })
       }
     }
@@ -212,7 +224,13 @@ function Flow({ p, lay, sel, onSel, narrow, yaml }: {
     return () => clearTimeout(t)
   }, [yaml])
 
-  return <div className="pl-rf">
+  // A focused stage node opens with Enter or Space, as a click does.
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return
+    const id = stageOf((e.target as HTMLElement).closest?.('.react-flow__node')?.getAttribute('data-id') ?? '')
+    if (id) { e.preventDefault(); onSel(id) }
+  }
+  return <div className="pl-rf" onKeyDown={onKey}>
     <Markers />
     <ReactFlow<PlNode, CondEdgeT> nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
       onNodeClick={(_, n) => { const id = stageOf(n.id); if (id) onSel(id) }} onPaneClick={() => onSel(null)}

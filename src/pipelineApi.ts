@@ -57,12 +57,18 @@ export interface PipelineStats {
   medianMs: number | null
   /** The last 12 at most, oldest first. */
   recent: PipelineOutcome[]
+  /** True for a wait with no step (`merge`, the review wait): `live` counts the runs waiting there. Absent on an older factory. */
+  wait?: boolean
+  /** Other stages whose steps are counted here (verify includes `review`); their own stats are null. Absent: none. */
+  includes?: string[]
 }
 
 export interface PipelineResponse {
   source: PipelineSource
-  /** The YAML the diagram is drawn from (at most 64 KiB). */
+  /** The blueprint block of the file the diagram is drawn from (at most 64 KiB). */
   yaml: string
+  /** The file line `yaml` starts on; stage `lines` are in file numbering. Absent (an older factory): 1. */
+  firstLine?: number
   truncated: boolean
   /** `blueprint.worker`: the orchestrator. */
   worker: string
@@ -70,6 +76,8 @@ export interface PipelineResponse {
   start: string
   /** In file order. */
   stages: PipelineStage[]
+  /** More stages than the read sends (200): only the first are listed. Absent: false. */
+  stagesTruncated?: boolean
   workers: Record<string, PipelineWorker>
   /** By stage id. Null: no step kind maps to the stage, so it is not counted separately (never a made-up 0). */
   stats: Record<string, PipelineStats | null>

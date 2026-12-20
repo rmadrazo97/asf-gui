@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { BLUEPRINT_YAML, PIPELINE } from './fixtures/v1-pipeline.ts'
+import { BLUEPRINT_YAML, PIPELINE, PIPELINE_FIRST_LINE } from './fixtures/v1-pipeline.ts'
 import {
-  anyWaiting, isWait, uncountedText, comesFrom, duration, edgeLabel, graphOf, groupBox, groupsFor, initialShown, labelPoint, layoutKey, nodeCount, nodeHeight, NOT_COUNTED, roundedPath,
+  anyWaiting, countedWith, edgeId, includedNames, isWait, statsOf, uncountedText, comesFrom, duration, edgeLabel, graphOf, groupBox, groupsFor, initialShown, labelPoint, layoutKey, nodeCount, nodeHeight, NOT_COUNTED, roundedPath,
   shortRef, squares, stageKey, stageRange, stageStarts, statFigures, toPipeline, whenText, words, workerColor, yamlLines, yamlTokens, ROW,
 } from './pipeline.ts'
 
@@ -10,6 +10,23 @@ const groups = groupsFor(core.stages)
 const reqOnly = { 'g-req': true }
 
 describe('toPipeline: the core pack reads as sent', () => {
+  it('notes a stage list the factory cut at 200', () => {
+    expect(core.stagesTruncated).toBe(false)
+    const p = toPipeline({ stages: [{ id: 'a' }], stagesTruncated: true })
+    expect(p.stagesTruncated).toBe(true)
+    expect(p.notes).toContain('Only the first 200 stages are drawn.')
+  })
+  it('stage ids named like Object.prototype members are plain stages, with or without stats', () => {
+    const ids = ['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__']
+    const p = toPipeline({ start: 'constructor', stages: ids.map((id, i) => ({ id, worker: id, to: ids[i + 1] ?? 'end' })),
+      stats: { toString: { steps30d: 2, live: 1, medianMs: 1000, recent: ['passed'] }, ['__proto__']: { steps30d: 1, live: 0, medianMs: null, recent: [] } } })
+    expect(p.stages.map(s => s.id)).toEqual(ids)
+    expect(statsOf(p, 'constructor')).toBeNull()
+    expect(statsOf(p, 'valueOf')).toBeNull()
+    expect(statsOf(p, 'toString')?.steps30d).toBe(2)
+    expect(uncountedText(p, 'hasOwnProperty')).toBe('not counted separately')
+    expect(p.notes).toEqual([])
+  })
   it('keeps every stage, in file order, and the start', () => {
     expect(core.stages.map(s => s.id)).toEqual(PIPELINE.stages.map(s => s.id))
     expect(core.start).toBe('triage')
@@ -33,24 +50,34 @@ describe('graphOf: edge aggregation and filtering', () => {
   const g = graphOf(core, groups, reqOnly)
   const ids = g.edges.map(e => e.id)
   it('draws the request edge to the start stage', () => {
-    expect(g.edges[0]).toEqual({ id: 't:start>s:triage', from: 't:start', to: 's:triage', when: ['start'] })
+    expect(g.edges[0]).toEqual({ id: edgeId('t:start', 's:triage'), from: 't:start', to: 's:triage', when: ['start'] })
   })
   it('leaves self-loops out (they are chips) and edges to hidden groups out', () => {
-    expect(ids).not.toContain('s:triage>s:triage')
+    expect(ids).not.toContain(edgeId('s:triage', 's:triage'))
     expect(ids.some(id => id.includes('event-'))).toBe(false)
   })
   it('draws only the service-merged exit to End from a stage with other edges', () => {
-    expect(g.edges.filter(e => e.to === 't:end')).toEqual([{ id: 's:merge>t:end', from: 's:merge', to: 't:end', when: ['asf:service-merged'] }])
+    expect(g.edges.filter(e => e.to === 't:end')).toEqual([{ id: edgeId('s:merge', 't:end'), from: 's:merge', to: 't:end', when: ['asf:service-merged'] }])
   })
   it('folds two edges between the same nodes into one with both conditions', () => {
     const p = toPipeline({ start: 'a', stages: [{ id: 'a', to: [{ stage: 'b', when: 'asf:checks-passed' }, { stage: 'b', when: 'asf:review-done' }] }, { id: 'b', to: 'end' }] })
     const gg = graphOf(p, groupsFor(p.stages), { 'g-more': true })
-    expect(gg.edges.find(e => e.id === 's:a>s:b')?.when).toEqual(['asf:checks-passed', 'asf:review-done'])
-    expect(edgeLabel(gg.edges.find(e => e.id === 's:a>s:b')!)).toBe('Checks passed · Review done')
+    expect(gg.edges.find(e => e.id === edgeId('s:a', 's:b'))?.when).toEqual(['asf:checks-passed', 'asf:review-done'])
+    expect(edgeLabel(gg.edges.find(e => e.id === edgeId('s:a', 's:b'))!)).toBe('Checks passed · Review done')
+  })
+  it('edge ids never collide, whatever the stage names (`a` to `b>s:c` and `a>s:b` to `c`)', () => {
+    const p = toPipeline({ start: 'a', stages: [
+      { id: 'a', to: ['b>s:c', 'a>s:b'] }, { id: 'b>s:c', to: 'end' }, { id: 'a>s:b', to: 'c' }, { id: 'c', to: 'end' },
+    ] })
+    const gg = graphOf(p, groupsFor(p.stages), { 'g-more': true })
+    const all = gg.edges.map(e => e.id)
+    expect(new Set(all).size).toBe(all.length)
+    expect(all).toContain(edgeId('s:a', 's:b>s:c'))
+    expect(all).toContain(edgeId('s:a>s:b', 's:c'))
   })
   it('a one-step stage draws all its exits to End', () => {
     const one = graphOf(core, groups, { 'g-oth': true })
-    expect(one.edges.map(e => e.id)).toEqual(['s:ask>t:end', 's:session>t:end', 's:onboard>t:end', 's:context-review>t:end'])
+    expect(one.edges.map(e => e.id)).toEqual(['ask', 'session', 'onboard', 'context-review'].map(id => edgeId(`s:${id}`, 't:end')))
     expect(one.nodes.some(n => n.kind === 'start')).toBe(false)
   })
   it('an edge to a stage that does not exist goes to an unknown marker', () => {
@@ -111,12 +138,27 @@ describe('stats', () => {
     expect(isWait({ steps30d: 0, live: 0, medianMs: null, recent: [] })).toBe(false)
     expect(isWait(core.stats.build)).toBe(false)
   })
-  it('review and conflict fixes are counted with verify and fix; others are not counted separately', () => {
+  it("the read's `wait` decides when sent: a wait with nobody is \"0 waiting\", a step is never a wait", () => {
+    const st = { steps30d: 0, live: 0, medianMs: null, recent: [], wait: true }
+    expect(isWait(st)).toBe(true)
+    expect(nodeCount(st)).toEqual({ text: '0 waiting', live: true })
+    expect(isWait({ steps30d: 0, live: 2, medianMs: null, recent: [], wait: false })).toBe(false)
+    expect(toPipeline({ stages: [{ id: 'm' }], stats: { m: st } }).stats.m.wait).toBe(true)
+    expect(toPipeline({ stages: [{ id: 'm' }], stats: { m: { ...st, wait: 'yes' } } }).stats.m).not.toHaveProperty('wait')
+  })
+  it("a stage counted in another's `includes` says so; the including stage names them", () => {
     expect(uncountedText(core, 'review')).toBe('counted with Verify')
     expect(uncountedText(core, 'conflict-fix')).toBe('counted with Fix')
-    expect(uncountedText(core, 'event-conflict-fix')).toBe('counted with Fix')
+    expect(uncountedText(core, 'event-conflict-fix')).toBe('counted with Fix (event run)')
     expect(uncountedText(core, 'session')).toBe('not counted separately')
-    expect(uncountedText(toPipeline({ stages: [{ id: 'review' }] }), 'review')).toBe('not counted separately')
+    expect(countedWith(core, 'review')?.id).toBe('verify')
+    expect(includedNames(core, 'verify')).toEqual(['Review agent'])
+    expect(includedNames(core, 'triage')).toEqual([])
+    // No hard-coded ids: without `includes`, review is not counted separately.
+    expect(uncountedText(toPipeline({ stages: [{ id: 'review' }, { id: 'verify' }] }), 'review')).toBe('not counted separately')
+    // An include that names no stage is shown by its id; junk entries are dropped.
+    const p = toPipeline({ stages: [{ id: 'a' }], stats: { a: { steps30d: 1, live: 0, medianMs: null, recent: [], includes: ['ghost', 3, ''] } } })
+    expect(includedNames(p, 'a')).toEqual(['ghost'])
   })
   it('the legend shows "waiting on a person" only when an outcome is waiting', () => {
     // The factory reserves `waiting` and sends none today, as the fixture.
@@ -124,7 +166,7 @@ describe('stats', () => {
     expect(anyWaiting(toPipeline({ stages: [{ id: 'a' }], stats: { a: { steps30d: 1, live: 0, medianMs: 1, recent: ['passed', 'waiting'] } } }))).toBe(true)
   })
   it('a counted zero is a zero, not "not counted"', () => {
-    expect(statFigures(core.stats['context-review'])).toEqual({ steps: '0', live: '0', median: '–' })
+    expect(statFigures(core.stats.onboard)).toEqual({ steps: '0', live: '0', median: '–' })
   })
   it('squares keep the last 12', () => {
     expect(squares({ steps30d: 20, live: 0, medianMs: null, recent: Array(20).fill('passed') })).toHaveLength(12)
@@ -141,7 +183,7 @@ describe('node heights match the drawn rows', () => {
     ['build', ROW.pad * 2 + ROW.head + ROW.worker + ROW.foot],
     ['triage', ROW.pad * 2 + ROW.head + ROW.worker + ROW.loop + ROW.foot],
     ['conflict-fix', ROW.pad * 2 + ROW.head + ROW.worker + ROW.foot],
-    ['context-review', ROW.pad * 2 + ROW.head + ROW.worker],
+    ['onboard', ROW.pad * 2 + ROW.head + ROW.worker],
   ])('%s is %i px', (id, h) => { expect(nodeHeight(s(id), core.stats[id])).toBe(h) })
   it('the layout key changes with the groups and the heights, not with the counts', () => {
     const k = layoutKey(core, graphOf(core, groups, reqOnly))
@@ -149,13 +191,33 @@ describe('node heights match the drawn rows', () => {
     expect(layoutKey(moreCounts, graphOf(moreCounts, groups, reqOnly))).toBe(k)
     expect(layoutKey(core, graphOf(core, groups, initialShown(groups.map(g => ({ ...g, on: true })))))).not.toBe(k)
   })
+  it('the layout key changes with a when, so the labels follow the read', () => {
+    const k = layoutKey(core, graphOf(core, groups, reqOnly))
+    const stages = PIPELINE.stages.map(s => s.id !== 'verify' ? s : { ...s, to: s.to.map(e => ({ ...e, when: e.when ? `${e.when}-renamed` : e.when })) })
+    const renamed = toPipeline({ ...PIPELINE, stages })
+    expect(layoutKey(renamed, graphOf(renamed, groups, reqOnly))).not.toBe(k)
+  })
 })
 
 describe('line ranges and the YAML', () => {
   const lines = yamlLines(BLUEPRINT_YAML)
-  it('every stage of the fixture starts on its own key line', () => {
-    for (const s of PIPELINE.stages) expect(lines[s.lines[0] - 1], s.id).toBe(`  ${s.id}:`)
-    expect(PIPELINE.stages.find(s => s.id === 'verify')!.lines).toEqual([55, 68])
+  const at = (n: number) => lines[n - PIPELINE_FIRST_LINE]
+  it('every stage of the fixture starts on its own key line, in file numbering from firstLine', () => {
+    expect(core.firstLine).toBe(PIPELINE_FIRST_LINE)
+    for (const s of PIPELINE.stages) expect(at(s.lines[0]), s.id).toBe(`    ${s.id}:`)
+    expect(at(PIPELINE.stages.find(s => s.id === 'verify')!.lines[0])).toBe('    verify:')
+  })
+  it('firstLine defaults to 1 and refuses junk', () => {
+    expect(toPipeline({ stages: [] }).firstLine).toBe(1)
+    expect(toPipeline({ stages: [], firstLine: 0 }).firstLine).toBe(1)
+    expect(toPipeline({ stages: [], firstLine: 2.5 }).firstLine).toBe(1)
+    expect(toPipeline({ stages: [], firstLine: 40 }).firstLine).toBe(40)
+  })
+  it('ranges are in file lines: the text shown is firstLine to firstLine + count - 1', () => {
+    expect(stageRange([40, 45], 10, 40)).toEqual([40, 45])
+    expect(stageRange([45, 99], 10, 40)).toEqual([45, 49])
+    expect(stageRange([39, 41], 10, 40)).toBeNull()
+    expect(stageRange([50, 51], 10, 40)).toBeNull()
   })
   it('clamps, and refuses ranges outside the text', () => {
     expect(stageRange([5, 999], 100)).toEqual([5, 100])
@@ -165,8 +227,8 @@ describe('line ranges and the YAML', () => {
     expect(stageRange(null, 100)).toBeNull()
   })
   it('maps each stage start line to its stage', () => {
-    const m = stageStarts(core.stages, lines.length)
-    expect(m.get(55)).toBe('verify')
+    const m = stageStarts(core.stages, lines.length, core.firstLine)
+    expect(m.get(PIPELINE.stages.find(s => s.id === 'verify')!.lines[0])).toBe('verify')
     expect(m.size).toBe(core.stages.length)
   })
   it('a final newline makes no empty last line; no text is no lines', () => {

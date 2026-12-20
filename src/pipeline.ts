@@ -26,15 +26,19 @@ export interface Stage {
 export interface Pipeline {
   source: PipelineSource | null
   yaml: string
+  /** The file line `yaml` starts on (1 when not sent); stage `lines` are in file numbering. */
+  firstLine: number
   truncated: boolean
+  /** Only the first stages were sent. */
+  stagesTruncated: boolean
   worker: string | null
   /** The start stage, when the blueprint names one that exists; null otherwise (see `notes`). */
   start: string | null
   /** In file order, ids unique (a repeated id keeps its first stage); never a stage named `end`. */
   stages: Stage[]
   workers: Record<string, PipelineWorker>
-  /** Only valid stats; a stage missing here is not counted separately. */
-  stats: Record<string, PipelineStats>
+  /** Only valid stats, `includes` always set; a stage missing here is not counted on its own. No prototype. */
+  stats: Record<string, PipelineStats & { includes: string[] }>
   /** What could not be drawn as written, in words, for the screen to say. */
   notes: string[]
 }
@@ -44,6 +48,8 @@ const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? 
 const nat = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null)
 /** The engine's terminal stage name in `to`. */
 export const END = 'end'
+/** The most stages the read sends. */
+export const PIPELINE_STAGES_MAX = 200
 const OUTCOMES: readonly PipelineOutcome[] = ['passed', 'failed', 'waiting', 'running']
 
 function toEdges(v: unknown): Edge[] {
@@ -62,19 +68,22 @@ function toLines(v: unknown): [number, number] | null {
   return Number.isInteger(a) && Number.isInteger(b) && a >= 1 && b >= a ? [a, b] : null
 }
 
-function toStats(v: unknown): PipelineStats | null {
+function toStats(v: unknown): (PipelineStats & { includes: string[] }) | null {
   if (!isObj(v)) return null
   const steps30d = nat(v.steps30d), live = nat(v.live)
   if (steps30d === null || live === null) return null
   const medianMs = nat(v.medianMs)
   const recent = Array.isArray(v.recent) ? v.recent.filter((o): o is PipelineOutcome => OUTCOMES.includes(o as PipelineOutcome)) : []
-  return { steps30d, live, medianMs, recent }
+  const includes = Array.isArray(v.includes) ? v.includes.filter((x): x is string => typeof x === 'string' && x.trim() !== '') : []
+  return { steps30d, live, medianMs, recent, includes, ...(typeof v.wait === 'boolean' ? { wait: v.wait } : {}) }
 }
 
 /** The `pipeline` answer as the screen draws it. Never throws; a stage needs only an id. */
 export function toPipeline(raw: unknown): Pipeline {
   const r = isObj(raw) ? raw : {}
   const notes: string[] = []
+  const stagesTruncated = r.stagesTruncated === true
+  if (stagesTruncated) notes.push(`Only the first ${PIPELINE_STAGES_MAX} stages are drawn.`)
   // Stages: the contract's array, or a YAML-like map of id to stage.
   const list: unknown[] = Array.isArray(r.stages) ? r.stages
     : isObj(r.stages) ? Object.entries(r.stages).map(([id, s]) => (isObj(s) ? { id, ...s } : { id })) : []
@@ -101,16 +110,19 @@ export function toPipeline(raw: unknown): Pipeline {
   const start = startRaw && ids.has(startRaw) ? startRaw : null
   if (stages.length && !startRaw) notes.push('The blueprint names no start stage, so no request edge is drawn.')
   else if (startRaw && !start) notes.push(`The start stage ${startRaw} is not a stage of this blueprint.`)
-  const stats: Record<string, PipelineStats> = {}
+  // Keyed by stage ids, which may be any name (`constructor`, `__proto__`): no prototype, so no inherited entry.
+  const stats: Record<string, PipelineStats & { includes: string[] }> = Object.create(null)
   if (isObj(r.stats)) for (const [k, v] of Object.entries(r.stats)) { const st = toStats(v); if (st) stats[k] = st }
-  const workers: Record<string, PipelineWorker> = {}
+  const workers: Record<string, PipelineWorker> = Object.create(null)
   if (isObj(r.workers)) for (const [k, w] of Object.entries(r.workers)) {
     if (isObj(w)) workers[k] = { description: str(w.description), role: str(w.role), agentRef: str(w.agentRef) }
   }
   const src = isObj(r.source) && str(r.source.path)
     ? { path: r.source.path as string, repo: str(r.source.repo), ref: str(r.source.ref) ?? '', url: str(r.source.url) } : null
   return {
-    source: src, yaml: typeof r.yaml === 'string' ? r.yaml : '', truncated: r.truncated === true, worker: str(r.worker),
+    source: src, yaml: typeof r.yaml === 'string' ? r.yaml : '',
+    firstLine: Number.isInteger(r.firstLine) && (r.firstLine as number) >= 1 ? r.firstLine as number : 1,
+    truncated: r.truncated === true, stagesTruncated, worker: str(r.worker),
     start, stages, workers, stats, notes: [...new Set(notes)],
   }
 }
@@ -214,7 +226,8 @@ export function graphOf(p: Pick<Pipeline, 'stages' | 'start'>, groups: readonly 
   const agg = new Map<string, GraphEdge>()
   const unknown: string[] = []
   const add = (from: string, to: string, when: string | null) => {
-    const id = `${from}>${to}`
+    // JSON of the pair: no stage name can make two pairs one id (`a>b` + `c` vs `a` + `b>c`).
+    const id = edgeId(from, to)
     const e = agg.get(id)
     if (e) e.when.push(when)
     else agg.set(id, { id, from, to, when: [when] })
@@ -247,6 +260,9 @@ export function graphOf(p: Pick<Pipeline, 'stages' | 'start'>, groups: readonly 
 /** An edge's label: its conditions in words, joined; the request's own edge and a `when`-less one read "always". */
 export const edgeLabel = (e: Pick<GraphEdge, 'when'>): string =>
   e.when.filter(w => w !== 'start').map(whenText).join(' · ') || 'always'
+
+/** One drawn edge's id. */
+export const edgeId = (from: string, to: string): string => JSON.stringify([from, to])
 
 /** The stage's edges to itself (shown as a chip on its node). */
 export const selfLoops = (s: Pick<Stage, 'id' | 'to'>) => s.to.filter(e => e.stage === s.id)
@@ -287,21 +303,30 @@ export const NOT_COUNTED = 'not counted separately'
 
 /**
  * A wait, not a step (the core pack's `merge`, the review wait): the factory counts no steps there, only the runs
- * waiting now. Known by its stats: no steps, no outcomes and no median, with runs here now.
+ * waiting now. The read's `wait` says so; a factory that does not send it is read from the stats: no steps, no
+ * outcomes and no median, with runs here now.
  */
 export const isWait = (st: PipelineStats | null | undefined): boolean =>
-  !!st && st.steps30d === 0 && st.recent.length === 0 && st.medianMs === null && st.live > 0
+  !!st && (typeof st.wait === 'boolean' ? st.wait : st.steps30d === 0 && st.recent.length === 0 && st.medianMs === null && st.live > 0)
 
-/**
- * Core stages whose steps the factory counts under another stage (its stats are null for these): review steps are
- * counted with verify, conflict fixes with fix. A presentation of the core ids, like the groups.
- */
-export const COUNTED_WITH: Readonly<Record<string, string>> = { review: 'verify', 'conflict-fix': 'fix', 'event-conflict-fix': 'fix' }
+/** A stage's stats, or null: read as an own entry only, so a stage named `constructor` or `__proto__` is safe. */
+export const statsOf = (p: Pick<Pipeline, 'stats'>, id: string): (PipelineStats & { includes: string[] }) | null =>
+  Object.hasOwn(p.stats, id) ? p.stats[id] : null
+
+/** The stage whose steps include this one's (its `includes` names it), if any. */
+export function countedWith(p: Pick<Pipeline, 'stages' | 'stats'>, id: string): Stage | undefined {
+  return p.stages.find(s => s.id !== id && !!statsOf(p, s.id)?.includes.includes(id))
+}
 
 /** Why a stage has no figures, in words for its node: "counted with Verify", else "not counted separately". */
-export function uncountedText(p: Pick<Pipeline, 'stages'>, id: string): string {
-  const other = Object.hasOwn(COUNTED_WITH, id) ? p.stages.find(s => s.id === COUNTED_WITH[id]) : undefined
+export function uncountedText(p: Pick<Pipeline, 'stages' | 'stats'>, id: string): string {
+  const other = countedWith(p, id)
   return other ? `counted with ${other.displayName}` : NOT_COUNTED
+}
+
+/** The stages whose steps a stage's figures include, by name ("Review agent"). */
+export function includedNames(p: Pick<Pipeline, 'stages' | 'stats'>, id: string): string[] {
+  return (statsOf(p, id)?.includes ?? []).map(x => p.stages.find(s => s.id === x)?.displayName ?? x)
 }
 
 /** What a node's corner says: runs waiting at a wait, else runs here now, else the 30-day count; null when not counted. */
@@ -350,12 +375,12 @@ export function nodeHeight(s: Pick<Stage, 'id' | 'to'>, st: PipelineStats | null
 export function nodeSize(n: GraphNode, p: Pick<Pipeline, 'stages' | 'stats'>): { width: number; height: number } {
   if (n.kind !== 'stage') return { width: TERM_W, height: TERM_H }
   const s = p.stages.find(x => x.id === n.stage)!
-  return { width: NODE_W, height: nodeHeight(s, p.stats[n.stage]) }
+  return { width: NODE_W, height: nodeHeight(s, statsOf(p, n.stage)) }
 }
 
 /** Everything the layout depends on, as one string: a new read with the same shape keeps the view (no re-fit). */
 export function layoutKey(p: Pick<Pipeline, 'stages' | 'stats'>, g: Graph): string {
-  return JSON.stringify([g.nodes.map(n => [n.id, nodeSize(n, p).height]), g.edges.map(e => e.id)])
+  return JSON.stringify([g.nodes.map(n => [n.id, nodeSize(n, p).height]), g.edges.map(e => [e.id, e.when])])
 }
 
 export interface Box { x: number; y: number; width: number; height: number }
@@ -408,19 +433,23 @@ export const yamlLines = (yaml: string): string[] => {
   return lines.length > 1 && lines.at(-1) === '' ? lines.slice(0, -1) : lines
 }
 
-/** A stage's 1-based inclusive range, clamped to the text; null when the read gave none or it is outside the text. */
-export function stageRange(lines: [number, number] | null, total: number): [number, number] | null {
+/**
+ * A stage's inclusive range in file lines, clamped to the text shown (file lines `first` to `first + total - 1`); null
+ * when the read gave none or it starts outside the text.
+ */
+export function stageRange(lines: [number, number] | null, total: number, first = 1): [number, number] | null {
   if (!lines) return null
   const [a, b] = lines
-  if (!Number.isInteger(a) || !Number.isInteger(b) || a < 1 || a > total || b < a) return null
-  return [a, Math.min(b, total)]
+  const last = first + total - 1
+  if (!Number.isInteger(a) || !Number.isInteger(b) || a < first || a > last || b < a) return null
+  return [a, Math.min(b, last)]
 }
 
-/** The stage that starts on each line (1-based), for the YAML pane's clickable lines. */
-export function stageStarts(stages: readonly Pick<Stage, 'id' | 'lines'>[], total: number): Map<number, string> {
+/** The stage that starts on each file line, for the YAML pane's clickable lines. */
+export function stageStarts(stages: readonly Pick<Stage, 'id' | 'lines'>[], total: number, first = 1): Map<number, string> {
   const m = new Map<number, string>()
   for (const s of stages) {
-    const r = stageRange(s.lines, total)
+    const r = stageRange(s.lines, total, first)
     if (r && !m.has(r[0])) m.set(r[0], s.id)
   }
   return m

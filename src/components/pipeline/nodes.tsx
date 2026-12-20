@@ -11,7 +11,8 @@ import type { PipelineStats } from '../../pipelineApi.ts'
 
 const hidden = { opacity: 0 } as const
 
-export type StageData = { stage: Stage; stats: PipelineStats | null; uncounted: string; height: number; sel: boolean; dim: boolean }
+/** `tag`: the stage's group, shown on the node when the group's box is left out (it would take in another group's stage). */
+export type StageData = { stage: Stage; stats: PipelineStats | null; uncounted: string; height: number; sel: boolean; dim: boolean; tag?: string }
 export type TermData = { kind: 'start' | 'end' | 'unknown'; label: string; dim: boolean }
 export type GroupData = { label: string }
 export type StageNodeT = Node<StageData, 'stage'>
@@ -25,7 +26,7 @@ export function StageNode({ data }: NodeProps<StageNodeT>) {
   const count = nodeCount(stats)
   const loops = selfLoops(s)
   const sq = squares(stats)
-  return <div className="pl-n" data-sel={data.sel || undefined} data-dim={data.dim || undefined} data-stage={s.id}
+  return <>{data.tag && <span className="pl-ntag" data-tag aria-hidden="true">{data.tag}</span>}<div className="pl-n" data-sel={data.sel || undefined} data-dim={data.dim || undefined} data-stage={s.id}
     style={{ width: NODE_W, height: data.height }}>
     <Handle type="target" position={Position.Top} style={hidden} isConnectable={false} />
     <div className="pl-h">
@@ -41,10 +42,10 @@ export function StageNode({ data }: NodeProps<StageNodeT>) {
       <span className="pl-loop" title={loops.map(e => whenText(e.when)).join(', ')}>↻ {whenText(loops[0].when).toLowerCase()}{loops.length > 1 ? ` +${loops.length - 1}` : ''}</span>
     </div>}
     {!stats ? <div className="pl-nc" data-not-counted>{data.uncounted}</div>
-      : sq.length > 0 && <div className="pl-sq" aria-label={`Last ${sq.length}: ${sq.map(o => OUTCOME_WORD[o]).join(', ')}`}>
+      : sq.length > 0 && <div className="pl-sq" role="img" aria-label={`Last ${sq.length} steps: ${sq.map(o => OUTCOME_WORD[o]).join(', ')}`}>
         {sq.map((o, i) => <i key={i} data-o={o} />)}</div>}
     <Handle type="source" position={Position.Bottom} style={hidden} isConnectable={false} />
-  </div>
+  </div></>
 }
 
 export function TermNode({ data }: NodeProps<TermNodeT>) {

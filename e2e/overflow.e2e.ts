@@ -5,6 +5,7 @@
 import { expect, test } from '@playwright/test'
 import { NEEDS_ROWS, ROW_KINDS, UNTITLED_ROWS } from './fixtures.ts'
 import { overflowing } from './overflowing.ts'
+import { PIPELINE } from '../src/fixtures/v1-pipeline.ts'
 
 const WIDTHS = [390, 820, 1024, 1280] as const
 /** "N h ago" and the expiry tags are measured against this time, so the text, and so its width, does not drift. */
@@ -99,7 +100,7 @@ for (const width of WIDTHS) {
       expect(await overflowing(page, ['main.page', '.pl', '.pl-side'])).toEqual([])
       await page.locator('[data-filter="split"]').click()
       // At 900 px of screen and below the YAML is hidden (the screen is narrower than the window: the sidebar).
-      if (width >= 1280) await expect(page.locator('[data-yaml] [data-l="55"]')).toBeInViewport()
+      if (width >= 1280) await expect(page.locator(`[data-yaml] [data-l="${PIPELINE.stages.find(s => s.id === 'verify')!.lines[0]}"]`)).toBeInViewport()
       expect(await overflowing(page, ['main.page', '.pl', '.pl-main'])).toEqual([])
     })
 
