@@ -656,16 +656,16 @@ describe('POST /_console/act', () => {
     } finally { await stop(p) }
   })
 
-  it('a request or onboard the factory refuses as not the owner comes back unchanged', async () => {
+  it('a request or onboard the factory refuses for the person\'s level comes back unchanged', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
-    const refusal = { error: { code: 'forbidden', message: 'only the owner may do this', rule: 'not-owner' } }
-    fresh({ act: { status: 403, body: refusal } })
+    const refusal = { error: { code: 'refused', message: 'your level does not allow this action', rule: 'level-too-low' } }
+    fresh({ act: { status: 422, body: refusal } })
     const p = await start()
     try {
       const cookie = await signIn(p)
       for (const body of [{ action: 'request', input: { app: 'factory', text: 'Add a footer' } }, { action: 'onboard', input: { repo: REPO, name: 'shop' } }]) {
         const r = await act(p, body, { cookie })
-        expect(r.status).toBe(403)
+        expect(r.status).toBe(422)
         expect(JSON.parse(r.body)).toEqual(refusal)
       }
     } finally { await stop(p) }

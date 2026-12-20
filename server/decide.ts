@@ -30,7 +30,8 @@ export const DECIDE_ACTIONS: readonly string[] = ['answer', 'accept', 'adjust', 
 /**
  * What the console sends through `act`: run control for one item (runControl in docs/api/v1-schemas.json),
  * pause and resume, a new request and onboarding a repo. All are in the factory's CONSOLE_SIGNED_IN_ACTIONS,
- * so each runs at the signed-in person's level; `request` and `onboard` are owner only in the factory.
+ * so each runs at the signed-in person's level: with an applied config `request` needs Propose and `onboard`,
+ * like run control, Build; with none, only the configured owner. The console adds no level or owner check.
  */
 export const ACT_ACTIONS: readonly string[] = ['retry', 'kill', 'close', 'request', 'pause', 'resume', 'onboard']
 /** The longest request text the factory takes (STEP_LIMITS.requestText in @asf/api). */
@@ -591,8 +592,8 @@ export function createDecide(opts: DecideOptions): Decide {
   /**
    * Run control (retry, kill or close one item; pause and resume), a new request or onboarding a repo, on
    * this computer only, for a live session, with the console key and the person's GitHub token in the
-   * header (never the body). The factory checks the person's level (`request` and `onboard` are owner
-   * only there); its answer is passed on redacted. Checks, in order: remote 403, session 401, input
+   * header (never the body). The factory checks the person's level (`request` Propose, the rest Build;
+   * owner only when no config is applied); its answer is passed on redacted. Checks, in order: remote 403, session 401, input
    * 400, console key 403, a fresh sign-in gate 403; nothing is forwarded before all of them pass.
    */
   async function act(req: IncomingMessage, res: ServerResponse, local: boolean, raw: Buffer | null): Promise<number> {

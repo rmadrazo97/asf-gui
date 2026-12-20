@@ -80,9 +80,11 @@ There are two gates:
   level; its status and redacted body come back (a refusal's `error.message` is shown unchanged). The factory
   checks no proof age for these actions, so the 8-hour in-memory session is its only freshness bound.
   The console grants no right of its own: all seven are the factory's `CONSOLE_SIGNED_IN_ACTIONS`, run at the
-  signed-in person's level. `request` and `onboard` are owner only in the factory on every door; retry, kill,
-  close, pause and resume need Build level or above. An `onboard` only proposes an estimate for the owner to
-  accept. Request text is the person's own words, untrusted, and is masked by
+  signed-in person's level. With an applied config, `request` needs Propose level or above, and `onboard`,
+  retry, kill, close, pause and resume need Build level or above; with no applied config only the configured
+  owner may act. So any member signed in on this computer with that level can file a request or propose
+  onboarding; the console adds no owner check of its own. An `onboard` only proposes an estimate for the owner
+  to accept. Request text is the person's own words, untrusted, and is masked by
   the factory, not the console.
 - `POST /_console/decide` `{action, input, seen}`: needs a live session (else 401 `sign in again`).
   Before every decision it checks again, from a fresh `/v1/config` (no 15 s reuse), that the decision gate is
