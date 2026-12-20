@@ -52,7 +52,7 @@ export interface ToolRow {
   workers: string[]
   /** Where it is declared (worker.md for run tools, the api's actions for mcp); null when not known. */
   path: string | null
-  /** The agent's tools and the effective `ceilings.tools` both hold it. Absent: the factory does not say. */
+  /** The agent's tools and the effective `ceilings.tools` both hold it. The screen shows no label when it is missing. */
   allowed?: boolean
 }
 

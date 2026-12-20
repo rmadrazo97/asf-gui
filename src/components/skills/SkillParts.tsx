@@ -98,6 +98,6 @@ export function SkillView({ skill: s, cat, q, onBack }: { skill: Skill | null; c
     </>}
     {s.loaded && !chips.length && <p className="sk-status" data-sk-status="mute">No stage, worker or app names it.</p>}
     {s.body && <Markdown text={s.body} q={q} />}
-    {s.truncated && <p className="sk-status" data-sk-truncated>Cut at 64 KiB{href ? ': open it in GitHub for the rest.' : '.'}</p>}
+    {s.truncated && <p className="sk-status" data-sk-truncated>Not all of the text is shown{href ? ': open it in GitHub for the rest.' : '.'}</p>}
   </div>
 }

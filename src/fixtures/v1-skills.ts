@@ -72,10 +72,10 @@ export const TOOLS: ToolRow[] = [
   { name: 'get_step_input', group: 'run', description: 'Reads the step\'s task: the brief, the review text, the check results.', workers: ['*'], path: null, allowed: true },
   { name: 'raise', group: 'run', description: 'Raises a finding for a person to decide.', workers: ['builder', 'scanner'], path: 'packs/core/ofs/workers/builder/worker.md', allowed: true },
   { name: 'read_ci_log', group: 'run', description: 'Reads the log of a failed check.', workers: ['fixer'], path: 'packs/core/ofs/workers/fixer/worker.md', allowed: false },
-  { name: 'request', group: 'mcp', description: 'Sends a new request to the factory.', workers: [], path: 'packages/api/src/actions.ts' },
-  { name: 'status', group: 'mcp', description: 'Shows the state of every item.', workers: [], path: 'packages/api/src/actions.ts' },
-  { name: 'needs_you', group: 'mcp', description: 'Lists what waits for a person.', workers: [], path: 'packages/api/src/actions.ts' },
-  { name: 'whoami', group: 'mcp', description: 'Says who the caller is.', workers: [], path: 'packages/api/src/actions.ts' },
+  { name: 'request', group: 'mcp', description: 'Sends a new request to the factory.', workers: [], path: 'packages/api/src/actions.ts', allowed: true },
+  { name: 'status', group: 'mcp', description: 'Shows the state of every item.', workers: [], path: 'packages/api/src/actions.ts', allowed: true },
+  { name: 'needs_you', group: 'mcp', description: 'Lists what waits for a person.', workers: [], path: 'packages/api/src/actions.ts', allowed: true },
+  { name: 'whoami', group: 'mcp', description: 'Says who the caller is.', workers: [], path: 'packages/api/src/actions.ts', allowed: true },
 ]
 
 export const SKILLS_ANSWER: SkillsResponse = {

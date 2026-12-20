@@ -180,8 +180,9 @@ describe('tools', () => {
     expect(run?.tools.map(toolUsers)).toEqual(['every step', 'builder · scanner', 'fixer'])
     expect(run?.tools.map(allowedText)).toEqual(['Allowed', 'Allowed', NOT_ALLOWED])
     expect(NOT_ALLOWED).toBe('Not allowed by ceilings.tools')
+    expect(mcp?.tools.map(allowedText)).toEqual(['Allowed', 'Allowed', 'Allowed', 'Allowed'])
     // The factory said nothing: no claim either way.
-    expect(mcp?.tools.map(allowedText)).toEqual([null, null, null, null])
+    expect(allowedText({ name: 'x', group: 'mcp', description: '', workers: [], path: null })).toBeNull()
     expect(toolUsers({ name: 'x', group: 'run', description: '', workers: [], path: null })).toBe('no worker lists it')
   })
 })

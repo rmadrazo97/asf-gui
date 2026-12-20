@@ -78,7 +78,17 @@ describe('Skills & tools screen', () => {
     expect(texts(c, '[data-sk-status]')).toEqual(['Not loaded: no app lists it', 'Problem: hidden text found: the body is not shown'])
     expect(c.querySelector('[data-ctx-body]')).toBeNull()
     click(c, '[data-sk-skill="big-handbook"]')
-    expect(c.querySelector('[data-sk-truncated]')?.textContent).toBe('Cut at 64 KiB: open it in GitHub for the rest.')
+    expect(c.querySelector('[data-sk-truncated]')?.textContent).toBe('Not all of the text is shown: open it in GitHub for the rest.')
+  })
+
+  it('a tool the factory sends no allowed for has no label; a skill cut to nothing by the total cap says so', () => {
+    const cut: SkillRow = { ...SKILLS_ANSWER.skills[0]!, id: 'cut', path: '.factory/skills/cut/SKILL.md', url: null, body: '', truncated: true }
+    const c = view({ ...SKILLS_ANSWER, skills: [cut], tools: [{ name: 'quiet', group: 'mcp', description: 'x', workers: [], path: null }] })
+    click(c, '[data-sk-skill="cut"]')
+    expect(c.querySelector('[data-ctx-body]')).toBeNull()
+    expect(c.querySelector('[data-sk-truncated]')?.textContent).toBe('Not all of the text is shown.')
+    click(c, '.sk-top [data-filter="tools"]')
+    expect(c.querySelector('[data-tool="quiet"] [data-allowed]')).toBeNull()
   })
 
   it('markdown with HTML is shown as text, and a link that is not GitHub is not a link', () => {
@@ -131,7 +141,7 @@ describe('Skills & tools screen', () => {
     const row = (n: string) => c.querySelector(`[data-tool="${n}"]`)!
     expect(row('get_step_input').querySelector('.sk-tu')?.textContent).toBe('every stepAllowed')
     expect(row('read_ci_log').querySelector('[data-allowed]')?.textContent).toBe('Not allowed by ceilings.tools')
-    expect(row('status').querySelector('[data-allowed]')).toBeNull()
+    expect(row('status').querySelector('[data-allowed]')?.textContent).toBe('Allowed')
     expect(c.querySelector('[data-tools-count]')?.textContent).toBe('7 tools')
     expect(c.textContent).not.toMatch(/MCP servers/)
   })
