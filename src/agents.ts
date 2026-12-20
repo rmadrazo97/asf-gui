@@ -392,8 +392,10 @@ export function runnerParts(r: Runner | null): string[] {
   if (!r) return ['Runner not reported']
   const tier = r.modelTier || 'model not reported'
   const model = r.modelId ? `${r.modelId} (${tier})` : tier
-  // The seat route's spend note ("seat, uncounted") already names the route.
-  const route = [r.spendNote ?? r.route, r.plan].filter(Boolean).join(', ')
+  // The seat route's spend note ("seat, uncounted") already names the route, and a plan it names is not said twice.
+  const first = r.spendNote ?? r.route
+  const said = new Set((first ?? '').split(',').map(x => x.trim()))
+  const route = [first, r.plan && !said.has(r.plan) ? r.plan : null].filter(Boolean).join(', ')
   const host = r.host === undefined ? [] : [r.host === null ? 'route not wired' : `on ${r.host}`]
   const next = r.next ? [r.next.harness, r.next.harnessVersion, r.next.modelTier].filter(Boolean).join(' ') : ''
   return [

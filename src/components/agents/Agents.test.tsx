@@ -187,7 +187,7 @@ describe('Agents screen: one agent', () => {
     expect([...c.querySelectorAll('[data-stack] [data-layer]')].map(l => l.getAttribute('data-layer')))
       .toEqual(['stage-prompt', 'charter', 'checks-rule', 'raise-skill', 'app-skill'])
     expect(q(c, '[data-layer="charter"] .ag-d')?.textContent).toBe('Who it is, what it delivers, 3 nevers, when it stops.')
-    expect(q(c, '[data-layer="checks-rule"] [data-condition]')?.textContent).toBe('Added every build and fix step')
+    expect(q(c, '[data-layer="checks-rule"] [data-condition]')?.textContent).toBe('Every build and fix step (the never-weaken-a-check rule)')
     expect(q(c, '[data-layer="checks-rule"] [data-joins]')?.textContent).toBe('Joins Build, Fix')
     expect(q(c, '[data-layer="stage-prompt"] [data-joins]')?.textContent).toBe('Joins Build')
     expect(q(c, '[data-layer="app-skill"] [data-apps]')?.textContent).toBe('Attached by shop')
@@ -306,7 +306,7 @@ describe('Agents screen: one agent', () => {
   })
   it('a pack skill added at launch shows with its condition', () => {
     const c = view('planner')
-    expect(q(c, '[data-layer="pack-skill"]')?.textContent).toBe('Pack skillextras:diagramAdded at launch.Added on triage while the extras pack is pinned')
+    expect(q(c, '[data-layer="pack-skill"]')?.textContent).toBe('Pack skillextras:diagramAdded at launch.On triage while the extras pack is pinned')
   })
   it('an agent whose id the factory cannot address is shown without a link, and no node links to it', () => {
     const odd = { ...AGENTS_RESPONSE.agents[0]!, id: '_odd one', live: [] }

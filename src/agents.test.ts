@@ -100,6 +100,9 @@ describe('toAgents reads the A1 contract', () => {
   })
   it('the runner line names the spend note, the host and the next runner\'s version', () => {
     expect(runnerParts(one({}).runner)).toEqual(['h 1', 't', 'seat, uncounted', 'on seat-box', '10 turns (build, fix, onboard)', '5 min', 'then h2 2 t2'])
+    // A seat plan on the seat route: the spend note already says "seat", so it is not printed twice.
+    expect(runnerParts(one({}, runner({ plan: 'seat' })).runner)[2]).toBe('seat, uncounted')
+    expect(runnerParts(one({}, runner({ plan: 'max' })).runner)[2]).toBe('seat, uncounted, max')
     expect(runnerParts(one({}, runner({ spendNote: null, route: 'key', plan: 'p', host: null, next: null })).runner))
       .toEqual(['h 1', 't', 'key, p', 'route not wired', '10 turns (build, fix, onboard)', '5 min'])
   })

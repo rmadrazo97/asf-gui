@@ -90,7 +90,7 @@ function Stack({ a, all }: { a: Agent; all: Agents }) {
         <span className="ag-l">{LAYER_LABEL[l.kind]}</span>
         <span className="ag-p mono">{href ? <a href={href} target="_blank" rel={EXTERNAL_REL}>{where}</a> : where}</span>
         <span className="ag-d">{layerText(l, a)}</span>
-        {l.condition && <span className="ag-cond" data-condition>Added {l.condition}</span>}
+        {l.condition && <span className="ag-cond" data-condition>{l.condition}</span>}
         {joinsText(l, a) && <span className="ag-cond" data-joins>Joins {joinsText(l, a)}</span>}
         {l.problem && <span className="ag-cond" data-layer-problem>{problemText(l.problem)}</span>}
         {l.kind === 'app-skill' && l.apps.length > 0 && <span className="ag-cond" data-apps>Attached by {l.apps.join(', ')}</span>}

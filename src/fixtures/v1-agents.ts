@@ -111,9 +111,9 @@ export const AGENTS_RESPONSE: AgentsResponse = {
       layers: [
         prompt('build', 'You get one brief. Read it, then make the change.\n\nYou have the runner\'s turns.'),
         layer('charter', 'packs/core/agents/builder.md', { path: 'packs/core/agents/builder.md', url: blob('packs/core/agents/builder.md') }),
-        layer('checks-rule', 'checks-rule', { condition: 'every build and fix step', stages: ['build', 'fix'] }),
-        layer('raise-skill', 'raise-skill', { condition: 'when the step carries the raise tool' }),
-        layer('app-skill', 'shop:style', { description: 'House style for the shop code.', apps: ['shop'], condition: 'build and fix steps of these apps' }),
+        layer('checks-rule', 'checks-rule', { condition: 'Every build and fix step (the never-weaken-a-check rule)', stages: ['build', 'fix'] }),
+        layer('raise-skill', 'raise-skill', { condition: 'When the launch carries the raise tool' }),
+        layer('app-skill', 'shop:style', { description: 'House style for the shop code.', apps: ['shop'], condition: 'While shop attaches it' }),
       ],
       charter: { path: 'packs/core/agents/builder.md', sourcePath: 'packs/core/agents/builder.md', url: blob('packs/core/agents/builder.md'), body: BUILDER_CHARTER, truncated: false, problem: null },
       tools: [{ name: 'raise', allowed: false, reason: 'Not in the tool ceiling of the policy' }],
@@ -155,7 +155,7 @@ export const AGENTS_RESPONSE: AgentsResponse = {
       layers: [
         prompt('triage', '# Triage\n\nRead the request. Write a brief.'),
         layer('skill', 'kit-plan', { path: 'packs/core/skills/kit-plan/SKILL.md', url: blob('packs/core/skills/kit-plan/SKILL.md'), description: 'Turns a request into a short plan with a goal and its checks.' }),
-        layer('pack-skill', 'extras:diagram', { condition: 'on triage while the extras pack is pinned' }),
+        layer('pack-skill', 'extras:diagram', { condition: 'On triage while the extras pack is pinned' }),
         layer('app-skill', 'docs:tone', { description: '', apps: ['docs'] }),
       ],
       lanes: [{ ...DEV_LANE, role: 'intake' }],
