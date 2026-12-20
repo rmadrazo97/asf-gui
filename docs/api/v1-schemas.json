@@ -1,5 +1,5 @@
 {
- "$comment": "Generated from @asf/api (core/packages/api) at factory commit 7aead75b: `actions` holds the input and output JSON Schema of every read-only factory action the console may call, plus explain.json; `decisions` those of the owner's four decisions on the console door; `runControl` those of retry, close and kill on the console door. The source of truth for /v1 shapes. Regenerate with docs/api/README.md.",
+ "$comment": "Generated from @asf/api (core/packages/api) at factory commit a4e186e0: `actions` holds the input and output JSON Schema of every read-only factory action the console may call, plus explain.json; `decisions` those of the owner's four decisions on the console door; `runControl` those of retry, close and kill on the console door. The source of truth for /v1 shapes. Regenerate with docs/api/README.md.",
  "actions": {
   "/v1/needs-you": {
    "action": "needsYou",
@@ -9678,6 +9678,618 @@
      "stagesTruncated",
      "workers",
      "stats"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "/v1/skills": {
+   "action": "skills",
+   "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+     "app": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"
+     }
+    },
+    "required": [
+     "app"
+    ],
+    "additionalProperties": false
+   },
+   "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+     "mode": {
+      "type": "string",
+      "enum": [
+       "legacy",
+       "ofs"
+      ]
+     },
+     "pin": {
+      "maxItems": 16,
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "pack": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 200
+        },
+        "ref": {
+         "type": "string",
+         "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+        }
+       },
+       "required": [
+        "pack",
+        "ref"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "control": {
+      "type": "object",
+      "properties": {
+       "repo": {
+        "anyOf": [
+         {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "ref": {
+        "type": "string",
+        "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+       }
+      },
+      "required": [
+       "repo",
+       "ref"
+      ],
+      "additionalProperties": false
+     },
+     "skills": {
+      "maxItems": 500,
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 200
+        },
+        "ref": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 200
+        },
+        "source": {
+         "type": "string",
+         "enum": [
+          "local",
+          "pack"
+         ]
+        },
+        "pack": {
+         "anyOf": [
+          {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 200
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "skill",
+          "kit"
+         ]
+        },
+        "path": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 4096
+        },
+        "url": {
+         "anyOf": [
+          {
+           "type": "string",
+           "maxLength": 4096,
+           "format": "uri"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "description": {
+         "type": "string",
+         "maxLength": 4096
+        },
+        "body": {
+         "type": "string"
+        },
+        "truncated": {
+         "type": "boolean"
+        },
+        "bytes": {
+         "anyOf": [
+          {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 9007199254740991
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "loaded": {
+         "type": "boolean"
+        },
+        "usedBy": {
+         "type": "object",
+         "properties": {
+          "stages": {
+           "maxItems": 200,
+           "type": "array",
+           "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+           }
+          },
+          "workers": {
+           "maxItems": 200,
+           "type": "array",
+           "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+           }
+          },
+          "apps": {
+           "maxItems": 200,
+           "type": "array",
+           "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+           }
+          }
+         },
+         "required": [
+          "stages",
+          "workers",
+          "apps"
+         ],
+         "additionalProperties": false
+        },
+        "problem": {
+         "anyOf": [
+          {
+           "type": "string",
+           "maxLength": 4096
+          },
+          {
+           "type": "null"
+          }
+         ]
+        }
+       },
+       "required": [
+        "id",
+        "ref",
+        "source",
+        "pack",
+        "kind",
+        "path",
+        "url",
+        "description",
+        "body",
+        "truncated",
+        "bytes",
+        "loaded",
+        "usedBy",
+        "problem"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "skillsTruncated": {
+      "type": "boolean"
+     },
+     "tools": {
+      "maxItems": 200,
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 200
+        },
+        "group": {
+         "type": "string",
+         "enum": [
+          "run",
+          "mcp"
+         ]
+        },
+        "description": {
+         "type": "string",
+         "maxLength": 4096
+        },
+        "workers": {
+         "maxItems": 200,
+         "type": "array",
+         "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+         }
+        },
+        "path": {
+         "anyOf": [
+          {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 4096
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "allowed": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        }
+       },
+       "required": [
+        "name",
+        "group",
+        "description",
+        "workers",
+        "path",
+        "allowed"
+       ],
+       "additionalProperties": false
+      }
+     }
+    },
+    "required": [
+     "mode",
+     "pin",
+     "control",
+     "skills",
+     "skillsTruncated",
+     "tools"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "/v1/machines": {
+   "action": "machines",
+   "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+   },
+   "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+     "at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+     },
+     "source": {
+      "anyOf": [
+       {
+        "type": "string",
+        "const": "lima"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "not-local",
+         "no-lima",
+         "failed"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "machines": {
+      "maxItems": 64,
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 64,
+         "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+        },
+        "role": {
+         "type": "string",
+         "enum": [
+          "workspace",
+          "ci-runner",
+          "ci-template"
+         ]
+        },
+        "slot": {
+         "anyOf": [
+          {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 4
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "ciSlot": {
+         "anyOf": [
+          {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 999
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "kind": {
+         "type": "string",
+         "const": "lima-vm"
+        },
+        "host": {
+         "type": "string",
+         "const": "this-machine"
+        },
+        "state": {
+         "type": "string",
+         "enum": [
+          "running",
+          "stopped",
+          "other"
+         ]
+        },
+        "arch": {
+         "anyOf": [
+          {
+           "type": "string",
+           "maxLength": 200
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "vmType": {
+         "anyOf": [
+          {
+           "type": "string",
+           "maxLength": 200
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "limaVersion": {
+         "anyOf": [
+          {
+           "type": "string",
+           "maxLength": 200
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "cpus": {
+         "anyOf": [
+          {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 9007199254740991
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "memoryBytes": {
+         "anyOf": [
+          {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 9007199254740991
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "diskBytes": {
+         "anyOf": [
+          {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 9007199254740991
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "os": {
+         "anyOf": [
+          {
+           "type": "string",
+           "maxLength": 200
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "memoryUsedBytes": {
+         "anyOf": [
+          {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 9007199254740991
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "diskUsedBytes": {
+         "anyOf": [
+          {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 9007199254740991
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "uptimeSeconds": {
+         "anyOf": [
+          {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 9007199254740991
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "createdAt": {
+         "anyOf": [
+          {
+           "type": "string",
+           "format": "date-time",
+           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "isolation": {
+         "type": "object",
+         "properties": {
+          "plain": {
+           "type": [
+            "boolean",
+            "null"
+           ]
+          },
+          "hostMounts": {
+           "anyOf": [
+            {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 9007199254740991
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "hostLoopback": {
+           "type": [
+            "boolean",
+            "null"
+           ]
+          },
+          "portForwardsBlocked": {
+           "type": [
+            "boolean",
+            "null"
+           ]
+          }
+         },
+         "required": [
+          "plain",
+          "hostMounts",
+          "hostLoopback",
+          "portForwardsBlocked"
+         ],
+         "additionalProperties": false
+        }
+       },
+       "required": [
+        "id",
+        "role",
+        "slot",
+        "ciSlot",
+        "kind",
+        "host",
+        "state",
+        "arch",
+        "vmType",
+        "limaVersion",
+        "cpus",
+        "memoryBytes",
+        "diskBytes",
+        "os",
+        "memoryUsedBytes",
+        "diskUsedBytes",
+        "uptimeSeconds",
+        "createdAt",
+        "isolation"
+       ],
+       "additionalProperties": false
+      }
+     }
+    },
+    "required": [
+     "at",
+     "source",
+     "reason",
+     "machines"
     ],
     "additionalProperties": false
    }

@@ -82,6 +82,7 @@ export const SKILLS_ANSWER: SkillsResponse = {
   pin: [{ pack: 'core', ref: PACK_REF }, { pack: 'visual', ref: PACK_REF }],
   control: { repo: CONTROL, ref: CONTROL_REF },
   skills: SKILLS,
+  skillsTruncated: false,
   tools: TOOLS,
   mode: 'ofs',
 }

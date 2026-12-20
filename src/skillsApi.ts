@@ -1,7 +1,7 @@
-// POST /v1/skills (`skills`): the Skills & tools screen's types, hand-written from the factory's contract until
-// docs/api/v1-schemas.json carries the action (regenerate it once the factory's api change merges, then check
-// src/fixtures/v1-skills.ts against the schema in src/api.test.ts). The screen reads the answer defensively
-// (`toCatalogue` in src/skills.ts), so a missing or odd field never breaks it.
+// POST /v1/skills (`skills`): the Skills & tools screen's types. docs/api/v1-schemas.json now carries the action
+// (regenerated from the factory's main); src/api.test.ts checks the input, the top-level fields and
+// src/fixtures/v1-skills.ts against it. The screen reads the answer defensively (`toCatalogue` in src/skills.ts), so a
+// missing or odd field never breaks it.
 
 /** skills input: the app the screen is open on. The catalogue itself is factory-wide. */
 export interface SkillsInput { app: string }
@@ -60,6 +60,8 @@ export interface SkillsResponse {
   pin: SkillsPin[]
   control: SkillsControl
   skills: SkillRow[]
+  /** true when the factory cut the skills list at its cap. */
+  skillsTruncated?: boolean
   tools: ToolRow[]
   /** Which config mode the sources come from. */
   mode: 'legacy' | 'ofs'
