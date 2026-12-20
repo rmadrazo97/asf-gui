@@ -5,6 +5,8 @@ import { expect, test, type Page } from '@playwright/test'
 import { NEEDS_ROWS, ROW_KINDS, UNTITLED_ROWS } from './fixtures.ts'
 
 const WIDTHS = [390, 820, 1024, 1280] as const
+/** "N h ago" and the expiry tags are measured against this time, so the text, and so its width, does not drift. */
+const NOW = new Date('2026-12-18T12:00:00.000Z')
 
 /** Elements whose content is wider than their own box, by a short description; the document first. */
 async function overflowing(page: Page, selectors: string[]): Promise<string[]> {
@@ -13,7 +15,10 @@ async function overflowing(page: Page, selectors: string[]): Promise<string[]> {
     const doc = document.documentElement
     if (doc.scrollWidth > doc.clientWidth) out.push(`document ${doc.scrollWidth} > ${doc.clientWidth}`)
     for (const sel of sels) {
-      for (const el of Array.from(document.querySelectorAll<HTMLElement>(sel))) {
+      const found = Array.from(document.querySelectorAll<HTMLElement>(sel))
+      // A selector that matches nothing would check nothing: say so instead.
+      if (found.length === 0) out.push(`${sel} matches no element`)
+      for (const el of found) {
         if (el.scrollWidth > el.clientWidth) {
           const name = el.getAttribute('data-row') ?? el.getAttribute('data-need') ?? el.className
           // Name the innermost element that sticks out past the box's right edge, to say what to fix.
@@ -37,6 +42,7 @@ test('the fixtures hold every row kind, titled and title-less', () => {
 for (const width of WIDTHS) {
   test.describe(`at ${width} px`, () => {
     test.use({ viewport: { width, height: 900 } })
+    test.beforeEach(async ({ page }) => { await page.clock.setFixedTime(NOW) })
 
     test('Inbox: every row kind shows, nothing overflows', async ({ page }) => {
       await page.goto('/#inbox')
@@ -51,13 +57,13 @@ for (const width of WIDTHS) {
       await page.goto('/#runs')
       await expect(page.getByRole('heading', { name: 'Runs' })).toBeVisible()
       await expect(page.getByText('Make the cart total round half up').first()).toBeVisible()
-      expect(await overflowing(page, ['.runs', 'main'])).toEqual([])
+      expect(await overflowing(page, ['main.page', '.rt'])).toEqual([])
     })
 
     test('run detail: SHOP-40 shows, nothing overflows', async ({ page }) => {
       await page.goto('/#runs/SHOP-40')
       await expect(page.locator('h1[data-f="title"]')).toHaveText('Make the cart total round half up')
-      expect(await overflowing(page, ['main'])).toEqual([])
+      expect(await overflowing(page, ['main.page', '.rd'])).toEqual([])
     })
   })
 }

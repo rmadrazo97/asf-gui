@@ -99,7 +99,10 @@ export const CONFIG = {
   dailyRunCap: 100, paused: false, decisionDoors: { doors: ['cli'], origin: 'default' },
 } satisfies ConfigResponse
 
-export const HISTORY = { items: Object.values(HISTORY_ROWS), next: null } satisfies HistoryView
+/** The history page; the expired row is renamed, since SHOP-9 is also a failed run here and a key shows in one group only. */
+export const HISTORY = {
+  items: [HISTORY_ROWS.merged, HISTORY_ROWS.takenBack, HISTORY_ROWS.cancelled, { ...HISTORY_ROWS.expired, key: 'SHOP-5' }], next: null,
+} satisfies HistoryView
 
 export const SLOTS = { slots: [{ slot: 1, vm: 'ok', toolchains: ['node'], login: 'ok', liveStep: { key: 'SHOP-70', kind: 'build' } }] } satisfies SlotsResponse
 
