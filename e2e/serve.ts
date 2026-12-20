@@ -1,7 +1,9 @@
 // Starts what the Playwright tests drive: the stub factory (stub-factory.ts) on a free loopback port, and the real
 // console server (server/main.ts, serving dist/) in front of it, with a made-up read key in a temp folder and no
-// console key, so it never reads ~/.config/asf or talks to a real factory. Playwright's webServer runs this and waits
-// for the console's port (E2E_PORT, default 5299). It stops both on SIGTERM or SIGINT.
+// console key, so it never reads ~/.config/asf or talks to a real factory. The server still reads
+// .factory/console/remote.yaml if this checkout has one (loopback stays allowed then). Playwright's webServer runs
+// this and waits for the console's port (E2E_PORT, default 5299). It stops both, and removes the temp folder, on
+// SIGTERM (playwright.config.ts's gracefulShutdown) or SIGINT.
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'

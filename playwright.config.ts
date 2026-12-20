@@ -20,6 +20,8 @@ export default defineConfig({
     url: `http://127.0.0.1:${port}/_console.json`,
     env: { E2E_PORT: String(port) },
     reuseExistingServer: false,
+    // SIGTERM, not Playwright's default SIGKILL, so e2e/serve.ts stops the console and removes its temp folder.
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 2_000 },
     timeout: 20_000,
     stdout: 'ignore',
     stderr: 'pipe',
