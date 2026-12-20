@@ -7,6 +7,7 @@ import { agentsFor } from '../src/fixtures/v1-agents.ts'
 import { pipelineFor } from '../src/fixtures/v1-pipeline.ts'
 import { skillsFor } from '../src/fixtures/v1-skills.ts'
 import { MACHINES, SLOTS_TWO, TOOLCHAINS } from '../src/fixtures/v1-machines.ts'
+import { OPERATIONS_BUSY } from '../src/fixtures/v1-operations.ts'
 import { CONFIG, HISTORY, itemStatus, NEEDS, STATUS } from './fixtures.ts'
 
 const readBody = async (req: IncomingMessage): Promise<Record<string, unknown>> => {
@@ -43,6 +44,7 @@ export function answer(path: string, body: Record<string, unknown>): unknown {
     case '/v1/pipeline': return pipelineFor(body.app)
     case '/v1/skills': return skillsFor(body.app)
     case '/v1/agents': return agentsFor(body.app)
+    case '/v1/operations': return OPERATIONS_BUSY
     default: return null
   }
 }

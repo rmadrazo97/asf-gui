@@ -1,5 +1,5 @@
 // A small local door to the factory API. It serves the built console and forwards only read-only
-// routes to the factory: fourteen actions with POST (status also answers one item for a {"key"} body)
+// routes to the factory: fifteen actions with POST (status also answers one item for a {"key"} body)
 // and one item's explain.json with GET, adding the read key itself; an item's visuals (mocks) go through visuals.ts
 // with GET, on this computer only, with the console key. On this computer only, needs-you,
 // history and status go with the console key when there is one (the console door shows raised titles),
@@ -26,7 +26,7 @@ export const CONSOLE_INFO_PATH = '/_console.json'
  * Each is a read-only action of @asf/api (listed in docs/api/v1-schemas.json): slots, vm/toolchains and
  * learn/suggestions feed the Machines and Context screens, context/files and context/file the Context screen's
  * file browser, pipeline the Pipeline screen, skills the Skills & tools screen, machines the Machines screen, agents the
- * Agents screen, history the Inbox's Done group. All fourteen go remote too, with the read key (docs/security.md).
+ * Agents screen, operations Factory settings, history the Inbox's Done group. All fifteen go remote too, with the read key (docs/security.md).
  * `/v1/whoami` is never here: only the console server asks it, through POST /_console/whoami.
  */
 export const ALLOWED_ACTIONS: ReadonlySet<string> = new Set([
@@ -46,6 +46,9 @@ export const ALLOWED_ACTIONS: ReadonlySet<string> = new Set([
   '/v1/machines',
   // The factory's agents, from code, and one app's stats, live step and statuses (the Agents screen). Same doors.
   '/v1/agents',
+  // Pause, cap, restart-needed and drift as the factory runs them (Factory settings). Served only on an OFS tree;
+  // read-only, on the cli, mcp and console doors.
+  '/v1/operations',
 ])
 
 /** Reads forwarded with the console key, when there is one, for a local request only; remote requests always use the read key. */

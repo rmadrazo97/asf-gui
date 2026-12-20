@@ -194,3 +194,18 @@ describe('Agents screen contrast', () => {
     })
   }
 })
+
+// Factory settings and App settings (src/components/settings/settings.css): rows on cards (panel), the source chips
+// and the foot (bg), tags (sunk, ok-soft, warn-soft), the refused banner (fg on bad-soft), a problem (bad on panel)
+// and the prompt button (panel on fg).
+const settingsPairs: [string, string][] = [
+  ['fg', 'panel'], ['muted', 'panel'], ['faint', 'panel'], ['muted', 'bg'], ['faint', 'bg'], ['fg', 'sunk'],
+  ['ok', 'ok-soft'], ['warn', 'warn-soft'], ['fg', 'bad-soft'], ['bad', 'panel'], ['panel', 'fg'],
+]
+describe('Settings screens contrast', () => {
+  for (const [name, theme] of [['light', light], ['dark', dark]] as const) {
+    it.each(settingsPairs)(`${name}: --%s on --%s reaches 4.5:1`, (text, bg) => {
+      expect(contrast(hex(theme, text), hex(theme, bg))).toBeGreaterThanOrEqual(4.5)
+    })
+  }
+})

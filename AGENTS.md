@@ -38,7 +38,9 @@ Node 24, pnpm (CI pins pnpm 11.1.3).
   `e2e/pipeline.e2e.ts` draws the core, a 60-stage and a malformed blueprint at 1440 and 390 px (`PIPELINE_SHOTS=<dir>`
   saves screenshots). `e2e/skills.e2e.ts` opens Skills & tools (tree, a skill, the list, the Tools tab, a 500-skill answer)
   at 1440 and 390 px with no console error or overflow. `e2e/agents.e2e.ts` checks the Agents list and three kinds of detail
-  at 390 to 1440 px in light and dark, the keyboard path and the Read-only note (`AGENTS_SHOTS=<dir>`). Test files are
+  at 390 to 1440 px in light and dark, the keyboard path and the Read-only note (`AGENTS_SHOTS=<dir>`). `e2e/settings.e2e.ts` checks
+  Factory settings and App settings at 1280 and 390 px in light and dark (served, not served and refused-config cases),
+  the Read-only note by keyboard and tap, and the prompt copy (`SETTINGS_SHOTS=<dir>`). Test files are
   `e2e/*.e2e.ts`, so Vitest never collects them; CI runs them
   in the `e2e` job.
 - Run: `pnpm start` builds, then serves the app and the `/v1` proxy on the first free port from
@@ -82,7 +84,7 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
 - The sidebar (`src/components/shell/`): `Sidebar.tsx` (dark in both themes, its own `--sb-*` tokens; collapsed to a
   72px icon rail with tooltips, kept in localStorage by `src/rail.ts`; a drawer below 1024 px), `ScopeSwitcher.tsx`
   (shadcn Popover, `src/components/ui/popover.tsx`, portalled over the page), `ThemeButton.tsx` (light or dark, through
-  `src/theme.ts`), `AppPages.tsx` (App settings, Security & access) and `NewRequestDialog.tsx` (texts to copy from `src/apps/request.ts`; the console never sends a
+  `src/theme.ts`), `AppPages.tsx` (Security & access) and `NewRequestDialog.tsx` (texts to copy from `src/apps/request.ts`; the console never sends a
   request). `src/apps/scope.ts` filters the reads to one app; `src/apps/useSync.ts` is the header's Sync and its toast.
 - The header is one row: the screen and its scope, the health pill ("Healthy · N need you · F failed · M running", no failed part at 0; pressed, it shows
   the link and its age, read-only or signed in, local mode, owner, control repo, console address, API port and versions;
@@ -173,6 +175,16 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   its heading takes focus and Back returns focus to the card. Charter text renders through `MdBlocks`
   (`context/FileView.tsx`), text nodes only. `src/components/ReadOnlyNote.tsx` is the shared Read-only pill (copy as
   children). `src/fixtures/v1-agents.ts` holds invented agents (no pack text).
+- `src/components/settings/`: Factory settings (`#settings`, `FactorySettings`) and App settings (`#app/<name>/settings`,
+  `AppSettings`), the approved Settings mock, read-only, each in a `ScreenBoundary`. Every value links to its `.factory/`
+  file at the applied commit (file level; `linksOf` in `src/settings.ts` builds a link only from a valid control repo and
+  a full sha); one "Copy a prompt for your agent" button and the shared `ReadOnlyNote`. Facts come only from `/v1/config`,
+  `/v1/status` (pause, `dailyRuns`) and POST `/v1/operations` (`readOperations` in `src/live.ts`, `useOperations`, every
+  60 s while shown; types in `src/settingsApi.ts`): pause, the cap and whether code sets it, restart-needed and drift.
+  A factory that does not serve operations (legacy tree: 404 "no such action") shows those rows as "Not reported".
+  Pause says it is set with `factory pause` / `resume`, with no file link. "Set elsewhere" lists the `SETTINGS` screens
+  (`src/nav.ts`); Apps links each app's settings. Pure rules: `src/settings.ts`; fixtures: `src/fixtures/v1-operations.ts`
+  (invented, checked against the schema in `src/api.test.ts`). Security & access stays in `shell/AppPages.tsx`.
 - `src/components/`: the one component set. The Requests page and its parts (`RequestRow`, `ItemRow`, `StatusChip` (filter chip
   with a count), `ItemDetailPanel`, `StepTimeline`, `QuestionCard`, `DiagramView`, `CopyCommand`), each with its
   own test, plus `StatePill` (a state word as a pill) and `OriginTag` ("by you" or "by agent"). `src/components/ui/`
@@ -213,7 +225,7 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   the page says the factory can't be reached.
 - `server/`: the local proxy (node:http, no dependency). Forwards only POST `/v1/status`,
   `/v1/needs-you`, `/v1/history`, `/v1/config`, `/v1/digest`, `/v1/slots`, `/v1/vm/toolchains`, `/v1/learn/suggestions`,
-  `/v1/context/files`, `/v1/context/file`, `/v1/pipeline`, `/v1/skills`, `/v1/machines`
+  `/v1/context/files`, `/v1/context/file`, `/v1/pipeline`, `/v1/skills`, `/v1/machines`, `/v1/agents`, `/v1/operations`
   and GET `/v1/items/<KEY>/explain.json` to the factory API
   (default `127.0.0.1:7461`), adding the bearer token: the read key, except that a local request's needs-you,
   history and status go with the console key when there is one (the console door shows raised titles).

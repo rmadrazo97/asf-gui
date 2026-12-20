@@ -1,4 +1,4 @@
-import { ActivityIcon, BotIcon, ContainerIcon, HeartPulseIcon, LightbulbIcon, MenuIcon, PlusIcon, RefreshCwIcon, SlidersHorizontalIcon, type LucideIcon } from 'lucide-react'
+import { MenuIcon, PlusIcon, RefreshCwIcon } from 'lucide-react'
 import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { AppContext, Context, type ContextReads } from './components/Context.tsx'
 import { Agents, Runs } from './AgentsRunsViews.tsx'
@@ -7,7 +7,9 @@ import { Cmd } from './components/CopyCommand.tsx'
 import { Home } from './components/Inbox.tsx'
 import { Machines, type MachinesReads } from './components/Machines.tsx'
 import { Card, Status, StatusRow } from './components/Panel.tsx'
-import { AppSettings, Security } from './components/shell/AppPages.tsx'
+import { Security } from './components/shell/AppPages.tsx'
+import { AppSettings } from './components/settings/AppSettings.tsx'
+import { FactorySettings } from './components/settings/FactorySettings.tsx'
 import { HealthPill } from './components/shell/HealthPill.tsx'
 import { NewRequestDialog } from './components/shell/NewRequestDialog.tsx'
 import { Sidebar } from './components/shell/Sidebar.tsx'
@@ -129,26 +131,6 @@ export function Health({ d }: { d: ConsoleData }) {
       <StatusRow key={h.name} name={h.name} detail={h.detail}><Status tone={h.tone} label={h.value} /></StatusRow>
     ))}</Card>
     <p className="note">Local mode sets aside three protections a cloud install has: no microVM per run, open egress, and your login in the same VM as the agent's commands. The console shows this on every screen.</p>
-  </>
-}
-
-const SETTING_ICON: Partial<Record<View, LucideIcon>> = { agents: BotIcon, machines: ContainerIcon, context: LightbulbIcon, health: HeartPulseIcon, config: SlidersHorizontalIcon }
-
-/** Factory settings: the way to every factory-wide screen that has no menu entry of its own. */
-function Settings() {
-  return <>
-    <Head size="hello" title="Factory settings" lede="How the factory is set up and how it runs, across every app. The console only shows it." />
-    <Card>{SETTINGS.map(([id, label, what]) => {
-      const Icon = SETTING_ICON[id] ?? ActivityIcon
-      return <a key={id} href={`#${id}`} data-setting={id}
-        className="flex items-center gap-3 px-4 py-3 border-0 border-solid border-b border-border last:border-b-0 text-inherit no-underline transition-colors hover:bg-muted">
-        <Icon className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.7} aria-hidden="true" />
-        <span className="min-w-0">
-          <span className="block font-medium text-foreground">{label}</span>
-          <span className="block text-[13px] text-muted-foreground">{what}</span>
-        </span>
-      </a>
-    })}</Card>
   </>
 }
 
@@ -465,7 +447,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
               {scope.section === 'machines' && <ScreenBoundary what="Machines"><Machines status={machinesStatus} reads={screens.machines} now={now} live={screenLive} answered={link === 'live'} app={scope.app} selected={machine} /></ScreenBoundary>}
               {scope.section === 'pipeline' && <ScreenBoundary key={scope.app} what="The pipeline"><Suspense fallback={<PipelineLoading />}><AppPipeline app={scope.app} live={screenLive} offline={offline} /></Suspense></ScreenBoundary>}
               {scope.section === 'agents' && <ScreenBoundary key={scope.app} what="Agents"><Suspense fallback={<AgentsLoading />}><AppAgentsScreen app={scope.app} agent={agent} live={screenLive} offline={offline} liveKey={d.raw?.liveStep ? `${d.raw.liveStep.key}:${d.raw.liveStep.kind}` : null} now={appNow} /></Suspense></ScreenBoundary>}
-              {scope.section === 'settings' && <AppSettings app={scope.app} config={d.raw?.config ?? null} why={configWhy} />}
+              {scope.section === 'settings' && <ScreenBoundary key={scope.app} what="App settings"><AppSettings app={scope.app} config={d.raw?.config ?? null} why={configWhy} /></ScreenBoundary>}
               {scope.section === 'security' && <Security app={scope.app} config={d.raw?.config ?? null} why={configWhy} />}
             </>}
           </> : <>
@@ -477,7 +459,8 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
             {view === 'context' && <Context items={d.items} reads={screens.context} now={now} live={screenLive} />}
             {loaded && view === 'config' && <Config d={d} />}
             {loaded && view === 'health' && <Health d={d} />}
-            {view === 'settings' && <Settings />}
+            {view === 'settings' && <ScreenBoundary what="Factory settings"><FactorySettings config={d.raw?.config ?? null} why={configWhy} cards={cards} live={screenLive && !offline}
+              status={loaded ? { paused: d.raw ? d.paused : undefined, pauseReason: d.pauseReason, dailyRuns: d.raw?.dailyRuns } : null} /></ScreenBoundary>}
             {view === 'dashboard' && dashboard(null)}
           </>}
         </main>

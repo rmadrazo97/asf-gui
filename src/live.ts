@@ -829,7 +829,7 @@ export async function readScreen<T>(action: ScreenAction, f: Fetch = fetch, sign
  * Reads a screen action the factory may not serve, with POST {}: `data: null` when it does not (the 404 of an action
  * it lacks, or the door refusing it), so the screen can tell an older factory from a failed read. Never throws.
  */
-export async function readOptional<T>(action: ScreenAction, f: Fetch = fetch, signal?: AbortSignal): Promise<{ state: 'ok'; data: T | null } | { state: 'failed' }> {
+export async function readOptional<T>(action: ScreenAction | 'operations', f: Fetch = fetch, signal?: AbortSignal): Promise<{ state: 'ok'; data: T | null } | { state: 'failed' }> {
   try {
     const res = await f(`/v1/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', signal })
     const json: unknown = await res.json().catch(() => null)
@@ -841,6 +841,15 @@ export async function readOptional<T>(action: ScreenAction, f: Fetch = fetch, si
   } catch {
     return { state: 'failed' }
   }
+}
+
+/**
+ * POST /v1/operations {} (the Factory settings screen): pause, cap, restart-needed and drift as the factory runs them.
+ * The factory serves it only while its applied tree is OFS; a legacy tree or an older factory answers as an unbound
+ * route (404 "no such action"), which is `data: null`. Never throws.
+ */
+export function readOperations(f: Fetch = fetch, signal?: AbortSignal): Promise<{ state: 'ok'; data: unknown } | { state: 'failed' }> {
+  return readOptional<unknown>('operations', f, signal)
 }
 
 /* ---------- reads of an app's Context screen ---------- */

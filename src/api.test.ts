@@ -9,6 +9,8 @@ import { SKILLS_ANSWER } from './fixtures/v1-skills.ts'
 import { MACHINES, MACHINES_64, MACHINES_NULLS, machinesWith } from './fixtures/v1-machines.ts'
 import { AGENTS_RESPONSE } from './fixtures/v1-agents.ts'
 import type { AgentsResponse } from './agentsApi.ts'
+import { OPERATIONS_BUSY, OPERATIONS_CALM, SETTINGS_CONFIG } from './fixtures/v1-operations.ts'
+import type { ConfigBudget, OperationsResponse } from './settingsApi.ts'
 import type {
   AppHeartbeat, AppHeartbeatRow, BlockedRow, BriefRow, CloseReason, DigestResponse, DigestResults, DigestWindow, EndedRow, FailedRunRow, FailedRuns, HandOver, HistoryInput, HistoryState, KillInput, Level, LevelWaitRow, NoChange, NeedsYouResponse, Plain, Progress,
   QuestionRow, RaisedRow, RunEndReason, RunPrRow, SessionPrRow, SpendRow, StepKind, StepsRow, TakenBackRow, WhoamiView, StatusItem, StatusResponse,
@@ -551,5 +553,38 @@ describe('the Agents screen\'s answer fits the schema the factory serves', () =>
     expect(bad.some(x => x.startsWith('$.runner'))).toBe(true)
     expect(bad.some(x => x.startsWith('$.agents[0].live'))).toBe(true)
     expect(bad.some(x => x.startsWith('$.agents[0].stages[0].writeScope'))).toBe(true)
+  })
+})
+
+describe('the Factory settings and App settings answers fit the schemas the factory serves', () => {
+  const ops = () => part('actions', '/v1/operations')
+  const config = () => part('actions', '/v1/config')
+
+  it('operations: the input is {}, strict; the types name exactly the schema\'s fields', () => {
+    const i = ops().input
+    expect(Object.keys(i.properties ?? {})).toEqual([])
+    expect(i.additionalProperties).toBe(false)
+    const o = ops().output
+    expect(sorted(Object.keys(o.properties!))).toEqual(sorted(['appliedCommit', 'operations', 'code', 'scopes', 'restartNeeded', 'drift'] satisfies (keyof OperationsResponse)[]))
+    expect(sorted(Object.keys(o.properties!.operations.properties!))).toEqual(sorted(Object.keys(OPERATIONS_BUSY.operations)))
+    expect(sorted(Object.keys(o.properties!.code.properties!))).toEqual(sorted(['paused', 'pauseReason', 'pausedApps', 'dailyRunCap', 'liveSteps', 'sessionPollSeconds'] satisfies (keyof OperationsResponse['code'])[]))
+    expect(sorted(Object.keys(o.properties!.drift.properties!.items.items!.properties!))).toEqual(sorted(['check', 'level', 'app', 'reason']))
+  })
+
+  it('the operations fixtures fit the vendored schema', () => {
+    for (const a of [OPERATIONS_CALM, OPERATIONS_BUSY]) expect(misfits(ops().output, a)).toEqual([])
+  })
+
+  it('the settings config fixture (every optional app field, budget, pack, a problem) fits /v1/config', () => {
+    expect(misfits(config().output, SETTINGS_CONFIG)).toEqual([])
+    const app = config().output.properties!.apps.items!
+    for (const k of ['repo', 'url', 'triggers', 'path', 'display', 'related']) expect(Object.keys(app.properties!)).toContain(k)
+    const budget = config().output.properties!.budget.anyOf![0]
+    expect(sorted(Object.keys(budget.properties!))).toEqual(sorted(Object.keys({ ...SETTINGS_CONFIG.budget, route: 'seat' as const, meterMode: 'usage' as const, notices: [] } satisfies ConfigBudget)))
+  })
+
+  it('an operations answer in the mock\'s drift shape does not fit', () => {
+    const bad = { ...OPERATIONS_CALM, drift: { checkedAt: null, items: [{ setting: 'liveSteps', code: 3, running: 2 }] } }
+    expect(misfits(ops().output, bad).some(x => x.startsWith('$.drift.items[0]'))).toBe(true)
   })
 })

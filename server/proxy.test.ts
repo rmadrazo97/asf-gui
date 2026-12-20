@@ -73,8 +73,8 @@ async function withProxy(fn: (port: string, logs: string[]) => Promise<void>, to
 }
 
 describe('allowlist', () => {
-  const ALLOWED = ['/v1/agents', '/v1/config', '/v1/context/file', '/v1/context/files', '/v1/digest', '/v1/history', '/v1/learn/suggestions', '/v1/machines', '/v1/needs-you', '/v1/pipeline', '/v1/skills', '/v1/slots', '/v1/status', '/v1/vm/toolchains']
-  it('forwards exactly the fourteen read-only actions with POST and a bearer token', async () => {
+  const ALLOWED = ['/v1/agents', '/v1/config', '/v1/context/file', '/v1/context/files', '/v1/digest', '/v1/history', '/v1/learn/suggestions', '/v1/machines', '/v1/needs-you', '/v1/operations', '/v1/pipeline', '/v1/skills', '/v1/slots', '/v1/status', '/v1/vm/toolchains']
+  it('forwards exactly the fifteen read-only actions with POST and a bearer token', async () => {
     expect([...ALLOWED_ACTIONS].sort()).toEqual(ALLOWED)
     await withProxy(async port => {
       for (const path of ALLOWED_ACTIONS) {
