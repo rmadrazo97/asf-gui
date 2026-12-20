@@ -1,7 +1,7 @@
 import { ExternalLinkIcon } from 'lucide-react'
 import { Fragment } from 'react'
 import type { ContextFileRow } from '../../api.ts'
-import { KIND_LABEL, leftOutText, metaParts, parseMarkdown, treePath, type Inline } from '../../contextFiles.ts'
+import { KIND_LABEL, leftOutText, metaParts, parseMarkdown, treePath, type Block, type Inline } from '../../contextFiles.ts'
 import { EXTERNAL_REL } from '../../links.ts'
 import type { FileState } from './useContextFiles.ts'
 import { Hl } from './Hl.tsx'
@@ -11,9 +11,9 @@ function Spans({ parts, q }: { parts: Inline[]; q: string }) {
     : p.t === 'b' ? <b key={i}><Hl text={p.v} q={q} /></b> : <Hl key={i} text={p.v} q={q} />))}</>
 }
 
-/** The file's text through the small Markdown reader: text nodes only, never HTML; links stay plain text. */
-export function Markdown({ text, q }: { text: string; q: string }) {
-  return <div className="cx-md" data-ctx-body>{parseMarkdown(text).map((b, i) => {
+/** Parsed Markdown blocks as React text nodes, never HTML; links stay plain text. Shared with the Agents screen. */
+export function MdBlocks({ blocks, q = '' }: { blocks: readonly Block[]; q?: string }) {
+  return <>{blocks.map((b, i) => {
     switch (b.type) {
       case 'fm': return <pre key={i} className="cx-fm" data-frontmatter>{b.text}</pre>
       case 'h': return b.level === 1 ? <h2 key={i} className="cx-h1"><Spans parts={b.inline} q={q} /></h2>
@@ -23,7 +23,17 @@ export function Markdown({ text, q }: { text: string; q: string }) {
       case 'pre': return <pre key={i} className="cx-pre"><Hl text={b.text} q={q} /></pre>
       default: return <p key={i}><Spans parts={b.inline} q={q} /></p>
     }
-  })}</div>
+  })}</>
+}
+
+/** Inline spans (code, bold) of one block, as text nodes. */
+export function MdInline({ parts }: { parts: Inline[] }) {
+  return <Spans parts={parts} q="" />
+}
+
+/** The file's text through the small Markdown reader: text nodes only, never HTML; links stay plain text. */
+export function Markdown({ text, q }: { text: string; q: string }) {
+  return <div className="cx-md" data-ctx-body><MdBlocks blocks={parseMarkdown(text)} q={q} /></div>
 }
 
 /**

@@ -25,11 +25,12 @@ Notes the schemas don't make obvious:
 - `pipeline` (POST `/v1/pipeline`, `{app}`): its types are in `src/pipelineApi.ts`; `src/api.test.ts` checks `src/fixtures/v1-pipeline.ts` against the schema.
 - `skills` (POST `/v1/skills`, `{app}`): its types are in `src/skillsApi.ts`; `src/api.test.ts` checks `src/fixtures/v1-skills.ts` against the schema. `skillsTruncated` is true when the factory cut the skills list at its cap; a skill's `bytes` and a tool's `allowed` may be null.
 - `machines` (POST `/v1/machines`, `{}`): limactl's VMs on the factory's machine. `reason` is `not-local`, `no-lima` or `failed` when the list is empty or partial; every size, usage and isolation field may be null. Types in `src/machinesApi.ts`; `src/api.test.ts` checks `src/fixtures/v1-machines.ts` against the schema.
+- `agents` (POST `/v1/agents`, `{app}`): the factory's agents as workers. Types in `src/agentsApi.ts`; `src/api.test.ts` checks `src/fixtures/v1-agents.ts` against the schema. `live` is a list (up to four steps), `writeScope` is `'repo'`, a list of globs or null (publishes nothing), `sandbox.delivered` is `{isolation, egress}` or null (no sandbox configured), and a `problem` on a charter or layer says why its text is withheld.
 - `history` pages with `before`, the `next` of the page before; `next` is null on the last page. A row's `title` is null when the door may not show it.
 
 ## Regenerate
 
-The file is generated at factory commit a4e186e0, the factory's main once its Skills & tools (#255, #256) and Machines (#257 to #259) pull requests merged; they brought `skills` and `machines`.
+The file is generated at factory commit 5742dc19, the factory's main once its Skills & tools (#255, #256), Machines (#257 to #259) and Agents (#260, #261) pull requests merged; they brought `skills`, `machines` and `agents`.
 
 From a factory checkout with a built `core/packages/api`:
 

@@ -7,6 +7,8 @@ import { CONTEXT_BODIES, CONTEXT_FILES, contextFileFor, contextFilesFor, CONTEXT
 import { PIPELINE } from './fixtures/v1-pipeline.ts'
 import { SKILLS_ANSWER } from './fixtures/v1-skills.ts'
 import { MACHINES, MACHINES_64, MACHINES_NULLS, machinesWith } from './fixtures/v1-machines.ts'
+import { AGENTS_RESPONSE } from './fixtures/v1-agents.ts'
+import type { AgentsResponse } from './agentsApi.ts'
 import type {
   AppHeartbeat, AppHeartbeatRow, BlockedRow, BriefRow, CloseReason, DigestResponse, DigestResults, DigestWindow, EndedRow, FailedRunRow, FailedRuns, HandOver, HistoryInput, HistoryState, KillInput, Level, LevelWaitRow, NoChange, NeedsYouResponse, Plain, Progress,
   QuestionRow, RaisedRow, RunEndReason, RunPrRow, SessionPrRow, SpendRow, StepKind, StepsRow, TakenBackRow, WhoamiView, StatusItem, StatusResponse,
@@ -510,5 +512,44 @@ describe('the Machines screen\'s answer fits the schema the factory serves', () 
     for (const a of [MACHINES, MACHINES_64, MACHINES_NULLS, machinesWith('not-local'), machinesWith('no-lima'), machinesWith('failed')]) {
       expect(misfits(m().output, a)).toEqual([])
     }
+  })
+})
+
+describe('the Agents screen\'s answer fits the schema the factory serves', () => {
+  const ag = () => part('actions', '/v1/agents')
+  const row = () => ag().output.properties!.agents.items!
+
+  it('the input is {app}, strict', () => {
+    const i = ag().input
+    expect(Object.keys(i.properties!)).toEqual(['app'])
+    expect(i.required).toEqual(['app'])
+    expect(i.additionalProperties).toBe(false)
+  })
+
+  it('the hand-written types name exactly the schema\'s fields', () => {
+    const o = ag().output
+    expect(sorted(Object.keys(o.properties!))).toEqual(sorted(['mode', 'packs', 'unpinnedPacks', 'runner', 'agentsTruncated', 'agents'] satisfies (keyof AgentsResponse)[]))
+    expect(sorted(Object.keys(row().properties!))).toEqual(sorted(Object.keys(AGENTS_RESPONSE.agents[0]!)))
+    const runner = o.properties!.runner.anyOf?.[0] ?? o.properties!.runner
+    expect(sorted(Object.keys(runner.properties!))).toEqual(sorted(Object.keys(AGENTS_RESPONSE.runner)))
+    const stage = row().properties!.stages.items!
+    expect(sorted(Object.keys(stage.properties!))).toEqual(sorted(Object.keys(AGENTS_RESPONSE.agents[0]!.stages[0]!)))
+    const layer = row().properties!.layers.items!
+    expect(sorted(Object.keys(layer.properties!))).toEqual(sorted(Object.keys(AGENTS_RESPONSE.agents[0]!.layers[0]!)))
+  })
+
+  it('the fixture answer fits the vendored schema', () => {
+    expect(misfits(ag().output, AGENTS_RESPONSE)).toEqual([])
+  })
+
+  it('an answer in the old draft\'s shape does not fit (live one object, writeScope a string, delivered a boolean)', () => {
+    const old = structuredClone(AGENTS_RESPONSE) as unknown as { runner: { sandbox: { delivered: unknown } }; agents: { live: unknown; stages: { writeScope: unknown }[] }[] }
+    old.runner.sandbox.delivered = true
+    old.agents[0]!.live = { key: 'SHOP-8', stage: 'fix', startedAt: null }
+    old.agents[0]!.stages[0]!.writeScope = 'the checkout'
+    const bad = misfits(ag().output, old)
+    expect(bad.some(x => x.startsWith('$.runner'))).toBe(true)
+    expect(bad.some(x => x.startsWith('$.agents[0].live'))).toBe(true)
+    expect(bad.some(x => x.startsWith('$.agents[0].stages[0].writeScope'))).toBe(true)
   })
 })

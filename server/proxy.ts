@@ -1,5 +1,5 @@
 // A small local door to the factory API. It serves the built console and forwards only read-only
-// routes to the factory: thirteen actions with POST (status also answers one item for a {"key"} body)
+// routes to the factory: fourteen actions with POST (status also answers one item for a {"key"} body)
 // and one item's explain.json with GET, adding the read key itself. On this computer only, needs-you,
 // history and status go with the console key when there is one (the console door shows raised titles),
 // and the /_console/ routes in decide.ts add a GitHub sign-in, whoami, the owner's decisions and run
@@ -23,8 +23,8 @@ export const CONSOLE_INFO_PATH = '/_console.json'
  * The only actions forwarded with POST. With EXPLAIN_PATH they are the whole allowlist: every other path or method gets 404.
  * Each is a read-only action of @asf/api (listed in docs/api/v1-schemas.json): slots, vm/toolchains and
  * learn/suggestions feed the Machines and Context screens, context/files and context/file the Context screen's
- * file browser, pipeline the Pipeline screen, skills the Skills & tools screen, machines the Machines screen, history the
- * Inbox's Done group. All thirteen go remote too, with the read key (docs/security.md).
+ * file browser, pipeline the Pipeline screen, skills the Skills & tools screen, machines the Machines screen, agents the
+ * Agents screen, history the Inbox's Done group. All fourteen go remote too, with the read key (docs/security.md).
  * `/v1/whoami` is never here: only the console server asks it, through POST /_console/whoami.
  */
 export const ALLOWED_ACTIONS: ReadonlySet<string> = new Set([
@@ -42,6 +42,8 @@ export const ALLOWED_ACTIONS: ReadonlySet<string> = new Set([
   // The machines the factory uses (the Machines screen): limactl's view of its workspace and CI VMs. On the cli and
   // console doors, not on MCP.
   '/v1/machines',
+  // The factory's agents, from code, and one app's stats, live step and statuses (the Agents screen). Same doors.
+  '/v1/agents',
 ])
 
 /** Reads forwarded with the console key, when there is one, for a local request only; remote requests always use the read key. */

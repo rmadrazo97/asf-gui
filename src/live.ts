@@ -859,7 +859,7 @@ export const contextQuery = (q: string): string | undefined => {
   return t ? [...t].slice(0, CONTEXT_Q_MAX).join('') : undefined
 }
 
-async function postRead<T>(path: '/v1/context/files' | '/v1/context/file' | '/v1/pipeline' | '/v1/skills', body: object, f: Fetch, signal?: AbortSignal): Promise<ContextRead<T>> {
+async function postRead<T>(path: '/v1/context/files' | '/v1/context/file' | '/v1/pipeline' | '/v1/skills' | '/v1/agents', body: object, f: Fetch, signal?: AbortSignal): Promise<ContextRead<T>> {
   try {
     const res = await f(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal })
     const json: unknown = await res.json().catch(() => null)
@@ -900,7 +900,7 @@ export function readPipeline(app: string, f: Fetch = fetch, signal?: AbortSignal
 }
 
 /** One `{app}` read whose 503 `unavailable` has its own state; otherwise as `postRead`. Never throws. */
-async function readOrUnavailable(path: '/v1/pipeline' | '/v1/skills', app: string, f: Fetch, signal?: AbortSignal): Promise<PipelineRead> {
+async function readOrUnavailable(path: '/v1/pipeline' | '/v1/skills' | '/v1/agents', app: string, f: Fetch, signal?: AbortSignal): Promise<PipelineRead> {
   try {
     const res = await f(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ app }), signal })
     if (res.status === 503) {
@@ -926,4 +926,18 @@ export type SkillsRead = PipelineRead
  */
 export function readSkills(app: string, f: Fetch = fetch, signal?: AbortSignal): Promise<SkillsRead> {
   return readOrUnavailable('/v1/skills', app, f, signal)
+}
+
+/* ---------- the Agents screen's read ---------- */
+
+/** The agents read: the pipeline read's states (`unavailable` is its 503: the factory could not read its packs). */
+export type AgentsRead = PipelineRead
+
+/**
+ * POST /v1/agents `{app}`: the factory's agents, every fact from code, with this app's stats, live step and per-app
+ * statuses. `off` when the factory does not serve the action, `not-found` for an unknown app, `unavailable` for its
+ * 503. The answer is read defensively by `toAgents` (src/agents.ts), so it is passed on as it came. Never throws.
+ */
+export function readAgents(app: string, f: Fetch = fetch, signal?: AbortSignal): Promise<AgentsRead> {
+  return readOrUnavailable('/v1/agents', app, f, signal)
 }

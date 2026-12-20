@@ -15,12 +15,6 @@
 .mx .mx-chip { font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 99px; border: 1px solid var(--line); background: var(--panel); white-space: nowrap; }
 .mx .mx-chip.warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 35%, transparent); color: var(--warn); }
 .mx button.mx-chip { cursor: pointer; }
-.mx-ro { font: inherit; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 99px; font-size: 12px; color: var(--muted); cursor: help; background: var(--panel); text-align: left; }
-.mx-ro svg { width: 14px; height: 14px; flex: none; }
-.mx-ro.mx-ro-line { border: 0; background: none; padding: 0; font-size: 12.5px; }
-.mx-pop { width: min(300px, calc(100vw - 16px)); background: #141414; color: #eee; border-radius: 10px; padding: 10px 12px; font-size: 12.5px; line-height: 1.5; box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
-.mx-pop .mono { color: #fff; background: #2a2a2f; padding: 0 4px; border-radius: 4px; font-size: 11.5px; }
-:root[data-theme="dark"] .mx-pop { background: #26262c; border: 1px solid #34343b; }
 
 /* Groups and cards. */
 .mx .mx-gh { font-weight: 600; font-size: 14px; margin: 4px 0 10px; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }

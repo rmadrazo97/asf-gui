@@ -179,3 +179,18 @@ describe('Runs row and sidebar contrast', () => {
     expect(mediaDark).toEqual(dark)
   })
 })
+
+// The Agents screen (src/components/agents/agents.css): text on cards (panel), off cards and chips (sunk), the page
+// (bg), the "waits on you" text and gate (accent on panel), and the ink elements turned over (the me node, the Runs as
+// bar and its label and rows: panel, line and sunk on fg).
+const agentsPairs: [string, string][] = [
+  ['fg', 'panel'], ['muted', 'panel'], ['faint', 'panel'], ['fg', 'sunk'], ['muted', 'sunk'], ['faint', 'sunk'],
+  ['muted', 'bg'], ['faint', 'bg'], ['accent', 'panel'], ['panel', 'fg'], ['line', 'fg'], ['sunk', 'fg'],
+]
+describe('Agents screen contrast', () => {
+  for (const [name, theme] of [['light', light], ['dark', dark]] as const) {
+    it.each(agentsPairs)(`${name}: --%s on --%s reaches 4.5:1`, (text, bg) => {
+      expect(contrast(hex(theme, text), hex(theme, bg))).toBeGreaterThanOrEqual(4.5)
+    })
+  }
+})

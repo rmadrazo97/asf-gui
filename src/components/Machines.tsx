@@ -11,7 +11,7 @@ import { machineHash } from '../nav.ts'
 import { useNow } from '../useNow.ts'
 import { MachineCard, Dot } from './machines/MachineCard.tsx'
 import { MachineDetail } from './machines/MachineDetail.tsx'
-import { ReadOnlyNote } from './machines/ReadOnlyNote.tsx'
+import { ReadOnlyNote } from './ReadOnlyNote.tsx'
 import './machines/machines.css'
 import { OutOfDate, ReadState } from './Panel.tsx'
 
@@ -105,7 +105,7 @@ export function Machines({ status, reads, live, answered = live, now: fixed, app
       {off && off.length > 0 && (first
         ? <button type="button" className="mx-chip warn" data-protections-chip onClick={() => open(first.id, 'security')}>{off.length} {off.length === 1 ? 'protection' : 'protections'} off</button>
         : <span className="mx-chip warn" data-protections-chip>{off.length} {off.length === 1 ? 'protection' : 'protections'} off</span>)}
-      <ReadOnlyNote label="Read-only" variant="pill" data-ro="head" />
+      <ReadOnlyNote label="Read-only" variant="pill" data-ro="head"><ReadOnlyText /></ReadOnlyNote>
     </div>
     {!live && <p className="note" data-not-live>The factory is not live: Machines shows live data only, never sample data.</p>}
     <div className="mx-notes">
@@ -132,7 +132,16 @@ export function Machines({ status, reads, live, answered = live, now: fixed, app
             <CiChecks rows={model.ciChecks} />
           </>}
         </Group>}
-        <div className="mx-foot mx-sub"><ReadOnlyNote label="View only in this version: managed as code in the factory" variant="line" data-ro="foot" /></div>
+        <div className="mx-foot mx-sub"><ReadOnlyNote label="View only in this version: managed as code in the factory" variant="line" data-ro="foot"><ReadOnlyText /></ReadOnlyNote></div>
       </>}
   </div>
+}
+
+/** The Read-only note's fixed copy: what this version does and where machines are managed. */
+function ReadOnlyText() {
+  return <><b>View only, for now.</b> This first version shows machines; it changes nothing. They are managed as code:
+    policy, toolchains and runners in <span className="mono">.factory/factory.yaml</span> by pull request; workspace slots
+    at setup (<span className="mono">--slots</span>, 1 to 4) and the VMs with <span className="mono">factory up</span>; CI
+    runners in <span className="mono">core/scripts/ci-local/runners.yaml</span> with <span className="mono">ci-local.sh apply</span>,
+    their label in policy <span className="mono">ciRunners</span>.</>
 }

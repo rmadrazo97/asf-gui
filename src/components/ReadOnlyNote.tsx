@@ -1,23 +1,19 @@
-// The Machines screen's "Read-only" note: a real button whose panel opens on hover, focus and tap (never a toggle, so
-// hover-then-click keeps it open), stays open while the pointer is over the panel or a press inside it, and closes on
-// Escape, blur and a tap outside. The panel is the shared Radix popover (portalled, kept inside the viewport), described by the button.
+// A screen's "Read-only" note, shared by the screens that only show code (Agents and Machines): a real button whose
+// panel opens on hover, focus and tap (never a toggle, so hover-then-click keeps it open), stays open while the pointer
+// is over the panel or a press inside it, and closes on Escape, blur and a tap outside. The panel is the
+// shared Radix popover (portalled, kept inside the viewport by `collisionPadding`), described by the button. Each
+// screen passes its own copy as children.
 import { InfoIcon } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
-import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover.tsx'
-
-/** Fixed copy: what this version does and where machines are managed. */
-export function ReadOnlyText() {
-  return <><b>View only, for now.</b> This first version shows machines; it changes nothing. They are managed as code:
-    policy, toolchains and runners in <span className="mono">.factory/factory.yaml</span> by pull request; workspace slots
-    at setup (<span className="mono">--slots</span>, 1 to 4) and the VMs with <span className="mono">factory up</span>; CI
-    runners in <span className="mono">core/scripts/ci-local/runners.yaml</span> with <span className="mono">ci-local.sh apply</span>,
-    their label in policy <span className="mono">ciRunners</span>.</>
-}
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { Popover, PopoverContent, PopoverTrigger } from './ui/popover.tsx'
+import './readOnlyNote.css'
 
 /** How long the panel waits for the pointer to cross from the button to the panel before it closes. */
 const LEAVE_MS = 150
 
-export function ReadOnlyNote({ label, variant, ...rest }: { label: string; variant: 'pill' | 'line'; [data: `data-${string}`]: string }) {
+export function ReadOnlyNote({ label = 'Read-only', variant = 'pill', children, ...rest }: {
+  label?: string; variant?: 'pill' | 'line'; children: ReactNode; [data: `data-${string}`]: string
+}) {
   const [open, setOpen] = useState(false)
   const id = useId()
   const over = useRef({ button: false, panel: false })
@@ -32,7 +28,7 @@ export function ReadOnlyNote({ label, variant, ...rest }: { label: string; varia
   const mouse = (e: { pointerType: string }) => e.pointerType === 'mouse'
   return <Popover open={open} onOpenChange={o => { if (!o) setOpen(false) }}>
     <PopoverTrigger asChild>
-      <button type="button" className={`mx-ro mx-ro-${variant}`} aria-describedby={open ? id : undefined} aria-controls={open ? id : undefined}
+      <button type="button" className={`ro-note ro-note-${variant}`} aria-describedby={open ? id : undefined} aria-controls={open ? id : undefined}
         // The panel is a tooltip-like note, not a dialog: Radix's trigger attributes are dropped.
         aria-haspopup={undefined} aria-expanded={undefined} {...rest}
         onPointerEnter={e => { if (mouse(e)) { over.current.button = true; hold(); setOpen(true) } }}
@@ -47,12 +43,12 @@ export function ReadOnlyNote({ label, variant, ...rest }: { label: string; varia
         <InfoIcon aria-hidden="true" />{label}
       </button>
     </PopoverTrigger>
-    <PopoverContent ref={panel} id={id} role="tooltip" className="mx-pop" align={variant === 'pill' ? 'end' : 'start'} side={variant === 'pill' ? 'bottom' : 'top'}
+    <PopoverContent ref={panel} id={id} role="tooltip" className="ro-pop" align={variant === 'pill' ? 'end' : 'start'} side={variant === 'pill' ? 'bottom' : 'top'}
       sideOffset={8} collisionPadding={8} data-ro-panel=""
       onOpenAutoFocus={e => e.preventDefault()} onCloseAutoFocus={e => e.preventDefault()}
       onPointerEnter={e => { if (mouse(e)) { over.current.panel = true; hold() } }}
       onPointerLeave={e => { if (mouse(e)) { over.current.panel = false; leaveSoon() } }}>
-      <ReadOnlyText />
+      {children}
     </PopoverContent>
   </Popover>
 }

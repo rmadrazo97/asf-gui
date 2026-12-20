@@ -5,7 +5,7 @@ import type { ConfigResponse, HistoryRow, StatusItem, StatusResponse } from './a
 import { Agents, Runs, RunsBody } from './AgentsRunsViews.tsx'
 import { Console } from './App.tsx'
 import { LIVE_CONFIG, LIVE_NEEDS, LIVE_STATUS } from './fixtures/v1-live.ts'
-import { ALL_MENU, APP_MENU, appHash, appsRoute, canonicalHash, itemHash, machineHash, machineOfHash, menuEntry, parseAppHash, parseHash, resolveView, SETTINGS, type Section, type View, type ViewAlias } from './nav.ts'
+import { agentHash, agentOfHash, ALL_MENU, APP_MENU, appHash, appsRoute, canonicalHash, itemHash, machineHash, machineOfHash, menuEntry, parseAppHash, parseHash, resolveView, SETTINGS, type Section, type View, type ViewAlias } from './nav.ts'
 import { SAMPLE, type ConsoleData } from './data.ts'
 import { toConsoleData, toItem } from './live.ts'
 import { toAgentCards, toRunViews } from './runs.ts'
@@ -568,6 +568,27 @@ describe('app scope: #app/<name>/<section>', () => {
     }
   })
 
+  it('an app\'s Agents keeps /<id> for one agent\'s detail; a malformed id falls back to the list', () => {
+    expect(agentOfHash('app/shop/agents/builder')).toBe('builder')
+    expect(agentOfHash('app/shop/agents/context-review')).toBe('context-review')
+    expect(agentOfHash('app/shop/agents')).toBeNull()
+    // The factory's own worker-name rule: letters, digits, `.`, `_`, `-`, not first; up to 100.
+    expect(agentOfHash('app/shop/agents/Builder.v2')).toBe('Builder.v2')
+    for (const h of ['app/shop/agents/-x', 'app/shop/agents/a b', 'app/shop/agents/__proto__', 'app/shop/agents/x/y', `app/shop/agents/${'a'.repeat(101)}`,
+      'app/shop/runs/builder', 'agents/builder', 'app/-x/agents/builder']) expect(agentOfHash(h)).toBeNull()
+    // `constructor` is a well-formed id: the screen looks it up with find, so it is just an agent the answer may not hold.
+    expect(agentOfHash('app/shop/agents/constructor')).toBe('constructor')
+    expect(agentHash('shop')).toBe('#app/shop/agents')
+    expect(agentHash('shop', 'builder')).toBe('#app/shop/agents/builder')
+    expect(agentHash('shop', '__proto__')).toBe('#app/shop/agents')
+    // Round trip: the canonical address keeps the detail, and drops a malformed id.
+    expect(canonicalHash('app/shop/agents/builder')).toBe('app/shop/agents/builder')
+    expect(agentOfHash(agentHash('shop', 'builder').slice(1))).toBe('builder')
+    expect(canonicalHash('app/shop/agents/_bad')).toBe('app/shop/agents')
+    expect(canonicalHash('app/shop/agents/a/b')).toBe('app/shop/agents')
+    expect(parseAppHash('app/shop/agents/builder')).toEqual({ app: 'shop', section: 'agents', item: null })
+  })
+
   it('each section shows its screen for that app only, or its own page; no sample data in live mode', () => {
     const d = live()
     const inbox = scopedPage('asf-gui', 'inbox', d)
@@ -585,7 +606,10 @@ describe('app scope: #app/<name>/<section>', () => {
     // The Pipeline screen loads on its own (React Flow and ELK), so a server render shows its loading line.
     const pipeline = scopedPage('asf-gui', 'pipeline', d)
     expect(pipeline).toContain('data-loading="pipeline"')
-    expect([...scopedPage('asf-gui', 'agents', d).matchAll(/data-worker="([^"]+)"/g)]).toHaveLength(11)
+    // Agents loads on its own too (the factory's agents read), so a server render shows its loading line, never a fixed list.
+    const agents = scopedPage('asf-gui', 'agents', d)
+    expect(agents).toContain('data-loading="agents"')
+    expect(agents).not.toContain('data-worker=')
     const settings = scopedPage('asf-gui', 'settings', d)
     expect(settings).toContain('<h1>App settings</h1>')
     expect(settings).toContain('<dt class="mono">name</dt><dd class="mono">asf-gui</dd>')
