@@ -22,12 +22,13 @@ Notes the schemas don't make obvious:
 - `context/files` (`contextFiles`) takes `{app, q?}`; `q` is 1 to 200 code points, so send no `q` for an empty search. A row's `path` is repo-relative and already holds the app's root (`apps/web/AGENTS.md`): send it back verbatim to `context/file`, and link it on GitHub as `<repo>/blob/<commit>/<path>`, never root + path. A short row's `path` is a display name (`<KEY>/<kind>-<seq>.md`, or `<KEY> (run <8 hex>)/…` when two runs of one key clash) and is opened by `{app, step}`. `step` is on short rows only, `staleAfter` and `overdue` on long rows only, `snippet` only with `match: "text"` (a name match has none). `commits.shared` is the app's commit when the app's repo is the control repo at its root; null only when that repo could not be read. A `leftOut` row does not open, except `no-room`, which the factory reads on its own when opened. A medium file past its 30 days is still listed and opens; `expiresAt` says until when agents were handed it.
 - `context/file` (`contextFile`) takes `{app, scope, path}` or `{app, step}`, nothing else. A git file always has `commit`; a step report never does. An unknown app, a path that is not a listed readable row, another app's step and an expired report all answer 404 `not-found` with a message other than "no such action"; a factory without the action answers 404 "no such action".
 - `config.context` is `{autoMerge}` (the policy's `spec.context.autoMerge`), absent on an older factory or with no applied config.
-- `pipeline` (POST `/v1/pipeline`, `{app}`) is not in `v1-schemas.json` yet: the factory's read is being built to the Pipeline screen's contract. Its types are hand-written in `src/pipelineApi.ts`; regenerate this file once the read merges, then move them into `src/api.ts` and check the fixtures against the schema in `src/api.test.ts`.
+- `pipeline` (POST `/v1/pipeline`, `{app}`): its types are in `src/pipelineApi.ts`; `src/api.test.ts` checks `src/fixtures/v1-pipeline.ts` against the schema.
+- `skills` (POST `/v1/skills`, `{app}`): its types are in `src/skillsApi.ts`; `src/api.test.ts` checks `src/fixtures/v1-skills.ts` against the schema. `skillsTruncated` is true when the factory cut the skills list at its cap; a skill's `bytes` and a tool's `allowed` may be null.
 - `history` pages with `before`, the `next` of the page before; `next` is null on the last page. A row's `title` is null when the door may not show it.
 
 ## Regenerate
 
-The file is generated at factory commit f4625360, the factory's main once its context-browser pull requests (#246 to #249) merged; they brought `contextFiles`, `contextFile` and `config.context`.
+The file is generated at factory commit a4e186e0, the factory's main once its Skills & tools (#255, #256) and Machines (#257 to #259) pull requests merged; they brought `skills` and `machines`.
 
 From a factory checkout with a built `core/packages/api`:
 

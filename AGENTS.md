@@ -35,7 +35,8 @@ Node 24, pnpm (CI pins pnpm 11.1.3).
   with a made-up read key and no console key. `e2e/overflow.e2e.ts` checks the Inbox, Runs, a run's page, Context and
   Pipeline at 390, 820, 1024 and 1280 px for horizontal overflow (the helper is `e2e/overflowing.ts`);
   `e2e/pipeline.e2e.ts` draws the core, a 60-stage and a malformed blueprint at 1440 and 390 px (`PIPELINE_SHOTS=<dir>`
-  saves screenshots). Test files are `e2e/*.e2e.ts`, so Vitest never collects them; CI runs them
+  saves screenshots). `e2e/skills.e2e.ts` opens Skills & tools (tree, a skill, the list, the Tools tab, a 500-skill answer)
+  at 1440 and 390 px with no console error or overflow. Test files are `e2e/*.e2e.ts`, so Vitest never collects them; CI runs them
   in the `e2e` job.
 - Run: `pnpm start` builds, then serves the app and the `/v1` proxy on the first free port from
   `127.0.0.1:5174` to `5199` and prints the URL it chose.
@@ -71,7 +72,7 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
 - `src/App.tsx`: the shell (sidebar, header strip) and the views. `src/nav.ts`: hash routing in two scopes.
   All apps: `#apps` (Home, the All apps page), `#inbox` (Home view, the cross-app Requests page), `#dashboard` (the
   Dashboard, `src/components/dashboard/Dashboard.tsx`), `#runs`; Factory settings `#settings` lists `#agents`, `#machines`, `#context`,
-  `#health`, `#config`. One app: `#app/<name>/<section>` (`inbox`, `runs`, `dashboard`, `context`, `pipeline`, `machines`,
+  `#health`, `#config`. One app: `#app/<name>/<section>` (`inbox`, `runs`, `dashboard`, `context`, `skills`, `pipeline`, `machines`,
   `agents`, `settings`, `security`), with `/<KEY>` on Inbox and Runs. Old hashes are rewritten with `replaceState`
   (`canonicalHash`): `#home`, `#requests`, `#overview`, `#work`, `#needs` to `#inbox`, `#results` and `#metrics` to
   `#dashboard`, `#apps/<name>` to `#app/<name>/inbox`. No hash opens All apps; unknown hashes open the Inbox.
@@ -114,6 +115,17 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   opens the app's accept-rule suggestions in a dialog (hidden when they are off) and says who merges context changes
   when `/v1/config` carries `context.autoMerge`. A factory without the two actions shows "This factory doesn't serve
   context files yet." At 760 px and below the open file replaces the tree or list, with a Back button.
+- `src/components/skills/`: an app's `#app/<name>/skills` (`AppSkills`, "Skills & tools", wrench icon, under Context), the
+  approved Skills & tools mock, read-only: Skills or Tools and the read-only pill; Skills has tabs All / This factory / one
+  per pack in the answer, a search over names and text (in the page, the whole catalogue is one read), Tree (This factory
+  `.factory/skills`, then Packs → pack → Worker kits and skills, with the pin) or List (Name, Source, Used by), and the
+  open skill (path, source, pin, size, Open in GitHub, the description, "Not loaded: no app lists it" / "Available, not
+  attached" / the factory's problem, the used-by chips, the body through the Context screen's `Markdown`). Tools: In runs
+  (the workers that get each) and For your agents (the MCP door), with Allowed / "Not allowed by ceilings.tools" only when
+  the factory says. Used-by, pins and links come only from the answer, never from names. It reuses `context.css` and the
+  `cx-*` classes (one pane at 760 px and below, with "‹ Back"). Read: POST `/v1/skills` `{app}` (`readSkills` in
+  `src/live.ts`, `useSkills`), types in `src/skillsApi.ts`, pure rules in `src/skills.ts` (`toCatalogue` reads the answer
+  defensively), fixture `src/fixtures/v1-skills.ts` (invented example).
 - `src/components/pipeline/`: an app's `#app/<name>/pipeline` (`AppPipeline`, lazy-loaded with its libraries), the
   approved Pipeline mock: the blueprint as a diagram (`@xyflow/react`, laid out by `elkjs`: layered, down, one flat
   graph, model order; group boxes drawn around their members after layout; edges from ELK's orthogonal routes with
@@ -176,7 +188,7 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   the page says the factory can't be reached.
 - `server/`: the local proxy (node:http, no dependency). Forwards only POST `/v1/status`,
   `/v1/needs-you`, `/v1/history`, `/v1/config`, `/v1/digest`, `/v1/slots`, `/v1/vm/toolchains`, `/v1/learn/suggestions`,
-  `/v1/context/files`, `/v1/context/file`, `/v1/pipeline`
+  `/v1/context/files`, `/v1/context/file`, `/v1/pipeline`, `/v1/skills`
   and GET `/v1/items/<KEY>/explain.json` to the factory API
   (default `127.0.0.1:7461`), adding the bearer token: the read key, except that a local request's needs-you,
   history and status go with the console key when there is one (the console door shows raised titles).

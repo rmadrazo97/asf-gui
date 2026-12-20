@@ -27,6 +27,7 @@ export type { View } from './nav.ts'
 import { offlineRange, rangeReadsOn } from './metrics.ts'
 import { type DailyRuns, DEFAULT_PERIOD, loadPeriod, periodView, periodWeeks, type Period, type PeriodView, type Tab as DashboardTab } from './dashboard.ts'
 import { ScreenBoundary } from './components/ScreenBoundary.tsx'
+import { AppSkills } from './components/skills/SkillsScreen.tsx'
 
 /* ---------- small parts ---------- */
 /** The Pipeline screen and its diagram libraries (React Flow, ELK) load only when the screen is opened. */
@@ -452,6 +453,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
               {loaded && scope.section === 'runs' && <Runs key={scope.app} d={scoped} now={now} link={item} onLink={onItem} loaded app={scope.app} />}
               {scope.section === 'dashboard' && dashboard(scope.app)}
               {scope.section === 'context' && <AppContext key={scope.app} app={scope.app} config={configFor(d.raw?.config ?? null, scope.app)} reads={contextFor(screens.context, scope.app)} now={now} live={screenLive} offline={offline} />}
+              {scope.section === 'skills' && <ScreenBoundary key={scope.app} what="Skills & tools"><AppSkills app={scope.app} live={screenLive} offline={offline} /></ScreenBoundary>}
               {scope.section === 'machines' && <Machines health={d.raw?.health} reads={machinesFor(screens.machines, scope.app)} now={now} live={screenLive} />}
               {scope.section === 'pipeline' && <ScreenBoundary key={scope.app} what="The pipeline"><Suspense fallback={<PipelineLoading />}><AppPipeline app={scope.app} live={screenLive} offline={offline} /></Suspense></ScreenBoundary>}
               {scope.section === 'agents' && <AppAgents app={scope.app} />}

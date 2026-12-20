@@ -5,6 +5,7 @@ import { NEED_KINDS } from './inbox.ts'
 import type { ConfigResponse, ContextFileResponse, ContextFileRow, ContextFilesResponse, ContextLeftOut } from './api.ts'
 import { CONTEXT_BODIES, CONTEXT_FILES, contextFileFor, contextFilesFor, CONTEXT_ROWS } from './fixtures/v1-context.ts'
 import { PIPELINE } from './fixtures/v1-pipeline.ts'
+import { SKILLS_ANSWER } from './fixtures/v1-skills.ts'
 import type {
   AppHeartbeat, AppHeartbeatRow, BlockedRow, BriefRow, CloseReason, DigestResponse, DigestResults, DigestWindow, EndedRow, FailedRunRow, FailedRuns, HandOver, HistoryInput, HistoryState, KillInput, Level, LevelWaitRow, NoChange, NeedsYouResponse, Plain, Progress,
   QuestionRow, RaisedRow, RunEndReason, RunPrRow, SessionPrRow, SpendRow, StepKind, StepsRow, TakenBackRow, WhoamiView, StatusItem, StatusResponse,
@@ -465,5 +466,27 @@ describe('the Pipeline screen\'s answer fits the schema the factory serves', () 
 
   it('the fixture answer fits the vendored schema', () => {
     expect(misfits(pipe().output, PIPELINE)).toEqual([])
+  })
+})
+
+describe('the Skills & tools screen\'s answer fits the schema the factory serves', () => {
+  const sk = () => part('actions', '/v1/skills')
+
+  it('the input is {app}, strict', () => {
+    const i = sk().input
+    expect(Object.keys(i.properties!)).toEqual(['app'])
+    expect(i.required).toEqual(['app'])
+    expect(i.additionalProperties).toBe(false)
+  })
+
+  it('every top-level field the screen reads is in the schema', () => {
+    const o = sk().output
+    for (const k of ['mode', 'pin', 'control', 'skills', 'skillsTruncated', 'tools']) {
+      expect(Object.keys(o.properties!)).toContain(k)
+    }
+  })
+
+  it('the fixture answer fits the vendored schema', () => {
+    expect(misfits(sk().output, SKILLS_ANSWER)).toEqual([])
   })
 })

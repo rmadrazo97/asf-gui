@@ -124,6 +124,7 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
   `/v1/context/file` included: a person let in through Cloudflare Access reads the context files of
   every app and of the control repo, and the build and fix step reports (short memory), as the read key
   reads them. The Pipeline screen's `/v1/pipeline` goes too: the blueprint's YAML and each app's step counts.
+  The Skills & tools screen's `/v1/skills` goes too: every skill's text (masked by the factory) and the tools.
   This is on purpose until access follows GitHub repo permission; `server/inbox.test.ts` pins it.
 - **Console key**: decisions, their nonce-carrying `/v1/status` read, whoami, run control and Sync use only the key
   from `--console-token-file` or `ASF_API_CONSOLE_TOKEN_FILE` (default `~/.config/asf/api-token-console`),
