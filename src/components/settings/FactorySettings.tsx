@@ -57,7 +57,7 @@ function Running({ config, status, ops, links }: { config: ConfigResponse | null
     </Row>
     <Row label="Daily run cap" data-st-row="cap"
       sub={cap.inCode === false && cap.cap !== null ? `Not set in code: the default, ${cap.cap}.` : cap.inCode ? 'Set in code.' : undefined}
-      src={<FileSrc file="factory.yaml" links={links} note={cap.inCode === false ? 'default' : undefined} />}>
+      src={ops.state === 'ok' ? <FileSrc file="factory.yaml" links={links} note={cap.inCode === false ? 'default' : undefined} /> : <OpsSrc ops={ops} links={links} />}>
       {cap.cap === null ? <NotSent />
         : <div className="st-cap">
           <span>{cap.used === null ? <>Cap of <b>{cap.cap}</b> runs a day <span className="st-mut">· runs today not reported</span></> : <><b>{cap.used}</b> of {cap.cap} runs today</>}</span>

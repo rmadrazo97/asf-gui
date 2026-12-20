@@ -459,7 +459,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
             {view === 'context' && <Context items={d.items} reads={screens.context} now={now} live={screenLive} />}
             {loaded && view === 'config' && <Config d={d} />}
             {loaded && view === 'health' && <Health d={d} />}
-            {view === 'settings' && <ScreenBoundary what="Factory settings"><FactorySettings config={d.raw?.config ?? null} why={configWhy} cards={cards} live={screenLive}
+            {view === 'settings' && <ScreenBoundary what="Factory settings"><FactorySettings config={d.raw?.config ?? null} why={configWhy} cards={cards} live={screenLive && !offline}
               status={loaded ? { paused: d.raw ? d.paused : undefined, pauseReason: d.pauseReason, dailyRuns: d.raw?.dailyRuns } : null} /></ScreenBoundary>}
             {view === 'dashboard' && dashboard(null)}
           </>}

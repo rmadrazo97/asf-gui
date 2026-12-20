@@ -64,6 +64,8 @@ describe('Factory settings: the operations read', () => {
       expect(src(c, id).textContent).toBe(chip)
       expect(src(c, id).tagName).toBe('SPAN')
     }
+    // Without the read the cap's file is not known: no link.
+    expect(src(c, 'cap').textContent).toBe(chip)
     // Pause and the cap still come from status and config.
     expect(value(c, 'paused')).toContain('Running')
     expect(value(c, 'cap')).toBe('3 of 100 runs today')

@@ -81,6 +81,7 @@ for (const theme of ['light', 'dark'] as const) {
         await page.goto('/#settings')
         await expect(page.locator('[data-st-row="restart"] .st-s')).toHaveText('needs an OFS tree')
         await expect(page.locator('[data-st-row="drift"] .st-v')).toContainText('Not reported')
+        await expect(page.locator('[data-st-row="cap"] .st-s a')).toHaveCount(0)
         // Pause and the cap come from status and config.
         await expect(page.locator('[data-st-row="paused"] .st-v')).toContainText('Running')
         await expect(page.locator('[data-st-row="cap"] .st-v')).toContainText('3 of 100 runs today')
