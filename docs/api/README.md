@@ -30,7 +30,7 @@ Notes the schemas don't make obvious:
 
 ## Regenerate
 
-The file is generated at factory commit a4e186e0, the factory's main once its Skills & tools (#255, #256) and Machines (#257 to #259) pull requests merged; they brought `skills` and `machines`.
+The file is generated at factory commit 5742dc19, the factory's main once its Skills & tools (#255, #256), Machines (#257 to #259) and Agents (#260, #261) pull requests merged; they brought `skills`, `machines` and `agents`.
 
 From a factory checkout with a built `core/packages/api`:
 
