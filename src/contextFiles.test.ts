@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ContextFileRow } from './api.ts'
 import {
-  buildTree, dayText, fileDate, fileInput, highlight, leftOutText, metaParts, nextSort, onTab, parseMarkdown, readPrefs, rowId, sortRows, tabCounts,
+  buildTree, dayText, fileDate, fileInput, highlight, leftOutText, metaParts, nextSort, onTab, parseMarkdown, readPrefs, rowId, snippetAround, sortRows, tabCounts,
   treePath, whereText, withoutRoot, writePrefs, PREFS_KEY, type TreeNode,
 } from './contextFiles.ts'
 import { CONTEXT_ROWS, STEP_BUILD } from './fixtures/v1-context.ts'
@@ -147,9 +147,36 @@ describe('the Markdown reader', () => {
     expect(b[6]).toEqual({ type: 'p', inline: [{ t: 'text', v: '<script>alert(1)</script> [link](https://x.example)' }] })
   })
 
+  it('joins a list item\'s wrapped lines to that item', () => {
+    const ol = parseMarkdown('1. First step that is long\n   and wraps here\n2. Second step\nwraps lazily\n3. Third')
+    expect(ol).toEqual([{ type: 'ol', items: [
+      [{ t: 'text', v: 'First step that is long and wraps here' }], [{ t: 'text', v: 'Second step wraps lazily' }], [{ t: 'text', v: 'Third' }],
+    ] }])
+    const ul = parseMarkdown('- `core/`: the workspace, with scripts in\n  `core/scripts`.\n- next\n\n  more of next\n\nA paragraph.')
+    expect(ul.map(b => b.type)).toEqual(['ul', 'p'])
+    expect(ul[0]).toEqual({ type: 'ul', items: [
+      [{ t: 'code', v: 'core/' }, { t: 'text', v: ': the workspace, with scripts in ' }, { t: 'code', v: 'core/scripts' }, { t: 'text', v: '.' }],
+      [{ t: 'text', v: 'next more of next' }],
+    ] })
+    expect(parseMarkdown('1. one\n\n2. two').map(b => b.type)).toEqual(['ol'])
+  })
+
   it('marks each hit of the search, whatever its case', () => {
     expect(highlight('Tax and TAX', 'tax')).toEqual([{ text: 'Tax', hit: true }, { text: ' and ', hit: false }, { text: 'TAX', hit: true }])
     expect(highlight('none', '')).toEqual([{ text: 'none', hit: false }])
+    expect(highlight('a.b axb', '.')).toEqual([{ text: 'a', hit: false }, { text: '.', hit: true }, { text: 'b axb', hit: false }])
+  })
+
+  it('marks the right characters when a letter before the hit lower-cases to more code units', () => {
+    expect(highlight('İstanbul tax rate', 'TAX')).toEqual([{ text: 'İstanbul ', hit: false }, { text: 'tax', hit: true }, { text: ' rate', hit: false }])
+  })
+
+  it('cuts a snippet to start near its first hit', () => {
+    const line = "- Learned: totals round once, at the end, with the **banker's** rule."
+    expect(snippetAround(line, 'banker')).toBe("…at the end, with the **banker's** rule.")
+    expect(snippetAround('Short line with tax', 'tax')).toBe('Short line with tax')
+    expect(snippetAround(line, '')).toBe(line)
+    expect(snippetAround(`${'x'.repeat(80)}tax`, 'tax')).toBe(`…${'x'.repeat(24)}tax`)
   })
 })
 

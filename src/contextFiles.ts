@@ -13,8 +13,8 @@ export const TABS: readonly Tab[] = ['all', 'short', 'medium', 'long']
 export const KIND_LABEL: Readonly<Record<ContextKind, string>> = { short: 'Short', medium: 'Medium', long: 'Long' }
 /** What each memory is, for the tab and folder tooltips. */
 export const KIND_HINT: Readonly<Record<ContextKind, string>> = {
-  short: 'What one run tells its next step: build and fix reports, kept 30 days, not in git',
-  medium: 'What recent runs learned: context/recent/, handed to agents for 30 days',
+  short: 'What one run tells its next step: build and fix reports, not in git, kept for a limited time (each file says until when)',
+  medium: 'What recent runs learned: context/recent/, handed to agents for a limited time (each file says until when)',
   long: 'What stays true: AGENTS.md and context/ on the protected branch',
 }
 /** A new sort starts newest first for dates and A to Z for names. */
@@ -203,22 +203,39 @@ export function metaParts(row: ContextFileRow, file: ContextFileResponse | null,
   return out
 }
 
+/** A case-insensitive RegExp for `q`, or null for an empty search. It matches on the original text, so offsets stay right. */
+const hitRe = (q: string): RegExp | null => {
+  const needle = q.trim()
+  return needle ? new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu') : null
+}
+
 /** Parts of `text` with each case-insensitive hit of `q` marked. */
 export function highlight(text: string, q: string): { text: string; hit: boolean }[] {
-  const needle = q.trim().toLowerCase()
-  if (!needle) return [{ text, hit: false }]
+  const re = hitRe(q)
+  if (!re) return [{ text, hit: false }]
   const out: { text: string; hit: boolean }[] = []
-  const lower = text.toLowerCase()
   let i = 0
-  for (;;) {
-    const at = lower.indexOf(needle, i)
-    if (at < 0) break
-    if (at > i) out.push({ text: text.slice(i, at), hit: false })
-    out.push({ text: text.slice(at, at + needle.length), hit: true })
-    i = at + needle.length
+  for (const m of text.matchAll(re)) {
+    if (!m[0]) continue
+    if (m.index > i) out.push({ text: text.slice(i, m.index), hit: false })
+    out.push({ text: m[0], hit: true })
+    i = m.index + m[0].length
   }
   if (i < text.length || !out.length) out.push({ text: text.slice(i), hit: false })
   return out
+}
+
+/**
+ * The snippet as the list shows it: when the first hit of `q` sits further in than `lead` characters, the text
+ * before it is cut at a space and replaced by "…", so the hit is in the first line the row shows.
+ */
+export function snippetAround(text: string, q: string, lead = 24): string {
+  const re = hitRe(q)
+  const at = re ? text.search(re) : -1
+  if (at <= lead) return text
+  const space = text.lastIndexOf(' ', at - lead)
+  const from = space > 0 && at - space <= lead * 2 ? space + 1 : at - lead
+  return `…${text.slice(from)}`
 }
 
 /* ---------- a small, safe Markdown reader: text only ---------- */
@@ -245,7 +262,11 @@ export function inline(s: string): Inline[] {
   return out
 }
 
-/** Headings, bullet and numbered lists, fenced code, paragraphs, and a leading frontmatter block. */
+/**
+ * Headings, bullet and numbered lists, fenced code, paragraphs, and a leading frontmatter block. A list item's
+ * wrapped lines (indented, or a plain line right after it) join that item; a blank line inside a list keeps it open
+ * when the next line is another item or indented.
+ */
 export function parseMarkdown(text: string): Block[] {
   const blocks: Block[] = []
   let body = text.replace(/\r\n?/g, '\n')
@@ -253,11 +274,11 @@ export function parseMarkdown(text: string): Block[] {
   if (fm) { blocks.push({ type: 'fm', text: fm[1] ?? '' }); body = body.slice(fm[0].length) }
   const lines = body.split('\n')
   let para: string[] = []
-  let list: { type: 'ul' | 'ol'; items: Inline[][] } | null = null
-  const flush = () => {
-    if (para.length) { blocks.push({ type: 'p', inline: inline(para.join(' ')) }); para = [] }
-    if (list) { blocks.push(list); list = null }
-  }
+  let list: { type: 'ul' | 'ol'; items: string[] } | null = null
+  let gap = false
+  const endPara = () => { if (para.length) { blocks.push({ type: 'p', inline: inline(para.join(' ')) }); para = [] } }
+  const endList = () => { if (list) { blocks.push({ type: list.type, items: list.items.map(inline) }); list = null }; gap = false }
+  const flush = () => { endPara(); endList() }
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i] ?? ''
     if (/^\s*```/.test(l)) {
@@ -272,14 +293,21 @@ export function parseMarkdown(text: string): Block[] {
     const li = /^\s*[-*+]\s+(.*)$/.exec(l), ol = /^\s*\d+[.)]\s+(.*)$/.exec(l)
     if (li || ol) {
       const type = li ? 'ul' : 'ol'
-      if (para.length) { blocks.push({ type: 'p', inline: inline(para.join(' ')) }); para = [] }
-      if (list && list.type !== type) { blocks.push(list); list = null }
+      endPara()
+      if (list && list.type !== type) endList()
       list ??= { type, items: [] }
-      list.items.push(inline((li ?? ol)?.[1] ?? ''))
+      list.items.push(((li ?? ol)?.[1] ?? '').trim())
+      gap = false
       continue
     }
-    if (!l.trim()) { flush(); continue }
-    if (list) { blocks.push(list); list = null }
+    if (!l.trim()) { endPara(); if (list) gap = true; continue }
+    if (list && (!gap || /^\s/.test(l))) {
+      const last = list.items.length - 1
+      list.items[last] = `${list.items[last] ?? ''} ${l.trim()}`.trim()
+      gap = false
+      continue
+    }
+    endList()
     para.push(l.trim())
   }
   flush()

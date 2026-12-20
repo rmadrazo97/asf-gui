@@ -220,6 +220,19 @@ describe('reads', () => {
       } finally { await stop(p) }
     })
 
+  it.each([['the remote hostname', REMOTE_HOST], ['a loopback Host carrying a Cloudflare header', CF_LOOPBACK]])(
+    'through %s, the context file reads are forwarded with the read key (on purpose, see docs/security.md)', async (_name, headers) => {
+      fresh()
+      const p = await start()
+      try {
+        expect((await go(p, 'POST', '/v1/context/files', { body: { app: 'shop' }, headers })).status).toBe(200)
+        expect((await go(p, 'POST', '/v1/context/file', { body: { app: 'shop', scope: 'app', path: 'AGENTS.md' }, headers })).status).toBe(200)
+        expect(calls.map(c => [c.url.replace(UPSTREAM, ''), c.auth])).toEqual([
+          ['/v1/context/files', `Bearer ${READ_KEY}`], ['/v1/context/file', `Bearer ${READ_KEY}`],
+        ])
+      } finally { await stop(p) }
+    })
+
   it('a console key the factory refuses falls back to the read key for local reads', async () => {
     fresh({ consoleKeyRefused: true })
     const p = await start()

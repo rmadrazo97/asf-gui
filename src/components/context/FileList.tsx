@@ -1,6 +1,6 @@
 import { FileTextIcon } from 'lucide-react'
 import type { ContextFileRow } from '../../api.ts'
-import { baseName, fileDate, rowId, shownDate, sortRows, whereText, type Sort, type SortKey } from '../../contextFiles.ts'
+import { baseName, fileDate, rowId, shownDate, snippetAround, sortRows, whereText, type Sort, type SortKey } from '../../contextFiles.ts'
 import { DueDot } from './FileTree.tsx'
 import { Hl } from './Hl.tsx'
 
@@ -39,11 +39,12 @@ export function FileList({ rows, selected, onOpen, sort, onSort, q, now }: {
           <FileTextIcon className="cx-ic" aria-hidden="true" />
           <span className="cx-a-t">
             <span className="cx-nm"><Hl text={baseName(r.path)} q={q} /> <DueDot overdue={r.overdue} /></span>
-            {r.match === 'text' && r.snippet && <span className="cx-sn" data-snippet><Hl text={r.snippet} q={q} /></span>}
           </span>
         </span>
         <span className="cx-where">{whereText(r)}</span>
         <span className="cx-d">{fileDate(shownDate(r, dateKey), now)}</span>
+        {/* The snippet spans the whole row, cut to start near its first hit, so the mark shows at every width. */}
+        {r.match === 'text' && r.snippet && <span className="cx-sn" data-snippet><Hl text={snippetAround(r.snippet, q)} q={q} /></span>}
       </button>
     })}
   </div>

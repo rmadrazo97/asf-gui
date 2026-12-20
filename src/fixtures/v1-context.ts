@@ -44,7 +44,7 @@ export const CONTEXT_BODIES: Readonly<Record<string, string>> = {
   [`step:${STEP_OLD}`]: '# Build report\n\nOutcome: done\n\nMoved the price rounding into one helper.\n',
   'app:context/recent/2026-12-16-SHOP-21.md': '# SHOP-21 · Landing page brief\n\n- Learned: `docs/landing-brief.md` is the source of the landing copy.\n',
   'app:context/recent/2026-12-17-SHOP-28.md': '# SHOP-28 · Price rounding\n\n- Learned: totals round once, at the end, with the **banker\'s** rule.\n- Assumed: the tax service answers within 2 s.\n',
-  'app:AGENTS.md': '# shop\n\n- Commands: `pnpm -s build`, `pnpm -s test`.\n- The checkout lives in `src/checkout/`; change it in small steps.\n',
+  'app:AGENTS.md': '# shop\n\n- Commands: `pnpm -s build`, `pnpm -s test`.\n- The checkout lives in `src/checkout/`; change it\n  in small steps.\n',
   'app:context/product.md': '# Product\n\nAn example web shop: a catalogue, a cart and a checkout.\n',
   'app:context/terms.md': '# Terms\n\n- **Cart**: what a buyer has picked, before checkout.\n- **Order**: a paid cart.\n',
   'app:context/lessons.md': '---\nstale_after: 2027-03-01\n---\n# Lessons\n\n- Tests in `cart-total` need a fixed clock: totals depend on the tax rate of the day.\n',

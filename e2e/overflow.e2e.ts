@@ -104,6 +104,16 @@ for (const width of WIDTHS) {
       await page.locator('[data-view="list"]').click()
       await page.locator('[data-ctx-search]').fill('banker')
       await expect(page.locator('[data-snippet] mark')).toHaveText('banker')
+      // The mark must be inside the snippet's clamped box, not only in the DOM.
+      const mark = await page.locator('[data-snippet] mark').boundingBox()
+      const box = await page.locator('[data-snippet]').boundingBox()
+      expect(mark && box).toBeTruthy()
+      if (mark && box) {
+        expect(mark.x).toBeGreaterThanOrEqual(box.x - 1)
+        expect(mark.x + mark.width).toBeLessThanOrEqual(box.x + box.width + 1)
+        expect(mark.y).toBeGreaterThanOrEqual(box.y - 1)
+        expect(mark.y + mark.height).toBeLessThanOrEqual(box.y + box.height + 1)
+      }
       expect(await overflowing(page, ['main.page', '.cx', '.cx-pane', '.cx-li'])).toEqual([])
     })
 
