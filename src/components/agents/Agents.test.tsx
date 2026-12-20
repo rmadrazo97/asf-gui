@@ -187,7 +187,7 @@ describe('Agents screen: one agent', () => {
     expect([...c.querySelectorAll('[data-stack] [data-layer]')].map(l => l.getAttribute('data-layer')))
       .toEqual(['stage-prompt', 'charter', 'checks-rule', 'raise-skill', 'app-skill'])
     expect(q(c, '[data-layer="charter"] .ag-d')?.textContent).toBe('Who it is, what it delivers, 3 nevers, when it stops.')
-    expect(q(c, '[data-layer="checks-rule"] [data-condition]')?.textContent).toBe('Every build and fix step (the never-weaken-a-check rule)')
+    expect(q(c, '[data-layer="checks-rule"] [data-condition]')?.textContent).toBe('Every build and fix step')
     expect(q(c, '[data-layer="checks-rule"] [data-joins]')?.textContent).toBe('Joins Build, Fix')
     expect(q(c, '[data-layer="stage-prompt"] [data-joins]')?.textContent).toBe('Joins Build')
     expect(q(c, '[data-layer="app-skill"] [data-apps]')?.textContent).toBe('Attached by shop')

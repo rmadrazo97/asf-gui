@@ -1,6 +1,6 @@
-// POST /v1/agents (`agents`): the Agents screen's types, as the factory's contract A1 (`core/packages/api/src/agents.ts`)
-// declares them. docs/api/v1-schemas.json is generated from A1's head (092f924b, not merged yet) and src/api.test.ts
-// checks the fixture against it: regenerate both once A1 merges. Every value is the factory's, read from code (packs,
+// POST /v1/agents (`agents`): the Agents screen's types, as the factory's agents contract (`core/packages/api/src/agents.ts`)
+// declares them. docs/api/v1-schemas.json is generated from factory main and src/api.test.ts checks the fixture against
+// it. Every value is the factory's, read from code (packs,
 // blueprint, effective config, the run log): the console only shows it. `toAgents` (src/agents.ts) reads the answer
 // defensively.
 

@@ -111,8 +111,8 @@ export const AGENTS_RESPONSE: AgentsResponse = {
       layers: [
         prompt('build', 'You get one brief. Read it, then make the change.\n\nYou have the runner\'s turns.'),
         layer('charter', 'packs/core/agents/builder.md', { path: 'packs/core/agents/builder.md', url: blob('packs/core/agents/builder.md') }),
-        layer('checks-rule', 'checks-rule', { condition: 'Every build and fix step (the never-weaken-a-check rule)', stages: ['build', 'fix'] }),
-        layer('raise-skill', 'raise-skill', { condition: 'When the launch carries the raise tool' }),
+        layer('checks-rule', 'checks-rule', { condition: 'Every build and fix step', stages: ['build', 'fix'] }),
+        layer('raise-skill', 'raise-skill', { condition: 'When the step carries the raise tool' }),
         layer('app-skill', 'shop:style', { description: 'House style for the shop code.', apps: ['shop'], condition: 'While shop attaches it' }),
       ],
       charter: { path: 'packs/core/agents/builder.md', sourcePath: 'packs/core/agents/builder.md', url: blob('packs/core/agents/builder.md'), body: BUILDER_CHARTER, truncated: false, problem: null },

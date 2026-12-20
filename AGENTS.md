@@ -160,7 +160,7 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
 - `src/components/agents/`: an app's `#app/<name>/agents[/<id>]` (`AppAgents`, lazy-loaded, in a `ScreenBoundary`), the
   approved Agents mock: the factory's agents as workers, every fact from code, nothing editable. Read once, every 60 s
   and when the status poll's live step changes, from POST `/v1/agents {app}` (`readAgents` in `src/live.ts`,
-  `useAgents.ts`); `src/agentsApi.ts` mirrors the factory's A1 contract, vendored in `docs/api/v1-schemas.json`, and
+  `useAgents.ts`); `src/agentsApi.ts` mirrors the factory's agents contract, vendored in `docs/api/v1-schemas.json`, and
   `src/api.test.ts` checks the fixture against it. `toAgents` (`src/agents.ts`) reads the answer defensively: a field
   it cannot read is "not reported", never a default; where the contract's null is a fact (no model step, publishes
   nothing, no sandbox configured) a missing field is `undefined`. It holds the pure rules (groups by kind, counts, the

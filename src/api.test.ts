@@ -515,7 +515,7 @@ describe('the Machines screen\'s answer fits the schema the factory serves', () 
   })
 })
 
-describe('the Agents screen\'s answer fits the schema the factory serves (A1)', () => {
+describe('the Agents screen\'s answer fits the schema the factory serves', () => {
   const ag = () => part('actions', '/v1/agents')
   const row = () => ag().output.properties!.agents.items!
 
