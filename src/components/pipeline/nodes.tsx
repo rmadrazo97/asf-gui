@@ -4,14 +4,14 @@
 import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath, Handle, Position, type EdgeProps, type Node, type NodeProps, type Edge } from '@xyflow/react'
 import { BotIcon, CircleCheckIcon, PlayIcon, TriangleAlertIcon, UserIcon } from 'lucide-react'
 import {
-  gateWords, NODE_W, NOT_COUNTED, nodeCount, OUTCOME_WORD, roundedPath, labelPoint, selfLoops, squares, TERM_H, TERM_W, whenText,
+  gateWords, NODE_W, nodeCount, OUTCOME_WORD, roundedPath, labelPoint, selfLoops, squares, TERM_H, TERM_W, whenText,
   workerColor, type Point, type Stage,
 } from '../../pipeline.ts'
 import type { PipelineStats } from '../../pipelineApi.ts'
 
 const hidden = { opacity: 0 } as const
 
-export type StageData = { stage: Stage; stats: PipelineStats | null; height: number; sel: boolean; dim: boolean }
+export type StageData = { stage: Stage; stats: PipelineStats | null; uncounted: string; height: number; sel: boolean; dim: boolean }
 export type TermData = { kind: 'start' | 'end' | 'unknown'; label: string; dim: boolean }
 export type GroupData = { label: string }
 export type StageNodeT = Node<StageData, 'stage'>
@@ -40,7 +40,7 @@ export function StageNode({ data }: NodeProps<StageNodeT>) {
     {loops.length > 0 && <div className="pl-wr">
       <span className="pl-loop" title={loops.map(e => whenText(e.when)).join(', ')}>↻ {whenText(loops[0].when).toLowerCase()}{loops.length > 1 ? ` +${loops.length - 1}` : ''}</span>
     </div>}
-    {!stats ? <div className="pl-nc" data-not-counted>{NOT_COUNTED}</div>
+    {!stats ? <div className="pl-nc" data-not-counted>{data.uncounted}</div>
       : sq.length > 0 && <div className="pl-sq" aria-label={`Last ${sq.length}: ${sq.map(o => OUTCOME_WORD[o]).join(', ')}`}>
         {sq.map((o, i) => <i key={i} data-o={o} />)}</div>}
     <Handle type="source" position={Position.Bottom} style={hidden} isConnectable={false} />

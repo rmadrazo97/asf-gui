@@ -3,7 +3,7 @@
 // comes from, its worker and kit, and its lines in the source.
 import { UserIcon, XIcon } from 'lucide-react'
 import {
-  comesFrom, END, gateWords, OUTCOME_WORD, shortRef, squares, stageKey, stageRange, statFigures, whenText, words, yamlLines,
+  comesFrom, COUNTED_WITH, END, gateWords, isWait, OUTCOME_WORD, shortRef, squares, stageKey, stageRange, statFigures, whenText, words, yamlLines,
   type Pipeline,
 } from '../../pipeline.ts'
 
@@ -15,6 +15,7 @@ export function StagePanel({ p, sel, app, onPick, onClose }: {
   const byId = new Map(p.stages.map(x => [x.id, x]))
   const st = p.stats[s.id] ?? null
   const fig = statFigures(st)
+  const other = Object.hasOwn(COUNTED_WITH, s.id) ? byId.get(COUNTED_WITH[s.id]) : undefined
   const sq = squares(st)
   const w = Object.hasOwn(p.workers, s.worker) ? p.workers[s.worker] : null
   const into = comesFrom(p, s.id)
@@ -29,14 +30,19 @@ export function StagePanel({ p, sel, app, onPick, onClose }: {
     </div>
     <section className="pl-sec" data-sec="stats">
       <h3>Last 30 days · {app}</h3>
-      {fig ? <>
+      {st && isWait(st) ? <>
+        <div className="pl-stat"><div><b className="num">{st.live}</b><span>waiting now</span></div></div>
+        <p className="pl-note" data-wait>A wait, not a step: the factory counts the runs waiting here now, not steps.</p>
+      </> : fig ? <>
         <div className="pl-stat">
           <div><b className="num">{fig.steps}</b><span>steps</span></div>
           <div><b className="num">{fig.live}</b><span>here now</span></div>
           <div><b className="num">{fig.median}</b><span>median</span></div>
         </div>
         {sq.length > 0 && <div className="pl-sq pl-sq-big">{sq.map((o, i) => <i key={i} data-o={o} title={OUTCOME_WORD[o]} />)}</div>}
-      </> : <p className="pl-note" data-not-counted>Not counted separately: the factory does not tell this stage's steps apart from another stage's.</p>}
+      </> : <p className="pl-note" data-not-counted>{other
+        ? `Not counted separately: its steps are counted with ${other.displayName}.`
+        : "Not counted separately: the factory does not tell this stage's steps apart from another stage's."}</p>}
     </section>
     {s.gates.length > 0 && <section className="pl-sec" data-sec="gates">
       <h3>A person decides</h3>

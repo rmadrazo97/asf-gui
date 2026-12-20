@@ -7,7 +7,7 @@ import { ExternalLinkIcon, UserIcon } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useEffectEvent, useState, type RefObject } from 'react'
 import { githubHref, EXTERNAL_REL } from '../../links.ts'
 import {
-  edgeLabel, graphOf, groupOf, groupsFor, initialShown, layoutKey, nearOf, nodeSize, stageNode, stageOf, type Pipeline,
+  anyWaiting, edgeLabel, graphOf, unavailableText, uncountedText, groupOf, groupsFor, initialShown, layoutKey, nearOf, nodeSize, stageNode, stageOf, type Pipeline,
 } from '../../pipeline.ts'
 import { layoutPipeline, type Layout } from '../../pipelineLayout.ts'
 import type { Fetch } from '../../useItemDetail.ts'
@@ -44,7 +44,8 @@ export function AppPipeline({ app, live, offline, f = globalFetch }: { app: stri
     {!live ? <div className="pl-box pl-empty" data-not-live>The factory is not live: Pipeline shows live data only, never sample data.</div>
       : read.state === 'off' ? <div className="pl-box pl-empty" data-pipeline-off>This factory doesn't serve its pipeline yet.</div>
         : read.state === 'loading' ? <div className="pl-box pl-empty" data-loading="pipeline" aria-busy="true">Reading the pipeline…</div>
-          : read.state !== 'ok' ? <div className="pl-box pl-empty" data-read-unavailable="pipeline">{UNAVAILABLE[read.state]}</div>
+          : read.state === 'unavailable' ? <div className="pl-box pl-empty" data-pipeline-unavailable>{unavailableText(read.message)}</div>
+            : read.state !== 'ok' ? <div className="pl-box pl-empty" data-read-unavailable="pipeline">{UNAVAILABLE[read.state]}</div>
             : <PipelineView key={app} p={read.data} app={app} stale={read.stale} />}
   </section>
 }
@@ -132,7 +133,7 @@ function Screen({ p, app, stale }: { p: Pipeline; app: string; stale?: boolean }
             : <Flow p={p} lay={lay} sel={selStage} onSel={setSel} narrow={narrow} yaml={showYaml} />}
         <div className="pl-legend" aria-hidden="true">
           <span><i data-o="passed" />passed</span><span><i data-o="failed" />failed</span>
-          <span><i data-o="waiting" />waiting on a person</span><span><i data-o="running" />running</span>
+          {anyWaiting(p) && <span><i data-o="waiting" />waiting on a person</span>}<span><i data-o="running" />running</span>
           <span className="pl-you"><UserIcon />a person decides</span>
         </div>
         {selStage && <StagePanel p={p} sel={selStage} app={app} onPick={pick} onClose={() => setSel(null)} />}
@@ -164,7 +165,7 @@ function Flow({ p, lay, sel, onSel, narrow, yaml }: {
         const stage = byId.get(n.stage)
         if (!stage) continue
         out.push({ id: n.id, type: 'stage', position: { x: box.x, y: box.y }, draggable: false, zIndex: 10, width: box.width, height: box.height,
-          data: { stage, stats: p.stats[n.stage] ?? null, height: nodeSize(n, p).height, sel: n.id === selNode, dim } })
+          data: { stage, stats: p.stats[n.stage] ?? null, uncounted: uncountedText(p, n.stage), height: nodeSize(n, p).height, sel: n.id === selNode, dim } })
       } else {
         const label = n.kind === 'unknown' ? `unknown: ${n.target}` : n.kind === 'start' ? 'Request' : 'End'
         out.push({ id: n.id, type: 'term', position: { x: box.x, y: box.y }, draggable: false, selectable: false, zIndex: 10, width: box.width, height: box.height,

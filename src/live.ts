@@ -868,12 +868,25 @@ export function readContextFile(input: ContextFileInput, f: Fetch = fetch, signa
 
 /* ---------- the Pipeline screen's read ---------- */
 
+/** The pipeline read: the context reads' states, plus `unavailable` (503): the factory could not read its blueprint or the counts. */
+export type PipelineRead = ContextRead<unknown> | { state: 'unavailable'; message: string | null }
+
 /**
- * POST /v1/pipeline `{app}`: the blueprint the factory runs and this app's counts per stage. The same answer states as
- * the context reads: `off` when the factory does not serve the action (404 "no such action", or the door refusing it),
- * `not-found` for the factory's own not-found (an unknown app). The answer is read defensively by `toPipeline`
- * (src/pipeline.ts), so it is passed on as it came. Never throws.
+ * POST /v1/pipeline `{app}`: the blueprint the factory runs and this app's counts per stage. `off` when the factory
+ * does not serve the action (404 "no such action", or the door refusing it), `not-found` for the factory's own
+ * not-found (an unknown app), `unavailable` for its 503 (no blueprint readable, or the step counts not readable).
+ * The answer is read defensively by `toPipeline` (src/pipeline.ts), so it is passed on as it came. Never throws.
  */
-export function readPipeline(app: string, f: Fetch = fetch, signal?: AbortSignal): Promise<ContextRead<unknown>> {
-  return postRead('/v1/pipeline', { app }, f, signal)
+export async function readPipeline(app: string, f: Fetch = fetch, signal?: AbortSignal): Promise<PipelineRead> {
+  try {
+    const res = await f('/v1/pipeline', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ app }), signal })
+    if (res.status === 503) {
+      const json: unknown = await res.clone().json().catch(() => null)
+      const error = json && typeof json === 'object' && 'error' in json ? (json as { error?: { code?: unknown; message?: unknown } }).error : null
+      if (error?.code === 'unavailable') return { state: 'unavailable', message: typeof error.message === 'string' ? error.message : null }
+    }
+    return await postRead('/v1/pipeline', { app }, async () => res, signal)
+  } catch {
+    return { state: 'failed' }
+  }
 }

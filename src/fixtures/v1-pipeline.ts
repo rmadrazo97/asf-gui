@@ -220,18 +220,19 @@ export const PIPELINE = {
     "triage": {description:"Drafts a brief from a request, for a person to accept (the triage stage).",role:"triage",agentRef:null},
     "verify": {description:"Reviews a change against its accepted brief once its checks pass.",role:"verify",agentRef:null},
   },
-  // Mapped where the store tells the step kinds apart (triage, spec, build, verify, fix, ask, onboard, context-review)
-  // and merge (runs in the review wait). Conflict fix vs fix, the review agent, event runs and session reviews are not
-  // told apart, so they are null.
+  // As the factory's read sends them: mapped where the store tells the step kinds apart (triage, spec, build, verify,
+  // fix, ask, onboard, context-review); merge is the review wait, so only its runs waiting now. Review steps are counted
+  // under verify and conflict fixes under fix, so those are null; event runs and session reviews are null here too.
   stats: {
-    triage: st(41, 0, 3, 'oooooooowoo'),
-    spec: st(9, 1, 8, 'ooowooor'),
+    triage: st(41, 0, 3, 'oooooooooxo'),
+    spec: st(9, 1, 8, 'ooooooor'),
     build: st(31, 2, 22, 'oooxoooorr'),
     verify: st(58, 1, 6, 'ooxooooxooor'),
     fix: st(17, 0, 14, 'ooxoooo'),
     'conflict-fix': null,
     review: null,
-    merge: st(27, 3, 120, 'ooooowwwoo'),
+    // A wait, not a step: no steps are counted, only the runs waiting in it now.
+    merge: st(0, 3, null, ''),
     'event-build': null,
     'event-fix': null,
     'event-conflict-fix': null,

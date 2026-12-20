@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { BLUEPRINT_YAML, PIPELINE } from './fixtures/v1-pipeline.ts'
 import {
-  comesFrom, duration, edgeLabel, graphOf, groupBox, groupsFor, initialShown, labelPoint, layoutKey, nodeCount, nodeHeight, NOT_COUNTED, roundedPath,
+  anyWaiting, isWait, uncountedText, comesFrom, duration, edgeLabel, graphOf, groupBox, groupsFor, initialShown, labelPoint, layoutKey, nodeCount, nodeHeight, NOT_COUNTED, roundedPath,
   shortRef, squares, stageKey, stageRange, stageStarts, statFigures, toPipeline, whenText, words, workerColor, yamlLines, yamlTokens, ROW,
 } from './pipeline.ts'
 
@@ -96,7 +96,7 @@ describe('stats', () => {
   it.each([[null, '–'], [0, '0 s'], [400, '1 s'], [40_000, '40 s'], [360_000, '6 min'], [7_200_000, '2 h'], [3 * 86_400_000, '3 d'], [-5, '–'], [Number.NaN, '–']])(
     'duration(%s) is %s', (ms, text) => { expect(duration(ms)).toBe(text) })
   it('a node says runs here now, else the 30-day count', () => {
-    expect(nodeCount(core.stats.merge)).toEqual({ text: '3 now', live: true })
+    expect(nodeCount(core.stats.build)).toEqual({ text: '2 now', live: true })
     expect(nodeCount(core.stats.triage)).toEqual({ text: '41 in 30d', live: false })
   })
   it('a stage with no stats is not counted separately: no number at all', () => {
@@ -104,6 +104,24 @@ describe('stats', () => {
     expect(statFigures(null)).toBeNull()
     expect(squares(undefined)).toEqual([])
     expect(NOT_COUNTED).toBe('not counted separately')
+  })
+  it('a wait (no steps, no outcomes, no median, runs here) says how many wait', () => {
+    expect(isWait(core.stats.merge)).toBe(true)
+    expect(nodeCount(core.stats.merge)).toEqual({ text: '3 waiting', live: true })
+    expect(isWait({ steps30d: 0, live: 0, medianMs: null, recent: [] })).toBe(false)
+    expect(isWait(core.stats.build)).toBe(false)
+  })
+  it('review and conflict fixes are counted with verify and fix; others are not counted separately', () => {
+    expect(uncountedText(core, 'review')).toBe('counted with Verify')
+    expect(uncountedText(core, 'conflict-fix')).toBe('counted with Fix')
+    expect(uncountedText(core, 'event-conflict-fix')).toBe('counted with Fix')
+    expect(uncountedText(core, 'session')).toBe('not counted separately')
+    expect(uncountedText(toPipeline({ stages: [{ id: 'review' }] }), 'review')).toBe('not counted separately')
+  })
+  it('the legend shows "waiting on a person" only when an outcome is waiting', () => {
+    // The factory reserves `waiting` and sends none today, as the fixture.
+    expect(anyWaiting(core)).toBe(false)
+    expect(anyWaiting(toPipeline({ stages: [{ id: 'a' }], stats: { a: { steps30d: 1, live: 0, medianMs: 1, recent: ['passed', 'waiting'] } } }))).toBe(true)
   })
   it('a counted zero is a zero, not "not counted"', () => {
     expect(statFigures(core.stats['context-review'])).toEqual({ steps: '0', live: '0', median: '–' })

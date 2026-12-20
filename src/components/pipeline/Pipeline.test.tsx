@@ -36,7 +36,9 @@ describe('Pipeline screen', () => {
     // The nodes come once ELK has laid them out.
     await waitFor(() => expect(container.querySelector('[data-stage="verify"]')).toBeTruthy())
     expect(container.querySelector('[data-stage="verify"] [data-count]')?.textContent).toBe('1 now')
-    expect(container.querySelector('[data-stage="conflict-fix"] [data-not-counted]')?.textContent).toBe('not counted separately')
+    expect(container.querySelector('[data-stage="conflict-fix"] [data-not-counted]')?.textContent).toBe('counted with Fix')
+    expect(container.querySelector('[data-stage="review"] [data-not-counted]')?.textContent).toBe('counted with Verify')
+    expect(container.querySelector('[data-stage="merge"] [data-count]')?.textContent).toBe('3 waiting')
     expect(container.querySelector('[data-stage="conflict-fix"] [data-count]')).toBeNull()
     expect(container.querySelector('[data-stage="event-fix"]')).toBeNull()
   })
@@ -70,6 +72,12 @@ describe('Pipeline screen', () => {
     expect(container.querySelector('[data-group="g-evt"]')?.getAttribute('aria-pressed')).toBe('true')
     expect(panel()!.querySelector('[data-sec="stats"] [data-not-counted]')?.textContent).toContain('Not counted separately')
     expect(panel()!.querySelector('.pl-stat')).toBeNull()
+    fireEvent.click(container.querySelector('[data-l="107"]')!)
+    expect(panel()!.querySelector('[data-not-counted]')?.textContent).toBe('Not counted separately: its steps are counted with Fix.')
+    fireEvent.click(container.querySelector('[data-l="86"]')!)
+    expect(panel()?.getAttribute('data-panel')).toBe('merge')
+    expect(panel()!.querySelector('.pl-stat')?.textContent).toBe('3waiting now')
+    expect(panel()!.querySelector('[data-wait]')?.textContent).toContain('A wait, not a step')
 
     fireEvent.click(getByLabelText('Close'))
     expect(panel()).toBeNull()
@@ -78,6 +86,8 @@ describe('Pipeline screen', () => {
   it.each([
     ['the factory does not serve the action', 404, { error: { code: 'not-found', message: 'no such action' } }, '[data-pipeline-off]', "This factory doesn't serve its pipeline yet."],
     ['the app is unknown', 404, { error: { code: 'not-found', message: 'no such app' } }, '[data-read-unavailable="pipeline"]', 'The factory does not know this app.'],
+    ['the blueprint cannot be read', 503, { error: { code: 'unavailable', message: 'the blueprint could not be read' } }, '[data-pipeline-unavailable]', 'The factory could not read its blueprint, so there is no pipeline to show.'],
+    ['the step counts cannot be read', 503, { error: { code: 'unavailable', message: 'the step stats could not be read' } }, '[data-pipeline-unavailable]', "The factory could not read this app's step counts. Try again in a moment."],
     ['the factory fails', 500, { error: { code: 'internal' } }, '[data-read-unavailable="pipeline"]', 'Pipeline unavailable: the factory did not answer.'],
   ])('%s', async (_n, status, body, sel, text) => {
     const { f } = answering(body, status)
@@ -108,6 +118,17 @@ describe('Pipeline screen', () => {
     expect(container.querySelector('[data-group="g-more"]')?.getAttribute('aria-pressed')).toBe('true')
     expect(container.querySelector('.pl-term[data-kind="unknown"]')?.textContent).toMatch(/unknown: (ghost|phantom)/)
     expect(container.querySelector('[data-edit-github]')).toBeNull()
+  })
+
+  it('the legend has "waiting on a person" only when an outcome is waiting', async () => {
+    const { f } = answering(PIPELINE)
+    const { container } = render(<AppPipeline app="shop" live f={f} />)
+    await waitFor(() => expect(container.querySelector('.pl-legend')).toBeTruthy())
+    expect(container.querySelector('.pl-legend')?.textContent).not.toContain('waiting on a person')
+    cleanup()
+    const waiting = { ...PIPELINE, stats: { ...PIPELINE.stats, triage: { ...PIPELINE.stats.triage, recent: ['passed', 'waiting'] } } }
+    const again = render(<AppPipeline app="shop" live f={answering(waiting).f} />)
+    await waitFor(() => expect(again.container.querySelector('.pl-legend')?.textContent).toContain('waiting on a person'))
   })
 
   it('no stages: an empty state', async () => {

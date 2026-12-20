@@ -285,11 +285,39 @@ export function duration(ms: number | null): string {
 
 export const NOT_COUNTED = 'not counted separately'
 
-/** What a node's corner says: runs here now, else the 30-day count; null when the stage is not counted separately. */
+/**
+ * A wait, not a step (the core pack's `merge`, the review wait): the factory counts no steps there, only the runs
+ * waiting now. Known by its stats: no steps, no outcomes and no median, with runs here now.
+ */
+export const isWait = (st: PipelineStats | null | undefined): boolean =>
+  !!st && st.steps30d === 0 && st.recent.length === 0 && st.medianMs === null && st.live > 0
+
+/**
+ * Core stages whose steps the factory counts under another stage (its stats are null for these): review steps are
+ * counted with verify, conflict fixes with fix. A presentation of the core ids, like the groups.
+ */
+export const COUNTED_WITH: Readonly<Record<string, string>> = { review: 'verify', 'conflict-fix': 'fix', 'event-conflict-fix': 'fix' }
+
+/** Why a stage has no figures, in words for its node: "counted with Verify", else "not counted separately". */
+export function uncountedText(p: Pick<Pipeline, 'stages'>, id: string): string {
+  const other = Object.hasOwn(COUNTED_WITH, id) ? p.stages.find(s => s.id === COUNTED_WITH[id]) : undefined
+  return other ? `counted with ${other.displayName}` : NOT_COUNTED
+}
+
+/** What a node's corner says: runs waiting at a wait, else runs here now, else the 30-day count; null when not counted. */
 export function nodeCount(st: PipelineStats | null | undefined): { text: string; live: boolean } | null {
   if (!st) return null
+  if (isWait(st)) return { text: `${st.live} waiting`, live: true }
   return st.live > 0 ? { text: `${st.live} now`, live: true } : { text: `${st.steps30d} in 30d`, live: false }
 }
+
+/** Whether any stage's recent outcomes hold `waiting` (the legend shows that colour only then). */
+export const anyWaiting = (p: Pick<Pipeline, 'stats'>): boolean => Object.values(p.stats).some(st => st.recent.includes('waiting'))
+
+/** The factory's 503: no blueprint it can read, or the counts it cannot read; its own message is not shown as is. */
+export const unavailableText = (message: string | null): string => (message && /step stats/.test(message)
+  ? "The factory could not read this app's step counts. Try again in a moment."
+  : 'The factory could not read its blueprint, so there is no pipeline to show.')
 
 /** The panel's three figures; null when the stage is not counted separately. */
 export function statFigures(st: PipelineStats | null | undefined): { steps: string; live: string; median: string } | null {
