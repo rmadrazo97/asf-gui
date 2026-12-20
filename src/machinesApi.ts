@@ -1,6 +1,5 @@
-// POST /v1/machines (`machines`): the Machines screen's types, hand-written from the factory's contract
-// (core/packages/api/src/machines.ts, being built in parallel). docs/api/v1-schemas.json does not carry the action yet:
-// regenerate it once the factory's contract merges, and check src/fixtures/v1-machines.ts against it in src/api.test.ts.
+// POST /v1/machines (`machines`): the Machines screen's types. docs/api/v1-schemas.json carries the action (regenerated
+// from the factory's main); src/api.test.ts checks the input, the top-level fields and src/fixtures/v1-machines.ts against it.
 // Every field is read defensively (src/machines.ts): a missing or malformed one shows as "not reported".
 
 /** Where a machine runs. Only Lima VMs on this machine today; the contract keeps `kind` and `host` for more kinds. */

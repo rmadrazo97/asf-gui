@@ -104,8 +104,8 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   same factory-wide screen at `#machines` and `#app/<name>/machines`, one machine's detail at `…/machines/<id>`
   (`machineOfHash`/`machineHash` in `src/nav.ts`). View only: cards for Workspaces (the slots' VMs) and CI runners
   (ci-local's VMs), the apps' CI checks under them, and a detail with Overview, Toolchains, Connectivity and Security.
-  It joins POST `/v1/machines` (limactl; types hand-written in `src/machinesApi.ts` until `docs/api/v1-schemas.json`
-  carries the action) to `/v1/slots`, `/v1/vm/toolchains`, status and config in `src/machinesModel.ts`; a 404 of
+  It joins POST `/v1/machines` (limactl; types in `src/machinesApi.ts`, the fixtures checked against `docs/api/v1-schemas.json`
+  in `src/api.test.ts`) to `/v1/slots`, `/v1/vm/toolchains`, status and config in `src/machinesModel.ts`; a 404 of
   machines (older factory) or slots (one slot) is `data: null` (`readOptional` in `src/live.ts`), and every fact stays
   visible without the machines read. `src/fixtures/v1-machines.ts`: example answers.
 - `src/components/Context.tsx`: the Context screen; the shared read helpers and the toolchain comparison are in
