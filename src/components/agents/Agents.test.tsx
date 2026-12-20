@@ -189,7 +189,7 @@ describe('Agents screen: one agent', () => {
     expect(q(c, '[data-layer="charter"] .ag-d')?.textContent).toBe('Who it is, what it delivers, 3 nevers, when it stops.')
     expect(q(c, '[data-layer="checks-rule"] [data-condition]')?.textContent).toBe('Added every build and fix step')
     expect(q(c, '[data-layer="checks-rule"] [data-joins]')?.textContent).toBe('Joins Build, Fix')
-    expect(q(c, '[data-layer="stage-prompt"] [data-joins]')).toBeNull()
+    expect(q(c, '[data-layer="stage-prompt"] [data-joins]')?.textContent).toBe('Joins Build')
     expect(q(c, '[data-layer="app-skill"] [data-apps]')?.textContent).toBe('Attached by shop')
     expect(q(c, '[data-runs-as] .ag-run-main')?.textContent)
       .toBe('Example Harness 3.1.4 · example-model-7 (tier/large) · seat, uncounted · on seat-box · 150 turns (build, fix, onboard) · 90 min')
@@ -255,6 +255,20 @@ describe('Agents screen: one agent', () => {
     expect(q(c, '[data-layer="stage-prompt"] [data-layer-problem]')?.textContent).toBe('Text not shown: unreadable.')
     expect(q(c, '[role="group"][aria-label="Charter view"]')).toBeNull()
     expect(q(c, '[data-source]')).toBeNull()
+    // A worker without a charter still shows what is true of it: no charter, and its skills.
+    expect(q(c, '[data-no-charter]')).toBeTruthy()
+    cleanup()
+    const p = AGENTS_RESPONSE.agents.find(x => x.id === 'planner')!
+    const e = view('planner', withAgents([{ ...p, layers: p.layers.map(l => (l.kind === 'stage-prompt' ? { ...l, body: '', problem: 'hidden text' } : l)) }]))
+    expect(q(e, '[data-doc-problem]')?.textContent).toBe('Text not shown: hidden text.')
+    expect(q(e, '[data-skill="kit-plan"]')).toBeTruthy()
+    cleanup()
+    // Past the answer's total size the factory sends '' and truncated, with no problem: named, not an empty charter.
+    const w = AGENTS_RESPONSE.agents.find(x => x.id === 'watch')!
+    const f = view('watch', withAgents([{ ...w, charter: { ...w.charter!, body: '', truncated: true } }]))
+    expect(q(f, '[data-doc-problem]')?.textContent).toBe('Text not shown: the answer reached its total size limit.')
+    expect(q(f, '[data-doc-truncated]')).toBeNull()
+    expect(q(f, '[data-charter]')).toBeNull()
     cleanup()
     const b = AGENTS_RESPONSE.agents[0]!
     const d = view('builder', withAgents([{ ...b, charter: { ...b.charter!, body: '', problem: 'over the size limit' } }]))

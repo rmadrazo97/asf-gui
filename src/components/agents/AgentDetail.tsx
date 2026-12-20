@@ -116,8 +116,10 @@ function Doc({ a }: { a: Agent }) {
   const c = a.charter
   const source = c ? { path: c.path, body: c.body, url: c.url, truncated: c.truncated, problem: c.problem }
     : first ? { path: first.path ?? first.ref, body: first.body ?? '', url: first.url, truncated: first.truncated, problem: first.problem } : null
-  // A text the factory withheld (hidden, unreadable, too big) is named, never shown as an empty document.
-  const withheld = source?.problem ?? null
+  // A text the factory withheld (hidden, unreadable, too big), or left out once the answer reached its total size, is
+  // named, never shown as an empty document. A worker without a charter still shows its skills.
+  const withheld = source?.problem ? problemText(source.problem)
+    : source && source.truncated && source.body === '' ? 'Text not shown: the answer reached its total size limit.' : null
   const href = githubHref(source?.url)
   const skills = a.layers.filter(l => l.kind === 'skill')
   return <>
@@ -129,9 +131,10 @@ function Doc({ a }: { a: Agent }) {
     </div>
     <div className="ag-doc" data-doc={view}>
       {c && c.sourcePath && c.sourcePath !== c.path && <p className="ag-note" data-edit-at>Shown from <span className="mono">{c.path}</span>; edit it at <span className="mono">{c.sourcePath}</span>.</p>}
-      {source?.truncated && <p className="ag-note" data-doc-truncated>The text is cut: the factory sends the first 64 KiB only.</p>}
-      {withheld ? <p className="ag-note" data-doc-problem>{problemText(withheld)}</p>
-        : view === 'source' && source ? <Source path={source.path} body={source.body} />
+      {source?.truncated && !withheld && <p className="ag-note" data-doc-truncated>The text is cut: the factory sends the first 64 KiB only.</p>}
+      {withheld && <p className="ag-note" data-doc-problem>{withheld}</p>}
+      {withheld && c ? null
+        : view === 'source' && source && !withheld ? <Source path={source.path} body={source.body} />
         : c ? <Charter body={c.body} />
           : <>
             <p className="ag-comp" data-no-charter>No charter of its own. Its words come from the stage prompt and its skills:</p>

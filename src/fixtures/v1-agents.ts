@@ -17,7 +17,7 @@ const layer = (kind: AgentLayer['kind'], ref: string, x: Partial<AgentLayer> = {
   kind, ref, path: null, url: null, description: '', condition: null, stages: [], body: null, truncated: false, problem: null, apps: [], ...x,
 })
 const prompt = (name: string, body: string): AgentLayer =>
-  layer('stage-prompt', `packs/core/stages/${name}.md`, { path: `packs/core/stages/${name}.md`, url: blob(`packs/core/stages/${name}.md`), body })
+  layer('stage-prompt', `packs/core/stages/${name}.md`, { path: `packs/core/stages/${name}.md`, url: blob(`packs/core/stages/${name}.md`), stages: [name], body })
 
 /** An invented charter, in the sections a charter has. */
 export const BUILDER_CHARTER = [
