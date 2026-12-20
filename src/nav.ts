@@ -113,6 +113,25 @@ export function appHash(app: string, section: Section = 'inbox', item: string | 
   return `#app/${app}/${section}${item && ITEM_SECTIONS.includes(section) ? `/${item}` : ''}`
 }
 
+/* ---------- the Machines screen's detail: #machines/<id> and #app/<name>/machines/<id> ---------- */
+
+/** A machine id in a Machines hash: a Lima instance name, or `slot-<k>` for a slot the machines read did not list. */
+export const MACHINE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/
+
+/** The machine a hash (without "#") opens on the Machines screen; null for the grid, another screen or a malformed id. */
+export function machineOfHash(hash: string): string | null {
+  const one = parseAppHash(hash)
+  const parts = one ? hash.slice('app/'.length).split('/').slice(1) : hash.split('/')
+  if ((one && one.section !== 'machines') || parts[0] !== 'machines' || parts.length !== 2) return null
+  return MACHINE_ID.test(parts[1]) ? parts[1] : null
+}
+
+/** The hash (with "#") of the Machines screen, in an app's scope or not, with `id`'s detail when given. */
+export function machineHash(app: string | null, id: string | null): string {
+  const base = app ? appHash(app, 'machines') : `#${HASH.machines}`
+  return id && MACHINE_ID.test(id) ? `${base}/${id}` : base
+}
+
 /**
  * The address a hash (without "#") is kept at, so old links keep working: `apps/<name>` moves to the app's Inbox,
  * `home`, `requests` and the other Home aliases to `inbox`, `results` and `metrics` to `dashboard`, and an app with
@@ -122,7 +141,7 @@ export function canonicalHash(hash: string): string {
   const apps = appsRoute(hash)
   if (apps.app) return appHash(apps.app).slice(1)
   const one = parseAppHash(hash)
-  if (one) return appHash(one.app, one.section, one.item).slice(1)
+  if (one) return one.section === 'machines' ? machineHash(one.app, machineOfHash(hash)).slice(1) : appHash(one.app, one.section, one.item).slice(1)
   const at = hash.indexOf('/')
   const screen = at < 0 ? hash : hash.slice(0, at)
   if (screen === 'home' || Object.hasOwn(ALIASES, screen)) {

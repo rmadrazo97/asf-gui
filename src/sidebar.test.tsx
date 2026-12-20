@@ -226,7 +226,7 @@ describe('sidebar scopes', () => {
       flow: { code: null, error: null, busy: false, start: vi.fn(async () => {}), signOut: async () => {} } }
     const { container } = render(<DecideContext value={decide}>
       <Console view="settings" d={apps} link="live" ageMs={0} now={NOW} apiPort={7461}
-        screens={{ machines: { slots, toolchains: { state: 'loading' } }, context: { suggestions: { state: 'loading' }, explains: {} } }} />
+        screens={{ machines: { machines: { state: 'loading' }, slots, toolchains: { state: 'loading' } }, context: { suggestions: { state: 'loading' }, explains: {} } }} />
     </DecideContext>)
     const panel = container.querySelector('[data-factory-panel]')!
     expect(panel.querySelector('.sb-fh b')?.textContent).toBe('This factory')

@@ -6,20 +6,22 @@ import { Console } from './App.tsx'
 import { SAMPLE, type Item } from './data.ts'
 import { READ_TIMEOUT_MS, REFRESH_MS, type Link } from './live.ts'
 import { SLOTS_MS, useScreenReads } from './useScreenReads.ts'
+import { MACHINES } from './fixtures/v1-machines.ts'
 
 const NOW = Date.parse('2026-12-04T14:00:00Z')
 
 // Answers in the shapes of docs/api/v1-schemas.json.
 const slots: SlotsResponse = { slots: [{ slot: 1, vm: 'ok', toolchains: ['node 24.11.0'], login: 'ok', liveStep: null }] }
+// asf-gui declares node 22, so slot 1's VM (node 24) shows a toolchain mismatch on its card.
 const toolchains: VmToolchainsResponse = {
-  appliedCommit: null, apps: [{ name: 'asf-gui', toolchains: { node: 24 } }],
+  appliedCommit: null, apps: [{ name: 'asf-gui', toolchains: { node: 22 } }],
   check: { status: 'ok', wanted: { node: 24 }, found: { node: 'v24.11.0' } },
 }
 const suggestions: LearnSuggestionsResponse = { suggestions: [{
   app: 'asf-gui', route: 'direct', accepted: 3, days: 30,
   rule: { app: 'asf-gui', routes: ['direct'], requesters: ['owner'], expires: '2027-01-01' }, snippet: 'x',
 }] }
-const BODIES: Record<string, unknown> = { '/v1/slots': slots, '/v1/vm/toolchains': toolchains, '/v1/learn/suggestions': suggestions }
+const BODIES: Record<string, unknown> = { '/v1/machines': MACHINES, '/v1/slots': slots, '/v1/vm/toolchains': toolchains, '/v1/learn/suggestions': suggestions }
 const items: Item[] = [{
   key: 'GH-101', title: 'Item', state: 'triaged', run: null, route: null, agent: null, pr: null, tier: null, wait: null,
   updated: '', steps: null, app: 'asf-gui', updatedAt: '2026-12-01T00:00:00Z',
@@ -50,7 +52,7 @@ const tick = (t: number) => act(async () => { await vi.advanceTimersByTimeAsync(
 
 /** What each screen shows of its own reads: the action, and a piece of its data. */
 const SCREENS: [Screen, [string, string][]][] = [
-  ['machines', [['slots', '[data-slot="1"]'], ['vm/toolchains', '[data-toolchain="asf-gui/node"]']]],
+  ['machines', [['machines', '[data-machine="asf"]'], ['slots', '[data-slot="1"] [data-state="running"], [data-slot="1"] [data-step="idle"]'], ['vm/toolchains', '[data-slot="1"] [data-mismatch]']]],
   ['context', [['learn/suggestions', '[data-suggestion="asf-gui"]']]],
 ]
 

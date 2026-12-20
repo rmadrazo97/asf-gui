@@ -100,7 +100,15 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   request that did it. Any row opens the shared
   `ItemDetailPanel` with its exact command to copy.
   `src/components/Home.fields.test.tsx` maps every field of the old Work and Needs you views to its place.
-- `src/components/Machines.tsx`, `Context.tsx`: the Machines and Context screens; their pure mapping is in
+- `src/components/Machines.tsx` (parts in `src/components/machines/`): the Machines screen of the approved mock, the
+  same factory-wide screen at `#machines` and `#app/<name>/machines`, one machine's detail at `…/machines/<id>`
+  (`machineOfHash`/`machineHash` in `src/nav.ts`). View only: cards for Workspaces (the slots' VMs) and CI runners
+  (ci-local's VMs), the apps' CI checks under them, and a detail with Overview, Toolchains, Connectivity and Security.
+  It joins POST `/v1/machines` (limactl; types hand-written in `src/machinesApi.ts` until `docs/api/v1-schemas.json`
+  carries the action) to `/v1/slots`, `/v1/vm/toolchains`, status and config in `src/machinesModel.ts`; a 404 of
+  machines (older factory) or slots (one slot) is `data: null` (`readOptional` in `src/live.ts`), and every fact stays
+  visible without the machines read. `src/fixtures/v1-machines.ts`: example answers.
+- `src/components/Context.tsx`: the Context screen; the shared read helpers and the toolchain comparison are in
   `src/machines.ts`. `src/components/Panel.tsx`: the shared `Card`, `Status`, `StatusRow` and `NotReported` parts.
   Context has two scopes. Factory settings `#context` (`Context`): the accept-rule suggestions and explain diagrams
   across apps, and a line pointing to an app. An app's `#app/<name>/context` (`AppContext`): the context files browser
@@ -188,7 +196,7 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   the page says the factory can't be reached.
 - `server/`: the local proxy (node:http, no dependency). Forwards only POST `/v1/status`,
   `/v1/needs-you`, `/v1/history`, `/v1/config`, `/v1/digest`, `/v1/slots`, `/v1/vm/toolchains`, `/v1/learn/suggestions`,
-  `/v1/context/files`, `/v1/context/file`, `/v1/pipeline`, `/v1/skills`
+  `/v1/context/files`, `/v1/context/file`, `/v1/pipeline`, `/v1/skills`, `/v1/machines`
   and GET `/v1/items/<KEY>/explain.json` to the factory API
   (default `127.0.0.1:7461`), adding the bearer token: the read key, except that a local request's needs-you,
   history and status go with the console key when there is one (the console door shows raised titles).

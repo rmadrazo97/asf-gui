@@ -2,7 +2,7 @@
 // ("not reported"); nothing here ever fills in a value of its own.
 import type { Item } from './data.ts'
 import type {
-  CiCheckRow, DeclaredToolchains, LearnSuggestion, LearnSuggestionsResponse, LocalModeHealth, SlotsResponse, VmToolchainsResponse,
+  CiCheckRow, DeclaredToolchains, LearnSuggestion, LearnSuggestionsResponse, LocalModeHealth, VmToolchainsResponse,
 } from './api.ts'
 
 const str = (x: unknown): string | null => (typeof x === 'string' && x.trim() ? x : null)
@@ -31,32 +31,6 @@ export function offlineRead<T>(read: Read<T>): Read<T> {
 /** What a screen shows of a read: nothing read while the factory is not live, except that it can't be reached. */
 export const shownRead = <T>(read: Read<T>, live: boolean): Read<T> => (live || read.state === 'unreachable' ? read : { state: 'failed' })
 
-/* ---------- slots ---------- */
-
-/** One sandbox slot card. null: the factory did not report the field. */
-export interface SlotCard {
-  slot: number | null
-  vm: string | null
-  rule: string | null
-  /** undefined: field missing; null: the factory says it could not tell. */
-  toolchains: string[] | null | undefined
-  login: string | null
-  /** undefined: field missing; null: no step running in the slot. */
-  liveStep: { key: string | null; kind: string | null } | null | undefined
-}
-
-export function toSlotCards(r: SlotsResponse | null | undefined): SlotCard[] | null {
-  if (!r || !Array.isArray(r.slots)) return null
-  return r.slots.filter(s => !!obj(s)).map(s => {
-    const step = s.liveStep === null ? null : obj(s.liveStep)
-    return {
-      slot: int(s.slot), vm: str(s.vm), rule: str(s.rule), login: str(s.login),
-      toolchains: s.toolchains === null ? null : strings(s.toolchains) ?? undefined,
-      liveStep: step === null ? (s.liveStep === null ? null : undefined) : { key: str(step.key), kind: str(step.kind) },
-    }
-  })
-}
-
 /* ---------- declared toolchains against the VM ---------- */
 
 /**
@@ -78,12 +52,36 @@ const MISSING = 'missing'
 const majorOf = (v: string): number | null => { const m = /(\d+)/.exec(v); return m ? Number(m[1]) : null }
 const semverOf = (v: string): string | null => /(\d+\.\d+\.\d+)/.exec(v)?.[1] ?? null
 
-/** Compares each app's declared toolchains with check.found. Only node and rust are reported for the VM. */
-export function toToolchainRows(r: VmToolchainsResponse | null | undefined): ToolchainRow[] | null {
+/** What one VM was found to hold: a tool's version, null when the VM lacks it; a tool left out was not reported. */
+export type FoundToolchains = { node?: string | null; rust?: string | null }
+
+/** The toolchain check's `found` (slot 1's VM); null when the check did not run or found nothing it could read. */
+export function checkFound(r: VmToolchainsResponse | null | undefined): FoundToolchains | null {
+  return obj(r?.check) ? obj(r?.check?.found) as FoundToolchains | null : null
+}
+
+/**
+ * A slot's `toolchains` from /v1/slots (`['node 24.11.0', 'rust 1.91.0']`) as found versions: a list that names no
+ * node or rust means the VM lacks it. null: the slot's probe could not tell (not reported).
+ */
+export function slotFound(list: unknown): FoundToolchains | null {
+  const names = strings(list)
+  if (!names) return null
+  const version = (tool: string): string | null => {
+    const hit = names.find(n => n.startsWith(`${tool} `))
+    return hit ? str(hit.slice(tool.length + 1).trim()) : null
+  }
+  return { node: version('node'), rust: version('rust') }
+}
+
+/**
+ * Compares each app's declared toolchains with what one VM holds (`found`; by default the toolchain check's, which is
+ * slot 1's VM). Only node and rust are reported for a VM.
+ */
+export function toToolchainRows(r: VmToolchainsResponse | null | undefined, found: FoundToolchains | null = checkFound(r)): ToolchainRow[] | null {
   if (!r || !Array.isArray(r.apps)) return null
-  const found = obj(r.check) ? obj(r.check?.found) : null
   const vmSide = (key: 'node' | 'rust'): string | null | undefined => {
-    if (!found || !(key in found)) return undefined
+    if (!found || !Object.hasOwn(found, key)) return undefined
     return found[key] === null ? null : str(found[key]) ?? undefined
   }
   const rows: ToolchainRow[] = []
