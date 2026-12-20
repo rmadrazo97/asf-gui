@@ -1,0 +1,50 @@
+// A stub factory API for the Playwright tests: node:http on loopback, answering the reads the console server forwards
+// with the fixtures in fixtures.ts. It checks the bearer key the console adds, so a test that passes proves the real
+// proxy sent the read key. Anything that would change state, and any route it does not know, gets 404.
+import { createServer, type IncomingMessage, type Server } from 'node:http'
+import { CONFIG, HISTORY, itemStatus, NEEDS, SLOTS, STATUS } from './fixtures.ts'
+
+const readBody = async (req: IncomingMessage): Promise<Record<string, unknown>> => {
+  const chunks: Buffer[] = []
+  for await (const c of req) chunks.push(c as Buffer)
+  const text = Buffer.concat(chunks).toString('utf8')
+  if (!text) return {}
+  try {
+    const v: unknown = JSON.parse(text)
+    return v && typeof v === 'object' ? v as Record<string, unknown> : {}
+  } catch {
+    return {}
+  }
+}
+
+/** The answer to one POST /v1 read, or null for a route the stub does not serve. */
+export function answer(path: string, body: Record<string, unknown>): unknown {
+  switch (path) {
+    case '/v1/status': {
+      if (typeof body.key !== 'string') return STATUS
+      const one = itemStatus(body.key)
+      if (!one) return null
+      const since = typeof body.sinceLogId === 'number' ? body.sinceLogId : null
+      return since === null ? one : { ...one, events: (one.events ?? []).filter(e => (e.id ?? 0) > since) }
+    }
+    case '/v1/needs-you': return NEEDS
+    case '/v1/config': return CONFIG
+    case '/v1/history': return HISTORY
+    case '/v1/slots': return SLOTS
+    default: return null
+  }
+}
+
+export function createStubFactory(readKey: string): Server {
+  return createServer(async (req, res) => {
+    const send = (status: number, value: unknown) => {
+      res.writeHead(status, { 'content-type': 'application/json' })
+      res.end(JSON.stringify(value))
+    }
+    if (req.headers.authorization !== `Bearer ${readKey}`) return send(401, { error: 'unauthorized' })
+    const path = new URL(req.url ?? '/', 'http://stub').pathname
+    if (req.method !== 'POST') return send(404, { error: 'not-found' })
+    const value = answer(path, await readBody(req))
+    return value === null ? send(404, { error: 'not-found' }) : send(200, value)
+  })
+}

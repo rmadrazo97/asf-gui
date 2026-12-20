@@ -12,7 +12,8 @@
     "start": "pnpm build && node server/main.ts",
     "serve": "node server/main.ts",
     "dev:proxy": "node server/main.ts --port 5175",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:e2e": "vite build && playwright test"
   },
   "dependencies": {
     "@radix-ui/react-collapsible": "^1.2.1",
@@ -28,6 +29,7 @@
     "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.0",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^24.19.2",
