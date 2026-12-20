@@ -12,7 +12,8 @@ agents, pull requests, configuration and health. See `docs/pitch.md`.
 It is read-only with three exceptions, all **on this computer only**: a person signed in with GitHub (device
 sign-in, 8 hours, in server memory) can make the owner's four decisions in the item panel (answer,
 accept, adjust and cancel) while the factory's `decisionDoors` holds `console`, and can retry, close
-or kill one item (run control, at that person's level, which the factory checks); and the header's
+or kill one item, pause or resume the factory, and file a request for an app (run control, at that
+person's level, which the factory checks; never `onboard`); and the header's
 Sync button asks the factory to read its control repo now (`/v1/config {"refresh": true}`). The
 remote (Cloudflare) address stays read-only for everyone.
 
@@ -273,9 +274,10 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
 - Read-only, except:
   - the four decisions (`answer`, `accept`, `adjust`, `cancel`), which only the console server sends, only for a
     local signed-in request while the console door is open in `decisionDoors`, with the console key;
-  - run control (`retry {key}`, `kill {key}`, `close {key, reason}`, through `/_console/act`), which only the console
-    server sends, only for a local signed-in request, with the console key and the person's GitHub token in the
-    `x-asf-user-token` header; never `kill {app}` or `{all}`;
+  - run control (`retry {key}`, `kill {key}`, `close {key, reason}`, `request {app, text}`, `pause {}`, `resume {}`
+    or `resume {app}`, through `/_console/act`), which only the console server sends, only for a local signed-in
+    request, with the console key and the person's GitHub token in the `x-asf-user-token` header; never
+    `kill {app}`, `{all}` or `onboard`;
   - Sync (`/_console/sync`), which only the console server sends, only for a local request, with the console key.
 
   Never call any other `/v1` route that changes state, and never forward one from the browser (the `/v1/config`

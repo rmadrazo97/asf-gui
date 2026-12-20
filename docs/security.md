@@ -81,6 +81,8 @@ There are two gates:
   The console grants no right of its own: all six are the factory's `CONSOLE_SIGNED_IN_ACTIONS`, run at the
   signed-in person's level. With an applied config, `request` needs Propose level or above, and retry, kill,
   close, pause and resume need Build level or above; with no applied config only the configured owner may act.
+  `resume {}` lifts the pause and every app kill, and `resume {app}` lifts that app's kill only, even a kill
+  issued from another door, although the console cannot issue an app kill itself.
   So any member signed in on this computer with that level can file a request; the console adds no owner check
   of its own. Request text is the person's own words, untrusted, and is masked by the factory, not the console.
   The console never forwards `onboard`: adding a repo or a new product is config as code in the control repo.
