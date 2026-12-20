@@ -12,7 +12,7 @@ import {
 import {
   ago, duration, fetchExplain, fetchItem, fetchLive, REFRESH_MS, requestCommand, toBudgetNeeds, toConsoleData, toHealth, toItem, toNeed,
 } from './live.ts'
-import { CONTEXT_Q_MAX, fetchApiPort, fetchConsoleInfo, readContextFile, readContextFiles, readPipeline, readSkills, repoName } from './live.ts'
+import { CONTEXT_Q_MAX, fetchApiPort, fetchConsoleInfo, readContextFile, readContextFiles, readOptional, readPipeline, readSkills, repoName } from './live.ts'
 import { CONTEXT_FILES, STEP_BUILD } from './fixtures/v1-context.ts'
 
 const NOW = Date.parse('2026-12-04T14:00:00Z')
@@ -559,5 +559,28 @@ describe('the Skills & tools screen\'s read', () => {
       .toEqual({ state: 'unavailable', message: 'a pack could not be read' })
     expect(await readSkills('shop', reply(200, [1, 2]))).toEqual({ state: 'failed' })
     expect(await readSkills('shop', async () => { throw new Error('down') })).toEqual({ state: 'failed' })
+  })
+})
+
+describe('readOptional: a screen action the factory may not serve', () => {
+  const answer = (status: number, body: unknown) => async () => new Response(JSON.stringify(body), { status })
+  it('posts {} and passes an object answer on', async () => {
+    const seen: [string, RequestInit | undefined][] = []
+    const r = await readOptional('machines', async (url, init) => { seen.push([String(url), init]); return new Response('{"machines":[]}', { status: 200 }) })
+    expect(r).toEqual({ state: 'ok', data: { machines: [] } })
+    expect(seen[0][0]).toBe('/v1/machines')
+    expect(seen[0][1]?.method).toBe('POST')
+    expect(seen[0][1]?.body).toBe('{}')
+  })
+  it('gives data null for a 404 (an older factory, or one slot) and the door refusing it', async () => {
+    expect(await readOptional('machines', answer(404, { error: { code: 'not-found', message: 'no such action' } }))).toEqual({ state: 'ok', data: null })
+    expect(await readOptional('slots', answer(404, { error: 'not-found' }))).toEqual({ state: 'ok', data: null })
+    expect(await readOptional('machines', answer(403, { error: { code: 'forbidden', rule: 'door' } }))).toEqual({ state: 'ok', data: null })
+  })
+  it('fails on any other error, a non-object answer or a thrown fetch', async () => {
+    expect(await readOptional('machines', answer(500, { error: 'boom' }))).toEqual({ state: 'failed' })
+    expect(await readOptional('machines', answer(403, { error: { code: 'forbidden', rule: 'level' } }))).toEqual({ state: 'failed' })
+    expect(await readOptional('machines', answer(200, [1]))).toEqual({ state: 'failed' })
+    expect(await readOptional('machines', async () => { throw new TypeError('fetch failed') })).toEqual({ state: 'failed' })
   })
 })

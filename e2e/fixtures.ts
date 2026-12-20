@@ -4,7 +4,7 @@
 // none, plus long branch names, titles and reasons, so a layout that cannot wrap them shows up as overflow.
 import type {
   BlockedRow, BriefRow, ConfigResponse, FailedRunRow, HistoryView, ItemStatusResponse, LevelWaitRow, NeedsYouResponse, NeedsYouRow,
-  QuestionRow, RaisedRow, RunPrRow, SessionBranchRow, SessionPrRow, SessionReviewRow, SlotsResponse, StatusItem, StatusResponse,
+  QuestionRow, RaisedRow, RunPrRow, SessionBranchRow, SessionPrRow, SessionReviewRow, StatusItem, StatusResponse,
 } from '../src/api.ts'
 import { SHOP40 } from '../src/fixtures/run-detail.ts'
 import {
@@ -104,7 +104,6 @@ export const HISTORY = {
   items: [HISTORY_ROWS.merged, HISTORY_ROWS.takenBack, HISTORY_ROWS.cancelled, { ...HISTORY_ROWS.expired, key: 'SHOP-5' }], next: null,
 } satisfies HistoryView
 
-export const SLOTS = { slots: [{ slot: 1, vm: 'ok', toolchains: ['node'], login: 'ok', liveStep: { key: 'SHOP-70', kind: 'build' } }] } satisfies SlotsResponse
 
 /**
  * `status {key}`: SHOP-40's own answer, and for any other key in the fixtures the same request renamed to it, so a

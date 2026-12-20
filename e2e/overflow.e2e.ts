@@ -1,5 +1,5 @@
 // No horizontal overflow (PRD §8.4) on the Inbox list, the Inbox pane of every fixture row, Runs, a run's own page, and an
-// app's Context files and Pipeline, at each width the console supports. The Catch up deck is not covered yet: C7 builds it.
+// app's Context files, Pipeline and Machines, at each width the console supports. The Catch up deck is not covered yet: C7 builds it.
 // Each test first waits for fixture text, so a page that shows "can't reach the factory" or sample data fails
 // instead of passing on an empty screen.
 import { expect, test } from '@playwright/test'
@@ -102,6 +102,18 @@ for (const width of WIDTHS) {
       // At 900 px of screen and below the YAML is hidden (the screen is narrower than the window: the sidebar).
       if (width >= 1280) await expect(page.locator(`[data-yaml] [data-l="${PIPELINE.stages.find(s => s.id === 'verify')!.lines[0]}"]`)).toBeInViewport()
       expect(await overflowing(page, ['main.page', '.pl', '.pl-main'])).toEqual([])
+    })
+
+    test('Machines: the grid and a workspace\'s every tab; nothing overflows', async ({ page }) => {
+      await page.goto('/#app/shop/machines')
+      await expect(page.locator('[data-machine="asf"]')).toBeVisible()
+      expect(await overflowing(page, ['main.page', '.mx', '.mx-grid', '.mx-card', '.mx-list'])).toEqual([])
+      await page.locator('[data-machine="asf"]').click()
+      for (const t of ['overview', 'toolchains', 'connectivity', 'security']) {
+        await page.locator(`[data-tab="${t}"]`).click()
+        await expect(page.locator(`[data-panel="${t}"]`)).toBeVisible()
+        expect(await overflowing(page, ['main.page', '.mx', '.mx-det', '.mx-body']), t).toEqual([])
+      }
     })
 
     test('run detail: SHOP-40 shows, nothing overflows', async ({ page }) => {

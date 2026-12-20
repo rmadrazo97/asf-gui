@@ -6,6 +6,7 @@ import type { ConfigResponse, ContextFileResponse, ContextFileRow, ContextFilesR
 import { CONTEXT_BODIES, CONTEXT_FILES, contextFileFor, contextFilesFor, CONTEXT_ROWS } from './fixtures/v1-context.ts'
 import { PIPELINE } from './fixtures/v1-pipeline.ts'
 import { SKILLS_ANSWER } from './fixtures/v1-skills.ts'
+import { MACHINES, MACHINES_64, MACHINES_NULLS, machinesWith } from './fixtures/v1-machines.ts'
 import type {
   AppHeartbeat, AppHeartbeatRow, BlockedRow, BriefRow, CloseReason, DigestResponse, DigestResults, DigestWindow, EndedRow, FailedRunRow, FailedRuns, HandOver, HistoryInput, HistoryState, KillInput, Level, LevelWaitRow, NoChange, NeedsYouResponse, Plain, Progress,
   QuestionRow, RaisedRow, RunEndReason, RunPrRow, SessionPrRow, SpendRow, StepKind, StepsRow, TakenBackRow, WhoamiView, StatusItem, StatusResponse,
@@ -488,5 +489,26 @@ describe('the Skills & tools screen\'s answer fits the schema the factory serves
 
   it('the fixture answer fits the vendored schema', () => {
     expect(misfits(sk().output, SKILLS_ANSWER)).toEqual([])
+  })
+})
+
+describe('the Machines screen\'s answer fits the schema the factory serves', () => {
+  const m = () => part('actions', '/v1/machines')
+
+  it('the input is {}, strict', () => {
+    const i = m().input
+    expect(Object.keys(i.properties ?? {})).toEqual([])
+    expect(i.additionalProperties).toBe(false)
+  })
+
+  it('every top-level field the screen reads is in the schema', () => {
+    const o = m().output
+    for (const k of ['at', 'source', 'reason', 'machines']) expect(Object.keys(o.properties!)).toContain(k)
+  })
+
+  it('the fixture answers fit the vendored schema', () => {
+    for (const a of [MACHINES, MACHINES_64, MACHINES_NULLS, machinesWith('not-local'), machinesWith('no-lima'), machinesWith('failed')]) {
+      expect(misfits(m().output, a)).toEqual([])
+    }
   })
 })

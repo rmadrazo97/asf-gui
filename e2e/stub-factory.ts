@@ -5,7 +5,8 @@ import { createServer, type IncomingMessage, type Server } from 'node:http'
 import { contextFileFor, contextFilesFor } from '../src/fixtures/v1-context.ts'
 import { pipelineFor } from '../src/fixtures/v1-pipeline.ts'
 import { skillsFor } from '../src/fixtures/v1-skills.ts'
-import { CONFIG, HISTORY, itemStatus, NEEDS, SLOTS, STATUS } from './fixtures.ts'
+import { MACHINES, SLOTS_TWO, TOOLCHAINS } from '../src/fixtures/v1-machines.ts'
+import { CONFIG, HISTORY, itemStatus, NEEDS, STATUS } from './fixtures.ts'
 
 const readBody = async (req: IncomingMessage): Promise<Record<string, unknown>> => {
   const chunks: Buffer[] = []
@@ -33,7 +34,9 @@ export function answer(path: string, body: Record<string, unknown>): unknown {
     case '/v1/needs-you': return NEEDS
     case '/v1/config': return CONFIG
     case '/v1/history': return HISTORY
-    case '/v1/slots': return SLOTS
+    case '/v1/slots': return SLOTS_TWO
+    case '/v1/vm/toolchains': return TOOLCHAINS
+    case '/v1/machines': return MACHINES
     case '/v1/context/files': return body.app === 'shop' ? contextFilesFor(typeof body.q === 'string' ? body.q : undefined) : null
     case '/v1/context/file': return body.app === 'shop' ? contextFileFor(body) : null
     case '/v1/pipeline': return pipelineFor(body.app)

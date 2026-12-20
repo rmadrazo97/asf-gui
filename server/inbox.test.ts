@@ -221,7 +221,7 @@ describe('reads', () => {
     })
 
   it.each([['the remote hostname', REMOTE_HOST], ['a loopback Host carrying a Cloudflare header', CF_LOOPBACK]])(
-    'through %s, the context file, pipeline and skills reads are forwarded with the read key (on purpose, see docs/security.md)', async (_name, headers) => {
+    'through %s, the context file, pipeline, skills and machines reads are forwarded with the read key (on purpose, see docs/security.md)', async (_name, headers) => {
       fresh()
       const p = await start()
       try {
@@ -229,8 +229,10 @@ describe('reads', () => {
         expect((await go(p, 'POST', '/v1/context/file', { body: { app: 'shop', scope: 'app', path: 'AGENTS.md' }, headers })).status).toBe(200)
         expect((await go(p, 'POST', '/v1/pipeline', { body: { app: 'shop' }, headers })).status).toBe(200)
         expect((await go(p, 'POST', '/v1/skills', { body: { app: 'shop' }, headers })).status).toBe(200)
+        expect((await go(p, 'POST', '/v1/machines', { body: {}, headers })).status).toBe(200)
         expect(calls.map(c => [c.url.replace(UPSTREAM, ''), c.auth])).toEqual([
           ['/v1/context/files', `Bearer ${READ_KEY}`], ['/v1/context/file', `Bearer ${READ_KEY}`], ['/v1/pipeline', `Bearer ${READ_KEY}`], ['/v1/skills', `Bearer ${READ_KEY}`],
+          ['/v1/machines', `Bearer ${READ_KEY}`],
         ])
       } finally { await stop(p) }
     })

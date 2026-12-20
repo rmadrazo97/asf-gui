@@ -18,9 +18,9 @@ import { needSplit } from './inbox.ts'
 import { useRail } from './rail.ts'
 import { setColors, toApps, type AppCard } from './apps/model.ts'
 import { AppLabelContext, labelsOf } from './apps/label.ts'
-import { configFor, contextFor, machinesFor, scopeTo } from './apps/scope.ts'
+import { configFor, contextFor, scopeTo } from './apps/scope.ts'
 import { useSync, type SyncState } from './apps/useSync.ts'
-import { appHash, appsRoute, canonicalHash, itemHash, parseAppHash, parseHash, resolveView, SECTION_VIEW, SETTINGS, type Section, type View, type ViewAlias } from './nav.ts'
+import { appHash, appsRoute, canonicalHash, itemHash, machineOfHash, parseAppHash, parseHash, resolveView, SECTION_VIEW, SETTINGS, type Section, type View, type ViewAlias } from './nav.ts'
 import { useNow } from './useNow.ts'
 import { hhmm } from './shell.ts'
 export type { View } from './nav.ts'
@@ -151,7 +151,7 @@ function Settings() {
 
 /* ---------- shell ---------- */
 /** Where the hash points: a screen of the all-apps scope, or one app's section; and the open item. */
-interface Route { view: View; item: string | null; scope: { app: string; section: Section } | null }
+interface Route { view: View; item: string | null; scope: { app: string; section: Section } | null; machine?: string | null }
 
 /** The route of the page's hash. An old address is first rewritten to its new one, with no history entry. */
 function readRoute(): Route {
@@ -159,8 +159,8 @@ function readRoute(): Route {
   const kept = canonicalHash(hash)
   if (kept !== hash) history.replaceState(history.state, '', `#${kept}`)
   const one = parseAppHash(kept)
-  if (one) return { view: SECTION_VIEW[one.section] ?? 'apps', item: one.item, scope: { app: one.app, section: one.section } }
-  return { ...parseHash(kept), scope: null }
+  if (one) return { view: SECTION_VIEW[one.section] ?? 'apps', item: one.item, scope: { app: one.app, section: one.section }, machine: machineOfHash(kept) }
+  return { ...parseHash(kept), scope: null, machine: machineOfHash(kept) }
 }
 
 /**
@@ -246,7 +246,7 @@ import { LOADING, useScreenReads } from './useScreenReads.ts'
 import { DecideContext, useDecideApi } from './decide.ts'
 
 export default function App() {
-  const { view, item, scope, link } = useHashRoute()
+  const { view, item, scope, link, machine } = useHashRoute()
   const live = useConsoleData()
   const { apiPort, email } = useConsoleInfo()
   const [range, setRange] = usePeriodDigests(rangeReadsOn(view, live.link))
@@ -263,7 +263,7 @@ export default function App() {
     if (open) location.hash = '#apps/add'
     else if (appsRoute(location.hash.slice(1)).add) link(null)
   }, [link])
-  return <DecideContext value={decide}><Console view={view} item={item} onItem={link} scope={scope} {...live} apiPort={apiPort} remoteEmail={email} range={range} onRange={setRange} dashTab={dashTab} onDashTab={setDashTab} screens={screens}
+  return <DecideContext value={decide}><Console view={view} item={item} onItem={link} scope={scope} machine={machine ?? null} {...live} apiPort={apiPort} remoteEmail={email} range={range} onRange={setRange} dashTab={dashTab} onDashTab={setDashTab} screens={screens}
     apps={apps} onAdd={onAdd} sync={sync} /></DecideContext>
 }
 
@@ -273,7 +273,7 @@ const globalFetch = (input: string, init?: RequestInit) => fetch(input, init)
 /** The address and port the page is served on ("127.0.0.1:5174"); empty outside a browser. */
 const consoleHost = (): string => (typeof location !== 'undefined' ? location.host : '')
 
-const NO_SCREEN_READS = { machines: { slots: LOADING, toolchains: LOADING }, context: { suggestions: LOADING, explains: {} } }
+const NO_SCREEN_READS = { machines: { machines: LOADING, slots: LOADING, toolchains: LOADING }, context: { suggestions: LOADING, explains: {} } }
 
 /** What the header says for each screen of the all-apps scope. */
 const TITLES: Record<View, string> = {
@@ -288,7 +288,7 @@ const bareApp = (id: string): AppCard => ({
 })
 
 /** The whole console for one view and one live reading; pure so tests can render it. */
-export function Console({ view: asked, item = null, onItem, scope = null, d, link, ageMs, loaded = true, apiPort = null, host = consoleHost(), remoteEmail = null, now, range, onRange, dashTab, onDashTab, screens = NO_SCREEN_READS, apps: appsHash, onAdd, sync: shared, reread }: {
+export function Console({ view: asked, item = null, onItem, scope = null, machine = null, d, link, ageMs, loaded = true, apiPort = null, host = consoleHost(), remoteEmail = null, now, range, onRange, dashTab, onDashTab, screens = NO_SCREEN_READS, apps: appsHash, onAdd, sync: shared, reread }: {
   view: View | ViewAlias; apiPort?: number | null
   /** One app's section (`#app/<name>/<section>`); null: the all-apps scope. */
   scope?: { app: string; section: Section } | null
@@ -300,6 +300,8 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
   host?: string
   /** The item a deep link (`#runs/GH-12`) opens; `onItem` reports the open row so the hash can follow it. */
   item?: string | null; onItem?: (item: string | null) => void
+  /** The machine whose detail the Machines screen shows (`#machines/<id>`, `#app/<name>/machines/<id>`). */
+  machine?: string | null
   /** Verified email of a remote (Cloudflare Access) visitor; null on loopback, where none is shown. */
   remoteEmail?: string | null
   /** Fixed time for the Home inbox (tests); live otherwise. */
@@ -398,7 +400,8 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
   const offline = link === 'offline'
   /** Runs going now: their run says so, or it is the step running now. */
   const running = d.items.filter(i => i.run === 'running' || i.key === d.raw?.liveStep?.key).length
-  const slots = screens.machines.slots.state === 'ok' && Array.isArray(screens.machines.slots.data.slots) ? screens.machines.slots.data.slots.length : null
+  const slots = screens.machines.slots.state === 'ok' && Array.isArray(screens.machines.slots.data?.slots) ? screens.machines.slots.data.slots.length : null
+  const machinesStatus = { health: d.raw?.health, config: d.raw?.config ?? null, liveStep: d.raw?.liveStep, dailyRuns: d.raw?.dailyRuns, items: d.items }
   const configWhy = d.unavailable?.config === 'loading' || d.unavailable?.config === 'failed' ? d.unavailable.config : undefined
   const screenLive = loaded && link !== 'connecting'
   const period = range ?? { period: DEFAULT_PERIOD, weeks: periodWeeks(DEFAULT_PERIOD, appNow), results: {} }
@@ -454,7 +457,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
               {scope.section === 'dashboard' && dashboard(scope.app)}
               {scope.section === 'context' && <AppContext key={scope.app} app={scope.app} config={configFor(d.raw?.config ?? null, scope.app)} reads={contextFor(screens.context, scope.app)} now={now} live={screenLive} offline={offline} />}
               {scope.section === 'skills' && <ScreenBoundary key={scope.app} what="Skills & tools"><AppSkills app={scope.app} live={screenLive} offline={offline} /></ScreenBoundary>}
-              {scope.section === 'machines' && <Machines health={d.raw?.health} reads={machinesFor(screens.machines, scope.app)} now={now} live={screenLive} />}
+              {scope.section === 'machines' && <ScreenBoundary what="Machines"><Machines status={machinesStatus} reads={screens.machines} now={now} live={screenLive} answered={link === 'live'} app={scope.app} selected={machine} /></ScreenBoundary>}
               {scope.section === 'pipeline' && <ScreenBoundary key={scope.app} what="The pipeline"><Suspense fallback={<PipelineLoading />}><AppPipeline app={scope.app} live={screenLive} offline={offline} /></Suspense></ScreenBoundary>}
               {scope.section === 'agents' && <AppAgents app={scope.app} />}
               {scope.section === 'settings' && <AppSettings app={scope.app} config={d.raw?.config ?? null} why={configWhy} />}
@@ -465,7 +468,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, d, lin
             {view === 'home' && <Home d={d} now={now} link={item} onLink={onItem} loaded={loaded} remote={!!remoteEmail} offline={offline} reread={reread} />}
             {loaded && view === 'agents' && <Agents d={d} now={now} link={item} onLink={onItem} loaded />}
             {loaded && view === 'runs' && <Runs d={d} now={now} link={item} onLink={onItem} loaded />}
-            {view === 'machines' && <Machines health={d.raw?.health} reads={screens.machines} now={now} live={screenLive} />}
+            {view === 'machines' && <ScreenBoundary what="Machines"><Machines status={machinesStatus} reads={screens.machines} now={now} live={screenLive} answered={link === 'live'} selected={machine} /></ScreenBoundary>}
             {view === 'context' && <Context items={d.items} reads={screens.context} now={now} live={screenLive} />}
             {loaded && view === 'config' && <Config d={d} />}
             {loaded && view === 'health' && <Health d={d} />}

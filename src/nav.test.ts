@@ -5,7 +5,7 @@ import type { ConfigResponse, HistoryRow, StatusItem, StatusResponse } from './a
 import { Agents, Runs, RunsBody } from './AgentsRunsViews.tsx'
 import { Console } from './App.tsx'
 import { LIVE_CONFIG, LIVE_NEEDS, LIVE_STATUS } from './fixtures/v1-live.ts'
-import { ALL_MENU, APP_MENU, appHash, appsRoute, canonicalHash, itemHash, menuEntry, parseAppHash, parseHash, resolveView, SETTINGS, type Section, type View, type ViewAlias } from './nav.ts'
+import { ALL_MENU, APP_MENU, appHash, appsRoute, canonicalHash, itemHash, machineHash, machineOfHash, menuEntry, parseAppHash, parseHash, resolveView, SETTINGS, type Section, type View, type ViewAlias } from './nav.ts'
 import { SAMPLE, type ConsoleData } from './data.ts'
 import { toConsoleData, toItem } from './live.ts'
 import { toAgentCards, toRunViews } from './runs.ts'
@@ -535,6 +535,24 @@ describe('app scope: #app/<name>/<section>', () => {
     expect(appHash('asf-gui', 'runs', 'GH-12')).toBe('#app/asf-gui/runs/GH-12')
     expect(appHash('asf-gui', 'machines', 'GH-12')).toBe('#app/asf-gui/machines')
     expect(parseAppHash(appHash('asf-gui', 'inbox', 'GH-7').slice(1))).toEqual({ app: 'asf-gui', section: 'inbox', item: 'GH-7' })
+  })
+
+  it('a Machines hash keeps one machine\'s detail, in the all-apps and the app scope', () => {
+    expect(machineOfHash('machines/asf-2')).toBe('asf-2')
+    expect(machineOfHash('app/shop/machines/asf-ci-1-1797760200')).toBe('asf-ci-1-1797760200')
+    expect(machineOfHash('app/shop/machines/slot-1')).toBe('slot-1')
+    for (const h of ['machines', 'app/shop/machines', 'runs/asf', 'app/shop/runs/asf', 'machines/-x', 'machines/a b', 'machines/asf/x', 'app/shop/machines/asf/x', 'machinesx/asf', ''])
+      expect(machineOfHash(h), h).toBeNull()
+    expect(machineHash(null, 'asf')).toBe('#machines/asf')
+    expect(machineHash('shop', 'asf-2')).toBe('#app/shop/machines/asf-2')
+    expect(machineHash('shop', null)).toBe('#app/shop/machines')
+    expect(machineHash(null, 'a b')).toBe('#machines')
+    // The address is kept as it is: canonicalHash does not drop the machine.
+    expect(canonicalHash('app/shop/machines/asf-2')).toBe('app/shop/machines/asf-2')
+    expect(canonicalHash('app/shop/machines/a b')).toBe('app/shop/machines')
+    expect(canonicalHash('machines/asf')).toBe('machines/asf')
+    expect(parseAppHash('app/shop/machines/asf-2')).toEqual({ app: 'shop', section: 'machines', item: null })
+    expect(parseHash('machines/asf')).toEqual({ view: 'machines', item: null })
   })
 
   it('canonicalHash moves old addresses to the new ones and leaves the rest', () => {

@@ -810,7 +810,7 @@ export function ageText(ageMs: number): string {
 /* ---------- reads of the Machines and Context screens ---------- */
 
 /** The read-only actions only the Machines and Context screens call, each with POST {}. */
-export const SCREEN_ACTIONS = ['slots', 'vm/toolchains', 'learn/suggestions'] as const
+export const SCREEN_ACTIONS = ['slots', 'vm/toolchains', 'learn/suggestions', 'machines'] as const
 export type ScreenAction = (typeof SCREEN_ACTIONS)[number]
 
 /** Reads one screen action with POST {}; a failed or non-object answer is "failed". Never throws. */
@@ -819,6 +819,24 @@ export async function readScreen<T>(action: ScreenAction, f: Fetch = fetch, sign
     const res = await f(`/v1/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', signal })
     if (!res.ok) return { state: 'failed' }
     const json: unknown = await res.json()
+    return json && typeof json === 'object' && !Array.isArray(json) ? { state: 'ok', data: json as T } : { state: 'failed' }
+  } catch {
+    return { state: 'failed' }
+  }
+}
+
+/**
+ * Reads a screen action the factory may not serve, with POST {}: `data: null` when it does not (the 404 of an action
+ * it lacks, or the door refusing it), so the screen can tell an older factory from a failed read. Never throws.
+ */
+export async function readOptional<T>(action: ScreenAction, f: Fetch = fetch, signal?: AbortSignal): Promise<{ state: 'ok'; data: T | null } | { state: 'failed' }> {
+  try {
+    const res = await f(`/v1/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', signal })
+    const json: unknown = await res.json().catch(() => null)
+    if (res.status === 404) return { state: 'ok', data: null }
+    const error = json && typeof json === 'object' && 'error' in json ? (json as { error?: { code?: unknown; rule?: unknown } }).error : null
+    if (res.status === 403 && error?.code === 'forbidden' && error.rule === 'door') return { state: 'ok', data: null }
+    if (!res.ok) return { state: 'failed' }
     return json && typeof json === 'object' && !Array.isArray(json) ? { state: 'ok', data: json as T } : { state: 'failed' }
   } catch {
     return { state: 'failed' }

@@ -260,7 +260,7 @@ describe('the sidebar and the Home addresses', () => {
 describe('the Settings, Machines and Context screens only read', () => {
   it.each([
     ['#settings', [], '[data-setting="agents"]'],
-    ['#machines', ['POST /v1/slots {}', 'POST /v1/vm/toolchains {}'], '[data-slot="1"]'],
+    ['#machines', ['POST /v1/machines {}', 'POST /v1/slots {}', 'POST /v1/vm/toolchains {}'], '[data-slot="1"]'],
     ['#context', ['GET /v1/items/GH-101/explain.json', 'POST /v1/learn/suggestions {}'], '[data-suggestion="asf-gui"]'],
   ])('%s calls only the allowed read-only routes', async (hash, own, shown) => {
     const seen: string[] = []
