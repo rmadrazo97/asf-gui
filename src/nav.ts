@@ -132,6 +132,26 @@ export function machineHash(app: string | null, id: string | null): string {
   return id && MACHINE_ID.test(id) ? `${base}/${id}` : base
 }
 
+/* ---------- the Agents screen's detail: #app/<name>/agents/<id> ---------- */
+
+/**
+ * A worker id as the factory reads one (`VALID_WORKER` of its pipeline read: the only names whose `worker.md` it opens).
+ * An agent whose id is outside it cannot be addressed: its card shows without a link.
+ */
+export const AGENT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/
+
+/** The agent a hash (without "#") opens on an app's Agents screen; null for the list, another screen or a malformed id. */
+export function agentOfHash(hash: string): string | null {
+  const one = parseAppHash(hash)
+  const parts = hash.split('/')
+  if (one?.section !== 'agents' || parts[2] !== 'agents' || parts.length !== 4) return null
+  return AGENT_ID.test(parts[3] ?? '') ? parts[3] ?? null : null
+}
+
+/** The hash (with "#") of an app's Agents screen, with `id`'s detail when given and well formed. */
+export const agentHash = (app: string, id: string | null = null): string =>
+  `${appHash(app, 'agents')}${id && AGENT_ID.test(id) ? `/${id}` : ''}`
+
 /**
  * The address a hash (without "#") is kept at, so old links keep working: `apps/<name>` moves to the app's Inbox,
  * `home`, `requests` and the other Home aliases to `inbox`, `results` and `metrics` to `dashboard`, and an app with
@@ -141,6 +161,7 @@ export function canonicalHash(hash: string): string {
   const apps = appsRoute(hash)
   if (apps.app) return appHash(apps.app).slice(1)
   const one = parseAppHash(hash)
+  if (one?.section === 'agents') return agentHash(one.app, agentOfHash(hash)).slice(1)
   if (one) return one.section === 'machines' ? machineHash(one.app, machineOfHash(hash)).slice(1) : appHash(one.app, one.section, one.item).slice(1)
   const at = hash.indexOf('/')
   const screen = at < 0 ? hash : hash.slice(0, at)

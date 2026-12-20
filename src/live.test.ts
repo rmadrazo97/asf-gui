@@ -12,7 +12,7 @@ import {
 import {
   ago, duration, fetchExplain, fetchItem, fetchLive, REFRESH_MS, requestCommand, toBudgetNeeds, toConsoleData, toHealth, toItem, toNeed,
 } from './live.ts'
-import { CONTEXT_Q_MAX, fetchApiPort, fetchConsoleInfo, readContextFile, readContextFiles, readOptional, readPipeline, readSkills, repoName } from './live.ts'
+import { CONTEXT_Q_MAX, fetchApiPort, fetchConsoleInfo, readAgents, readContextFile, readContextFiles, readOptional, readPipeline, readSkills, repoName } from './live.ts'
 import { CONTEXT_FILES, STEP_BUILD } from './fixtures/v1-context.ts'
 
 const NOW = Date.parse('2026-12-04T14:00:00Z')
@@ -582,5 +582,29 @@ describe('readOptional: a screen action the factory may not serve', () => {
     expect(await readOptional('machines', answer(403, { error: { code: 'forbidden', rule: 'level' } }))).toEqual({ state: 'failed' })
     expect(await readOptional('machines', answer(200, [1]))).toEqual({ state: 'failed' })
     expect(await readOptional('machines', async () => { throw new TypeError('fetch failed') })).toEqual({ state: 'failed' })
+  })
+})
+
+describe('the Agents screen\'s read', () => {
+  const calls: { url: string; method?: string; body: unknown }[] = []
+  const reply = (status: number, body: unknown) => async (url: string, init?: RequestInit) => {
+    calls.push({ url, method: init?.method, body: JSON.parse(String(init?.body)) })
+    return new Response(typeof body === 'string' ? body : JSON.stringify(body), { status })
+  }
+  it('POST /v1/agents with {app} alone; the answer is passed on as it came', async () => {
+    calls.length = 0
+    const data = { mode: 'legacy', agents: [] }
+    expect(await readAgents('shop', reply(200, data))).toEqual({ state: 'ok', data })
+    expect(calls).toEqual([{ url: '/v1/agents', method: 'POST', body: { app: 'shop' } }])
+  })
+  it('off, not-found, unavailable and failed, as the pipeline read', async () => {
+    expect(await readAgents('shop', reply(404, { error: { code: 'not-found', message: 'no such action' } }))).toEqual({ state: 'off' })
+    expect(await readAgents('shop', reply(403, { error: { code: 'forbidden', message: 'x', rule: 'door' } }))).toEqual({ state: 'off' })
+    expect(await readAgents('nope', reply(404, { error: { code: 'not-found', message: 'no such app' } }))).toEqual({ state: 'not-found' })
+    expect(await readAgents('shop', reply(503, { error: { code: 'unavailable', message: 'the packs could not be read' } })))
+      .toEqual({ state: 'unavailable', message: 'the packs could not be read' })
+    expect(await readAgents('shop', reply(503, 'Service Unavailable'))).toEqual({ state: 'failed' })
+    expect(await readAgents('shop', reply(200, [1, 2]))).toEqual({ state: 'failed' })
+    expect(await readAgents('shop', async () => { throw new Error('down') })).toEqual({ state: 'failed' })
   })
 })

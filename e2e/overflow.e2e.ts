@@ -1,5 +1,5 @@
 // No horizontal overflow (PRD §8.4) on the Inbox list, the Inbox pane of every fixture row, Runs, a run's own page, and an
-// app's Context files, Pipeline and Machines, at each width the console supports. The Catch up deck is not covered yet: C7 builds it.
+// app's Context files, Pipeline, Machines and Agents, at each width the console supports. The Catch up deck is not covered yet: C7 builds it.
 // Each test first waits for fixture text, so a page that shows "can't reach the factory" or sample data fails
 // instead of passing on an empty screen.
 import { expect, test } from '@playwright/test'
@@ -114,6 +114,15 @@ for (const width of WIDTHS) {
         await expect(page.locator(`[data-panel="${t}"]`)).toBeVisible()
         expect(await overflowing(page, ['main.page', '.mx', '.mx-det', '.mx-body']), t).toEqual([])
       }
+    })
+
+    test('Agents: the list and an agent; nothing overflows', async ({ page }) => {
+      await page.goto('/#app/shop/agents')
+      await expect(page.locator('[data-agent-card="builder"]')).toBeVisible()
+      expect(await overflowing(page, ['main.page', '.ag', '.ag-card'])).toEqual([])
+      await page.goto('/#app/shop/agents/builder')
+      await expect(page.locator('[data-agent-heading]')).toContainText('builder')
+      expect(await overflowing(page, ['main.page', '.ag', '.ag-detail', '.ag-stack'])).toEqual([])
     })
 
     test('run detail: SHOP-40 shows, nothing overflows', async ({ page }) => {

@@ -3,6 +3,7 @@
 // proxy sent the read key. Anything that would change state, and any route it does not know, gets 404.
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import { contextFileFor, contextFilesFor } from '../src/fixtures/v1-context.ts'
+import { agentsFor } from '../src/fixtures/v1-agents.ts'
 import { pipelineFor } from '../src/fixtures/v1-pipeline.ts'
 import { skillsFor } from '../src/fixtures/v1-skills.ts'
 import { MACHINES, SLOTS_TWO, TOOLCHAINS } from '../src/fixtures/v1-machines.ts'
@@ -41,6 +42,7 @@ export function answer(path: string, body: Record<string, unknown>): unknown {
     case '/v1/context/file': return body.app === 'shop' ? contextFileFor(body) : null
     case '/v1/pipeline': return pipelineFor(body.app)
     case '/v1/skills': return skillsFor(body.app)
+    case '/v1/agents': return agentsFor(body.app)
     default: return null
   }
 }
@@ -56,7 +58,7 @@ export function createStubFactory(readKey: string): Server {
     if (req.method !== 'POST') return send(404, { error: 'not-found' })
     const value = answer(path, await readBody(req))
     // The factory's own not-found for a context file or an app (not the "no such action" of a route it lacks).
-    if (value === null && (path.startsWith('/v1/context/') || path === '/v1/pipeline' || path === '/v1/skills')) return send(404, { error: { code: 'not-found', message: 'no such file' } })
+    if (value === null && (path.startsWith('/v1/context/') || path === '/v1/pipeline' || path === '/v1/skills' || path === '/v1/agents')) return send(404, { error: { code: 'not-found', message: 'no such file' } })
     return value === null ? send(404, { error: 'not-found' }) : send(200, value)
   })
 }

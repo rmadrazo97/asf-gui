@@ -7,7 +7,7 @@ import { Cmd } from './components/CopyCommand.tsx'
 import { Home } from './components/Inbox.tsx'
 import { Machines, type MachinesReads } from './components/Machines.tsx'
 import { Card, Status, StatusRow } from './components/Panel.tsx'
-import { AppAgents, AppSettings, Security } from './components/shell/AppPages.tsx'
+import { AppSettings, Security } from './components/shell/AppPages.tsx'
 import { HealthPill } from './components/shell/HealthPill.tsx'
 import { NewRequestDialog } from './components/shell/NewRequestDialog.tsx'
 import { Sidebar } from './components/shell/Sidebar.tsx'
@@ -20,7 +20,7 @@ import { setColors, toApps, type AppCard } from './apps/model.ts'
 import { AppLabelContext, labelsOf } from './apps/label.ts'
 import { configFor, contextFor, scopeTo } from './apps/scope.ts'
 import { useSync, type SyncState } from './apps/useSync.ts'
-import { appHash, appsRoute, canonicalHash, itemHash, machineOfHash, parseAppHash, parseHash, resolveView, SECTION_VIEW, SETTINGS, type Section, type View, type ViewAlias } from './nav.ts'
+import { agentOfHash, appHash, appsRoute, canonicalHash, itemHash, machineOfHash, parseAppHash, parseHash, resolveView, SECTION_VIEW, SETTINGS, type Section, type View, type ViewAlias } from './nav.ts'
 import { useNow } from './useNow.ts'
 import { hhmm } from './shell.ts'
 export type { View } from './nav.ts'
@@ -33,6 +33,9 @@ import { AppSkills } from './components/skills/SkillsScreen.tsx'
 /** The Pipeline screen and its diagram libraries (React Flow, ELK) load only when the screen is opened. */
 const AppPipeline = lazy(() => import('./components/pipeline/PipelineScreen.tsx').then(m => ({ default: m.AppPipeline })))
 const PipelineLoading = () => <section data-pipeline-loading><div className="card card-b sub" data-loading="pipeline">Reading the pipeline…</div></section>
+/** The Agents screen loads on its own, like Pipeline. */
+const AppAgentsScreen = lazy(() => import('./components/agents/AgentsScreen.tsx').then(m => ({ default: m.AppAgents })))
+const AgentsLoading = () => <section data-agents-loading><div className="card card-b sub" data-loading="agents">Reading the agents…</div></section>
 
 /** Shown wherever the live API gives no data, instead of sample data. */
 function Unavailable({ what }: { what: string }) {
@@ -151,7 +154,7 @@ function Settings() {
 
 /* ---------- shell ---------- */
 /** Where the hash points: a screen of the all-apps scope, or one app's section; and the open item. */
-interface Route { view: View; item: string | null; scope: { app: string; section: Section } | null; machine?: string | null }
+interface Route { view: View; item: string | null; scope: { app: string; section: Section } | null; machine?: string | null; agent?: string | null }
 
 /** The route of the page's hash. An old address is first rewritten to its new one, with no history entry. */
 function readRoute(): Route {
@@ -159,7 +162,7 @@ function readRoute(): Route {
   const kept = canonicalHash(hash)
   if (kept !== hash) history.replaceState(history.state, '', `#${kept}`)
   const one = parseAppHash(kept)
-  if (one) return { view: SECTION_VIEW[one.section] ?? 'apps', item: one.item, scope: { app: one.app, section: one.section }, machine: machineOfHash(kept) }
+  if (one) return { view: SECTION_VIEW[one.section] ?? 'apps', item: one.item, scope: { app: one.app, section: one.section }, machine: machineOfHash(kept), agent: agentOfHash(kept) }
   return { ...parseHash(kept), scope: null, machine: machineOfHash(kept) }
 }
 
@@ -246,7 +249,7 @@ import { LOADING, useScreenReads } from './useScreenReads.ts'
 import { DecideContext, useDecideApi } from './decide.ts'
 
 export default function App() {
-  const { view, item, scope, link, machine } = useHashRoute()
+  const { view, item, scope, link, machine, agent } = useHashRoute()
   const live = useConsoleData()
   const { apiPort, email } = useConsoleInfo()
   const [range, setRange] = usePeriodDigests(rangeReadsOn(view, live.link))
@@ -263,7 +266,7 @@ export default function App() {
     if (open) location.hash = '#apps/add'
     else if (appsRoute(location.hash.slice(1)).add) link(null)
   }, [link])
-  return <DecideContext value={decide}><Console view={view} item={item} onItem={link} scope={scope} machine={machine ?? null} {...live} apiPort={apiPort} remoteEmail={email} range={range} onRange={setRange} dashTab={dashTab} onDashTab={setDashTab} screens={screens}
+  return <DecideContext value={decide}><Console view={view} item={item} onItem={link} scope={scope} machine={machine ?? null} agent={agent ?? null} {...live} apiPort={apiPort} remoteEmail={email} range={range} onRange={setRange} dashTab={dashTab} onDashTab={setDashTab} screens={screens}
     apps={apps} onAdd={onAdd} sync={sync} /></DecideContext>
 }
 
@@ -288,10 +291,12 @@ const bareApp = (id: string): AppCard => ({
 })
 
 /** The whole console for one view and one live reading; pure so tests can render it. */
-export function Console({ view: asked, item = null, onItem, scope = null, machine = null, d, link, ageMs, loaded = true, apiPort = null, host = consoleHost(), remoteEmail = null, now, range, onRange, dashTab, onDashTab, screens = NO_SCREEN_READS, apps: appsHash, onAdd, sync: shared, reread }: {
+export function Console({ view: asked, item = null, onItem, scope = null, machine = null, agent = null, d, link, ageMs, loaded = true, apiPort = null, host = consoleHost(), remoteEmail = null, now, range, onRange, dashTab, onDashTab, screens = NO_SCREEN_READS, apps: appsHash, onAdd, sync: shared, reread }: {
   view: View | ViewAlias; apiPort?: number | null
   /** One app's section (`#app/<name>/<section>`); null: the all-apps scope. */
   scope?: { app: string; section: Section } | null
+  /** The agent whose detail an app's Agents screen shows (`#app/<name>/agents/<id>`). */
+  agent?: string | null
   /** What the All apps hash opens: the add-an-app dialog (`#apps/add`). */
   apps?: { add: boolean; app: string | null }
   /** Opens or closes the add-an-app dialog by its hash. */
@@ -459,7 +464,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
               {scope.section === 'skills' && <ScreenBoundary key={scope.app} what="Skills & tools"><AppSkills app={scope.app} live={screenLive} offline={offline} /></ScreenBoundary>}
               {scope.section === 'machines' && <ScreenBoundary what="Machines"><Machines status={machinesStatus} reads={screens.machines} now={now} live={screenLive} answered={link === 'live'} app={scope.app} selected={machine} /></ScreenBoundary>}
               {scope.section === 'pipeline' && <ScreenBoundary key={scope.app} what="The pipeline"><Suspense fallback={<PipelineLoading />}><AppPipeline app={scope.app} live={screenLive} offline={offline} /></Suspense></ScreenBoundary>}
-              {scope.section === 'agents' && <AppAgents app={scope.app} />}
+              {scope.section === 'agents' && <ScreenBoundary key={scope.app} what="Agents"><Suspense fallback={<AgentsLoading />}><AppAgentsScreen app={scope.app} agent={agent} live={screenLive} offline={offline} liveKey={d.raw?.liveStep ? `${d.raw.liveStep.key}:${d.raw.liveStep.kind}` : null} now={appNow} /></Suspense></ScreenBoundary>}
               {scope.section === 'settings' && <AppSettings app={scope.app} config={d.raw?.config ?? null} why={configWhy} />}
               {scope.section === 'security' && <Security app={scope.app} config={d.raw?.config ?? null} why={configWhy} />}
             </>}

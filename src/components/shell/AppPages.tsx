@@ -1,27 +1,14 @@
-// The app scope's pages that have no screen of their own yet: Agents, App settings and Security & access.
+// The app scope's pages that have no screen of their own yet: App settings and Security & access.
 // Each shows what the factory sends, or a fixed list that does not depend on the app; never sample data.
 import { Fragment } from 'react'
 import type { ConfigResponse } from '../../api.ts'
 import { useAppLabel } from '../../apps/label.ts'
-import { CORE_WORKERS } from '../../apps/pages.ts'
 import { configApp } from '../../apps/scope.ts'
 import { Copy } from '../CopyCommand.tsx'
 import { Card, NotReported } from '../Panel.tsx'
 
 function Head({ title, lede }: { title: string; lede: string }) {
   return <div className="head"><div><h1>{title}</h1><p className="lede">{lede}</p></div></div>
-}
-
-export function AppAgents({ app }: { app: string }) {
-  const labelOf = useAppLabel()
-  return <>
-    <Head title="Agents" lede={`The core pack's ${CORE_WORKERS.length} workers. Each run of ${labelOf(app)} uses the ones its stage needs.`} />
-    <Card data-agents-list={app}>
-      <div className="list">{CORE_WORKERS.map(([id, what]) => (
-        <div key={id} className="row" data-worker={id}><div className="grow"><div className="t mono">core:{id}</div><div className="sub">{what}</div></div></div>
-      ))}</div>
-    </Card>
-  </>
 }
 
 const show = (v: unknown): string => typeof v === 'string' ? v : JSON.stringify(v)

@@ -32,11 +32,13 @@ Node 24, pnpm (CI pins pnpm 11.1.3).
 - Browser tests: `pnpm test:e2e` (Playwright, Chromium; once: `pnpm exec playwright install chromium`). It builds `dist/`,
   then `e2e/serve.ts` runs the real console server in front of a stub factory (`e2e/stub-factory.ts`, answers from
   `e2e/fixtures.ts`: example data, one row of each needs-you kind, titled and title-less) on 127.0.0.1:5299 (`E2E_PORT`),
-  with a made-up read key and no console key. `e2e/overflow.e2e.ts` checks the Inbox, Runs, a run's page, Context and
-  Pipeline at 390, 820, 1024 and 1280 px for horizontal overflow (the helper is `e2e/overflowing.ts`);
+  with a made-up read key and no console key. `e2e/overflow.e2e.ts` checks the Inbox, Runs, a run's page, Context,
+  Pipeline and Agents at 390, 820, 1024 and 1280 px for horizontal overflow (the helper is `e2e/overflowing.ts`);
   `e2e/pipeline.e2e.ts` draws the core, a 60-stage and a malformed blueprint at 1440 and 390 px (`PIPELINE_SHOTS=<dir>`
   saves screenshots). `e2e/skills.e2e.ts` opens Skills & tools (tree, a skill, the list, the Tools tab, a 500-skill answer)
-  at 1440 and 390 px with no console error or overflow. Test files are `e2e/*.e2e.ts`, so Vitest never collects them; CI runs them
+  at 1440 and 390 px with no console error or overflow. `e2e/agents.e2e.ts` checks the Agents list and three kinds of detail
+  at 390 to 1440 px in light and dark, the keyboard path and the Read-only note (`AGENTS_SHOTS=<dir>`). Test files are
+  `e2e/*.e2e.ts`, so Vitest never collects them; CI runs them
   in the `e2e` job.
 - Run: `pnpm start` builds, then serves the app and the `/v1` proxy on the first free port from
   `127.0.0.1:5174` to `5199` and prints the URL it chose.
@@ -79,8 +81,7 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
 - The sidebar (`src/components/shell/`): `Sidebar.tsx` (dark in both themes, its own `--sb-*` tokens; collapsed to a
   72px icon rail with tooltips, kept in localStorage by `src/rail.ts`; a drawer below 1024 px), `ScopeSwitcher.tsx`
   (shadcn Popover, `src/components/ui/popover.tsx`, portalled over the page), `ThemeButton.tsx` (light or dark, through
-  `src/theme.ts`), `AppPages.tsx` (Agents, App settings, Security & access; their fixed lists are in
-  `src/apps/pages.ts`) and `NewRequestDialog.tsx` (texts to copy from `src/apps/request.ts`; the console never sends a
+  `src/theme.ts`), `AppPages.tsx` (App settings, Security & access) and `NewRequestDialog.tsx` (texts to copy from `src/apps/request.ts`; the console never sends a
   request). `src/apps/scope.ts` filters the reads to one app; `src/apps/useSync.ts` is the header's Sync and its toast.
 - The header is one row: the screen and its scope, the health pill ("Healthy · N need you · F failed · M running", no failed part at 0; pressed, it shows
   the link and its age, read-only or signed in, local mode, owner, control repo, console address, API port and versions;
@@ -156,6 +157,18 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   example blueprint in the core pipeline's shape, with illustrative wording and counts, and `src/fixtures/v1-pipeline-cases.ts` the
   blueprints of every shape the layout and e2e tests draw. At 900 px of screen and below the YAML is hidden and the
   panel is a sheet.
+- `src/components/agents/`: an app's `#app/<name>/agents[/<id>]` (`AppAgents`, lazy-loaded, in a `ScreenBoundary`), the
+  approved Agents mock: the factory's agents as workers, every fact from code, nothing editable. Read once, every 60 s
+  and when the status poll's live step changes, from POST `/v1/agents {app}` (`readAgents` in `src/live.ts`,
+  `useAgents.ts`); its types are hand-written in `src/agentsApi.ts` until `docs/api/v1-schemas.json` carries the action.
+  `toAgents` (`src/agents.ts`) reads the answer defensively and holds the pure rules (groups by kind, counts, the
+  "What you never do" band found in the charter by the console, gate labels, handoffs, stats, turns, live line). The
+  list groups With a charter (◆), Composed (◇) and the No model rail (▫); each card is one link. The detail
+  (`AgentDetail.tsx`): hero, handoff flow (agent nodes are links), the Made of stack ending in the Runs as bar, the
+  charter with Read | Source, and the side column. The detail id is `agentOfHash`/`agentHash` in `src/nav.ts`; on open
+  its heading takes focus and Back returns focus to the card. Charter text renders through `MdBlocks`
+  (`context/FileView.tsx`), text nodes only. `src/components/ReadOnlyNote.tsx` is the shared Read-only pill (copy as
+  children). `src/fixtures/v1-agents.ts` holds invented agents (no pack text).
 - `src/components/`: the one component set. The Requests page and its parts (`RequestRow`, `ItemRow`, `StatusChip` (filter chip
   with a count), `ItemDetailPanel`, `StepTimeline`, `QuestionCard`, `DiagramView`, `CopyCommand`), each with its
   own test, plus `StatePill` (a state word as a pill) and `OriginTag` ("by you" or "by agent"). `src/components/ui/`
