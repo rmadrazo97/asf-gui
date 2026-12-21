@@ -20,7 +20,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); location.hash = '' })
 const item = { ...GH101.item, updatedAt: new Date().toISOString() }
 
 describe('the console is read-only', () => {
-  it('home and an opened panel only read: the POST reads, POST /v1/status with a key, GET explain.json, GET /_console/session', async () => {
+  it('home and an opened panel only read: the POST reads, POST /v1/status with a key, GET explain.json and visuals, GET /_console/session', async () => {
     const seen: string[] = []
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET'
@@ -42,6 +42,8 @@ describe('the console is read-only', () => {
     const v1 = [...new Set(seen.filter(s => s.includes(' /v1')))].sort()
     expect(v1).toEqual([
       'GET /v1/items/GH-101/explain.json',
+      // The item's mocks (the list only; a mock is framed by URL, and this answer lists none).
+      'GET /v1/items/GH-101/visuals',
       'POST /v1/config {}',
       // The Inbox's own reads: Done's finished requests and the suggestions.
       'POST /v1/history {"states":["merged","taken-back","cancelled","expired"],"limit":50}', 'POST /v1/learn/suggestions {}',

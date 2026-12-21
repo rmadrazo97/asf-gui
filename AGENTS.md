@@ -40,7 +40,9 @@ Node 24, pnpm (CI pins pnpm 11.1.3).
   at 1440 and 390 px with no console error or overflow. `e2e/agents.e2e.ts` checks the Agents list and three kinds of detail
   at 390 to 1440 px in light and dark, the keyboard path and the Read-only note (`AGENTS_SHOTS=<dir>`). `e2e/settings.e2e.ts` checks
   Factory settings and App settings at 1280 and 390 px in light and dark (served, not served and refused-config cases),
-  the Read-only note by keyboard and tap, and the prompt copy (`SETTINGS_SHOTS=<dir>`). Test files are
+  the Read-only note by keyboard and tap, and the prompt copy (`SETTINGS_SHOTS=<dir>`). `e2e/mocks-deploy.e2e.ts` checks the Inbox pane's
+  mock frame (`iframe[sandbox=""]` by URL, its script blocked, Full size and Escape) and the app card's "…" menu and
+  Set up deploy dialog (GitHub links only, no secret field) at 1280 and 390 px in light and dark (`MOCKS_SHOTS=<dir>`). Test files are
   `e2e/*.e2e.ts`, so Vitest never collects them; CI runs them
   in the `e2e` job.
 - Run: `pnpm start` builds, then serves the app and the `/v1` proxy on the first free port from

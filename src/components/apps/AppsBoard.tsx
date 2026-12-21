@@ -3,7 +3,10 @@ import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from '
 import { contextPairs, edgePath, graphLayout, litWith, type AppCard as App } from '../../apps/model.ts'
 import { AsfLogo } from '../AsfLogo.tsx'
 import { prefersReducedMotion } from '../../apps/view.ts'
+import { useAppLabel } from '../../apps/label.ts'
 import { AppCard } from './AppCard.tsx'
+import { AppMenu } from './AppMenu.tsx'
+import { DeploySetup } from './DeploySetup.tsx'
 
 export type BoardView = 'grid' | 'graph'
 /** Half the size of a node in the graph view, to centre it on its point. */
@@ -42,6 +45,9 @@ export function AppsBoard({ apps, now, slots, onAdd }: {
   // Where each card was before the switch; read once by the layout effect below.
   const first = useRef<Map<string, DOMRect> | null>(null)
   const [shown, setShown] = useState<BoardView>('grid')
+  // The app whose "Set up deploy" dialog is open, from its card's menu.
+  const [deploying, setDeploying] = useState<string | null>(null)
+  const labelOf = useAppLabel()
 
   // A new view: note where every card is now (the FLIP's "first"), then show the new layout.
   const onView = (v: BoardView) => {
@@ -90,6 +96,7 @@ export function AppsBoard({ apps, now, slots, onAdd }: {
   const graph = shown === 'graph'
   const { hub, nodes } = graphLayout(apps.map(a => a.id), width, GRAPH_HEIGHT)
   const pairs = contextPairs(apps)
+  const deployApp = deploying ? apps.find(a => a.id === deploying) ?? null : null
 
   return (<>
     <div className="apps-h">
@@ -124,8 +131,12 @@ export function AppsBoard({ apps, now, slots, onAdd }: {
       </>}
       <div className="apps-grid">
         {apps.map(a => (
-          <AppCard key={a.id} ref={setRef(a.id)} app={a} now={now} onHover={setHovered} dim={!!lit && !lit.has(a.id)}
-            style={graph ? { left: nodes[a.id].x - NODE.w, top: nodes[a.id].y - NODE.h } : undefined} />
+          // The cell holds the card's link and, beside it (never inside), its "…" menu; in the graph it is not a box.
+          <div key={a.id} className="acard-cell" data-dim={(!!lit && !lit.has(a.id)) || undefined}>
+            <AppCard ref={setRef(a.id)} app={a} now={now} onHover={setHovered} dim={!!lit && !lit.has(a.id)}
+              style={graph ? { left: nodes[a.id].x - NODE.w, top: nodes[a.id].y - NODE.h } : undefined} />
+            {!graph && <AppMenu app={a.id} name={labelOf(a.id)} repo={a.repo} onDeploy={setDeploying} />}
+          </div>
         ))}
         {!graph && <button type="button" className="add-tile" onClick={onAdd} data-add-app>
           <span className="plus" aria-hidden="true"><PlusIcon className="size-5" /></span>
@@ -134,5 +145,8 @@ export function AppsBoard({ apps, now, slots, onAdd }: {
         </button>}
       </div>
     </div>
+    {deployApp && <DeploySetup key={deployApp.id} app={deployApp.id} name={labelOf(deployApp.id)} repo={deployApp.repo} open
+      onOpenChange={o => { if (!o) setDeploying(null) }}
+      returnFocus={() => board.current?.querySelector<HTMLElement>(`[data-app-menu="${CSS.escape(deployApp.id)}"]`)?.focus()} />}
   </>)
 }
