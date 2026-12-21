@@ -101,7 +101,7 @@ flowchart LR
 ```
 
 Remote access is off by default and read-only. To turn it on, set up a Cloudflare Tunnel to the console's port and an
-Access app on its hostname. Then copy `.factory/console/remote.example.yaml` to
+Access app on its hostname. Then copy `docs/console/remote.example.yaml` to
 `.factory/console/remote.yaml`, which git ignores:
 
 ```yaml

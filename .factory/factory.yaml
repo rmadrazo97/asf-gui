@@ -16,14 +16,4 @@ spec:
   lanes:
     development: { triggers: [request], agent: core:implementer, intake: core:triage, maxOpenPRs: 10 }
     attended: { triggers: [session], maxOpenPRs: 2 }
-  apps:
-    asf-gui: { repo: ., skills: [visual:explain] }
-    getrusty:
-      repo: https://github.com/rmadrazo97/getrusty
-      tracker: issues
-      maxParallelRuns: 4
-      skills: [visual:explain]
-      toolchains: { rust: 1.100.1 }
-
-    factory: { repo: https://github.com/rmadrazo97/agentic-software-factory, skills: [visual:explain] }
-    jym-mudanzas: { repo: https://github.com/rmadrazo97/jym_mudanzas-landing }
+  apps: {}
