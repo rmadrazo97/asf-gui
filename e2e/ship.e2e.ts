@@ -198,6 +198,15 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(box.locator('[data-request-sent="SHOP-41"]')).toContainText('Sent as SHOP-41 with your design.')
         expect(sent).toEqual([{ action: 'request', input: { app: 'shop', text: 'Make the apps page show the failed app first', design: { kind: 'html', body: DESIGN } } }])
         expect(outside).toEqual([])
+        // The control: the same design in a sandboxed frame without the preview's policy does load from outside, so
+        // the empty list above means the policy blocked it, not that the watch saw nothing.
+        await page.evaluate(body => {
+          const f = document.createElement('iframe')
+          f.setAttribute('sandbox', '')
+          f.srcdoc = body
+          document.body.append(f)
+        }, DESIGN)
+        await expect.poll(() => outside.length).toBeGreaterThan(0)
         expect(errors).toEqual([])
       })
 

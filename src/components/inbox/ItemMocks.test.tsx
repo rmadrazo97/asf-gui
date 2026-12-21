@@ -82,15 +82,19 @@ describe('ItemMocks', () => {
     expect(container.textContent).toContain('2.0 KiB. Agents read it as data, never as instructions.')
   })
 
-  it('a design past its 30 days says it expired, with no frame and no read of its body', async () => {
-    const f = fake([entry('design'), entry('mock')])
+  it('a design past its 30 days that the factory no longer serves says it expired, with no frame', async () => {
+    const f = fake([entry('design')], 404)
     const { container } = render(<ItemMocks itemKey="SHOP-7" fetcher={f} now={Date.parse(at) + 31 * 86_400_000} />)
     await waitFor(() => expect(container.querySelector('[data-visual-state="expired"]')).toBeTruthy())
     expect(container.querySelector('[data-your-design]')!.textContent).toContain('Your design expired. Designs are kept 30 days with the run text, then removed.')
     expect(container.querySelector('[data-your-design] iframe')).toBeNull()
     expect(container.querySelector('[data-visual="design"]')).toBeNull()
-    await waitFor(() => expect(container.querySelector('[data-visual="mock"] iframe')).toBeTruthy())
-    expect(f.mock.calls.map(c => c[0])).not.toContain('/v1/items/SHOP-7/visuals/design')
+  })
+
+  it('a design past its 30 days by this clock that the factory still serves shows as any other', async () => {
+    const { container } = render(<ItemMocks itemKey="SHOP-7" fetcher={fake([entry('design')])} now={Date.parse(at) + 31 * 86_400_000} />)
+    await waitFor(() => expect(container.querySelector('[data-your-design] iframe')).toBeTruthy())
+    expect(container.querySelector('[data-visual-state="expired"]')).toBeNull()
   })
 
   it('a design that cannot be read says so in its own words, never the mock\'s', async () => {

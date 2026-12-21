@@ -144,9 +144,12 @@ apart from the JSON forward in `server/proxy.ts`, which drops upstream headers a
   on Close (keys pressed inside a sandboxed frame never reach the page). An entry named `design` is labelled "Your
   design" only once the vendored schemas show the factory's `request` takes a design (`REQUEST_TAKES_DESIGN` in
   `src/visualsApi.ts`, checked by its test); until then the name is not reserved, an agent may use it, and it shows as
-  a proposal. The vendored schemas carry it from factory d230686f (NP-D1), which reserves the name, so a `design`
-  entry is the person's own, shown first in its own frame; past its 30 days it says it expired, with no frame. Nothing
-  is shown when the list is empty or not served (403, 404, 503).
+  a proposal. The vendored schemas carry it from factory d230686f (NP-D1), which reserves the name for agent visuals
+  written from then on, so a `design` entry is shown as the person's own, first, in its own frame. Known gap: a visual
+  named `design` that an agent stored before the install reached that commit still lists (the factory's list does not
+  filter reserved names) and shows as "Your design" until it expires, at most 30 days. A design listed past its 30
+  days that the factory no longer serves says it expired, with no frame. Nothing is shown when the list is empty or not
+  served (403, 404, 503).
 
 ## A design attached to a request
 
@@ -160,7 +163,7 @@ one file in the browser. The person's own file is still untrusted text:
 - **Preview**: only in `<iframe sandbox="" srcdoc>`, with no referrer and a Content-Security-Policy put first in the
   document (`PREVIEW_CSP`: inline styles and `data:` images only, nothing fetched, no base, no form), so nothing in it
   runs and it loads nothing from outside. `e2e/ship.e2e.ts` checks a handler does not run and no outside load
-  reaches the network. The body goes nowhere else: not to the copy texts, storage or a log.
+  reaches the network, with a control frame without the policy that does load, so the check can fail. The body goes nowhere else: not to the copy texts, storage or a log.
 - **After sending**, the item's visuals list says whether the factory kept it (`design`); a factory before NP-D2 takes
   the field and keeps nothing, and the box says so.
 - **The list** is rebuilt field by field (`name`, `kind`, `stepKind`, `bytes`, `createdAt`) without `body`, for

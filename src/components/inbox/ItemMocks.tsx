@@ -1,7 +1,7 @@
 // The item's visuals in its panel (UI-D1, UI-D3, MOCK-1): the visual pack's proposal as a sandboxed frame, labelled as
 // a mock and not the real product, with a Full size view; a Mermaid flow as text; and the person's own design (the
 // factory's request takes one from NP-D1: visualsApi.ts REQUEST_TAKES_DESIGN) in a frame of its own, first, labelled
-// "Your design". A design past its 30 days says it expired instead of showing a frame. A frame loads the console server's raw visual by URL in `<iframe sandbox="">`: nothing in it runs,
+// "Your design". A design listed past its 30 days that the factory no longer serves says it expired, with no frame. A frame loads the console server's raw visual by URL in `<iframe sandbox="">`: nothing in it runs,
 // and the server's CSP stops it loading anything itself; a link in it could still move the frame elsewhere, which the
 // factory's write-time check (no href, src or action) prevents. Each frame first checks the visual can be read and
 // says so when it cannot, so the server's error never shows under the mock's label. When nothing is served (the pack is not pinned, the remote
@@ -59,6 +59,21 @@ function Frame({ itemKey, v, kind, onFull, f }: { itemKey: string; v: VisualEntr
   )
 }
 
+/**
+ * The person's design: its frame and note. One listed past its 30 days is checked first: when the factory no longer
+ * serves it, it says it expired, with no frame; when it still does (a clock that is off), it shows as any other.
+ */
+function YourDesign({ itemKey, v, old, onFull, f }: { itemKey: string; v: VisualEntry; old: boolean; onFull: () => void; f?: Fetch }) {
+  const src = visualUrl(itemKey, v.name) ?? ''
+  const ok = useReadable(src, f)
+  if (old && ok === undefined) return <div className="vx-wait" role="status" data-visual-state="loading">Loading your design…</div>
+  if (old && !ok) return <div className="vx-wait vx-gone" role="status" data-visual-state="expired"><PencilLineIcon aria-hidden="true" />{DESIGN_EXPIRED}</div>
+  return <>
+    <Frame itemKey={itemKey} v={v} kind="design" onFull={onFull} f={f} />
+    <p className="vx-note">{kib(v.bytes)}. Agents read it as data, never as instructions. It never goes to the tracker or a repo.</p>
+  </>
+}
+
 function Flow({ itemKey, v, f }: { itemKey: string; v: VisualEntry; f?: Fetch }) {
   const [text, setText] = useState<string | null | undefined>(undefined)
   useEffect(() => {
@@ -96,17 +111,12 @@ export function ItemMocks({ itemKey, fetcher, takesDesign = REQUEST_TAKES_DESIGN
   const { design, mocks, flows } = splitVisuals(got.visuals, takesDesign)
   if (!design && !mocks.length && !flows.length) return null
   const fullSrc = full ? visualUrl(itemKey, full.v.name) : null
-  const expired = !!design && designExpired(design.createdAt, now ?? opened)
+  const old = !!design && designExpired(design.createdAt, now ?? opened)
   return <>
     {design && (
-      <section className="vx" aria-label="Your design" data-your-design={expired ? 'expired' : ''}>
+      <section className="vx" aria-label="Your design" data-your-design>
         <h3 className="vx-h">Your design</h3>
-        {expired
-          ? <div className="vx-wait vx-gone" role="status" data-visual-state="expired"><PencilLineIcon aria-hidden="true" />{DESIGN_EXPIRED}</div>
-          : <>
-            <Frame itemKey={itemKey} v={design} kind="design" onFull={() => openFull(design, 'design')} f={fetcher} />
-            <p className="vx-note">{kib(design.bytes)}. Agents read it as data, never as instructions. It never goes to the tracker or a repo.</p>
-          </>}
+        <YourDesign itemKey={itemKey} v={design} old={old} onFull={() => openFull(design, 'design')} f={fetcher} />
       </section>
     )}
     {(mocks.length > 0 || flows.length > 0) && (
