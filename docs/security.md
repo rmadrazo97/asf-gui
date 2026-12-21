@@ -21,7 +21,7 @@ forwards the signed-in person's GitHub token, and the factory decides every acti
      (0600).
   2. On the App's GitHub page, add the callback `http://127.0.0.1/_console/signin/callback`. Only `127.0.0.1` gets
      GitHub's any-port loopback rule, so the console may use any port.
-  3. Make the App public. It holds no permission, and a person with no role sees nothing.
+  3. Make the App public. It holds no permission on any repo, and the console signs people in on this computer only.
   4. Restart the console, which reads the secret once at start.
   5. Last: merge `access.fromGitHub: true` in the control repo. That is not safe yet:
      - the console's reads below still go without a person;
