@@ -1,0 +1,13 @@
+/* The app card's "…" menu (AppMenu.tsx) and the cell that holds a card and its menu (AppsBoard.tsx). The button sits
+   over the card's coloured hero, top right, as on the MOCK-1 (v22) mock; in the graph the cell is not a box. */
+.acard-cell { position: relative; display: grid; min-width: 0; }
+.board[data-view="graph"] .acard-cell { display: contents; }
+.acard-cell[data-dim] .acard-more { opacity: .3; }
+.acard-more { position: absolute; top: 20px; right: 20px; z-index: 2; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 9px; background: rgb(255 255 255 / .85); color: #222; cursor: pointer; backdrop-filter: blur(6px); }
+.acard-more:hover { background: #fff; }
+.acard-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.acard-menu { min-width: 190px; padding: 5px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--fg); box-shadow: 0 12px 30px -10px rgb(0 0 0 / .25); display: grid; }
+.acard-menu [role="menuitem"] { font: inherit; font-size: 13.5px; display: flex; align-items: center; gap: 9px; min-height: 36px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: inherit; text-decoration: none; cursor: pointer; text-align: left; }
+.acard-menu [role="menuitem"]:hover, .acard-menu [role="menuitem"]:focus-visible { background: var(--sunk); outline: none; }
+.acard-menu [role="menuitem"] svg { width: 15px; height: 15px; flex: none; color: var(--muted); }
+.board[data-view="grid"] .acard-cell .acard .ht { max-width: calc(100% - 36px); }

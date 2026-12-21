@@ -137,6 +137,13 @@ apart from the JSON forward in `server/proxy.ts`, which drops upstream headers a
   HTML mock and `text/plain` for Mermaid, from the factory's type; any other type gets 502. The CSP's `sandbox`
   gives a raw mock opened on its own an opaque origin, so it cannot read the console's session. The console UI
   still shows a mock only in `<iframe sandbox="">`, and Mermaid as text.
+- **In the item panel** (`src/components/inbox/ItemMocks.tsx`): each HTML mock is framed by its URL on this server
+  (`<iframe sandbox="" src="/v1/items/<KEY>/visuals/<name>">`, never `srcdoc`, so the CSP above applies to it), labelled
+  "Proposal (mock), not the real product", with a Full size dialog that is sandboxed the same way and opens with focus
+  on Close (keys pressed inside a sandboxed frame never reach the page). An entry named `design` is labelled "Your
+  design" only once the vendored schemas show the factory's `request` takes a design (`REQUEST_TAKES_DESIGN` in
+  `src/visualsApi.ts`, checked by its test); until then the name is not reserved, an agent may use it, and it shows as
+  a proposal. Nothing is shown when the list is empty or not served (403, 404, 503).
 - **The list** is rebuilt field by field (`name`, `kind`, `stepKind`, `bytes`, `createdAt`) without `body`, for
   the item asked about only; entries of another kind are left out, and a malformed list gets 502.
 - **Bounds**: at most 64 KiB of a raw body, 1 MiB of a list and 16 KiB of an error is read from the factory;
@@ -144,6 +151,16 @@ apart from the JSON forward in `server/proxy.ts`, which drops upstream headers a
 - **Errors**: the factory's status with its JSON error, redacted; a non-JSON error becomes `{"error": "factory error"}`.
 - Every body is redacted of both keys, every live GitHub token and every device code and used nonce.
   `server/visuals.test.ts` checks all of this.
+
+## Set up deploy (links only)
+
+The app card's "…" menu opens "Set up deploy" (`src/components/apps/DeploySetup.tsx`). It changes nothing and holds no
+secret: it names the secret (`CLOUDFLARE_API_TOKEN` or `DEPLOY_HOOK_URL`) and has no field for its value. Its links go
+to `https://github.com` only (`src/deploy/link.ts`): the repo's environments page, GitHub's new-file editor for
+`.github/workflows/deploy.yml` and the deploy runs. They carry fixed text only: the app's owner and repo from the applied
+config, each checked against GitHub's name pattern and encoded, and the kit's template, a verbatim copy of the factory's
+`packs/kit/ci/deploy/*.yml` (`src/deploy/templates.ts`, no account, project or domain). The person saves the secret and
+merges the workflow on GitHub; the remote address shows the same dialog.
 
 ## Session cookies
 
