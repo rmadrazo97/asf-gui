@@ -1,123 +1,144 @@
-# Factory Console
+# Factory console
 
-A local web console for an agentic software factory: read-only, except that on this computer the owner can sign in with GitHub and answer, accept, adjust or cancel plans. See `docs/pitch.md` and
-`AGENTS.md`.
-The project glossary, [`context/terms.md`](context/terms.md), lists the words and names the console uses.
+A local web console for one factory: its inbox, runs, pipeline, agents and machines. It is read-only,
+except for decisions and run control made on this computer.
 
-## Run
+![The Inbox on example data: work that needs you, failed, blocked, working and done](docs/images/inbox.png)
+
+The factory itself, a service that turns a plain request into a reviewed pull request, lives in
+[agentic-software-factory](https://github.com/rmadrazo97/agentic-software-factory). Both repos are a
+proof of concept, and neither has a licence yet.
+
+## Two ways to run it
+
+| Mode | Command | What you need | What works |
+| --- | --- | --- | --- |
+| Fixtures | `E2E_PORT=5299 node e2e/serve.ts` | Node 24, pnpm 11, a build | Most screens, on example data, read-only |
+| Your factory | `pnpm start` | A local factory and its console key file | Live data, plus decisions and run control after sign-in |
+
+### Try it in two minutes, no factory needed
+
+You need Node 24 and pnpm 11. From a clone of this repo:
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm start            # builds, then serves on the first free port from 127.0.0.1:5174 to 5199
+pnpm build
+E2E_PORT=5299 node e2e/serve.ts
 ```
 
-The console prints the URL it chose, for example `asf-gui: serving http://127.0.0.1:5174 (read-only)`, or `(decisions on this computer)` when the console key file is there.
+You should see `asf-gui: serving http://127.0.0.1:5299 (read-only)`. Open
+<http://127.0.0.1:5299>. Stop it with Ctrl-C.
 
-## One console per factory
+The harness runs the real console server in front of a stub factory that answers from example data
+(one app, `shop`). The stub skips some routes: the Dashboard shows no figures, and context
+suggestions, design diagrams, mocks and sign-in are off.
 
-Run one console for each factory on this machine. Each one talks to one factory API and serves on
-its own port. Flags win over environment variables, which win over the defaults:
+| Pipeline | Agents | Inbox at 390 px |
+| --- | --- | --- |
+| <img src="docs/images/pipeline.png" alt="The pipeline of app shop, drawn from its blueprint" width="320"> | <img src="docs/images/agents.png" alt="The agents of app shop, by kind" width="320"> | <img src="docs/images/inbox-mobile.png" alt="The Inbox on a phone-sized screen" width="150"> |
+
+### Run it against your factory
+
+You need a local factory, set up with the
+[factory quickstart](https://github.com/rmadrazo97/agentic-software-factory/blob/main/docs/quickstart.md).
+Its setup writes the console key file, `~/.config/asf/api-token-console`. From this repo:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm start
+```
+
+`pnpm start` builds, then serves on the first free port from 127.0.0.1:5174 to 5199. Its startup
+line gives the URL and the mode:
+
+| The line ends with | Meaning |
+| --- | --- |
+| `(decisions on this computer)` | The console key is there: sign in to decide |
+| `(read-only)` | Only a read key is there |
+| `(no factory key: no data)` | No key file: the screens stay empty |
+
+The console talks only to a factory API on loopback. It never holds the CLI's owner key,
+`api-token`: it stops at start on a file with that name, and refuses any key the factory says acts
+as the owner.
 
 | Setting | Flag | Env var | Default |
 | --- | --- | --- | --- |
-| Factory API URL | `--api-url` | `ASF_API_URL` | `http://127.0.0.1:7461` |
-| Console key file (decisions, and reads) | `--console-token-file` | `ASF_API_CONSOLE_TOKEN_FILE` | `~/.config/asf/api-token-console` |
-| Read key file, only to read with another console-door key | `--token-file` | `ASF_API_TOKEN_FILE` | the console key file |
-| Console port | `--port` | | first free port from 5174 to 5199 |
+| Factory API URL (loopback only) | `--api-url` | `ASF_API_URL` | `http://127.0.0.1:7461` |
+| Console key file | `--console-token-file` | `ASF_API_CONSOLE_TOKEN_FILE` | `~/.config/asf/api-token-console` |
+| Read key file | `--token-file` | `ASF_API_TOKEN_FILE` | the console key file |
+| Sign-in client secret file | `--signin-secret-file` | `ASF_CONSOLE_SIGNIN_SECRET_FILE` | `~/.config/asf/signin-client-secret` |
+| Port | `--port` | | first free from 5174 to 5199 |
 
-```sh
-# factory A, defaults: API on 7461, console on 5174
-pnpm serve
-# factory B, in another terminal: console takes the next free port (5175)
-ASF_API_URL=http://127.0.0.1:7471 ASF_API_CONSOLE_TOKEN_FILE=~/.config/asf-b/api-token-console pnpm serve
-# the same with flags
-node server/main.ts --api-url http://127.0.0.1:7471 --console-token-file ~/.config/asf-b/api-token-console --port 5180
+Flags win over env vars. For a second factory, start another console with its API URL and key
+file.
+
+## Sign in to decide
+
+To accept, adjust, cancel or answer a plan, or to retry, close, kill, pause, resume or file a
+request, a person signs in with GitHub on this computer. The factory, not the console, checks what
+that person may do.
+
+- **Device sign-in works today.** "Sign in to decide here" shows a short code to enter at GitHub.
+- **Web sign-in is off by default.** It needs the sign-in client secret file (mode 0600) that
+  `factory setup signin` writes. With it, on a page opened at `http://127.0.0.1:<port>` (not
+  `localhost`), a "Sign in with GitHub" button replaces the code.
+
+Both need console sign-in set up in the factory. A sign-in lasts at most 8 hours, and a console
+restart ends it.
+
+## Remote viewing
+
+```mermaid
+flowchart LR
+  B[Remote browser] --> A[Cloudflare Access<br/>email check] --> T[Cloudflare Tunnel] --> C[Console<br/>127.0.0.1]
+  C -->|read key| F[Factory API<br/>127.0.0.1:7461]
 ```
 
-- The console holds only its own key, `api-token-console`, which factory setup writes. It never holds the CLI's
-  `api-token` (that key acts as the owner): a key file named `api-token`, `api-token-slack` or
-  `api-token-slack-team` (in any letter case) stops the console at start, and a read key or console key the factory
-  says acts as the owner is never sent: every request with it is refused (403), with the fix in the log. Fix for
-  both: start without `--token-file`, `--console-token-file` and their `ASF_API_*` variables.
-
-- The API URL must be on loopback (`127.0.0.1`, `::1` or `localhost`); anything else stops the
-  console before it serves.
-- Ports: without `--port` the console tries 5174, 5175, ... up to 5199 and takes the first free one.
-  An explicit `--port` that is busy makes it exit with a short message. `--port 0` takes any free port.
-- The status strip shows which factory a console is connected to: the control repo
-  (owner/name, from `/v1/config`) and the factory's API port.
-
-## Remote access (Cloudflare Tunnel and Access)
-
-The console still binds `127.0.0.1` only. A Cloudflare Tunnel forwards one public hostname to it,
-and a Cloudflare Access app guards that hostname (allow list of emails, one-time PIN login).
-The console reads `.factory/console/remote.yaml`. Copy the committed example,
-`.factory/console/remote.example.yaml`, and fill in your values:
+Remote viewing works today, read-only. Set up a Cloudflare Tunnel to the console's port and an
+Access app on its hostname. Then copy `.factory/console/remote.example.yaml` to
+`.factory/console/remote.yaml`, which git ignores:
 
 ```yaml
 hostname: console.example.com
 access:
   teamDomain: yourteam.cloudflareaccess.com
-  aud: <Access application audience (aud) tag>
+  aud: <the Access application's audience tag>
 approvedEmails:
   - first.person@example.com
 ```
 
-- **The real `remote.yaml` stays on this machine and is never committed.** This repository is public
-  and the file names real people's emails and your Access aud tag, so `.gitignore` excludes it. Only
-  the example, with placeholder values, is committed.
-- The console reads `remote.yaml` once, at startup. After a change, restart the console.
-- `teamDomain` must be your Access team domain, ending in `.cloudflareaccess.com`.
-- A request for `hostname` is served only with a valid `Cf-Access-Jwt-Assertion` header: signed by
-  one of the team's Access keys (read from `https://<teamDomain>/cdn-cgi/access/certs` and cached for
-  an hour, read again at once when a token names an unknown key, at most once a minute), with the
-  configured `aud`, `iss` = `https://<teamDomain>`, not expired, and an `email` in `approvedEmails`.
-  `exp` and `nbf` allow 60 seconds of clock skew. Anything else on that hostname gets 403.
-- Loopback hosts (`127.0.0.1`, `localhost`, `[::1]`) work as before, with no token, unless the request
-  carries a Cloudflare header (`Cf-Connecting-Ip`, `Cf-Ray` or `Cf-Access-Jwt-Assertion`): then it came
-  through the tunnel and needs a valid token like the remote hostname, or gets 403 when remote access
-  is off. Every other host gets 403.
-- Without `remote.yaml`, or with an invalid one, remote access is off and the hostname gets 403. An
-  invalid file is reported as a warning at startup.
-- A remote visitor sees their verified email at the bottom of the rail.
+The console checks each remote request's Access token and email. Keep `approvedEmails` equal to
+the Access policy, and restart after a change. Remote viewers get 403 on decisions,
+run control, sync and sign-in. The factory API is never exposed. Planned: GitHub sign-in
+through the tunnel, replacing the email list.
 
-**The approved email list lives in two places: the Cloudflare Access policy and
-`approvedEmails` in `remote.yaml`. The two must match: change both together, then restart the
-console.** Someone listed only in the Access policy
-gets past Cloudflare but the console answers 403; someone listed only in `remote.yaml` never gets
-past Cloudflare.
+## What it is not
 
----
+- **Not hosted.** It binds 127.0.0.1 only.
+- **Not multi-user.** It serves one owner's factory; sessions live in memory.
+- **Not a config editor.** Settings screens link each value to its file in the factory's control
+  repo; you change it there by pull request. Adding a repo stays on the factory CLI.
 
-# React + TypeScript + Vite
+## Contributing
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
-
-Currently, two official plugins are available:
-
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```sh
+pnpm dev:proxy   # console server on 127.0.0.1:5175, talking to your factory
+pnpm dev         # Vite on 127.0.0.1:5174, forwarding /v1 and /_console to 5175
+pnpm lint        # oxlint
+pnpm test        # Vitest
+pnpm exec playwright install chromium   # once, before the first test:e2e
+pnpm test:e2e    # build, then Playwright against the stub factory
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+`pnpm dev` needs port 5174 free. CI runs lint, build, test and test:e2e.
+
+- **API shapes come from the factory.** They are [vendored as JSON Schemas](docs/api/README.md).
+  Never guess a field.
+- **Never show sample data as live.** A field the factory does not send shows as unavailable.
+- **Screenshots come from the fixture harness only.**
+
+Read next:
+
+- [Console architecture](docs/architecture.md): how the server and the app fit.
+- [Console security](docs/security.md): what the console trusts and refuses.
+- [The factory](https://github.com/rmadrazo97/agentic-software-factory): everything else.
