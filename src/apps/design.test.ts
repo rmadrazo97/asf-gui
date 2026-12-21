@@ -37,6 +37,7 @@ describe('a picked design', () => {
     expect(designProblem('<p onclick="x()">x</p>')?.rule).toBe('design-html-handler')
     expect(designProblem('<img src="https://example.com/a.png">')?.rule).toBe('design-html-external-url')
     expect(designProblem('<img src="data:image/png;base64,AAAA">')?.rule).toBe('design-html-external-url')
+    expect(designProblem('<a href="https://example.invalid/x">go</a>')?.rule).toBe('design-html-external-url')
     expect(designProblem('<!-- note --><p>x</p>')?.rule).toBe('design-hidden-text')
     expect(designProblem('<p>a\u200bb</p>')?.rule).toBe('design-unsafe-char')
     expect(designProblem('<style>@font-face{src:url(data:font/woff2;base64,AA)}</style>')?.rule).toBe('design-html-css-url')

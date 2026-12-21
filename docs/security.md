@@ -173,7 +173,7 @@ one file in the browser. The person's own file is still untrusted text:
 - **Preview**: only in `<iframe sandbox="" srcdoc>`, with no referrer and a Content-Security-Policy put first in the
   document (`PREVIEW_CSP`: inline styles and `data:` images only, nothing fetched, no base, no form), so nothing in it
   runs and it loads nothing from outside. The frame takes no clicks (`pointer-events: none`), so a link in it cannot
-  move it; it cannot scroll either, so its box is 300 px tall and can be dragged taller. `e2e/ship.e2e.ts` checks that an outside load the console's own check cannot see (a CSS escape in `url(`)
+  move it; it cannot scroll either, so its box is 300 px tall (220 px on a narrow screen) and, with a mouse, can be dragged taller. `e2e/ship.e2e.ts` checks that an outside load the console's own check cannot see (a CSS escape in `url(`)
   never reaches the network, with a control frame without the policy that does load, so the check can fail; the
   "Your design" frame checks a handler does not run. The body goes nowhere else: not to the copy texts, storage or a log.
 - **After sending**, the item's visuals list says whether the factory kept it (`design`); a factory before NP-D2 takes

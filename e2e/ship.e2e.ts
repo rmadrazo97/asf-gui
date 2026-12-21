@@ -197,6 +197,7 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(box.locator('[data-design-attached="apps-sketch.html"]')).toBeVisible()
         const preview = box.locator('[data-design-preview]')
         await expect(preview).toHaveAttribute('sandbox', '')
+        await expect(preview).toHaveCSS('pointer-events', 'none')
         const inner = page.frameLocator('[data-design-preview]')
         await expect(inner.locator('.card')).toHaveText('Shop · 2 for you')
         expect(await overflowing(page, ['[data-request-dialog]'])).toEqual([])
