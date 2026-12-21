@@ -186,6 +186,14 @@ describe('the ended line after the tab was closed through the end', () => {
     expect(b.result.current.ended).toBe(false)
     b.unmount()
 
+    // A Sign out whose session read comes back unreadable still drops the mark.
+    const c = hook([{ decide: 'signed-in' }, { decide: 'off', code: 'unavailable' }])
+    await vi.waitFor(() => expect(c.result.current.session?.decide).toBe('signed-in'))
+    expect(localStorage.getItem(SIGNED_IN_KEY)).toBe('1')
+    await act(async () => { await c.result.current.flow!.signOut() })
+    expect(localStorage.getItem(SIGNED_IN_KEY)).toBeNull()
+    c.unmount()
+
     localStorage.setItem(SIGNED_IN_KEY, '1')
     const off = hook([{ decide: 'off', code: 'door-closed' }])
     await vi.waitFor(() => expect(off.result.current.session?.decide).toBe('off'))

@@ -437,8 +437,10 @@ export function useDecideApi(fetcher: Fetch, nav?: SignInNav): DecideApi {
     if (next.decide === 'signed-in') setEnded(false)
     else if (before && next.decide === 'signed-out' && !leaving.current) setEnded(true)
     else if (leaving.current) setEnded(false)
-    // An unreadable session ('off') says nothing about the sign-in: the mark stays until a read says which.
-    if (next.decide !== 'off') markSignedIn(next.decide === 'signed-in')
+    // A Sign out that went through drops the mark whatever this read says. Else an unreadable session ('off') says
+    // nothing about the sign-in: the mark stays until a read says which.
+    if (leaving.current) markSignedIn(false)
+    else if (next.decide !== 'off') markSignedIn(next.decide === 'signed-in')
     setSession(next)
   }, [fetcher])
   const load = useCallback(() => {
