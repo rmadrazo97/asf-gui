@@ -272,13 +272,16 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
 - GitHub sign-in UI (plan item 17, the v23 mock): `src/components/shell/AccountMenu.tsx` (the sidebar's account row and
   the header's avatar below 1024 px open Your access and Sign out; Your access lists each app's repo and role; `NoAccess`
   is the page an app shows a signed-in person with no role on its repo, once roles are known), the sign-in-ended banner (`DecideApi.ended`: a sign-in
-  that ended without Sign out), and `src/access.ts` (GitHub's five roles and what each console action needs: write to
+  that ended without Sign out, also while no tab was open: `SIGNED_IN_KEY` in `src/decide.ts`), and `src/access.ts` (GitHub's five roles and what each console action needs: write to
   decide or run control, triage to request, maintain on the control repo to pause). **Roles are dark today**: the
   factory's whoami sends no roles, so `Viewer.access` is never set, Your access says "unavailable", and neither the
-  no-access page nor "Needs <role> on <repo>" shows until the factory serves them.
+  no-access page nor "Needs <role> on <repo>" shows until the factory serves them. Every item gate checks the item's
+  own app repo: `cardsRepo` (ActionCard.tsx) feeds both the cards' `ItemRepoContext` and the pane's `decidesHere`, and
+  `bulkActions` checks each selected request's repo. A failed Sign out shows in the account menu and on the no-access page.
 - Who can do what in the Inbox: `src/viewer.ts` (`toViewer` from the session, `/_console/whoami` and the remote flag;
   `why(action, viewer)` is the PRD §4.6 table, tested row by row) and `src/useWhoami.ts` (whoami on session change,
-  after each action and every 60 s, never on the 15 s tick; 5 s after an answer that could not be read, three times at most). A disallowed action is the reason line plus the command
+  after each action and every 60 s, never on the 15 s tick; 5 s after an answer that could not be read, three times at most;
+  an answer of signed out while the session says signed in reads the session again, on every page). A disallowed action is the reason line plus the command
   to copy, never a disabled button with no word.
 - The Inbox pane (`ItemDetailPanel` with its `inbox` prop): the action cards after the steps, then
   `src/components/inbox/EventTimeline.tsx` (`toEventRows` in `src/inbox.ts`). One card per needs-you row, by kind, in

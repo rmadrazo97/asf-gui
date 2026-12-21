@@ -402,8 +402,24 @@ export interface DecideApi {
 export const DecideContext = createContext<DecideApi | null>(null)
 
 /**
+ * localStorage key, "1" while this browser was last read signed in here. A page that finds it but reads signed out
+ * (with no Sign out) knows the sign-in ended while no page was open, so it says so. It holds no secret and no name.
+ */
+export const SIGNED_IN_KEY = 'asf-console.signed-in'
+const wasSignedIn = (): boolean => {
+  try { return globalThis.localStorage?.getItem(SIGNED_IN_KEY) === '1' } catch { return false }
+}
+const markSignedIn = (on: boolean): void => {
+  try {
+    if (on) globalThis.localStorage?.setItem(SIGNED_IN_KEY, '1')
+    else globalThis.localStorage?.removeItem(SIGNED_IN_KEY)
+  } catch { /* storage off: only an end seen by an open page is said */ }
+}
+
+/**
  * The session state for the whole console, read when it starts, and read again when a signed-in session
- * reaches its end time, so the panel offers sign-in again. While the console server or the factory's
+ * reaches its end time, so the panel offers sign-in again. `ended` is set when a read finds signed out after signed in
+ * without Sign out, on this page or, through SIGNED_IN_KEY, on one closed before the end. While the console server or the factory's
  * config can't be read, it is read again every 15 s.
  */
 export function useDecideApi(fetcher: Fetch, nav?: SignInNav): DecideApi {
@@ -415,11 +431,14 @@ export function useDecideApi(fetcher: Fetch, nav?: SignInNav): DecideApi {
   const leaving = useRef(false)
   const reload = useCallback(async () => {
     const next = await fetchSession(fetcher)
-    const before = was.current
+    // Signed in before: on this page, or (the first read after the tab was closed) on an earlier one in this browser.
+    const before = was.current === 'signed-in' || wasSignedIn()
     was.current = next.decide
     if (next.decide === 'signed-in') setEnded(false)
-    else if (before === 'signed-in' && next.decide === 'signed-out' && !leaving.current) setEnded(true)
+    else if (before && next.decide === 'signed-out' && !leaving.current) setEnded(true)
     else if (leaving.current) setEnded(false)
+    // An unreadable session ('off') says nothing about the sign-in: the mark stays until a read says which.
+    if (next.decide !== 'off') markSignedIn(next.decide === 'signed-in')
     setSession(next)
   }, [fetcher])
   const load = useCallback(() => {

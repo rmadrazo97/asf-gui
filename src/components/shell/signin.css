@@ -24,6 +24,11 @@
 .si-menu button svg { width: 15px; height: 15px; flex: none; }
 .si-menu button span, .si-menu button em { white-space: nowrap; }
 .si-menu button em { margin-left: auto; font-style: normal; font-size: 11.5px; color: var(--sb-muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.si-menu button:disabled { cursor: default; opacity: .7; }
+/* A Sign out that did not go through: said in the menu (or on the no-access page) where it was pressed. */
+.si-merr { margin: 2px 10px 6px; font-size: 12.5px; line-height: 1.4; color: var(--bad); overflow-wrap: anywhere; }
+/* The menu is the sidebar's dark surface in both themes: the dark theme's red reads on it. */
+.si-menu .si-merr { color: #f07a72; }
 
 /* Your access. */
 .si-mi { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--line); flex: none; }

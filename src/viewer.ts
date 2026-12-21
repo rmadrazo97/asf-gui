@@ -132,9 +132,21 @@ export function why(action: Action, v: Viewer, now: number = Date.now(), repo?: 
   return { text: 'Decisions are off on the console' }
 }
 
-/** Whether the cards for these needs-you rows show a decision panel here (so the pane leaves out its read-only copies). */
-export function decidesHere(needs: readonly Pick<Need, 'kind'>[], v: Viewer, now: number = Date.now()): boolean {
-  return needs.some(n => ((n.kind === 'brief' || n.kind === 'raised') && !why('accept', v, now)) || (n.kind === 'question' && !why('answer', v, now)))
+/**
+ * Whether the cards for these needs-you rows show a decision panel here (so the pane leaves out its read-only copies).
+ * `repo`: the item's own app repo (itemRepo), the same one its cards check, so the pane and the cards never disagree.
+ */
+export function decidesHere(needs: readonly Pick<Need, 'kind'>[], v: Viewer, now: number = Date.now(), repo?: string | null): boolean {
+  return needs.some(n => ((n.kind === 'brief' || n.kind === 'raised') && !why('accept', v, now, repo)) || (n.kind === 'question' && !why('answer', v, now, repo)))
+}
+
+/**
+ * The repo of one item's app, for its role checks: the first of its needs-you rows that names an app, else the item's
+ * own app, through the config's lookup. Null when neither names one or the config does not say.
+ */
+export function itemRepo(needs: readonly Pick<Need, 'app'>[], item: { app?: string | null } | null | undefined, repoOf: (app: string) => string | null): string | null {
+  const app = needs.find(n => n.app)?.app ?? item?.app ?? null
+  return app ? repoOf(app) : null
 }
 
 /**

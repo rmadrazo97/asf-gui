@@ -18,7 +18,7 @@ const repoUrl = (repo: string | null, path = ''): string | null =>
  * The signed-in person's row in the sidebar's footer, and the menu it opens (the v23 mock): who you are on GitHub,
  * Your access, and Sign out. The same menu opens from the header's avatar on small screens (`variant="top"`).
  */
-export function AccountMenu({ login, what, avatar, title, collapsed = false, tip, access, app, apps, controlRepo, today, onSignOut, variant = 'side' }: {
+export function AccountMenu({ login, what, avatar, title, collapsed = false, tip, access, app, apps, controlRepo, today, onSignOut, signOutError = null, variant = 'side' }: {
   login: string
   /** The line under the login ("Owner · Ship level" today; "write on Console" once roles are known). */
   what: string
@@ -35,16 +35,27 @@ export function AccountMenu({ login, what, avatar, title, collapsed = false, tip
   /** What the factory says of this person today (owner flag and level), shown while roles are not known. */
   today: string
   onSignOut: () => void | Promise<void>
+  /** Why the last Sign out did not go through (the sign-in flow's error); shown in the menu, which stays open. */
+  signOutError?: string | null
   variant?: 'side' | 'top'
 }) {
   const [open, setOpen] = useState(false)
   const [access$, setAccess$] = useState(false)
+  // Sign out pressed in this menu and not finished: the menu stays open, so a refusal is shown where it was asked.
+  const [leaving, setLeaving] = useState(false)
+  const [tried, setTried] = useState(false)
+  const leave = async () => {
+    setTried(true)
+    setLeaving(true)
+    try { await onSignOut() } finally { setLeaving(false) }
+  }
+  const failed = tried && !leaving && signOutError ? signOutError : null
   const labelOf = useAppLabel()
   const role = access && app ? roleOn(access, app.repo) : undefined
   const em = access && app ? `${role ?? 'no access'} on ${labelOf(app.id)}` : today
 
   return <>
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={o => { setOpen(o); if (o) setTried(false) }}>
       {variant === 'top'
         ? <PopoverTrigger className="hd-me" aria-label={`Account: @${login}`} data-account-trigger="top">
           <span className="sb-av" aria-hidden="true">{avatar}</span>
@@ -66,9 +77,10 @@ export function AccountMenu({ login, what, avatar, title, collapsed = false, tip
           <KeyRoundIcon aria-hidden="true" /><span>Your access</span><em>{em}</em>
         </button>
         <hr />
-        <button type="button" onClick={() => { setOpen(false); void onSignOut() }} data-account-sign-out>
-          <LogOutIcon aria-hidden="true" /><span>Sign out</span>
+        <button type="button" onClick={() => { void leave() }} disabled={leaving} aria-busy={leaving || undefined} data-account-sign-out>
+          <LogOutIcon aria-hidden="true" /><span>{leaving ? 'Signing out…' : 'Sign out'}</span>
         </button>
+        {failed && <p role="alert" className="si-merr" data-account-sign-out-error>Sign out did not go through: {failed}</p>}
       </PopoverContent>
     </Popover>
     <YourAccess open={access$} onOpenChange={setAccess$} login={login} access={access} apps={apps} controlRepo={controlRepo} today={today} />
@@ -136,13 +148,16 @@ export function YourAccess({ open, onOpenChange, login, access, apps, controlRep
  * The page an app shows to a signed-in person with no access to it: not a collaborator on its GitHub repo (once roles
  * are known), or not known to the factory at all (its whoami refused them). Reading GitHub's public repo does not count.
  */
-export function NoAccess({ app, login, repo, message, onSignOut }: {
+export function NoAccess({ app, login, repo, message, onSignOut, signOutError = null }: {
   app: string; login: string | null; repo: string | null
   /** The factory's own words, when it refused this person. */
   message?: string
   onSignOut: () => void | Promise<void>
+  /** Why the last Sign out did not go through (the sign-in flow's error). */
+  signOutError?: string | null
 }) {
   const labelOf = useAppLabel()
+  const [tried, setTried] = useState(false)
   const href = repoUrl(repo)
   return (
     <div className="si-nap" data-no-access={app}>
@@ -158,8 +173,9 @@ export function NoAccess({ app, login, repo, message, onSignOut }: {
       </div>
       <div className="si-nab">
         <a className="btn" href="#apps">All apps</a>
-        <span className="text-[13px] text-muted-foreground">Not you? <button type="button" className="si-lk" onClick={() => void onSignOut()} data-no-access-sign-out>Sign out</button></span>
+        <span className="text-[13px] text-muted-foreground">Not you? <button type="button" className="si-lk" onClick={() => { setTried(true); void onSignOut() }} data-no-access-sign-out>Sign out</button></span>
       </div>
+      {tried && signOutError && <p role="alert" className="si-merr" data-no-access-sign-out-error>Sign out did not go through: {signOutError}</p>}
     </div>
   )
 }

@@ -64,7 +64,9 @@ There are two gates:
 On only when the sign-in App's client secret file is there: `--signin-secret-file`, else
 `ASF_CONSOLE_SIGNIN_SECRET_FILE`, else `~/.config/asf/signin-client-secret` (`server/signin-web.ts`). The file must be
 a regular file (not a link) owned by this user with no group or other bits (`chmod 600`), one line; one trailing
-newline is dropped. A missing file changes nothing: the routes below do not exist, `session` has no `signIn` field,
+newline is dropped. It is opened once with `O_NOFOLLOW | O_NONBLOCK` (a link fails the open itself; a FIFO never
+blocks the start), and the type, owner and mode checks and the read all use that one open file, so the path cannot be
+swapped between the checks and the read. A missing file changes nothing: the routes below do not exist, `session` has no `signIn` field,
 and the device sign-in above is all there is. An unsafe file is not read for use: the start log names the path and
 the fix (never the value) and the device sign-in stays. The secret is read once at start, kept in memory, on the
 redaction list, and sent only to GitHub (the code swap, the refresh and the revoke). The device sign-in keeps
@@ -101,7 +103,13 @@ working beside it. Who may decide or act is unchanged: the factory decides that 
   `https://github.com/login/oauth/authorize?`; anything else is refused with no navigation. `returnTo` is the page's own
   path and hash, at most 512 characters, no `//`, backslash or space (else `/`). A web session's end (about 6 months)
   shows as a date, never a time of day. GitHub roles shown in the console (`src/access.ts`) only choose what is offered;
-  the factory checks every action, and today it sends no roles, so nothing is gated by them.
+  the factory checks every action, and today it sends no roles, so nothing is gated by them. Once it does, every
+  console gate on an item (its cards, the pane's decision panel, the selection bar's bulk run control) checks the
+  role on that item's own app repo, and a request with no known repo is refused (fails closed).
+- **An ended sign-in**: the page keeps one localStorage key, `asf-console.signed-in` = `"1"`, while it last read the
+  session as signed in (no token, no name, no time). A page that opens signed out with the key there, and no Sign out
+  in between, shows "Your GitHub sign-in ended." once and drops the key. Sign out drops it too. A whoami that answers
+  signed out (a revoked grant) reads the session again on every page, not only the Inbox.
 - `POST /_console/whoami` (body `{}`, anything else is 400): who the person here is. A remote request gets
   `{viewer: "remote"}` and the factory is not asked. Otherwise, behind the sign-in gate (403), the server posts
   `/v1/whoami` with the console key, and only for a live session the person's GitHub token in the

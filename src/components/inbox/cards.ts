@@ -3,9 +3,10 @@
 import type { ItemStatusResponse } from '../../api.ts'
 import { acceptCommand, adjustNoteCommand, CMD_KEY, cancelCommand, statusCommand } from '../../commands.ts'
 import type { Item, Need } from '../../data.ts'
-import { runQuestions, waitOf } from '../../inbox.ts'
+import type { RepoOf } from '../../apps/label.ts'
+import { orderNeeds, runQuestions, waitOf } from '../../inbox.ts'
 import type { ItemDetail } from '../../live.ts'
-import type { DecideAct } from '../../viewer.ts'
+import { itemRepo, type DecideAct } from '../../viewer.ts'
 
 const s = (x: unknown): string | null => (typeof x === 'string' && x.trim() ? x : null)
 
@@ -45,3 +46,12 @@ export function cardNeeds(item: Item, needs: readonly Need[], detail: ItemDetail
   return [{ kind: wait === 'accept' ? 'brief' : 'question', key: item.key, text: '', cmd: decideCommand(wait, item.key), sev: 'warn', title, app: item.app }]
 }
 
+/** The needs-you rows that get a card, in the order the list shows them (a budget line gets none). */
+export const cardOrder = (needs: readonly Need[]): Need[] => orderNeeds(needs).filter(n => n.kind !== 'budget')
+
+/**
+ * The repo every action on these cards is checked against: the item's own app repo. The pane's decidesHere reads the
+ * same one, so the pane never drops its read-only copies while a card refuses, or the reverse.
+ */
+export const cardsRepo = (needs: readonly Need[], item: Pick<Item, 'app'> | null, repoOf: RepoOf): string | null =>
+  itemRepo(cardOrder(needs), item, repoOf)

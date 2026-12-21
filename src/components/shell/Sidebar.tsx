@@ -179,7 +179,7 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
         </div>
         {person && me && flow && !remoteEmail
           ? <AccountMenu login={me.login!} what={access ? app ? `${roleOn(access, app.repo) ?? 'no access'} on ${labelOf(app.id)}` : 'Signed in with GitHub' : person.what} avatar={person.avatar} title={person.title} collapsed={collapsed} tip={personTip}
-            access={access} app={app} apps={apps} controlRepo={controlRepo} today={roleText(me.owner, me.level)} onSignOut={flow.signOut} />
+            access={access} app={app} apps={apps} controlRepo={controlRepo} today={roleText(me.owner, me.level)} onSignOut={flow.signOut} signOutError={flow.error} />
           : person
           ? <div className="sb-me" data-person={remoteEmail ? 'remote' : 'signed-in'} tabIndex={collapsed ? 0 : undefined} title={person.title}
             role={collapsed ? 'img' : undefined} aria-label={collapsed ? `${person.name} · ${person.what}` : undefined} {...personTip.props}>

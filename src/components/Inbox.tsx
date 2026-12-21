@@ -3,7 +3,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, type Com
 import type { HistoryRow, ItemStatusResponse, StatusItem } from '../api.ts'
 import { toApps } from '../apps/model.ts'
 import { colorVars } from '../apps/view.ts'
-import { useAppLabel } from '../apps/label.ts'
+import { useAppLabel, useAppRepo } from '../apps/label.ts'
 import { DecideContext } from '../decide.ts'
 import type { ConsoleData, Item, Need } from '../data.ts'
 import { CMD_KEY } from '../commands.ts'
@@ -26,7 +26,7 @@ import { Banners } from './inbox/Banners.tsx'
 import { ActionCards, type CardEnv } from './inbox/ActionCard.tsx'
 import { BulkBar } from './inbox/BulkBar.tsx'
 import { Deck, type DeckCard } from './inbox/Deck.tsx'
-import { cardNeeds } from './inbox/cards.ts'
+import { cardNeeds, cardsRepo } from './inbox/cards.ts'
 import { ActiveGlyph, AskGlyph, BlockedGlyph, CompleteGlyph, DeckGlyph, FailedGlyph } from './inbox/icons.tsx'
 import { InboxRow } from './inbox/InboxRow.tsx'
 import { greeting } from './inbox/look.ts'
@@ -148,14 +148,10 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   const now = useNow(fixedNow)
   const stripH = useStripHeight()
   const decide = useContext(DecideContext)
-  const signedIn = decide?.session?.decide === 'signed-in'
   const who = useWhoami(decide ? decide.session : null, remote, decide?.fetcher)
   // Without the console's provider (no console server), nothing is done here: every action is a command to copy.
   const viewer: Viewer = decide ? toViewer(decide.session, who.whoami, remote) : remote ? { kind: 'remote' } : { kind: 'off', reason: 'Read-only here: copy the command' }
-  // whoami found the sign-in gone (GitHub no longer takes the token): read the session again, so sign-in is offered.
-  const gone = signedIn && who.whoami?.viewer === 'signed-out'
-  const reloadSession = decide?.reload
-  useEffect(() => { if (gone) void reloadSession?.() }, [gone, reloadSession])
+  // whoami found the sign-in gone: useWhoami reads the session again, so sign-in is offered.
   // Requests with an action sent from here, until the reads after it land.
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set())
   const [query, setQuery] = useState('')
@@ -202,6 +198,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   const colors = useMemo(() => new Map(toApps(d, 0).map(a => [a.id, colorVars(a)])), [d])
   const styleOf = useCallback((a: string): CSSProperties => colors.get(a) ?? colorVars({ color: 'slate' }), [colors])
   const labelOf = useAppLabel()
+  const repoOf = useAppRepo()
   const apps = useMemo(() => [...new Set([...groups.needs, ...groups.failed, ...groups.blocked, ...groups.working, ...groups.done ?? []]
     .map(l => l.app).filter((a): a is string => !!a))].sort(), [groups])
   // The filter holds only while its app has rows: once it has none, the select may be gone, so nothing is filtered.
@@ -468,11 +465,13 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
     )
   }
 
+  // The open item's cards: its needs-you rows and its list row; decidesHere checks the same app repo the cards do.
+  const openCardNeeds = openItem ? cardNeeds(openItem, openNeeds, detail) : []
+  const openCardItem = openItem ? listed.find(i => i.key === openItem.key) ?? (probed?.key === openItem.key ? probed : null) : null
   const pane = openItem && <ItemDetailPanel item={openItem} need={openNeed} detail={detail} explain={explain} paused={d.paused === true} now={now} onClose={onClose}
     expanded={expanded} onExpand={onExpand} inbox={{
-      runHref, done, deciding: decidesHere(cardNeeds(openItem, openNeeds, detail), viewer, now),
-      cards: <ActionCards key={openItem.key} itemKey={openItem.key} needs={cardNeeds(openItem, openNeeds, detail)}
-        item={listed.find(i => i.key === openItem.key) ?? (probed?.key === openItem.key ? probed : null)} history={openHistory} env={env} />,
+      runHref, done, deciding: decidesHere(openCardNeeds, viewer, now, cardsRepo(openCardNeeds, openCardItem, repoOf)),
+      cards: <ActionCards key={openItem.key} itemKey={openItem.key} needs={openCardNeeds} item={openCardItem} history={openHistory} env={env} />,
     }} />
   const split = (main: ReactNode) => (
     // The open item's app colour reaches the pane's square (--c1, --c2).
