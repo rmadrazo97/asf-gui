@@ -148,8 +148,15 @@ apart from the JSON forward in `server/proxy.ts`, which drops upstream headers a
   written from then on, so a `design` entry is shown as the person's own, first, in its own frame. Known gap: a visual
   named `design` that an agent stored before the install reached that commit still lists (the factory's list does not
   filter reserved names) and shows as "Your design" until it expires, at most 30 days. A design listed past its 30
-  days that the factory no longer serves says it expired, with no frame. Nothing is shown when the list is empty or not
+  days that the factory no longer serves (404) says it expired, with no frame; any other failed read says it could not be read. Nothing is shown when the list is empty or not
   served (403, 404, 503).
+- **The list** is rebuilt field by field (`name`, `kind`, `stepKind`, `bytes`, `createdAt`) without `body`, for
+  the item asked about only; entries of another kind are left out, and a malformed list gets 502.
+- **Bounds**: at most 64 KiB of a raw body, 1 MiB of a list and 16 KiB of an error is read from the factory;
+  anything longer is cut off and gets 502. Each call times out after 10 s and stops when the browser goes away.
+- **Errors**: the factory's status with its JSON error, redacted; a non-JSON error becomes `{"error": "factory error"}`.
+- Every body is redacted of both keys, every live GitHub token and every device code and used nonce.
+  `server/visuals.test.ts` checks all of this.
 
 ## A design attached to a request
 
@@ -166,18 +173,11 @@ one file in the browser. The person's own file is still untrusted text:
 - **Preview**: only in `<iframe sandbox="" srcdoc>`, with no referrer and a Content-Security-Policy put first in the
   document (`PREVIEW_CSP`: inline styles and `data:` images only, nothing fetched, no base, no form), so nothing in it
   runs and it loads nothing from outside. The frame takes no clicks (`pointer-events: none`), so a link in it cannot
-  move it. `e2e/ship.e2e.ts` checks that an outside load the console's own check cannot see (a CSS escape in `url(`)
+  move it; it cannot scroll either, so its box is 300 px tall and can be dragged taller. `e2e/ship.e2e.ts` checks that an outside load the console's own check cannot see (a CSS escape in `url(`)
   never reaches the network, with a control frame without the policy that does load, so the check can fail; the
   "Your design" frame checks a handler does not run. The body goes nowhere else: not to the copy texts, storage or a log.
 - **After sending**, the item's visuals list says whether the factory kept it (`design`); a factory before NP-D2 takes
   the field and keeps nothing, and the box says so.
-- **The list** is rebuilt field by field (`name`, `kind`, `stepKind`, `bytes`, `createdAt`) without `body`, for
-  the item asked about only; entries of another kind are left out, and a malformed list gets 502.
-- **Bounds**: at most 64 KiB of a raw body, 1 MiB of a list and 16 KiB of an error is read from the factory;
-  anything longer is cut off and gets 502. Each call times out after 10 s and stops when the browser goes away.
-- **Errors**: the factory's status with its JSON error, redacted; a non-JSON error becomes `{"error": "factory error"}`.
-- Every body is redacted of both keys, every live GitHub token and every device code and used nonce.
-  `server/visuals.test.ts` checks all of this.
 
 ## Set up deploy (links only)
 

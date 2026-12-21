@@ -19,10 +19,13 @@
 .dz-x svg { width: 14px; height: 14px; }
 .dz-pvl { display: flex; align-items: center; gap: 6px; padding: 5px 10px; font-size: 11.5px; color: var(--accent); background: var(--accent-soft); border-bottom: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); }
 .dz-pvl svg { flex: none; width: 12px; height: 12px; }
-.dz-pv iframe { display: block; width: 100%; height: 190px; border: 0; background: #fff; pointer-events: none; }
+/* The frame takes no pointer events (a link in it cannot move it), so it cannot scroll: the box is tall and can be
+   dragged taller (resize), and the frame fills it. */
+.dz-pvf { height: 300px; min-height: 120px; max-height: 80vh; resize: vertical; overflow: hidden; }
+.dz-pv iframe { display: block; width: 100%; height: 100%; border: 0; background: #fff; pointer-events: none; }
 .dz-also { margin: 4px 0 0; padding-left: 18px; }
 .dz-err { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; font-size: 12.5px; line-height: 1.5; color: var(--fg); background: var(--bad-soft); overflow-wrap: anywhere; }
 .dz-err > svg { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--bad); }
 .dz-code { font-family: var(--font-mono); font-size: 11.5px; padding: 0 5px; border: 1px solid color-mix(in srgb, var(--bad) 40%, transparent); border-radius: 5px; color: var(--bad); background: var(--panel); }
 .dz-mut { color: var(--muted); }
-@media (max-width: 480px) { .dz-pv iframe { height: 150px; } }
+@media (max-width: 480px) { .dz-pvf { height: 220px; } }

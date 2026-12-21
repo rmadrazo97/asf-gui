@@ -106,13 +106,18 @@ export async function fetchFlowText(key: string, name: string, f: Fetch, signal?
  * is not read here; the frame loads it by URL. Never throws.
  */
 export async function probeVisual(url: string, f: Fetch, signal?: AbortSignal): Promise<boolean> {
+  return (await probeVisualState(url, f, signal)) === 'ok'
+}
+
+/** Like probeVisual, but tells not found (404: the factory no longer has it) apart from any other failed read. */
+export async function probeVisualState(url: string, f: Fetch, signal?: AbortSignal): Promise<'ok' | 'gone' | 'error'> {
   try {
     const res = await f(url, { method: 'GET', headers: { accept: 'text/html' }, signal })
     const ok = res.ok && (res.headers.get('content-type') ?? '').startsWith('text/html')
     void res.body?.cancel().catch(() => {})
-    return ok
+    return ok ? 'ok' : res.status === 404 ? 'gone' : 'error'
   } catch {
-    return false
+    return 'error'
   }
 }
 

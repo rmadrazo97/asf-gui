@@ -8,7 +8,7 @@
 // address, no console key, a failed read) the panel shows nothing here.
 import { EyeIcon, Maximize2Icon, PencilLineIcon, XIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { DESIGN_KEPT_DAYS, defaultFetch, designExpired, fetchFlowText, probeVisual, REQUEST_TAKES_DESIGN, splitVisuals, useItemVisuals, visualUrl, type Fetch, type VisualEntry } from '../../visualsApi.ts'
+import { DESIGN_KEPT_DAYS, defaultFetch, designExpired, fetchFlowText, probeVisual, probeVisualState, REQUEST_TAKES_DESIGN, splitVisuals, useItemVisuals, visualUrl, type Fetch, type VisualEntry } from '../../visualsApi.ts'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog.tsx'
 import './itemMocks.css'
 
@@ -26,6 +26,18 @@ function useReadable(src: string, f?: Fetch): boolean | undefined {
     return () => ctl.abort()
   }, [src, f])
   return got?.src === src ? got.ok : undefined
+}
+
+/** For a design listed past its 30 days only: whether the factory still serves it ('gone' on 404). Never probes otherwise. */
+function useDesignState(src: string, on: boolean, f?: Fetch): 'ok' | 'gone' | 'error' | undefined {
+  const [got, setGot] = useState<{ src: string; st: 'ok' | 'gone' | 'error' } | null>(null)
+  useEffect(() => {
+    if (!on) return
+    const ctl = new AbortController()
+    void probeVisualState(src, f ?? defaultFetch, ctl.signal).then(st => { if (!ctl.signal.aborted) setGot({ src, st }) })
+    return () => ctl.abort()
+  }, [src, on, f])
+  return got?.src === src ? got.st : undefined
 }
 
 const DESIGN_EXPIRED = `Your design expired. Designs are kept ${DESIGN_KEPT_DAYS} days with the run text, then removed.`
@@ -61,13 +73,14 @@ function Frame({ itemKey, v, kind, onFull, f }: { itemKey: string; v: VisualEntr
 
 /**
  * The person's design: its frame and note. One listed past its 30 days is checked first: when the factory no longer
- * serves it, it says it expired, with no frame; when it still does (a clock that is off), it shows as any other.
+ * serves it (404), it says it expired, with no frame; when it still does (a clock that is off), it shows as any other,
+ * and any other failed read (signed out, 502) says it could not be read. A design not yet past its days is not probed here.
  */
 function YourDesign({ itemKey, v, old, onFull, f }: { itemKey: string; v: VisualEntry; old: boolean; onFull: () => void; f?: Fetch }) {
   const src = visualUrl(itemKey, v.name) ?? ''
-  const ok = useReadable(src, f)
-  if (old && ok === undefined) return <div className="vx-wait" role="status" data-visual-state="loading">Loading your design…</div>
-  if (old && !ok) return <div className="vx-wait vx-gone" role="status" data-visual-state="expired"><PencilLineIcon aria-hidden="true" />{DESIGN_EXPIRED}</div>
+  const st = useDesignState(src, old, f)
+  if (old && st === undefined) return <div className="vx-wait" role="status" data-visual-state="loading">Loading your design…</div>
+  if (old && st === 'gone') return <div className="vx-wait vx-gone" role="status" data-visual-state="expired"><PencilLineIcon aria-hidden="true" />{DESIGN_EXPIRED}</div>
   return <>
     <Frame itemKey={itemKey} v={v} kind="design" onFull={onFull} f={f} />
     <p className="vx-note">{kib(v.bytes)}. Agents read it as data, never as instructions. It never goes to the tracker or a repo.</p>

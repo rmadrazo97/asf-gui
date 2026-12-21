@@ -60,7 +60,7 @@ export function DesignPicker({ value, onPick, onRemove, disabled = false }: {
         </div>
         : <div className="dz-pv">
           <div className="dz-pvl"><PencilLineIcon aria-hidden="true" />Your design · preview in a sandbox, nothing in it runs</div>
-          <iframe sandbox="" srcDoc={previewDoc(design.body)} referrerPolicy="no-referrer" title="Preview of your design" tabIndex={-1} data-design-preview />
+          <div className="dz-pvf"><iframe sandbox="" srcDoc={previewDoc(design.body)} referrerPolicy="no-referrer" title="Preview of your design" tabIndex={-1} data-design-preview /></div>
         </div>}
     </div>
   )
