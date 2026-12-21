@@ -83,8 +83,8 @@ that person may do.
   `factory setup signin` writes. With it, on a page opened at `http://127.0.0.1:<port>` (not
   `localhost`), a "Sign in with GitHub" button replaces the code.
 
-Both need console sign-in set up in the factory. A sign-in lasts at most 8 hours, and a console
-restart ends it.
+Both need console sign-in set up in the factory. The factory accepts a decision only from a
+sign-in made in the last 8 hours, and a console restart ends every sign-in.
 
 ## Remote viewing
 
