@@ -4,9 +4,9 @@ kind: Policy
 metadata: { name: local }
 spec:
   autopilot: true
-  # Owner (2026-12-20): every app is review-optional; the repos' rulesets require 0 approvals. asf-gui still
-  # needs the owner's code-owner review for .factory/**, .github/** and CODEOWNERS (CODEOWNERS is narrowed to those).
-  apps: { asf-gui: { triggers: [request], reviews: optional }, getrusty: { triggers: [request], reviews: optional }, factory: { triggers: [request], reviews: optional }, jym-mudanzas: { triggers: [request], reviews: optional } }
+  # Fresh start (2026-12-21): no app is connected, so no app has an entry here. When an app comes back, add its
+  # entry by a pull request (until 2026-12-21 every app was { triggers: [request], reviews: optional }).
+  apps: {}
   # Owner (2026-12-20): agents may merge context-only pull requests (AGENTS.md, context/**) on their own once every guard holds.
   context: { autoMerge: true }
   # Nothing merges by itself, in any app. Without this autoMerge entry, autopilot adds one that merges.

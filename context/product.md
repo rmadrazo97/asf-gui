@@ -107,8 +107,6 @@ Node 24 and pnpm (CI pins pnpm 11.1.3).
 
 ## Open points the repository does not settle
 
-- **Unclear:** `HANDOVER.md` talks about app `getrusty` (ASF-3), not this app; whether it applies to
-  `asf-gui` is not stated.
 - **Unclear:** the pitch's appetite is "two weeks" while its stack line says "no fixed appetite is
   promised"; the current plan or timeline is not recorded.
 - **Unclear:** the pitch lists accept and answer as out of scope, while the code now supports the
