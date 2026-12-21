@@ -23,6 +23,7 @@ describe('AsfLogo', () => {
     expect(named.getAttribute('aria-label')).toBe('Factory')
     expect(named.getAttribute('aria-hidden')).toBeNull()
     expect(plain.querySelector('circle')?.getAttribute('fill')).toBe('currentColor')
-    expect(plain.textContent).not.toContain('A')
+    expect([...plain.querySelectorAll('stop')].at(-1)?.getAttribute('stop-color')).toBe('currentColor')
+    expect(plain.querySelector('text')).toBeNull()
   })
 })

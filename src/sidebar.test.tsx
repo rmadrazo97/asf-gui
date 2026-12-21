@@ -26,6 +26,17 @@ describe('collapsible sidebar', () => {
     expect(localStorage.getItem(RAIL_KEY)).toBeNull()
   })
 
+  it('the logo is decoration beside the word Factory and is named Factory on the collapsed rail', () => {
+    const { container } = mount()
+    const logo = () => container.querySelector('.sb-brand svg[data-asf-logo]')!
+    expect(logo().getAttribute('aria-hidden')).toBe('true')
+    expect(logo().getAttribute('aria-label')).toBeNull()
+    fireEvent.click(toggle(container))
+    expect(logo().getAttribute('role')).toBe('img')
+    expect(logo().getAttribute('aria-label')).toBe('Factory')
+    expect(logo().getAttribute('aria-hidden')).toBeNull()
+  })
+
   it('the toggle flips data-rail and aria-label, and writes asf-console.rail', () => {
     const { container } = mount()
     fireEvent.click(toggle(container))
