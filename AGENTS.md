@@ -49,7 +49,7 @@ Node 24, pnpm (CI pins pnpm 11.1.3).
   design in the New request box (sandboxed preview, no outside load, a script refused, every rule a page breaks shown at once) at 1280 and 390 px in light and
   dark (`SHIP_SHOTS=<dir>`). `e2e/signin.e2e.ts` checks the GitHub sign-in UI at 1280 and 390 px in light and dark: "Sign in
   with GitHub" (the page goes to GitHub's authorize page, stood in for), the account menu with Your access and Sign out, the
-  sign-in-ended banner and the no-access page (`SIGNIN_SHOTS=<dir>`). Test files are
+  sign-in-ended banner (`SIGNIN_SHOTS=<dir>`). Test files are
   `e2e/*.e2e.ts`, so Vitest never collects them; CI runs them
   in the `e2e` job.
 - Run: `pnpm start` builds, then serves the app and the `/v1` proxy on the first free port from
@@ -271,11 +271,11 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   nor whoami, so with the console door closed its decisions are refused with 403; the Inbox's cards say why first.
 - GitHub sign-in UI (plan item 17, the v23 mock): `src/components/shell/AccountMenu.tsx` (the sidebar's account row and
   the header's avatar below 1024 px open Your access and Sign out; Your access lists each app's repo and role; `NoAccess`
-  is the page an app shows a signed-in person the factory refused), the sign-in-ended banner (`DecideApi.ended`: a sign-in
+  is the page an app shows a signed-in person with no role on its repo, once roles are known), the sign-in-ended banner (`DecideApi.ended`: a sign-in
   that ended without Sign out), and `src/access.ts` (GitHub's five roles and what each console action needs: write to
   decide or run control, triage to request, maintain on the control repo to pause). **Roles are dark today**: the
-  factory's whoami sends no roles, so `Viewer.access` is never set, Your access says "unavailable", and no action shows
-  "Needs <role> on <repo>" until the factory serves them.
+  factory's whoami sends no roles, so `Viewer.access` is never set, Your access says "unavailable", and neither the
+  no-access page nor "Needs <role> on <repo>" shows until the factory serves them.
 - Who can do what in the Inbox: `src/viewer.ts` (`toViewer` from the session, `/_console/whoami` and the remote flag;
   `why(action, viewer)` is the PRD §4.6 table, tested row by row) and `src/useWhoami.ts` (whoami on session change,
   after each action and every 60 s, never on the 15 s tick; 5 s after an answer that could not be read, three times at most). A disallowed action is the reason line plus the command

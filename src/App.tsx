@@ -398,12 +398,11 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
   // The sidebar then shows the all-apps menu with nothing current, not a menu of an app that is not there.
   const noSuchApp = !!scope && loaded && !known && !d.unavailable?.config && Array.isArray(d.raw?.config?.apps)
 
-  // A signed-in person with no access to this app gets one page, "ask for access on GitHub" (github-signin §5.7): the
-  // factory refused them (whoami), or, once roles are known, they hold no role on the app's repo. The owner never does.
+  // A signed-in person with no role on this app's repo gets one page, "ask for access on GitHub" (github-signin §5.7).
+  // Only once the factory sends roles (never today): a person the factory refuses still reads the app as before.
   const noAccess = !scope || !app || remoteEmail ? null
-    : viewer.kind === 'no-access' ? { login: null, message: viewer.message }
-      : viewer.kind === 'signed-in' && viewer.access && roleOn(viewer.access, app.repo) === null ? { login: viewer.login, message: undefined }
-        : null
+    : viewer.kind === 'signed-in' && viewer.access && roleOn(viewer.access, app.repo) === null ? { login: viewer.login, message: undefined }
+      : null
 
   // The Inbox shows its own skeleton rows before any read; the other data views say they are connecting.
   const notLoaded = loaded ? undefined : scope ? (scope.section === 'runs' ? 'Runs' : undefined) : DATA_TITLES[view]

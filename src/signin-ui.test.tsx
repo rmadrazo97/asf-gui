@@ -281,16 +281,11 @@ describe('the console with the sign-in', () => {
     expect(decide.flow!.signOut).toHaveBeenCalledOnce()
   })
 
-  it('a person the factory does not know sees the no-access page on an app, with its words', async () => {
+  it('a person the factory refuses still reads the app as before: the no-access page waits for roles', async () => {
     const decide = decideWith({ viewer: 'no-access', message: 'not on the people list' })
     const { container } = render(<DecideContext value={decide}><Console view="home" scope={{ app: 'web-shop', section: 'inbox' }} d={d} link="live" ageMs={0} now={NOW} /></DecideContext>)
-    await vi.waitFor(() => expect(container.querySelector('[data-no-access="web-shop"]')).toBeTruthy())
-    expect(container.querySelector('[data-no-access-message]')?.textContent).toBe('not on the people list')
-    expect(container.querySelector<HTMLAnchorElement>('.si-repo')?.href).toBe('https://github.com/acme/web-shop')
-    // All apps stays as it is.
-    cleanup()
-    const all = render(<DecideContext value={decideWith({ viewer: 'no-access', message: 'x' })}><Console view="apps" d={d} link="live" ageMs={0} now={NOW} /></DecideContext>)
     await act(async () => { await Promise.resolve() })
-    expect(all.container.querySelector('[data-no-access]')).toBeNull()
+    expect(container.querySelector('[data-no-access]')).toBeNull()
+    expect(container.querySelector('.ix-chips')).toBeTruthy()
   })
 })

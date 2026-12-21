@@ -1,6 +1,6 @@
 // Plan item 17 through the real console server and the stub factory, at 1280 and 390 px in light and dark: the
 // "Sign in with GitHub" button (the page goes to GitHub's authorize page, stood in for here), the account menu with Your
-// access and Sign out, the sign-in-ended banner and the no-access page. The console server's own routes
+// access and Sign out, and the sign-in-ended banner. The console server's own routes
 // (/_console/session, /_console/whoami, /_console/signin/web, /_console/signout) are stood in for with page.route.
 // No console error, no horizontal overflow. SIGNIN_SHOTS=<folder> saves a screenshot of each.
 import { join } from 'node:path'
@@ -110,19 +110,6 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(banner.locator('[data-sign-in-button]')).toHaveText('Sign in again')
         expect(await overflowing(page, ['[data-banner="signed-out"]'])).toEqual([])
         await shot(page, `ended-${width}-${theme}`)
-        expect(errors).toEqual([])
-      })
-
-      test('a person the factory does not know sees the no-access page on an app', async ({ page }) => {
-        const errors = watchErrors(page)
-        await page.route('**/_console/session', r => json(r, { decide: 'signed-in', decisions: 'on', signIn: 'web', expiresAt: '2027-06-18T12:00:00.000Z' }))
-        await page.route('**/_console/whoami', r => json(r, { viewer: 'no-access', message: 'not on the people list' }))
-        await page.goto('/#app/shop/inbox')
-        const page$ = page.locator('[data-no-access="shop"]')
-        await expect(page$.locator('h2')).toHaveText("You don't have access to shop")
-        await expect(page$.locator('[data-no-access-message]')).toHaveText('not on the people list')
-        expect(await overflowing(page, ['[data-no-access]'])).toEqual([])
-        await shot(page, `no-access-${width}-${theme}`)
         expect(errors).toEqual([])
       })
     })
