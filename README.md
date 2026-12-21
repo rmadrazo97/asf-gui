@@ -21,18 +21,23 @@ its own port. Flags win over environment variables, which win over the defaults:
 | Setting | Flag | Env var | Default |
 | --- | --- | --- | --- |
 | Factory API URL | `--api-url` | `ASF_API_URL` | `http://127.0.0.1:7461` |
-| API token file (read key) | `--token-file` | `ASF_API_TOKEN_FILE` | `~/.config/asf/api-token` |
-| Console key file (decisions) | `--console-token-file` | `ASF_API_CONSOLE_TOKEN_FILE` | `~/.config/asf/api-token-console` |
+| Console key file (decisions, and reads) | `--console-token-file` | `ASF_API_CONSOLE_TOKEN_FILE` | `~/.config/asf/api-token-console` |
+| Read key file, only to read with another console-door key | `--token-file` | `ASF_API_TOKEN_FILE` | the console key file |
 | Console port | `--port` | | first free port from 5174 to 5199 |
 
 ```sh
 # factory A, defaults: API on 7461, console on 5174
 pnpm serve
 # factory B, in another terminal: console takes the next free port (5175)
-ASF_API_URL=http://127.0.0.1:7471 ASF_API_TOKEN_FILE=~/.config/asf-b/api-token pnpm serve
+ASF_API_URL=http://127.0.0.1:7471 ASF_API_CONSOLE_TOKEN_FILE=~/.config/asf-b/api-token-console pnpm serve
 # the same with flags
-node server/main.ts --api-url http://127.0.0.1:7471 --token-file ~/.config/asf-b/api-token --port 5180
+node server/main.ts --api-url http://127.0.0.1:7471 --console-token-file ~/.config/asf-b/api-token-console --port 5180
 ```
+
+- The console holds only its own key, `api-token-console`, which factory setup writes. It never holds the CLI's
+  `api-token` (that key acts as the owner): a key file named `api-token`, `api-token-slack` or
+  `api-token-slack-team` stops the console at start, and a key the factory says acts as the owner gets every read
+  refused (403), with the fix in the log. Fix for both: start without `--token-file` and `ASF_API_TOKEN_FILE`.
 
 - The API URL must be on loopback (`127.0.0.1`, `::1` or `localhost`); anything else stops the
   console before it serves.

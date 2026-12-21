@@ -45,6 +45,8 @@ export function answer(path: string, body: Record<string, unknown>): unknown {
     case '/v1/skills': return skillsFor(body.app)
     case '/v1/agents': return agentsFor(body.app)
     case '/v1/operations': return OPERATIONS_BUSY
+    // The console server asks who its read key is before any read: the console door's key names nobody.
+    case '/v1/whoami': return { login: null, level: null, owner: false, canDecide: false, canAct: false, decisionDoors: [] }
     default: return null
   }
 }

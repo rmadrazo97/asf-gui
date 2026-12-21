@@ -55,15 +55,17 @@ Each console talks to one factory. Settings, flag over env var over default:
 | Setting | Flag | Env var | Default |
 | --- | --- | --- | --- |
 | Factory API URL (loopback only) | `--api-url` | `ASF_API_URL` | `http://127.0.0.1:7461` |
-| Token file (read key) | `--token-file` | `ASF_API_TOKEN_FILE` | `~/.config/asf/api-token` |
-| Console key file (decisions, run control, local reads) | `--console-token-file` | `ASF_API_CONSOLE_TOKEN_FILE` | `~/.config/asf/api-token-console` |
+| Console key file (decisions, run control, reads) | `--console-token-file` | `ASF_API_CONSOLE_TOKEN_FILE` | `~/.config/asf/api-token-console` |
+| Read key file (another console-door key, rarely) | `--token-file` | `ASF_API_TOKEN_FILE` | the console key file |
 | Console port | `--port` | | first free of 5174-5199 |
 
 - An API URL that is not on loopback (127.0.0.0/8, `::1`, `localhost`) stops the console at start.
 - No `--port`: tries 5174, then 5175, ... up to 5199. An explicit `--port` that is busy exits 1
   with a one-line message. `--port 0` takes any free port.
-- Second factory: `ASF_API_URL=http://127.0.0.1:7471 ASF_API_TOKEN_FILE=~/.config/asf-b/api-token pnpm serve`
-  (or `node server/main.ts --api-url ... --token-file ...`).
+- Second factory: `ASF_API_URL=http://127.0.0.1:7471 ASF_API_CONSOLE_TOKEN_FILE=~/.config/asf-b/api-token-console pnpm serve`
+  (or `node server/main.ts --api-url ... --console-token-file ...`).
+- The console never holds the CLI's `api-token` (it acts as the owner). `server/read-key.ts` refuses it by file name at
+  start and, before the first read, any key the factory's `/v1/whoami` says names a person.
 - The header's health pill (`src/components/shell/HealthPill.tsx`) opens the factory's control repo (`controlRepo` from
   `/v1/config`), the console's own address and the API port, so two consoles can't be confused; the This factory panel
   shows the port too. The proxy serves the port at GET `/_console.json`.
@@ -294,9 +296,8 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
 
   Never call any other `/v1` route that changes state, and never forward one from the browser (the `/v1/config`
   forward refuses `refresh`).
-- **Secrets never reach the browser.** The factory API takes a bearer token from
-  `~/.config/asf/api-token` (reads) and `~/.config/asf/api-token-console` (decisions, run control, whoami and
-  local needs-you, history and status reads); only a
+- **Secrets never reach the browser.** The factory API takes the console's bearer token from
+  `~/.config/asf/api-token-console` (reads, decisions, run control, whoami); never the CLI's `api-token`; only a
   server-side process on the owner's machine may read them. The decision nonce stays on the server too.
   Never log, print, bundle or commit a token value.
 - The console server calls the factory only with its own key files (read key, console key), never the CLI API

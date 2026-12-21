@@ -27,9 +27,10 @@ repository does not explain a word fully, the entry says **Unclear**.
 
 ## Keys, sign-in and safety
 
-- **Read key / token file**: the bearer token the console server uses for read routes, from
-  `~/.config/asf/api-token` by default (`--token-file`, `ASF_API_TOKEN_FILE`).
-- **Console key**: the separate token the server uses only to send decisions, from
+- **Read key / token file**: the bearer token the console server uses for read routes. By default it is the console
+  key (`--token-file`, `ASF_API_TOKEN_FILE` name another console-door key). Never the CLI's `api-token`, which acts
+  as the owner: the server refuses it (`server/read-key.ts`).
+- **Console key**: the factory's `console` door token, which the server uses for decisions and, by default, reads, from
   `~/.config/asf/api-token-console` by default (`--console-token-file`,
   `ASF_API_CONSOLE_TOKEN_FILE`). Without it the console stays read-only.
 - **Decision**: one of the owner's four actions on an item: **answer** (reply to parked questions),

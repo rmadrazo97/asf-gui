@@ -9,6 +9,7 @@
 // See docs/security.md.
 import { createHash, randomBytes } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { ReadKeyCheck } from './read-key.ts'
 
 export const SESSION_COOKIE = 'asf_console'
 /** A sign-in lasts 8 hours, or less when GitHub's token expires earlier. */
@@ -44,6 +45,8 @@ export type OffCode = 'remote' | 'no-console-key' | 'no-sign-in' | 'door-closed'
 export interface DecideOptions {
   /** Read key: /v1/config for the sign-in checks. */
   token: string | null
+  /** The read key's check (read-key.ts); the config read waits for it. */
+  readKeyCheck?: ReadKeyCheck
   /** Console key: the decision's own /v1/status read and the decision itself. */
   consoleToken: string | null
   /** Where the console key was looked for, named (never its value) when it is missing. */
@@ -307,8 +310,10 @@ export function createDecide(opts: DecideOptions): Decide {
     const now = Date.now()
     if (!fresh && config && now - config.at < CONFIG_CACHE_MS) return config.value
     const token = opts.token
+    // The read key goes only once read-key.ts has found it names no person (as every forwarded read).
+    const checked = opts.readKeyCheck ? opts.readKeyCheck().then(k => k.ok) : Promise.resolve(true)
     const value = token
-      ? factory('/v1/config', token, {}).then(r => (r.ok ? readJson(r) : null), () => null)
+      ? checked.then(ok => (ok ? factory('/v1/config', token, {}).then(r => (r.ok ? readJson(r) : null), () => null) : null))
       : Promise.resolve(null)
     config = { at: now, value }
     return value

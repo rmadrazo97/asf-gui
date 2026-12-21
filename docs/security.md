@@ -155,9 +155,14 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
 
 ## Tokens
 
-- **Read key**: forwarded reads use the key from `--token-file` or `ASF_API_TOKEN_FILE`
-  (default `~/.config/asf/api-token`), read once at start. Remote requests always get read-key answers, so
-  agent titles show there as the CLI door's read key shows them.
+- **Read key**: forwarded reads use the key from `--token-file` or `ASF_API_TOKEN_FILE`, read once at start. By
+  default it is the console key (`~/.config/asf/api-token-console`): the console holds its own key only, never the
+  CLI's `api-token`, which acts as the owner. Two checks fail closed (`server/read-key.ts`): a key file named
+  `api-token`, `api-token-slack` or `api-token-slack-team` (or a link to one) stops the server at start; and before
+  the first read goes with the key, the factory's `/v1/whoami` must say the key alone names nobody (`owner: false`,
+  `login: null`). A key that names a person is refused for the life of the server (every read 403, the fix in the
+  log); a factory that cannot be asked gets no read until it can. Remote requests get the CLI door's needs-you shape:
+  the server drops the brief title of agent-raised rows, which only the console door adds.
   Every forwarded read goes to remote viewers too, the Context screen's `/v1/context/files` and
   `/v1/context/file` included: a person let in through Cloudflare Access reads the context files of
   every app and of the control repo, and the build and fix step reports (short memory), as the read key
