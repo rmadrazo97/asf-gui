@@ -1,5 +1,5 @@
 {
- "$comment": "Generated from @asf/api (core/packages/api) at factory commit 5742dc19: `actions` holds the input and output JSON Schema of every read-only factory action the console may call, plus explain.json; `decisions` those of the owner's four decisions on the console door; `runControl` those of retry, close and kill on the console door. The source of truth for /v1 shapes. Regenerate with docs/api/README.md.",
+ "$comment": "Generated from @asf/api (core/packages/api) at factory commit d230686f: `actions` holds the input and output JSON Schema of every read-only factory action the console may call, plus explain.json; `decisions` those of the owner's four decisions on the console door; `runControl` those of retry, close and kill, and of request, pause and resume, on the console door (what /_console/act forwards). The source of truth for /v1 shapes. Regenerate with docs/api/README.md.",
  "actions": {
   "/v1/needs-you": {
    "action": "needsYou",
@@ -4023,6 +4023,31 @@
        "decisionNonce": {
         "type": "string",
         "pattern": "^[A-Za-z0-9_-]{43}$"
+       },
+       "deploy": {
+        "type": "object",
+        "properties": {
+         "state": {
+          "type": "string",
+          "enum": [
+           "passed",
+           "failed",
+           "pending",
+           "skipped",
+           "none",
+           "unknown"
+          ]
+         },
+         "sha": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+         }
+        },
+        "required": [
+         "state",
+         "sha"
+        ],
+        "additionalProperties": false
        }
       },
       "required": [
@@ -12416,6 +12441,71 @@
   }
  },
  "runControl": {
+  "/v1/request": {
+   "action": "request",
+   "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+     "app": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"
+     },
+     "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 8000
+     },
+     "design": {
+      "type": "object",
+      "properties": {
+       "kind": {
+        "type": "string",
+        "const": "html"
+       },
+       "body": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 32768
+       }
+      },
+      "required": [
+       "kind",
+       "body"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "required": [
+     "app",
+     "text"
+    ],
+    "additionalProperties": false
+   },
+   "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+     "key": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$"
+     },
+     "state": {
+      "type": "string",
+      "const": "created"
+     },
+     "url": {
+      "type": "string",
+      "format": "uri"
+     }
+    },
+    "required": [
+     "key",
+     "state"
+    ],
+    "additionalProperties": false
+   }
+  },
   "/v1/kill": {
    "action": "kill",
    "input": {
@@ -12499,6 +12589,68 @@
      "cancelled",
      "paused",
      "killedLiveStep"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "/v1/pause": {
+   "action": "pause",
+   "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+   },
+   "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+     "paused": {
+      "type": "boolean",
+      "const": true
+     }
+    },
+    "required": [
+     "paused"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "/v1/resume": {
+   "action": "resume",
+   "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "anyOf": [
+     {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+     },
+     {
+      "type": "object",
+      "properties": {
+       "app": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"
+       }
+      },
+      "required": [
+       "app"
+      ],
+      "additionalProperties": false
+     }
+    ]
+   },
+   "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+     "paused": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "paused"
     ],
     "additionalProperties": false
    }

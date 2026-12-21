@@ -3,14 +3,15 @@
 `v1-schemas.json` holds JSON Schemas in three parts. Its `$comment` names the factory commit. Every action is listed with the input the **console door** takes (its `consoleInput` where it differs from the other doors' `input`).
 - `actions`: the input and output of every **read-only** factory action, plus `explain.json`. `whoami` takes `{signedInAt?}` on the console: the console server sends the time its GitHub sign-in finished.
 - `decisions`: the owner's four decisions on the console door (`accept`, `adjust`, `answer`, `cancel`), with the proof the console's server has to send: `nonce`, `userToken` and `signedInAt`. The schemas list `nonce` and `signedInAt` as optional, but on the console door the factory refuses a decision without them.
-- `runControl`: `retry`, `close` and `kill` on the console door. They change things too; the factory checks the signed-in person's level (the user token goes in the `x-asf-user-token` header, never in the body). `kill`'s input is `{key} | {app} | {all: true}`, and the console sends `{key}` only. `close` needs a `reason`.
+- `runControl`: what the console server's `/_console/act` forwards on the console door: `retry`, `close` and `kill`, and `request`, `pause` and `resume`. They change things too; the factory checks the signed-in person's level (the user token goes in the `x-asf-user-token` header, never in the body). `kill`'s input is `{key} | {app} | {all: true}`, and the console sends `{key}` only. `close` needs a `reason`. `request` takes `{app, text, design?}`, `design` being `{kind: "html", body}` with a body of at most 32 KiB (the factory checks the cap in UTF-8 bytes).
 
-Only the console server sends the `decisions` (`server/decide.ts`), for a local signed-in request; the browser never calls them directly. The `runControl` actions are vendored ahead of the console server's `/_console/act` (Inbox PR A2): nothing sends them yet, and when something does it will be that server, never the browser. The file is generated from `@asf/api` in the factory repo (`core/packages/api/src/actions.ts`, `explain.ts`), at the commit named in its `$comment`.
+Only the console server sends the `decisions` and the `runControl` actions (`server/decide.ts`), for a local signed-in request; the browser never calls them directly. The file is generated from `@asf/api` in the factory repo (`core/packages/api/src/actions.ts`, `explain.ts`), at the commit named in its `$comment`.
 
 **Never guess a field.** Before reading a field of a `/v1` answer, find it here. If it is not here, the factory does not send it: show "unavailable", or ask for the factory to serve it.
 
 Notes the schemas don't make obvious:
 - `status` with `{}` answers `kind: "factory"`. With `{"key": "GH-1"}` it answers `kind: "item"`, and its `events[]` keep `kind`, `wallMs` and `state` under `data`.
+- `status {key}` may carry `deploy: {state, sha}` on a merged item: `state` is `passed`, `failed` (failed or cancelled), `pending`, `skipped`, `none` (no check named `deploy`) or `unknown` (the forge read failed; never a pass), and `sha` the full merge commit. Absent when not merged, with no merge SHA, or on an older factory. Display only.
 - `brief.questions` are plain strings, with the suggested answer in a trailing `[…]`.
 - `brief.assumptions` (plain strings) is absent when there are none, never an empty list. A `needsYou` brief row's `assumptionCount` is absent then too, never 0.
 - A run's `questions` are `{n, text, recommended}`, and the owner answers all of them in one command: `factory answer KEY 1 --recommended 2 --recommended`.
@@ -31,7 +32,7 @@ Notes the schemas don't make obvious:
 
 ## Regenerate
 
-The file is generated at factory commit 5742dc19, the factory's main once its Skills & tools (#255, #256), Machines (#257 to #259) and Agents (#260, #261) pull requests merged; they brought `skills`, `machines` and `agents`.
+The file is generated at factory commit d230686f, the factory's main once Ship F2 (#263) and New product D1 (#264) merged; they brought `status {key}.deploy` and `request.design`. From this commit the generator also writes `request`, `pause` and `resume` under `runControl`.
 
 From a factory checkout with a built `core/packages/api`:
 

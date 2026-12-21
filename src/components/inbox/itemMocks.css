@@ -32,3 +32,6 @@
   .dialog-content.vx-dialog { width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; }
   .vx-key { display: none; }
 }
+/* A design past its 30 days: a note in its place, no frame (MOCK-1 "design expired"). */
+.vx-wait.vx-gone { display: flex; place-items: initial; align-items: flex-start; gap: 8px; aspect-ratio: auto; text-align: left; border-radius: 10px; }
+.vx-gone svg { width: 15px; height: 15px; flex: none; margin-top: 1px; }

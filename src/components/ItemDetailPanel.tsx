@@ -10,6 +10,7 @@ import { Cmd } from './CopyCommand.tsx'
 import { DecisionPanel } from './DecisionPanel.tsx'
 import { DiagramView } from './DiagramView.tsx'
 import { EventTimeline } from './inbox/EventTimeline.tsx'
+import { DeployLine } from './inbox/DeployLine.tsx'
 import { ItemMocks } from './inbox/ItemMocks.tsx'
 import { markOf } from './inbox/look.ts'
 import { BriefQuestionCard, QuestionCard } from './QuestionCard.tsx'
@@ -214,6 +215,9 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
         </div>
       )}
 
+      {/* A merged item: the factory's read of the check named `deploy` on its merge commit; nothing when not sent. */}
+      <DeployLine deploy={data?.deploy} app={s(data?.item?.app) ?? item.app ?? null} />
+
       <Collapsible>
         <CollapsibleTrigger asChild>
           <Button variant="ghost" size="sm" className="group -ml-2" data-details-toggle>
@@ -256,8 +260,8 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
 
       <Separator />
       <Section title="Design"><DiagramView explain={explain} /></Section>
-      {/* The visual pack's mocks (and, once the factory takes one, the person's design); nothing when none are served. */}
-      <ItemMocks key={item.key} itemKey={item.key} />
+      {/* The person's design and the visual pack's mocks; nothing when none are served. */}
+      <ItemMocks key={item.key} itemKey={item.key} now={now} />
       <Section title="Steps">
         {pending ? <p className="text-[13px] text-muted-foreground">Loading…</p>
           : !phases && item.steps ? (

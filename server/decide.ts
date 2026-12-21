@@ -37,6 +37,8 @@ export const DECIDE_ACTIONS: readonly string[] = ['answer', 'accept', 'adjust', 
 export const ACT_ACTIONS: readonly string[] = ['retry', 'kill', 'close', 'request', 'pause', 'resume']
 /** The longest request text the factory takes (STEP_LIMITS.requestText in @asf/api). */
 export const REQUEST_TEXT_MAX = 8000
+/** The largest design body the factory takes, in UTF-8 bytes (DESIGN_LIMITS.htmlBytes in @asf/api). */
+export const REQUEST_DESIGN_MAX_BYTES = 32 * 1024
 const UPSTREAM_TIMEOUT_MS = 10_000
 
 /** Why the console cannot decide here; `no-console-key` is the only one the panel names. */
@@ -148,9 +150,19 @@ export function decisionInput(action: string, input: unknown): Record<string, un
 const isApp = (x: unknown): x is string => typeof x === 'string' && APP_NAME.test(x)
 
 /**
+ * request.design: `{kind: 'html', body}` and nothing else, the body 1 byte to 32 KiB of UTF-8. Only the bounds are
+ * checked here; the factory checks the body itself (scripts, handlers, outside URLs, hidden text) and refuses the whole
+ * request when it breaks a rule. The body is passed on as sent: the console never reads, shows or stores it.
+ */
+function designOk(x: unknown): x is { kind: 'html'; body: string } {
+  return isObj(x) && onlyFields(x, ['kind', 'body']) && x.kind === 'html' && typeof x.body === 'string'
+    && x.body.length >= 1 && Buffer.byteLength(x.body, 'utf8') <= REQUEST_DESIGN_MAX_BYTES
+}
+
+/**
  * Checks an `act` input against the factory's input schema for the action (@asf/api ACTIONS):
  * `retry {key}`, `kill {key}` (never `{app}` or `{all}`), `close {key, reason}` with the reason required,
- * `request {app, text}` (text 1 to 8000 characters), and `pause {}`, `resume {}` or `resume {app}`.
+ * `request {app, text, design?}` (text 1 to 8000 characters; design `{kind: 'html', body}`, 1 byte to 32 KiB), and `pause {}`, `resume {}` or `resume {app}`.
  * `onboard` is refused like any other action. Returns a new object with only those fields, or null for
  * any other action, field or value.
  */
@@ -164,8 +176,9 @@ export function actInput(action: string, input: unknown): Record<string, unknown
       return onlyFields(input, ['key', 'reason']) && isKey(input.key) && typeof input.reason === 'string' && CANCEL_REASONS.has(input.reason)
         ? { key: input.key, reason: input.reason } : null
     case 'request':
-      return onlyFields(input, ['app', 'text']) && isApp(input.app) && isText(input.text, REQUEST_TEXT_MAX)
-        ? { app: input.app, text: input.text } : null
+      if (!onlyFields(input, ['app', 'text', 'design']) || !isApp(input.app) || !isText(input.text, REQUEST_TEXT_MAX)) return null
+      if (input.design === undefined) return { app: input.app, text: input.text }
+      return designOk(input.design) ? { app: input.app, text: input.text, design: { kind: 'html', body: input.design.body } } : null
     case 'pause':
       return Object.keys(input).length === 0 ? {} : null
     case 'resume':

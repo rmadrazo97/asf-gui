@@ -44,7 +44,10 @@ Node 24, pnpm (CI pins pnpm 11.1.3).
   mock frame (`iframe[sandbox=""]` by URL, its script blocked, Full size and Escape) and the app card's "…" menu and
   Set up deploy dialog (GitHub links only, no secret field) at 1280 and 390 px in light and dark (`MOCKS_SHOTS=<dir>`). `e2e/request.e2e.ts` checks the
   New request box and Pause and Resume at 1440 and 390 px: copy only with acting off (the served default), and signed in
-  with `page.route` standing in for `/_console/session`, `/_console/whoami` and `/_console/act` (`REQUEST_SHOTS=<dir>`). Test files are
+  with `page.route` standing in for `/_console/session`, `/_console/whoami` and `/_console/act` (`REQUEST_SHOTS=<dir>`).
+  `e2e/ship.e2e.ts` checks the deploy line on a merged item in its six states, "Your design" in the pane, and attaching a
+  design in the New request box (sandboxed preview, no outside load, a script refused, every rule a page breaks shown at once) at 1280 and 390 px in light and
+  dark (`SHIP_SHOTS=<dir>`). Test files are
   `e2e/*.e2e.ts`, so Vitest never collects them; CI runs them
   in the `e2e` job.
 - Run: `pnpm start` builds, then serves the app and the `/v1` proxy on the first free port from
@@ -93,8 +96,9 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   (shadcn Popover, `src/components/ui/popover.tsx`, portalled over the page), `ThemeButton.tsx` (light or dark, through
   `src/theme.ts`), `AppPages.tsx` (Security & access) and `NewRequestDialog.tsx` (signed in here: Send request files `{app, text}` through
   `/_console/act`, shows the factory's key or its refusal as sent, and is refused while paused; everyone else, and
-  "Or send it from your coding agent", gets the texts to copy from `src/apps/request.ts`; no design is attached yet,
-  as the console server forwards `{app, text}` only). `src/apps/scope.ts` filters the reads to one app; `src/apps/useSync.ts` is the header's Sync and its toast.
+  "Or send it from your coding agent", gets the texts to copy from `src/apps/request.ts`; signed in, "Attach a design
+  (HTML)" (`DesignPicker.tsx`, rules in `src/apps/design.ts`) previews one HTML file in a sandbox and sends it as
+  `design`, then reads the new item's visuals to say whether the factory kept it). `src/apps/scope.ts` filters the reads to one app; `src/apps/useSync.ts` is the header's Sync and its toast.
 - The header is one row: the screen and its scope, the health pill ("Healthy · N need you · F failed · M running", no failed part at 0; pressed, it shows
   the link and its age, read-only or signed in, local mode, owner, control repo, console address, API port and versions;
   texts in `src/shell.ts`), Sync, Pause (Resume while paused; `src/components/shell/PauseControl.tsx`, a confirm with the

@@ -79,6 +79,13 @@ function displayOf(a: ConfigApp): { color: ColorName | null; related: string[] }
  * What people see for an app: its `apps.<app>.display.name` in /v1/config when set (optional; absent from an older factory),
  * else its id. Only for showing: URLs, filter values and keys keep the id.
  */
+/** "owner/name" of the app's repo in /v1/config, or null when the config does not say (or is not read yet). */
+export function appRepo(appId: string, config: ConfigResponse | null | undefined): string | null {
+  const apps = Array.isArray(config?.apps) ? config.apps : []
+  const a = apps.find(x => x && x.name === appId)
+  return a ? repoOf(a) : null
+}
+
 export function appLabel(appId: string, config: ConfigResponse | null | undefined): string {
   const apps = Array.isArray(config?.apps) ? config.apps : []
   const a = apps.find(x => x && x.name === appId)

@@ -8,14 +8,22 @@ import { useEffect, useState } from 'react'
 export interface VisualEntry { name: string; kind: 'html' | 'mermaid'; stepKind: 'triage' | 'spec' | 'verify'; bytes: number; createdAt: string }
 
 /**
- * Whether the factory's `request` takes a design (request.design, factory NP-D1). Until it does, the name `design` is
- * not reserved and an agent may write a visual by that name, so a `design` entry is shown as an agent's proposal,
- * never as "Your design". visualsApi.test.ts keeps this equal to the vendored schemas: flip it when the regen
- * (docs/api/README.md) brings `design` into the request input.
+ * Whether the factory's `request` takes a design (request.design, factory NP-D1, vendored at d230686f). From that
+ * commit on the name `design` is reserved (RESERVED_VISUAL_NAMES), so no agent visual can take it and a `design` entry
+ * is the person's own; before it, an agent could write one, and it would be shown as a proposal. visualsApi.test.ts
+ * keeps this equal to the vendored schemas.
  */
-export const REQUEST_TAKES_DESIGN = false
+export const REQUEST_TAKES_DESIGN = true
 /** The reserved name the person's design is stored under (DESIGN_VISUAL_NAME, NP-D1). */
 export const DESIGN_NAME = 'design'
+/** The factory keeps a design, like other run text, for 30 days (TEXT_TTL_DAYS); then the route answers not-found. */
+export const DESIGN_KEPT_DAYS = 30
+
+/** Whether a design stored at `createdAt` is past the days the factory keeps it. An unreadable date is not. */
+export function designExpired(createdAt: string, now: number): boolean {
+  const t = Date.parse(createdAt)
+  return Number.isFinite(t) && now - t > DESIGN_KEPT_DAYS * 24 * 60 * 60 * 1000
+}
 
 const NAME_RE = /^[a-z0-9][a-z0-9-]{0,39}$/
 const KEY_RE = /^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$/
@@ -98,13 +106,18 @@ export async function fetchFlowText(key: string, name: string, f: Fetch, signal?
  * is not read here; the frame loads it by URL. Never throws.
  */
 export async function probeVisual(url: string, f: Fetch, signal?: AbortSignal): Promise<boolean> {
+  return (await probeVisualState(url, f, signal)) === 'ok'
+}
+
+/** Like probeVisual, but tells not found (404: the factory no longer has it) apart from any other failed read. */
+export async function probeVisualState(url: string, f: Fetch, signal?: AbortSignal): Promise<'ok' | 'gone' | 'error'> {
   try {
     const res = await f(url, { method: 'GET', headers: { accept: 'text/html' }, signal })
     const ok = res.ok && (res.headers.get('content-type') ?? '').startsWith('text/html')
     void res.body?.cancel().catch(() => {})
-    return ok
+    return ok ? 'ok' : res.status === 404 ? 'gone' : 'error'
   } catch {
-    return false
+    return 'error'
   }
 }
 
