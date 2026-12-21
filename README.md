@@ -13,12 +13,12 @@ proof of concept, and neither has a licence yet.
 
 | Mode | Command | What you need | What works |
 | --- | --- | --- | --- |
-| Fixtures | `E2E_PORT=5299 node e2e/serve.ts` | Node 24, pnpm 11, a build | Most screens, on example data, read-only |
+| Fixtures | `E2E_PORT=5299 node e2e/serve.ts` | Node 24, pnpm 11 or later, a build | Most screens, on example data, read-only |
 | Your factory | `pnpm start` | A local factory and its console key file | Live data, plus decisions and run control after sign-in |
 
 ### Try it in two minutes, no factory needed
 
-You need Node 24 and pnpm 11. From a clone of this repo:
+You need Node 24 and pnpm 11 or later (CI uses 11). From a clone of this repo:
 
 ```sh
 pnpm install --frozen-lockfile
@@ -26,8 +26,8 @@ pnpm build
 E2E_PORT=5299 node e2e/serve.ts
 ```
 
-You should see `asf-gui: serving http://127.0.0.1:5299 (read-only)`. Open
-<http://127.0.0.1:5299>. Stop it with Ctrl-C.
+You should see `asf-gui: serving http://127.0.0.1:5299 (read-only)`. The line before it,
+`no console API key found`, is expected here. Open <http://127.0.0.1:5299>. Stop it with Ctrl-C.
 
 The harness runs the real console server in front of a stub factory that answers from example data
 (one app, `shop`). The stub skips some routes: the Dashboard shows no figures, and context
