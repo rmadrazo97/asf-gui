@@ -1,5 +1,6 @@
 import { OctagonXIcon, RotateCcwIcon, XCircleIcon } from 'lucide-react'
 import { useContext, useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useAppRepo } from '../../apps/label.ts'
 import type { PersonReason } from '../../commands.ts'
 import { DecideContext, sendAct } from '../../decide.ts'
 import { bulkActions, BULK_CAP, type BulkResult, type InboxLine } from '../../inbox.ts'
@@ -32,7 +33,8 @@ export function BulkBar({ rows, viewer, now, note, onClear, onFinished, onBusy }
   onBusy?: (busy: boolean) => void
 }) {
   const decide = useContext(DecideContext)
-  const offer = bulkActions(rows, viewer, now)
+  // Each selected request's role is checked on its own app's repo (only once the factory sends roles).
+  const offer = bulkActions(rows, viewer, now, useAppRepo())
   const [step, setStep] = useState<RunAct | null>(null)
   const [reason, setReason] = useState<PersonReason | null>(null)
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)

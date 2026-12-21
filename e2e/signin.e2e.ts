@@ -1,6 +1,6 @@
 // Plan item 17 through the real console server and the stub factory, at 1280 and 390 px in light and dark: the
 // "Sign in with GitHub" button (the page goes to GitHub's authorize page, stood in for here), the account menu with Your
-// access and Sign out, and the sign-in-ended banner. The console server's own routes
+// access and Sign out (and a Sign out that fails), and the sign-in-ended banner (also after the tab was closed). The console server's own routes
 // (/_console/session, /_console/whoami, /_console/signin/web, /_console/signout) are stood in for with page.route.
 // No console error, no horizontal overflow. SIGNIN_SHOTS=<folder> saves a screenshot of each.
 import { join } from 'node:path'
@@ -111,6 +111,46 @@ for (const theme of ['light', 'dark'] as const) {
         expect(await overflowing(page, ['[data-banner="signed-out"]'])).toEqual([])
         await shot(page, `ended-${width}-${theme}`)
         expect(errors).toEqual([])
+      })
+
+      test('a sign-in that ends while no page is open: the next page shows the amber line, once', async ({ page }) => {
+        const errors = watchErrors(page)
+        let live = true
+        await page.route('**/_console/session', r => json(r, live
+          ? { decide: 'signed-in', decisions: 'on', signIn: 'web', expiresAt: '2026-12-20T20:00:00.000Z' }
+          : { decide: 'signed-out', decisions: 'on', signIn: 'web' }))
+        await page.route('**/_console/whoami', r => json(r, live ? { viewer: 'signed-in', whoami: OWNER } : { viewer: 'signed-out' }))
+        await page.goto('/#app/shop/inbox')
+        await expect(page.locator('[data-account-trigger]').first()).toBeAttached()
+        // The sign-in ends while no page reads it; a new page (a fresh document, nothing kept but storage) opens.
+        live = false
+        await page.reload()
+        const banner = page.locator('[data-banner="signed-out"][data-sign-in-ended]')
+        await expect(banner).toContainText('Your GitHub sign-in ended.')
+        await expect(banner.locator('[data-sign-in-button]')).toHaveText('Sign in again')
+        await shot(page, `ended-closed-${width}-${theme}`)
+        await page.reload()
+        await expect(page.locator('[data-banner="signed-out"]')).toContainText('Sign in to decide and act here.')
+        await expect(page.locator('[data-banner="signed-out"]')).not.toHaveAttribute('data-sign-in-ended', '')
+        expect(errors).toEqual([])
+      })
+
+      test('a Sign out that fails: the menu stays open and says why', async ({ page }) => {
+        const errors = watchErrors(page)
+        await page.route('**/_console/session', r => json(r, { decide: 'signed-in', decisions: 'on', signIn: 'web', expiresAt: '2027-06-18T12:00:00.000Z' }))
+        await page.route('**/_console/whoami', r => json(r, { viewer: 'signed-in', whoami: OWNER }))
+        await page.route('**/_console/signout', r => json(r, { error: 'The console server could not sign you out.' }, 502))
+        await page.goto('/#app/shop/inbox')
+        const trigger = page.locator(width < 1024 ? '[data-account-trigger="top"]' : '[data-account-trigger="side"]')
+        await trigger.click()
+        await page.locator('[data-account-sign-out]').click()
+        const alert = page.locator('[data-account-menu] [data-account-sign-out-error]')
+        await expect(alert).toBeVisible()
+        await expect(alert).toHaveAttribute('role', 'alert')
+        await expect(alert).toContainText('Sign out did not go through')
+        expect(await overflowing(page, ['[data-account-menu]'])).toEqual([])
+        await shot(page, `signout-failed-${width}-${theme}`)
+        expect(errors).toEqual(['502 /_console/signout'])
       })
     })
   }

@@ -6,7 +6,7 @@ import { ItemRepoContext, useItemRepo } from '../../access.ts'
 import { useAppRepo } from '../../apps/label.ts'
 import { DecideContext } from '../../decide.ts'
 import type { Item, Need } from '../../data.ts'
-import { ACTIVE_RUN, expiryTag, needIdentity, needLabel, orderNeeds, runQuestions, standInTitle } from '../../inbox.ts'
+import { ACTIVE_RUN, expiryTag, needIdentity, needLabel, runQuestions, standInTitle } from '../../inbox.ts'
 import { cn } from '../../lib/utils.ts'
 import { EXTERNAL_REL, githubHref } from '../../links.ts'
 import type { ItemDetail } from '../../live.ts'
@@ -21,7 +21,7 @@ import { Cmd } from '../CopyCommand.tsx'
 import { DecisionPanel } from '../DecisionPanel.tsx'
 import { SignIn } from '../SignIn.tsx'
 import { TakenBackText } from '../TakenBackText.tsx'
-import { decideCommand, decision } from './cards.ts'
+import { cardOrder, cardsRepo, decideCommand, decision } from './cards.ts'
 import { CancelControl, RunControl, WhyLine } from './RunControl.tsx'
 
 /** What every card needs besides its own row: who is looking, the open item's read, and what to do after an action. */
@@ -325,10 +325,9 @@ export function ActionCards({ itemKey, needs, item, history, env }: {
 }) {
   const decide = useContext(DecideContext)
   const repoOf = useAppRepo()
-  const ordered = orderNeeds(needs).filter(n => n.kind !== 'budget')
+  const ordered = cardOrder(needs)
   // The item's app repo, for a GitHub role check on its actions (only once the factory sends roles).
-  const appId = ordered.find(n => n.app)?.app ?? item?.app ?? null
-  const repo = appId ? repoOf(appId) : null
+  const repo = cardsRepo(needs, item, repoOf)
   let cards: ReactNode
   // Keyed by the row's identity, so a row that goes away never remounts (and empties) the cards after it.
   if (ordered.length) cards = ordered.map(n => <NeedCard key={needIdentity(n)} need={n} env={env} />)

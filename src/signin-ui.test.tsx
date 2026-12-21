@@ -76,6 +76,11 @@ describe('the viewer with and without roles', () => {
     expect(whyRequest(v, NOW, 'acme/docs')).toBeNull()
     expect(whyRequest(v, NOW, 'acme/elsewhere')?.text).toBe('Needs triage on acme/elsewhere')
     expect(whyPause(v, NOW)?.text).toBe('Needs maintain on acme/factory-control')
+    // Maintain on the control repo is enough: pause names no app, so no app role is asked for.
+    expect(whyPause(signedIn({ access: { ...ACCESS, roles: { 'acme/factory-control': 'maintain' } } }), NOW)).toBeNull()
+    expect(whyPause(signedIn({ access: { ...ACCESS, roles: { 'acme/factory-control': 'admin', 'acme/web-shop': 'admin' } } }), NOW)).toBeNull()
+    // The factory's own flags still count after the role.
+    expect(whyPause(signedIn({ access: { ...ACCESS, roles: { 'acme/factory-control': 'admin' } }, canAct: false, level: 'propose' }), NOW)?.text).toBe('Needs Build level')
     // The factory's own flags still count once the role is there.
     expect(why('retry', signedIn({ access: ACCESS, canAct: false, level: 'propose' }), NOW, 'acme/web-shop')?.text).toBe('Needs Build level')
   })

@@ -8,7 +8,7 @@ import { Button } from './ui/button.tsx'
  * With the web sign-in offered (`session.signIn: 'web'`), one button: "Sign in with GitHub" takes the browser to GitHub
  * and back. Else the GitHub device sign-in, as the CLI does it: "Sign in to decide here" shows a short code and the
  * GitHub link, then waits until GitHub says yes. Shown only where sign-in is possible (signed-out),
- * or as "Signed in until HH:MM" with Sign out. The GitHub token stays on the console server.
+ * or as "Signed in until 14:30" (a later end: its date) with Sign out. The GitHub token stays on the console server.
  * With `flow` (the console-wide one), a sign-in in progress outlives this panel and shows again when it opens.
  * `buttonOnly` (an item card's Sign in): the code and the GitHub link show only in the page's sign-in banner, never
  * inside a card, so while a sign-in waits for GitHub the card shows nothing here.

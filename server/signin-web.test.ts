@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { request, type IncomingHttpHeaders, type Server } from 'node:http'
@@ -188,6 +189,22 @@ describe('readSignInSecret', () => {
       expect(r && 'problem' in r).toBe(true)
       expect(JSON.stringify(r)).not.toContain(SECRET)
     }
+  })
+
+  it('a link to a good 0600 file is refused by the open itself (O_NOFOLLOW), named as not a regular file', async () => {
+    const real = join(tmp, 'real-secret-2')
+    await writeFile(real, SECRET, { mode: 0o600 })
+    await chmod(real, 0o600)
+    const link = join(tmp, 'link-secret-2')
+    await symlink(real, link)
+    expect(await readSignInSecret(real)).toEqual({ secret: SECRET })
+    expect(await readSignInSecret(link)).toEqual({ problem: `the sign-in client secret file ${link} is not a regular file` })
+  })
+
+  it('a FIFO is refused at once, never waited on', async () => {
+    const fifo = join(tmp, 'fifo-secret')
+    execFileSync('mkfifo', ['-m', '600', fifo])
+    expect(await readSignInSecret(fifo)).toEqual({ problem: `the sign-in client secret file ${fifo} is not a regular file` })
   })
 })
 

@@ -402,18 +402,28 @@ export interface BulkOffer {
 
 const BULK_ORDER: readonly RunAct[] = ['retry', 'close', 'kill']
 
+/** One selected request's app repo: the first of its rows that names an app (its needs-you row's, else its item's). */
+function bulkRepo(rows: BulkRow | readonly BulkRow[], repoOf: (app: string) => string | null): string | null {
+  const app = (Array.isArray(rows) ? rows as readonly BulkRow[] : [rows as BulkRow]).map(l => l.need?.app ?? l.item?.app).find(a => !!a)
+  return app ? repoOf(app) : null
+}
+
 /**
  * The selection bar's actions for these requests (each one row, or all its rows) (PRD §4.2): only retry, close and kill, never a decision; only those valid
- * for every row; none past the cap. Gated by `why` (sign-in, `canAct`, session, remote), never by level.
+ * for every row; none past the cap. Gated by `why` (sign-in, `canAct`, session, remote), never by level. Once roles are
+ * known, every selected request is checked on its own app's repo (`repoOf`): one the person lacks the role on holds the
+ * whole action back, with that repo named.
  */
-export function bulkActions(rows: readonly (BulkRow | readonly BulkRow[])[], viewer: Viewer, now: number = Date.now()): BulkOffer {
+export function bulkActions(rows: readonly (BulkRow | readonly BulkRow[])[], viewer: Viewer, now: number = Date.now(), repoOf: (app: string) => string | null = () => null): BulkOffer {
   if (!rows.length) return { actions: [], why: null }
   if (rows.length > BULK_CAP) return { actions: [], why: { text: `Select ${BULK_CAP} at most` } }
   const each = rows.map(runControlOf)
   const fit = BULK_ORDER.filter(a => each.every(s => s.has(a)))
   if (!fit.length) return { actions: [], why: { text: 'No one action fits every selected row: Retry is for failed rows, Close for agent-raised ones, Stop for rows with a run' } }
-  const gate = why(fit[0], viewer, now)
-  if (gate) return { actions: [], why: gate }
+  for (const repo of new Set(rows.map(r => bulkRepo(r, repoOf)))) {
+    const gate = why(fit[0], viewer, now, repo)
+    if (gate) return { actions: [], why: gate }
+  }
   return { actions: fit, why: null }
 }
 

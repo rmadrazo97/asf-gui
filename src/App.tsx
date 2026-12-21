@@ -458,7 +458,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
           </button>
           {/* Below 1024px the sidebar's account row is in the closed drawer: the header keeps the account's avatar. */}
           {narrow && me && decideApi?.flow && <AccountMenu variant="top" login={me.login} what={me.what} avatar={initials(me.login)}
-            access={me.access} app={app} apps={cards} controlRepo={d.controlRepo || null} today={me.what} onSignOut={decideApi.flow.signOut} />}
+            access={me.access} app={app} apps={cards} controlRepo={d.controlRepo || null} today={me.what} onSignOut={decideApi.flow.signOut} signOutError={decideApi.flow.error} />}
         </header>
         {link === 'offline' && <div className="offline" role="status" data-offline={loaded ? 'last-data' : 'never-loaded'}>
           {loaded
@@ -472,7 +472,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
             {noSuchApp && <div className="card card-b sub" data-no-app={scope.app}>No app named <span className="mono">{scope.app}</span> on this factory. <a href="#apps">See all apps</a>.</div>}
             {loaded && !known && settingsWhy === 'failed' && <div className="card card-b sub" data-app-unchecked={scope.app}>Can't check that <span className="mono">{scope.app}</span> is an app on this factory: /v1/config did not answer. <a href="#apps">See all apps</a>.</div>}
             {!noSuchApp && noAccess && <NoAccess app={scope.app} login={noAccess.login} repo={app.repo} message={noAccess.message}
-              onSignOut={() => decideApi?.flow?.signOut()} />}
+              onSignOut={() => decideApi?.flow?.signOut()} signOutError={decideApi?.flow?.error ?? null} />}
             {!noSuchApp && !noAccess && <>
               {scope.section === 'inbox' && <Home d={scoped} now={now} link={item} onLink={onItem} loaded={loaded} app={scope.app} remote={!!remoteEmail} offline={offline} reread={reread} />}
               {loaded && scope.section === 'runs' && <Runs key={scope.app} d={scoped} now={now} link={item} onLink={onItem} loaded app={scope.app} />}

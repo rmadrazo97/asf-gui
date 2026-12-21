@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { fetchWhoami, type ConsoleSession, type ConsoleWhoami } from './decide.ts'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { DecideContext, fetchWhoami, type ConsoleSession, type ConsoleWhoami } from './decide.ts'
 import type { Fetch } from './useItemDetail.ts'
 
 /** whoami is read again this often, and never on the 15 s tick of the other reads. */
@@ -15,7 +15,8 @@ const sessionKey = (s: ConsoleSession | null | undefined): string | null =>
 /**
  * Who the person here is (POST /_console/whoami), read when the session changes, every 60 s, and on `refresh` (after
  * each action), and 5 s after an answer that could not be read (three times at most, then on the 60 s tick). Nothing is read on the remote address, before the session is known, or while acting here is off: the
- * viewer does not need whoami then (src/viewer.ts). An answer about an older session is dropped.
+ * viewer does not need whoami then (src/viewer.ts). An answer about an older session is dropped. An answer that the
+ * sign-in is gone reads the session again (the provider's `reload`).
  */
 export function useWhoami(session: ConsoleSession | null | undefined, remote: boolean, f?: Fetch): { whoami: ConsoleWhoami | null; refresh: () => Promise<void> } {
   const key = remote ? null : sessionKey(session)
@@ -45,5 +46,11 @@ export function useWhoami(session: ConsoleSession | null | undefined, remote: bo
     return () => { live = false; clearInterval(t); if (retry) clearTimeout(retry); latest.current = null }
   }, [key, f])
   const refresh = useCallback(() => latest.current?.() ?? Promise.resolve(), [])
-  return { whoami: key && read?.key === key ? read.v : null, refresh }
+  const whoami = key && read?.key === key ? read.v : null
+  // whoami found the sign-in gone (GitHub no longer takes the token, the grant was revoked): read the session again, so
+  // every page that reads whoami (the sidebar on each one, the Inbox, the header's controls) stops showing Signed in.
+  const reloadSession = useContext(DecideContext)?.reload
+  const gone = session?.decide === 'signed-in' && whoami?.viewer === 'signed-out'
+  useEffect(() => { if (gone) void reloadSession?.() }, [gone, reloadSession])
+  return { whoami, refresh }
 }
