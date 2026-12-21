@@ -81,6 +81,7 @@
 .ix-ban > svg { width: 15px; height: 15px; flex: none; }
 .ix-ban b { font-weight: 600; }
 .ix-ban .ix-ban-text { flex: 1; min-width: 0; }
+.ix-ban [data-pause-reason] { overflow-wrap: anywhere; }
 .ix-ban[data-banner="remote"], .ix-ban[data-banner="decisions-off"] { background: var(--ix-ban-view); border-color: var(--ix-ban-view-line); color: var(--ix-ban-view-fg); }
 .ix-ban[data-banner="signed-out"] { background: var(--ix-ban-sign); border-color: var(--ix-ban-sign-line); color: var(--ix-ban-sign-fg); }
 .ix-ban[data-banner="paused"] { background: var(--ix-warm); border-color: var(--ix-warm-line); color: var(--ix-warm-fg); }

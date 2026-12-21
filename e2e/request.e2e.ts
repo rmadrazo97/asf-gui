@@ -130,7 +130,7 @@ for (const width of [1440, 390] as const) {
 
     test('signed in: a refusal is shown as the factory sent it', async ({ page }) => {
       await signIn(page, {})
-      await page.route('**/_console/act', r => json(r, { error: { code: 'forbidden', message: 'only the configured owner can request', rule: 'not-owner' } }, 403))
+      await page.route('**/_console/act', r => json(r, { error: { code: 'refused', message: 'only the configured owner can request', rule: 'not-owner' } }, 422))
       await page.goto('/#app/shop/inbox')
       await page.locator('header [data-new-request]').click()
       const box = page.locator('[data-request-dialog]')

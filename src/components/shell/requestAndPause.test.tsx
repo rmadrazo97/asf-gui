@@ -108,7 +108,7 @@ describe('the New request box', () => {
   })
 
   it('shows the factory\'s refusal unchanged, with no command, and keeps the text', async () => {
-    const s = server(() => json({ error: { code: 'forbidden', message: 'only the configured owner can request', rule: 'not-owner' } }, 403))
+    const s = server(() => json({ error: { code: 'refused', message: 'only the configured owner can request', rule: 'not-owner' } }, 422))
     const { box } = dialog(s.api, PROPOSER)
     type(box, 'Add a search box')
     await act(async () => { fireEvent.click(sendButton(box)!) })
@@ -125,6 +125,19 @@ describe('the New request box', () => {
     await act(async () => { fireEvent.click(sendButton(box)!) })
     expect(box.querySelector('[data-request-error] p')?.textContent).toBe('the forge could not be read; nothing was created')
     expect(box.querySelector('[data-request-error] code')?.textContent).toBe('factory request --app shop "Fix it"')
+  })
+
+  it('a 500 or a 2xx without a key says it may exist, never "Sent as"', async () => {
+    for (const reply of [() => json({ error: { code: 'internal', message: 'internal error' } }, 500), () => json({ state: 'created' })]) {
+      const s = server(reply)
+      const { box } = dialog(s.api, OWNER)
+      type(box, 'Fix it')
+      await act(async () => { fireEvent.click(sendButton(box)!) })
+      expect(box.querySelector('[data-request-sent]')).toBeNull()
+      expect(box.querySelector('[data-request-error] p')?.textContent).toContain('It may have been created all the same')
+      expect(box.querySelector('[data-request-check-inbox]')).not.toBeNull()
+      cleanup()
+    }
   })
 
   it('no answer: says it may exist, points to the Inbox, and never sends it again by itself', async () => {

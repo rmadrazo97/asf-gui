@@ -74,19 +74,21 @@ export function NewRequestDialog({ open, onOpenChange, apps, app: scoped, viewer
     setFailed(null)
     const r = await sendFactoryAct(decide.fetcher, 'request', { app: app.id, text: text.trim() })
     setBusy(false)
-    if (r.ok) {
+    if (r.ok && typeof r.body?.key === 'string' && r.body.key) {
       setSent({ app: app.id, key: r.body.key })
       void onSent?.().catch(() => {})
       return
     }
-    // Nothing answered (the console server's 502, a timeout, no answer): the factory may have created it all the same.
-    const maybe = r.status === 0 || r.status === 502 || r.status === 504
+    // Nothing answered (the console server's 502, a timeout, no answer), a 5xx after the factory may have opened the
+    // issue (only its 503 says nothing was created), or a 2xx without a key: the item may exist all the same.
+    const maybe = r.ok || r.status === 0 || (r.status >= 500 && r.status !== 503)
+    const message = r.ok ? 'The factory answered without a key' : r.message
     setFailed({
-      text: maybe ? `${r.message}. It may have been created all the same: check the Inbox before you send it again.` : r.message,
-      command: unavailable(r) && !maybe ? requestText('cli', app.id, text) : null,
+      text: maybe ? `${message}. It may have been created all the same: check the Inbox before you send it again.` : message,
+      command: !maybe && !r.ok && unavailable(r) ? requestText('cli', app.id, text) : null,
       maybe,
     })
-    if (r.status === 401) void decide.reload()
+    if (!r.ok && r.status === 401) void decide.reload()
   }
 
   const another = () => { setSent(null); setText(''); setFailed(null); setTimeout(() => box.current?.focus(), 0) }
