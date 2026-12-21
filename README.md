@@ -69,8 +69,13 @@ as the owner.
 | Sign-in client secret file | `--signin-secret-file` | `ASF_CONSOLE_SIGNIN_SECRET_FILE` | `~/.config/asf/signin-client-secret` |
 | Port | `--port` | | first free from 5174 to 5199 |
 
-Flags win over env vars. For a second factory, start another console with its API URL and key
-file.
+Flags win over env vars. For a named factory instance, give its API URL (`factory instances` lists
+its API port) and its console key file:
+
+```sh
+ASF_API_URL=http://127.0.0.1:<api port> \
+ASF_API_CONSOLE_TOKEN_FILE=~/.config/asf/instances/<name>/api-token-console pnpm start
+```
 
 ## Sign in to decide
 
