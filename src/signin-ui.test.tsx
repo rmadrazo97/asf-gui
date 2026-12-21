@@ -129,6 +129,10 @@ describe('the web sign-in', () => {
     expect(urls).toEqual(['/_console/signin/web'])
     expect(go).toHaveBeenCalledWith(AUTH)
     expect(web.result.current.code).toBeNull()
+    expect(web.result.current.busy).toBe(true)
+    // Back from GitHub restores the page from the cache: the button works again.
+    act(() => { window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })) })
+    expect(web.result.current.busy).toBe(false)
     vi.useFakeTimers()
     const device = renderHook(() => useSignInFlow(f, async () => {}, false, nav))
     await act(async () => { await device.result.current.start() })

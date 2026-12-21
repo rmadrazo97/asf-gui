@@ -331,6 +331,15 @@ export function useSignInFlow(fetcher: Fetch, onChange: () => void | Promise<voi
   const [busy, setBusy] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])
+  // Back from GitHub restores this page from the browser's cache: the button is usable again.
+  useEffect(() => {
+    type Shown = (e: { persisted?: boolean }) => void
+    const w = globalThis as { addEventListener?: (t: string, f: Shown) => void; removeEventListener?: (t: string, f: Shown) => void }
+    if (!w.addEventListener) return
+    const shown: Shown = e => { if (e.persisted) setBusy(false) }
+    w.addEventListener('pageshow', shown)
+    return () => w.removeEventListener?.('pageshow', shown)
+  }, [])
 
   const poll = useCallback(function next(interval: number) {
     timer.current = setTimeout(async () => {
