@@ -1,0 +1,71 @@
+/* GitHub sign-in in the console (the v23 mock): the account row and menu, Your access, the no-access page, a role's
+   disabled button and its tip. Every class starts with si- (or reuses the sidebar's sb-). */
+
+/* The sidebar's account row is a button that opens the account menu. */
+.sb-me-btn { width: 100%; border: 0; border-top: 1px solid var(--sb-line); background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; border-radius: 0; }
+.sb-me-btn:hover { background: var(--sb-hover); border-radius: 10px; }
+.sb-me-btn .sb-chev { width: 14px; height: 14px; margin-left: auto; color: var(--sb-muted); flex: none; }
+[data-rail="collapsed"] .sb-me-btn .sb-chev { display: none; }
+
+/* The header's account avatar on small screens. */
+.hd-me { flex: none; border: 0; background: none; padding: 0; cursor: pointer; border-radius: 99px; }
+.hd-me .sb-av { width: 30px; height: 30px; font-size: 12px; background: #141414; color: #fff; }
+
+/* The account menu, in the sidebar's dark menu style. */
+.si-menu { width: 264px; padding: 5px; display: flex; flex-direction: column; }
+.si-mh { display: flex; gap: 10px; align-items: center; padding: 8px 9px 10px; min-width: 0; }
+.si-mh .sb-av { width: 30px; height: 30px; font-size: 12px; }
+.si-mh div { min-width: 0; }
+.si-mh b { display: block; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.si-mh span:not(.sb-av) { font-size: 12px; color: var(--sb-muted); }
+.si-menu hr { border: 0; border-top: 1px solid var(--sb-line); margin: 4px 0; }
+.si-menu button { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 9px; padding: 8px 10px; border-radius: 8px; font-size: 13px; color: var(--sb-fg); }
+.si-menu button:hover, .si-menu button:focus-visible { background: var(--sb-hover); }
+.si-menu button svg { width: 15px; height: 15px; flex: none; }
+.si-menu button span, .si-menu button em { white-space: nowrap; }
+.si-menu button em { margin-left: auto; font-style: normal; font-size: 11.5px; color: var(--sb-muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+/* Your access. */
+.si-mi { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--line); flex: none; }
+.si-mi svg { width: 17px; height: 17px; }
+.si-acc { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.si-ar { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.6fr) auto auto; grid-template-areas: "n p r m" "n s r m"; gap: 2px 12px; align-items: center; padding: 10px 12px; }
+.si-ar + .si-ar { border-top: 1px solid var(--line); }
+.si-an { grid-area: n; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.si-an b { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.si-an em { font-style: normal; font-size: 11.5px; color: var(--faint); white-space: nowrap; }
+.si-arp { grid-area: p; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.si-rs { grid-area: s; font-size: 12px; color: var(--faint); }
+.si-role { grid-area: r; font-size: 12px; font-weight: 600; border-radius: 99px; padding: 2px 9px; background: var(--sunk, #f1f1ef); color: var(--muted); white-space: nowrap; }
+.si-role[data-role="admin"], .si-role[data-role="maintain"], .si-role[data-role="write"] { background: #dcfce7; color: #15803d; }
+.si-role[data-role="none"] { background: #fee2e2; color: #b91c1c; }
+:root[data-theme="dark"] .si-role[data-role="admin"], :root[data-theme="dark"] .si-role[data-role="maintain"], :root[data-theme="dark"] .si-role[data-role="write"] { background: #12291d; color: #4ade80; }
+:root[data-theme="dark"] .si-role[data-role="none"] { background: #2a1414; color: #f87171; }
+.si-mg { grid-area: m; display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; color: var(--fg); white-space: nowrap; }
+.si-mg svg { width: 12px; height: 12px; }
+@media (max-width: 640px) {
+  .si-ar { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "n r" "p p" "s s" "m m"; }
+}
+
+/* The no-access page. */
+.si-nap { max-width: 520px; margin: 64px auto; padding: 0 20px; display: grid; gap: 12px; }
+.si-nai { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--sunk, #f1f1ef); color: var(--muted); }
+.si-nap h2 { margin: 4px 0 0; font-size: 21px; }
+.si-nap p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.si-ask { display: grid; gap: 6px; border: 1px solid var(--line); background: var(--panel); border-radius: 12px; padding: 14px 16px; font-size: 13.5px; }
+.si-ask span { color: var(--muted); }
+.si-repo { justify-self: start; display: inline-flex; align-items: center; gap: 8px; margin-top: 6px; border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; font-size: 12px; color: var(--fg); text-decoration: none; }
+.si-repo svg:last-child { width: 12px; height: 12px; }
+.si-nab { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-top: 6px; }
+.si-nab .btn { text-decoration: none; color: var(--fg); padding: 7px 14px; font-size: 13.5px; border-radius: 8px; }
+.si-lk { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }
+
+/* Sign in with GitHub (dark, as the mock). */
+.si-gh { display: inline-flex; align-items: center; gap: 7px; background: #141414; color: #fff; }
+.si-gh:hover { background: #2a2a2f; }
+
+/* A role the person lacks: the button, disabled, carries a tip on hover and focus (a disabled button gets neither, so
+   the wrapper does). */
+.si-tw { position: relative; display: inline-flex; justify-self: start; }
+.si-tw > button[disabled] { pointer-events: none; }
+.si-tw:hover::after { content: attr(data-si-tip); position: absolute; left: 0; top: calc(100% + 8px); background: #141414; color: #fff; font-size: 12px; font-weight: 500; line-height: 1.3; padding: 5px 9px; border-radius: 7px; white-space: nowrap; z-index: 60; pointer-events: none; }

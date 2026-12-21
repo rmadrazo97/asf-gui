@@ -2,6 +2,8 @@ import { ExternalLinkIcon } from 'lucide-react'
 import { useContext, useState, type ReactNode } from 'react'
 import type { HistoryRow } from '../../api.ts'
 import { cancelCommand, mergeCommand, retryCommand, safeCommand, statusCommand } from '../../commands.ts'
+import { ItemRepoContext, useItemRepo } from '../../access.ts'
+import { useAppRepo } from '../../apps/label.ts'
 import { DecideContext } from '../../decide.ts'
 import type { Item, Need } from '../../data.ts'
 import { ACTIVE_RUN, expiryTag, needIdentity, needLabel, orderNeeds, runQuestions, standInTitle } from '../../inbox.ts'
@@ -59,6 +61,9 @@ function Expiry({ at, now }: { at: string | null | undefined; now: number }) {
   return <span className={cn('rounded-md px-1.5 py-px text-xs', e.soon ? 'bg-bad-soft text-bad' : 'bg-warn-soft text-warn')} data-card-expires={e.soon ? 'soon' : 'later'}>{e.text}</span>
 }
 
+/** The button words of a decision, for the disabled button a missing GitHub role shows. */
+const DECIDE_WORDS: Record<DecideAct, string> = { accept: 'Accept', adjust: 'Send back', cancel: 'Cancel', answer: 'Answer' }
+
 /**
  * The owner's decisions on one item (accept, adjust, send back, cancel, answer), inside a card. Allowed here: the
  * decision panel on the item's live read (a skeleton until it answers, the command if it fails). Not allowed: why, and
@@ -66,13 +71,13 @@ function Expiry({ at, now }: { at: string | null | undefined; now: number }) {
  */
 function Decide({ itemKey, env, action, cancel = true }: { itemKey: string; env: CardEnv; action: DecideAct; cancel?: boolean }) {
   const decide = useContext(DecideContext)
-  const w = why(action, env.viewer, env.now)
+  const w = why(action, env.viewer, env.now, useItemRepo())
   const [was, setWas] = useState(!w)
   if (!w && !was) setWas(true)
   // Once allowed, the panel stays (locked) whatever takes the right away (a sign-in that ended, a whoami that failed),
   // so what was typed is never lost; the reason shows above it.
   const ended = !!w && was
-  if (w && !ended) return <WhyLine why={w} command={decideCommand(action, itemKey)} />
+  if (w && !ended) return <WhyLine why={w} command={decideCommand(action, itemKey)} label={DECIDE_WORDS[action]} />
   if (env.detail.state === 'loading') {
     return <div className="grid gap-2" data-decide-loading aria-label="Loading"><ShimmerBar className="w-3/5" /><ShimmerBar className="h-8 w-24 rounded-md" /></div>
   }
@@ -160,7 +165,8 @@ function SessionCard({ need, env }: { need: Need; env: CardEnv }) {
 /** A failed run or a failed triage: why, the way on when the factory sends one, Retry and Cancel, and the command. */
 function FailedCard({ need, env }: { need: Need; env: CardEnv }) {
   const triage = need.kind === 'failed-triage'
-  const retryWhy = why('retry', env.viewer, env.now), cancelWhy = why('cancel', env.viewer, env.now)
+  const repo = useItemRepo()
+  const retryWhy = why('retry', env.viewer, env.now, repo), cancelWhy = why('cancel', env.viewer, env.now, repo)
   const gate = retryWhy && cancelWhy && retryWhy.text === cancelWhy.text ? retryWhy : null
   return (
     <ApprovalCard label={`${needLabel(need.kind)} ${need.key}`} heading={headingOf(need)} data-card={need.kind}
@@ -318,7 +324,11 @@ export function ActionCards({ itemKey, needs, item, history, env }: {
   itemKey: string; needs: readonly Need[]; item: Item | null; history: HistoryRow | null; env: CardEnv
 }) {
   const decide = useContext(DecideContext)
+  const repoOf = useAppRepo()
   const ordered = orderNeeds(needs).filter(n => n.kind !== 'budget')
+  // The item's app repo, for a GitHub role check on its actions (only once the factory sends roles).
+  const appId = ordered.find(n => n.app)?.app ?? item?.app ?? null
+  const repo = appId ? repoOf(appId) : null
   let cards: ReactNode
   // Keyed by the row's identity, so a row that goes away never remounts (and empties) the cards after it.
   if (ordered.length) cards = ordered.map(n => <NeedCard key={needIdentity(n)} need={n} env={env} />)
@@ -333,7 +343,7 @@ export function ActionCards({ itemKey, needs, item, history, env }: {
   const gated = ordered.length ? ordered.some(n => GATED.has(n.kind))
     : !history && !!item && !ENDED.has(item.state) && !!item.run && ACTIVE_RUN.has(item.run)
   return (
-    <div className="grid gap-3" data-cards>
+    <ItemRepoContext value={repo}><div className="grid gap-3" data-cards>
       {/* A sign-in waiting for GitHub shows its code in the page's banner only, never in a card. */}
       {gated && env.viewer.kind === 'signed-out' && decide?.session && !decide.flow?.code && (
         <div className="grid gap-1.5" data-sign-in-cta>
@@ -344,6 +354,6 @@ export function ActionCards({ itemKey, needs, item, history, env }: {
       {env.viewer.kind !== 'remote' && decide?.session?.decide === 'signed-in' && (
         <div data-signed-in-line><SignIn session={decide.session} fetcher={decide.fetcher} onChange={decide.reload} flow={decide.flow} /></div>
       )}
-    </div>
+    </div></ItemRepoContext>
   )
 }

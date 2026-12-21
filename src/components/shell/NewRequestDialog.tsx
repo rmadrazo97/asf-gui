@@ -83,7 +83,7 @@ export function NewRequestDialog({ open, onOpenChange, apps, app: scoped, viewer
   }
   const app = scoped ?? apps.find(a => a.id === picked) ?? null
   // No console server (no provider): copy only, whatever the viewer says.
-  const why = whyRequest(decide ? viewer : OFF, now)
+  const why = whyRequest(decide ? viewer : OFF, now, app?.repo)
   const trimmed = text.trim().length
   const body = design && !design.problem ? design.design.body : null
   const tooBig = !!app && !!body && !requestFits(app.id, text.trim(), body)

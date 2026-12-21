@@ -20,6 +20,11 @@ export interface ConsoleSession {
   code?: string
   reason?: string
   expiresAt?: string
+  /**
+   * `web`: this console offers GitHub's web sign-in (one click; the console server holds the sign-in App's secret and
+   * was opened at 127.0.0.1:<port>). Absent: the device sign-in, as before.
+   */
+  signIn?: 'web'
 }
 
 export const SESSION_OFF: ConsoleSession = { decide: 'off' }
@@ -58,6 +63,7 @@ export async function fetchSession(f: Fetch): Promise<ConsoleSession> {
       ...(typeof o.code === 'string' ? { code: o.code } : {}),
       ...(typeof o.reason === 'string' ? { reason: o.reason } : {}),
       ...(typeof o.expiresAt === 'string' ? { expiresAt: o.expiresAt } : {}),
+      ...(o.signIn === 'web' ? { signIn: 'web' as const } : {}),
     }
   } catch {
     return SESSION_OFF
@@ -144,6 +150,32 @@ export interface DeviceCode { userCode: string; verificationUri: string; expires
 export const startSignIn = (f: Fetch) => outcome<DeviceCode>(post(f, '/_console/signin/start', {}))
 export const pollSignIn = (f: Fetch) => outcome<{ state: 'pending' | 'signed-in' | 'expired' | 'denied'; expiresAt?: string }>(post(f, '/_console/signin/poll', {}))
 export const signOut = (f: Fetch) => outcome<unknown>(post(f, '/_console/signout', {}))
+
+/** The only address a web sign-in may send the browser to: GitHub's own authorize page. */
+export const GITHUB_AUTHORIZE = 'https://github.com/login/oauth/authorize?'
+
+/** Where to come back after GitHub: this page's path and hash (the console server keeps a same-origin path only). */
+interface Here { pathname: string; search: string; hash: string }
+/** The browser's address; read through globalThis, as this file is also type-checked without the DOM. */
+const browser = () => (globalThis as { location?: Here & { assign: (url: string) => void } }).location
+
+export const returnHere = (loc: Here | undefined = browser()): string => {
+  if (!loc) return '/'
+  const p = `${loc.pathname}${loc.search}${loc.hash}`
+  return p.startsWith('/') && !p.startsWith('//') && p.length <= 512 && !/[\\\s]/.test(p) ? p : '/'
+}
+
+/**
+ * Starts GitHub's web sign-in: the console server keeps the state and the PKCE verifier and answers GitHub's authorize
+ * URL, which is checked to be GitHub's before the browser goes there.
+ */
+export async function startWebSignIn(f: Fetch, returnTo: string): Promise<Outcome<{ authorizeUrl: string }>> {
+  const r = await outcome<{ authorizeUrl?: unknown }>(post(f, '/_console/signin/web', { returnTo }))
+  if (!r.ok) return r
+  const url = r.body.authorizeUrl
+  if (typeof url !== 'string' || !url.startsWith(GITHUB_AUTHORIZE)) return { ok: false, status: 0, message: 'GitHub sent an unexpected address.' }
+  return { ok: true, body: { authorizeUrl: url } }
+}
 
 /** Sends one decision with the plan (and, for `answer`, the questions) it was made on. The server adds the sign-in proof. */
 export const sendDecision = (f: Fetch, action: DecideAction, input: Record<string, unknown>, seen: Seen | null) =>
@@ -285,8 +317,15 @@ export interface SignInFlow {
   signOut: () => Promise<void>
 }
 
-/** Starts the device sign-in, shows its code and polls until GitHub answers; `onChange` reads the session again. */
-export function useSignInFlow(fetcher: Fetch, onChange: () => void | Promise<void>): SignInFlow {
+/** How the browser goes to GitHub (a test replaces it). */
+export interface SignInNav { go: (url: string) => void; returnTo: () => string }
+const BROWSER_NAV: SignInNav = { go: url => { browser()?.assign(url) }, returnTo: () => returnHere() }
+
+/**
+ * Starts the sign-in; `onChange` reads the session again. `web` (the session offers it): one click, the browser goes to
+ * GitHub and comes back signed in. Else the device sign-in: shows its code and polls until GitHub answers.
+ */
+export function useSignInFlow(fetcher: Fetch, onChange: () => void | Promise<void>, web = false, nav: SignInNav = BROWSER_NAV): SignInFlow {
   const [code, setCode] = useState<DeviceCode | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -308,6 +347,13 @@ export function useSignInFlow(fetcher: Fetch, onChange: () => void | Promise<voi
   const start = useCallback(async () => {
     setError(null)
     setBusy(true)
+    if (web) {
+      const w = await startWebSignIn(fetcher, nav.returnTo())
+      if (!w.ok) { setBusy(false); setError(w.message); return }
+      // Busy until the page goes: GitHub sends the browser back to this console, signed in.
+      nav.go(w.body.authorizeUrl)
+      return
+    }
     const r = await startSignIn(fetcher)
     setBusy(false)
     if (!r.ok) { setError(r.message); return }
@@ -316,7 +362,7 @@ export function useSignInFlow(fetcher: Fetch, onChange: () => void | Promise<voi
     if (timer.current) clearTimeout(timer.current)
     setCode(r.body)
     poll(r.body.interval)
-  }, [fetcher, poll])
+  }, [fetcher, poll, web, nav])
 
   const out = useCallback(async () => {
     setError(null)
@@ -340,6 +386,8 @@ export interface DecideApi {
   reload: () => Promise<void>
   /** The console-wide sign-in in progress; without it the sign-in keeps its own state. */
   flow?: SignInFlow
+  /** A sign-in here ended without Sign out (its time ran out, or GitHub no longer takes it); cleared by a new one. */
+  ended?: boolean
 }
 
 export const DecideContext = createContext<DecideApi | null>(null)
@@ -349,10 +397,22 @@ export const DecideContext = createContext<DecideApi | null>(null)
  * reaches its end time, so the panel offers sign-in again. While the console server or the factory's
  * config can't be read, it is read again every 15 s.
  */
-export function useDecideApi(fetcher: Fetch): DecideApi {
+export function useDecideApi(fetcher: Fetch, nav?: SignInNav): DecideApi {
   const [session, setSession] = useState<ConsoleSession | null>(null)
+  const [ended, setEnded] = useState(false)
   const started = useRef(false)
-  const reload = useCallback(async () => { setSession(await fetchSession(fetcher)) }, [fetcher])
+  const was = useRef<ConsoleSession['decide'] | null>(null)
+  // Set while Sign out runs, so a sign-out is never taken for a sign-in that ended.
+  const leaving = useRef(false)
+  const reload = useCallback(async () => {
+    const next = await fetchSession(fetcher)
+    const before = was.current
+    was.current = next.decide
+    if (next.decide === 'signed-in') setEnded(false)
+    else if (before === 'signed-in' && next.decide === 'signed-out' && !leaving.current) setEnded(true)
+    else if (leaving.current) setEnded(false)
+    setSession(next)
+  }, [fetcher])
   const load = useCallback(() => {
     if (started.current) return
     started.current = true
@@ -365,7 +425,13 @@ export function useDecideApi(fetcher: Fetch): DecideApi {
     const t = setInterval(() => { void reload() }, REFRESH_MS)
     return () => clearInterval(t)
   }, [unread, reload])
-  const flow = useSignInFlow(fetcher, reload)
+  const inner = useSignInFlow(fetcher, reload, session?.signIn === 'web', nav)
+  const innerOut = inner.signOut
+  const out = useCallback(async () => {
+    leaving.current = true
+    try { await innerOut() } finally { leaving.current = false }
+  }, [innerOut])
+  const flow = useMemo(() => ({ ...inner, signOut: out }), [inner, out])
   const endsAt = session?.decide === 'signed-in' && session.expiresAt ? Date.parse(session.expiresAt) : NaN
   useEffect(() => {
     if (Number.isNaN(endsAt)) return
@@ -373,5 +439,5 @@ export function useDecideApi(fetcher: Fetch): DecideApi {
     const t = setTimeout(() => { void reload() }, Math.min(MAX_TIMER_MS, Math.max(0, endsAt - Date.now()) + 1000))
     return () => clearTimeout(t)
   }, [endsAt, reload])
-  return useMemo(() => ({ session, fetcher, load, reload, flow }), [session, fetcher, load, reload, flow])
+  return useMemo(() => ({ session, fetcher, load, reload, flow, ended }), [session, fetcher, load, reload, flow, ended])
 }

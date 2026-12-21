@@ -1,6 +1,7 @@
 // Who is looking, and what they may do here (PRD §4.6). Built from the console server's session, its whoami answer and
 // the remote flag; `why` says why an action is not offered. The factory enforces every level itself: the console hides a
 // button only so that nobody presses one that will be refused, and always says why, with the command to copy instead.
+import { lacks, needText, type Access, type RoleNeed } from './access.ts'
 import type { Level } from './api.ts'
 import type { Need } from './data.ts'
 import type { ConsoleSession, ConsoleWhoami } from './decide.ts'
@@ -34,6 +35,11 @@ export type Viewer =
     decisions: 'on' | 'off'
     /** The end of the sign-in window a decision needs, when the factory sent one. */
     freshUntil: string | null
+    /**
+     * The person's GitHub roles (src/access.ts), once the factory sends them. Never set today: whoami carries no
+     * roles, so every check below stays as it was.
+     */
+    access?: Access
   }
 
 /** What each OffCode means here; the console server's own reason is the fallback. */
@@ -73,8 +79,18 @@ export function toViewer(session: ConsoleSession | null | undefined, whoami: Con
   }
 }
 
-/** Why an action is not offered: the line shown, and whether signing in (again) would help. */
-export interface Why { text: string; signIn?: true }
+/**
+ * Why an action is not offered: the line shown, and whether signing in (again) would help. `need`: the GitHub role the
+ * person lacks (only when roles are known), shown as a disabled button that says "Needs write on owner/name".
+ */
+export interface Why { text: string; signIn?: true; need?: RoleNeed }
+
+/** A role the signed-in person lacks for `act` on `repo`, as a Why; null when roles are not known or allow it. */
+function roleWhy(act: Parameters<typeof lacks>[0], v: Viewer, repo: string | null | undefined): Why | null {
+  if (v.kind !== 'signed-in' || !v.access) return null
+  const need = lacks(act, v.access, repo)
+  return need ? { text: needText(need), need } : null
+}
 
 /** The level that lets a person retry, close and kill, in words. */
 const LEVEL_WORDS: Record<Level, string> = { ship: 'Ship', build: 'Build', propose: 'Propose' }
@@ -83,7 +99,7 @@ const LEVEL_WORDS: Record<Level, string> = { ship: 'Ship', build: 'Build', propo
  * Null when the viewer may do `action` here; else why not. Gates on the sign-in, `canDecide`, `canAct`, the session and
  * remote only; `level` and `owner` only choose the words.
  */
-export function why(action: Action, v: Viewer, now: number = Date.now()): Why | null {
+export function why(action: Action, v: Viewer, now: number = Date.now(), repo?: string | null): Why | null {
   const decide = isDecideAct(action)
   switch (v.kind) {
     case 'remote': return { text: 'View only on the remote address' }
@@ -98,6 +114,9 @@ export function why(action: Action, v: Viewer, now: number = Date.now()): Why | 
       return v.decisions === 'off' ? { text: 'Decisions are off on the console' } : null
     case 'signed-in': break
   }
+  // Roles known (never today): the role on the item's app repo comes first, then the factory's own flags as before.
+  const role = roleWhy(action, v, repo)
+  if (role) return role
   if (!decide) {
     if (v.canAct) return null
     return { text: v.level === 'build' || v.level === 'ship' ? `Your ${LEVEL_WORDS[v.level]} level does not allow this` : 'Needs Build level' }
@@ -123,9 +142,12 @@ export function decidesHere(needs: readonly Pick<Need, 'kind'>[], v: Viewer, now
  * factory checks who may request (the configured owner, at a level once a config is applied) and its refusal is shown
  * as sent. Every other viewer gets the same words as run control.
  */
-export function whyRequest(v: Viewer, now: number = Date.now()): Why | null {
-  return v.kind === 'signed-in' ? null : why('kill', v, now)
+export function whyRequest(v: Viewer, now: number = Date.now(), repo?: string | null): Why | null {
+  return v.kind === 'signed-in' ? roleWhy('request', v, repo) : why('kill', v, now)
 }
 
-/** Pause and resume are run control: Build level or above (`canAct`), as kill is. */
-export const whyPause = (v: Viewer, now: number = Date.now()): Why | null => why('kill', v, now)
+/**
+ * Pause and resume are run control: Build level or above (`canAct`), as kill is. With roles known, they need maintain
+ * on the control repo.
+ */
+export const whyPause = (v: Viewer, now: number = Date.now()): Why | null => roleWhy('pause', v, null) ?? why('kill', v, now)

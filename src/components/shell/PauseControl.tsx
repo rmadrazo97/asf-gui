@@ -141,7 +141,7 @@ export function PauseControl({ paused, viewer, onSent, only, now }: {
         )}
         <div className="mt-4 border-0 border-t border-solid border-border pt-4">
           {w
-            ? <WhyLine why={w} command={FACTORY_RUN_COMMAND[action]} />
+            ? <WhyLine why={w} command={FACTORY_RUN_COMMAND[action]} label={words.button} />
             : <div className="flex flex-wrap items-center gap-2">
               <span className="mr-auto flex min-w-0 items-center gap-2 text-xs text-muted-foreground" data-factory-run-cli>
                 <code className="rounded-md bg-muted px-1.5 py-0.5">{FACTORY_RUN_COMMAND[action]}</code>same in the CLI

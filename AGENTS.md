@@ -47,7 +47,9 @@ Node 24, pnpm (CI pins pnpm 11.1.3).
   with `page.route` standing in for `/_console/session`, `/_console/whoami` and `/_console/act` (`REQUEST_SHOTS=<dir>`).
   `e2e/ship.e2e.ts` checks the deploy line on a merged item in its six states, "Your design" in the pane, and attaching a
   design in the New request box (sandboxed preview, no outside load, a script refused, every rule a page breaks shown at once) at 1280 and 390 px in light and
-  dark (`SHIP_SHOTS=<dir>`). Test files are
+  dark (`SHIP_SHOTS=<dir>`). `e2e/signin.e2e.ts` checks the GitHub sign-in UI at 1280 and 390 px in light and dark: "Sign in
+  with GitHub" (the page goes to GitHub's authorize page, stood in for), the account menu with Your access and Sign out, the
+  sign-in-ended banner and the no-access page (`SIGNIN_SHOTS=<dir>`). Test files are
   `e2e/*.e2e.ts`, so Vitest never collects them; CI runs them
   in the `e2e` job.
 - Run: `pnpm start` builds, then serves the app and the `/v1` proxy on the first free port from
@@ -261,11 +263,19 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
 - `src/decide.ts`: the browser's calls to `/_console/` (`fetchSession`, whose `decisions` says whether the factory takes
   decisions from the console; `fetchWhoami`; `sendDecision`; `sendAct`), the answer builders, `questionsDigest` (the
   questions an answer was made on) and `DecideContext` (the session, read when `App` starts; without it the panel is
-  read-only). `src/components/SignIn.tsx` ("Sign in to decide here") and
+  read-only). `src/components/SignIn.tsx` ("Sign in to decide here"; "Sign in with GitHub" when the session says
+  `signIn: "web"`: one click to GitHub's authorize page, checked to be GitHub's, and back) and
   `src/components/DecisionPanel.tsx` (answer, accept, adjust, cancel; cancel needs a reason; an answer carries the
   questions' digest; a 409, or questions changed by a re-read, shows "This changed while you looked") show inside `ItemDetailPanel` only when the
   session says `signed-out` or `signed-in`. On Runs and Agents the panel (no `inbox` prop) reads neither `decisions`
   nor whoami, so with the console door closed its decisions are refused with 403; the Inbox's cards say why first.
+- GitHub sign-in UI (plan item 17, the v23 mock): `src/components/shell/AccountMenu.tsx` (the sidebar's account row and
+  the header's avatar below 1024 px open Your access and Sign out; Your access lists each app's repo and role; `NoAccess`
+  is the page an app shows a signed-in person the factory refused), the sign-in-ended banner (`DecideApi.ended`: a sign-in
+  that ended without Sign out), and `src/access.ts` (GitHub's five roles and what each console action needs: write to
+  decide or run control, triage to request, maintain on the control repo to pause). **Roles are dark today**: the
+  factory's whoami sends no roles, so `Viewer.access` is never set, Your access says "unavailable", and no action shows
+  "Needs <role> on <repo>" until the factory serves them.
 - Who can do what in the Inbox: `src/viewer.ts` (`toViewer` from the session, `/_console/whoami` and the remote flag;
   `why(action, viewer)` is the PRD §4.6 table, tested row by row) and `src/useWhoami.ts` (whoami on session change,
   after each action and every 60 s, never on the 15 s tick; 5 s after an answer that could not be read, three times at most). A disallowed action is the reason line plus the command
