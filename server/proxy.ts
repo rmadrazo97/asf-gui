@@ -1,6 +1,7 @@
 // A small local door to the factory API. It serves the built console and forwards only read-only
 // routes to the factory: fifteen actions with POST (status also answers one item for a {"key"} body)
-// and one item's explain.json with GET, adding the read key itself; an item's visuals (mocks) go through visuals.ts
+// and one item's explain.json with GET, adding the read key itself (the console's own key, never the CLI's: a read
+// waits until read-key.ts has checked with the factory that the key names no person); an item's visuals (mocks) go through visuals.ts
 // with GET, on this computer only, with the console key. On this computer only, needs-you,
 // history and status go with the console key when there is one (the console door shows raised titles),
 // and the /_console/ routes in decide.ts add a GitHub sign-in, whoami, the owner's decisions and run
@@ -8,10 +9,10 @@
 // Every POST first passes the guard in guard.ts (Host, Origin or Referer, JSON only); see docs/security.md.
 import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { homedir } from 'node:os'
-import { extname, join, normalize, resolve, sep } from 'node:path'
+import { extname, normalize, resolve, sep } from 'node:path'
 import { createDecide, redactSecrets, SESSION_COOKIE, stripNonce, type Decide } from './decide.ts'
 import { checkPostHeaders, isRemoteRequest, jsonBodyOk, sessionCookieFor } from './guard.ts'
+import { type ReadKeyCheck, stripRaisedTitles } from './read-key.ts'
 import { JWT_HEADER, type RemoteAccess } from './remote.ts'
 import { createVisuals } from './visuals.ts'
 
@@ -26,7 +27,8 @@ export const CONSOLE_INFO_PATH = '/_console.json'
  * Each is a read-only action of @asf/api (listed in docs/api/v1-schemas.json): slots, vm/toolchains and
  * learn/suggestions feed the Machines and Context screens, context/files and context/file the Context screen's
  * file browser, pipeline the Pipeline screen, skills the Skills & tools screen, machines the Machines screen, agents the
- * Agents screen, operations Factory settings, history the Inbox's Done group. All fifteen go remote too, with the read key (docs/security.md).
+ * Agents screen, operations Factory settings, history the Inbox's Done group. All fifteen are on the factory's console door, so the
+ * console's own key reads them. All fifteen go remote too, with the read key (docs/security.md).
  * `/v1/whoami` is never here: only the console server asks it, through POST /_console/whoami.
  */
 export const ALLOWED_ACTIONS: ReadonlySet<string> = new Set([
@@ -69,10 +71,6 @@ const TYPES: Record<string, string> = {
   '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
 }
 
-export function tokenPath(env: NodeJS.ProcessEnv = process.env): string {
-  return env.ASF_API_TOKEN_FILE || join(homedir(), '.config', 'asf', 'api-token')
-}
-
 /** Reads the token file; returns null when it is missing or empty. Never logs the value. */
 export async function readToken(path: string): Promise<string | null> {
   try {
@@ -88,6 +86,11 @@ export interface ProxyOptions {
   distDir: string
   /** Read key: bearer token for every forwarded read, or null when none could be read. */
   token: string | null
+  /**
+   * Checks the read key names no person before any read goes with it (read-key.ts); main.ts always passes it.
+   * While it says no, nothing is forwarded with the read key and the browser gets its status and error.
+   */
+  readKeyCheck?: ReadKeyCheck
   /** Console key: the server's own whoami, decision and run control calls, and local needs-you, history and status reads. */
   consoleToken?: string | null
   /** Where the console key was looked for; named (never its value) when it is missing. */
@@ -188,7 +191,10 @@ export const CLIENT_CLOSED = 499
  * A 401 to `token` is asked once more with `fallback` when there is one (a console key the factory no longer takes).
  * When the browser goes away first, the factory read is aborted too and the request is logged as 499, not 502.
  */
-async function forward(res: ServerResponse, path: string, opts: ProxyOptions, token: string | null, secrets: readonly string[], method: 'POST' | 'GET' = 'POST', body: Buffer | null = null, fallback: string | null = null): Promise<number> {
+async function forward(
+  res: ServerResponse, path: string, opts: ProxyOptions, token: string | null, secrets: readonly string[],
+  method: 'POST' | 'GET' = 'POST', body: Buffer | null = null, fallback: string | null = null, shape: (text: string) => string = t => t,
+): Promise<number> {
   if (!token) {
     send(res, 503, JSON.stringify({ error: 'no factory API token on this machine' }))
     return 503
@@ -227,7 +233,7 @@ async function forward(res: ServerResponse, path: string, opts: ProxyOptions, to
     if (upstream.status === 401 && fallback && fallback !== token) {
       await upstream.body?.cancel()
       if (gone.signal.aborted) return CLIENT_CLOSED
-      return forward(res, path, opts, fallback, secrets, method, body)
+      return forward(res, path, opts, fallback, secrets, method, body, null, shape)
     }
     try {
       raw = await upstream.text()
@@ -239,7 +245,7 @@ async function forward(res: ServerResponse, path: string, opts: ProxyOptions, to
     res.off('close', onClose)
   }
   // The decision nonce stays on the server: the console's own decide route reads it with the console key.
-  const text = redact(path === '/v1/status' ? stripNonce(raw) : raw, [token, ...secrets])
+  const text = redact(shape(path === '/v1/status' ? stripNonce(raw) : raw), [token, ...secrets])
   // Only the status and a fixed content type come back; no upstream header is passed on.
   send(res, upstream.status, text)
   return upstream.status
@@ -283,7 +289,7 @@ export function createProxyServer(opts: ProxyOptions): Server {
   }
   // Sign-in sessions and pending device flows live in this server's memory only: a restart forgets them.
   const decide: Decide = createDecide({
-    token: opts.token, consoleToken: opts.consoleToken ?? null, consoleTokenFile: opts.consoleTokenFile ?? null,
+    token: opts.token, readKeyCheck: opts.readKeyCheck, consoleToken: opts.consoleToken ?? null, consoleTokenFile: opts.consoleTokenFile ?? null,
     upstream: opts.upstream ?? FACTORY_API, fetch: opts.fetch ?? fetch,
     cookie: (req, value, maxAgeS) => sessionCookieFor(req, opts.remote, SESSION_COOKIE, value, maxAgeS),
   })
@@ -330,7 +336,19 @@ export function createProxyServer(opts: ProxyOptions): Server {
           send(res, 403, JSON.stringify({ error: 'refresh only through /_console/sync, on this computer' }))
           return 403
         }
+        const forwarded = (method === 'POST' && ALLOWED_ACTIONS.has(pathname)) || (method === 'GET' && EXPLAIN_PATH.test(pathname))
+        if (forwarded && opts.token && opts.readKeyCheck) {
+          const key = await opts.readKeyCheck()
+          if (!key.ok) {
+            send(res, key.status, JSON.stringify({ error: key.error }))
+            return key.status
+          }
+        }
         if (method === 'POST' && ALLOWED_ACTIONS.has(pathname)) {
+          // Remote viewers get the CLI door's needs-you shape: no brief title on agent-raised rows.
+          if (!local && pathname === '/v1/needs-you') {
+            return forward(res, pathname, opts, opts.token, decide.secrets(), 'POST', body, null, stripRaisedTitles)
+          }
           const withConsoleKey = local && CONSOLE_KEY_READS.has(pathname) && !!opts.consoleToken
           // A console key the factory refuses must not take the local reads down: they fall back to the read key.
           return withConsoleKey

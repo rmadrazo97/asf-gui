@@ -58,6 +58,8 @@ interface World {
   consoleKeyRefused?: boolean
   /** Runs while the factory answers /v1/whoami, before the answer comes back. */
   duringWhoami?: () => Promise<void>
+  /** What /v1/needs-you answers, instead of the default echo. */
+  needs?: unknown
 }
 let calls: Call[] = []
 let world: World
@@ -76,7 +78,7 @@ const stub: typeof fetch = async (input, init) => {
     return reply({ error: { code: 'unauthorized', message: 'missing or bad API token' } }, 401)
   }
   if (url === `${UPSTREAM}/v1/status`) return reply(world.status)
-  if (url === `${UPSTREAM}/v1/needs-you`) return reply({ items: [], echo: [READ_KEY, CONSOLE_KEY] })
+  if (url === `${UPSTREAM}/v1/needs-you`) return reply(world.needs ?? { items: [], echo: [READ_KEY, CONSOLE_KEY] })
   if (url === `${UPSTREAM}/v1/history`) return reply(HISTORY)
   if (url === `${UPSTREAM}/v1/whoami` && world.duringWhoami) {
     const during = world.duringWhoami
@@ -217,6 +219,19 @@ describe('reads', () => {
           expect((await go(p, 'POST', path, { body: {}, headers })).status).toBe(200)
         }
         expect(calls.map(c => c.auth)).toEqual([`Bearer ${READ_KEY}`, `Bearer ${READ_KEY}`, `Bearer ${READ_KEY}`])
+      } finally { await stop(p) }
+    })
+
+  it.each([['the remote hostname', REMOTE_HOST], ['a loopback Host carrying a Cloudflare header', CF_LOOPBACK]])(
+    'through %s, needs-you drops the brief title of agent-raised rows (the CLI door\'s shape); locally it stays', async (_name, headers) => {
+      const rows = [{ kind: 'raised', key: 'GH-15', title: 'agent-written title' }, { kind: 'brief', key: 'GH-16', title: 'a brief' }]
+      fresh({ needs: { rows, briefsTotal: 1 } })
+      const p = await start()
+      try {
+        const remote = JSON.parse((await go(p, 'POST', '/v1/needs-you', { body: {}, headers })).body)
+        expect(remote.rows).toEqual([{ kind: 'raised', key: 'GH-15' }, { kind: 'brief', key: 'GH-16', title: 'a brief' }])
+        const local = JSON.parse((await go(p, 'POST', '/v1/needs-you', { body: {}, headers: LOCAL })).body)
+        expect(local.rows).toEqual(rows)
       } finally { await stop(p) }
     })
 

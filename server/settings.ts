@@ -1,19 +1,24 @@
-// Startup settings for one console: which factory API it talks to, where the token file is,
-// and which local port it serves on. Flags win over environment variables, which win over the
+// Startup settings for one console: which factory API it talks to, where its key file is,
+// and which local port it serves on. The console holds only its own key (api-token-console): the read key defaults
+// to it, and a key file the factory reads as a person (the CLI's api-token, the Slack doors') is refused at start. Flags win over environment variables, which win over the
 // defaults. Several consoles can run side by side, one per factory, each on its own port.
 import { once } from 'node:events'
+import { realpathSync } from 'node:fs'
 import type { Server } from 'node:http'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
+import { isPersonKeyFile, personKeyFileMessage } from './read-key.ts'
 
 export const DEFAULT_API_URL = 'http://127.0.0.1:7461'
 /** Ports tried in order when no --port is given. */
 export const PORT_FIRST = 5174
 export const PORT_LAST = 5199
 
-export const defaultTokenFile = (): string => join(homedir(), '.config', 'asf', 'api-token')
-/** The console key: used only for decisions made in the console on this computer. */
+/**
+ * The console key, the factory's `console` door token written by setup: decisions, run control and, unless
+ * --token-file names another console-door key, every read. Never the CLI's `api-token`.
+ */
 export const defaultConsoleTokenFile = (): string => join(homedir(), '.config', 'asf', 'api-token-console')
 
 /** A startup problem the owner can fix; main prints the message and exits without a stack trace. */
@@ -24,6 +29,7 @@ export interface Settings {
   apiUrl: string
   /** Port of the factory API, for display. */
   apiPort: number
+  /** The read key file: --token-file, else ASF_API_TOKEN_FILE, else the console key file. */
   tokenFile: string
   /** The console key file, for decisions and their nonce-carrying item status. */
   consoleTokenFile: string
@@ -65,9 +71,23 @@ export function parsePort(raw: string): number {
   return port
 }
 
+const realPathOrNull = (path: string): string | null => {
+  try {
+    return realpathSync.native(path)
+  } catch {
+    return null
+  }
+}
+
+/** Refuses a key file the factory reads as a person, by its name or the name of the file it links to. */
+export function checkKeyFile(flag: string, path: string): void {
+  if (isPersonKeyFile(path, realPathOrNull(path))) throw new SettingsError(personKeyFileMessage(flag, path))
+}
+
 /**
- * Reads flags and environment: --api-url > ASF_API_URL > default; --token-file > ASF_API_TOKEN_FILE > default;
- * --console-token-file > ASF_API_CONSOLE_TOKEN_FILE > default.
+ * Reads flags and environment: --api-url > ASF_API_URL > default;
+ * --console-token-file > ASF_API_CONSOLE_TOKEN_FILE > default; --token-file > ASF_API_TOKEN_FILE > the console key file.
+ * Either key file naming a person's key (checkKeyFile) is a SettingsError.
  */
 export function resolveSettings(argv: string[], env: NodeJS.ProcessEnv = process.env): Settings {
   let values: { port?: string; dist?: string; 'api-url'?: string; 'token-file'?: string; 'console-token-file'?: string }
@@ -83,10 +103,12 @@ export function resolveSettings(argv: string[], env: NodeJS.ProcessEnv = process
     throw new SettingsError(e instanceof Error ? e.message : String(e))
   }
   const { apiUrl, apiPort } = parseApiUrl(values['api-url'] || env.ASF_API_URL || DEFAULT_API_URL)
+  const consoleTokenFile = values['console-token-file'] || env.ASF_API_CONSOLE_TOKEN_FILE || defaultConsoleTokenFile()
+  const tokenFile = values['token-file'] || env.ASF_API_TOKEN_FILE || consoleTokenFile
+  checkKeyFile(values['console-token-file'] ? '--console-token-file' : env.ASF_API_CONSOLE_TOKEN_FILE ? 'ASF_API_CONSOLE_TOKEN_FILE' : 'the console key file', consoleTokenFile)
+  checkKeyFile(values['token-file'] ? '--token-file' : env.ASF_API_TOKEN_FILE ? 'ASF_API_TOKEN_FILE' : 'the read key file', tokenFile)
   return {
-    apiUrl, apiPort,
-    tokenFile: values['token-file'] || env.ASF_API_TOKEN_FILE || defaultTokenFile(),
-    consoleTokenFile: values['console-token-file'] || env.ASF_API_CONSOLE_TOKEN_FILE || defaultConsoleTokenFile(),
+    apiUrl, apiPort, tokenFile, consoleTokenFile,
     port: values.port === undefined ? null : parsePort(values.port),
     distDir: values.dist ?? null,
   }

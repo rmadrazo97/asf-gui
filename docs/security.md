@@ -155,9 +155,18 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
 
 ## Tokens
 
-- **Read key**: forwarded reads use the key from `--token-file` or `ASF_API_TOKEN_FILE`
-  (default `~/.config/asf/api-token`), read once at start. Remote requests always get read-key answers, so
-  agent titles show there as the CLI door's read key shows them.
+- **Read key**: forwarded reads use the key from `--token-file` or `ASF_API_TOKEN_FILE`, read once at start. By
+  default it is the console key (`~/.config/asf/api-token-console`): the console holds its own key only, never the
+  CLI's `api-token`, which acts as the owner. Two checks fail closed (`server/read-key.ts`): a key file named
+  `api-token`, `api-token-slack` or `api-token-slack-team` (or a link to one) stops the server at start; and before
+  the first read goes with the key, the factory's `/v1/whoami` must say the key alone names nobody (`owner: false`,
+  `login: null`). A key that names a person is refused for the life of the server (every read 403, the fix in the
+  log); a factory that cannot be asked gets no read until it can, and one without `/v1/whoami` on the key's door
+  (404 or 403) gets none until it is updated. The console key gets the same check (one check when it is the read
+  key), and every request the server sends with either key, reads, decisions, run control, sync and visuals alike,
+  waits for that key's check (`gateKeys` wraps the server's fetch in `server/main.ts`). So an owner key reaches the
+  factory under no file name, as either key. Remote requests get the CLI door's needs-you shape:
+  the server drops the brief title of agent-raised rows, which only the console door adds.
   Every forwarded read goes to remote viewers too, the Context screen's `/v1/context/files` and
   `/v1/context/file` included: a person let in through Cloudflare Access reads the context files of
   every app and of the control repo, and the build and fix step reports (short memory), as the read key
@@ -173,8 +182,16 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
   from `--console-token-file` or `ASF_API_CONSOLE_TOKEN_FILE` (default `~/.config/asf/api-token-console`),
   read once at start. A local request's `/v1/needs-you`, `/v1/history` and `/v1/status` reads go with it too when
   it is there (the console door shows raised titles); the status forward still drops `decisionNonce`. A 401 to the
-  console key is asked once more with the read key, so a console key the factory no longer takes does not stop the reads. Without it the console stays read-only and says so, naming the path. The server
-  never reads or uses the CLI API token or the Slack tokens.
+  console key is asked once more with the read key when the two differ. By default they are the same key, so a
+  missing console key means no factory data at all (the start log names the path and that factory setup writes it),
+  and a console key the factory does not take means every read is refused (the whoami check answers 503, naming the
+  fix). With a separate read key (`--token-file`) and no console key the console stays read-only and says so.
+  Remote viewers' item reads (`/v1/status {key}`) now go with the console door's key, which issues a decision nonce
+  on every item read; the server strips it (`stripNonce`), so nothing leaks, but the factory keeps 1024 live nonces
+  and evicts the oldest, so a remote viewer repeating item reads could evict the owner's pending nonce and make one
+  local decision fail with `bad-nonce` until the brief is shown again. Accepted for now; the factory follow-up for a
+  strictly read-only door token (no nonce) removes it. The
+  server never reads or uses the CLI API token or the Slack tokens.
 - **GitHub sign-in**: the GitHub token stays in server memory. It never appears in HTML, JS, local
   storage, a URL, a response or a log line; the browser holds only the session cookie's random id. It leaves the
   server only to the factory: in the body of a decision (the schema's `userToken`), and in the `x-asf-user-token`

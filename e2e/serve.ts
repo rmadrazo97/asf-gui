@@ -17,7 +17,7 @@ const port = process.env.E2E_PORT ?? '5299'
 const root = fileURLToPath(new URL('..', import.meta.url))
 
 const dir = await mkdtemp(join(tmpdir(), 'asf-gui-e2e-'))
-const tokenFile = join(dir, 'api-token')
+const tokenFile = join(dir, 'read-key')
 await writeFile(tokenFile, READ_KEY, { mode: 0o600 })
 
 const stub = createStubFactory(READ_KEY)

@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ACTIONS, TIMEOUT_MS } from '../src/live.ts'
-import { ALLOWED_ACTIONS, CONSOLE_INFO_PATH, createProxyServer, EXPLAIN_PATH, DEFAULT_UPSTREAM_TIMEOUT_MS, HOST, readToken, tokenPath, upstreamTimeoutMs } from './proxy.ts'
+import { ALLOWED_ACTIONS, CONSOLE_INFO_PATH, createProxyServer, EXPLAIN_PATH, DEFAULT_UPSTREAM_TIMEOUT_MS, HOST, readToken, upstreamTimeoutMs } from './proxy.ts'
+import { createReadKeyCheck, gateKeys, type ReadKeyCheck } from './read-key.ts'
 
 const TOKEN = 'tok_test_6f1c2d9e8a7b4c3d'
 
@@ -55,7 +56,7 @@ beforeAll(async () => {
   await writeFile(join(dist, 'index.html'), '<!doctype html><title>Factory Console</title>')
   await writeFile(join(dist, 'assets', 'app.js'), 'console.log(1)')
   await writeFile(join(tmp, 'secret.txt'), 'outside dist')
-  tokenFile = join(tmp, 'api-token')
+  tokenFile = join(tmp, 'read-key')
   await writeFile(tokenFile, `${TOKEN}\n`)
 })
 
@@ -65,9 +66,11 @@ afterAll(async () => {
 
 beforeEach(() => { seen = [] })
 
-async function withProxy(fn: (port: string, logs: string[]) => Promise<void>, token: string | null = TOKEN, fetchImpl: typeof fetch = echoFetch) {
+async function withProxy(
+  fn: (port: string, logs: string[]) => Promise<void>, token: string | null = TOKEN, fetchImpl: typeof fetch = echoFetch, readKeyCheck?: ReadKeyCheck,
+) {
   const logs: string[] = []
-  const proxy = createProxyServer({ distDir: dist, token, upstream: UPSTREAM, fetch: fetchImpl, log: l => logs.push(l) })
+  const proxy = createProxyServer({ distDir: dist, token, upstream: UPSTREAM, fetch: fetchImpl, log: l => logs.push(l), readKeyCheck })
   const port = await listen(proxy, join(tmp, `p${n++}.sock`))
   try { await fn(port, logs) } finally { await close(proxy) }
 }
@@ -265,9 +268,7 @@ describe('static app', () => {
 })
 
 describe('token stays private', () => {
-  it('reads the token from ASF_API_TOKEN_FILE, else ~/.config/asf/api-token', async () => {
-    expect(tokenPath({ ASF_API_TOKEN_FILE: tokenFile })).toBe(tokenFile)
-    expect(tokenPath({})).toMatch(/[/\\]\.config[/\\]asf[/\\]api-token$/)
+  it('reads the key file once, trimmed; a missing file is no key', async () => {
     expect(await readToken(tokenFile)).toBe(TOKEN)
     expect(await readToken(join(tmp, 'missing'))).toBeNull()
   })
@@ -330,4 +331,72 @@ describe('token stays private', () => {
     expect(out).toMatch(/serving http:\/\/127\.0\.0\.1:\d+ \(read-only\)/)
     expect(out).not.toContain(TOKEN)
   }, 10_000)
+})
+
+describe('the read key is the console\'s own', () => {
+  const REFUSED = { ok: false as const, status: 403, error: 'the console\'s read key acts as the owner; Fix: ...' }
+
+  it('forwards no read, and no explain, while the check refuses the key; the browser gets the reason', async () => {
+    let asked = 0
+    await withProxy(async port => {
+      for (const path of ALLOWED_ACTIONS) {
+        const r = await call(port, 'POST', path, { body: '{}' })
+        expect(r.status).toBe(403)
+        expect(JSON.parse(r.body)).toEqual({ error: REFUSED.error })
+      }
+      expect((await call(port, 'GET', '/v1/items/GH-1/explain.json')).status).toBe(403)
+    }, TOKEN, echoFetch, async () => { asked++; return REFUSED })
+    expect(seen).toEqual([])
+    expect(asked).toBe(ALLOWED_ACTIONS.size + 1)
+  })
+
+  it('an unchecked key (factory unreachable) answers that status and forwards nothing', async () => {
+    await withProxy(async port => {
+      expect((await call(port, 'POST', '/v1/status', { body: '{}' })).status).toBe(502)
+    }, TOKEN, echoFetch, async () => ({ ok: false, status: 502, error: 'factory unreachable' }))
+    expect(seen).toEqual([])
+  })
+
+  it('forwards as before once the check passes', async () => {
+    await withProxy(async port => {
+      expect((await call(port, 'POST', '/v1/status', { body: '{}' })).status).toBe(200)
+      expect((await call(port, 'GET', '/v1/items/GH-1/explain.json')).status).toBe(200)
+    }, TOKEN, echoFetch, async () => ({ ok: true }))
+    expect(seen.map(s => s.headers.authorization)).toEqual([`Bearer ${TOKEN}`, `Bearer ${TOKEN}`])
+  })
+
+  it('static files and /_console.json need no check', async () => {
+    await withProxy(async port => {
+      expect((await call(port, 'GET', '/')).status).toBe(200)
+      expect((await call(port, 'GET', CONSOLE_INFO_PATH)).status).toBe(200)
+    }, TOKEN, echoFetch, async () => REFUSED)
+  })
+})
+
+describe('a console key that acts as the owner (gated fetch, as main.ts wires it)', () => {
+  const OWNER_KEY = ['fake', 'owner', 'key', '77b2'].join('-')
+  it('local reads, visuals and sync never send it; the read key still reads', async () => {
+    const whoFetch: typeof fetch = async (input, init) => {
+      if (String(input).endsWith('/v1/whoami')) {
+        const owner = new Headers(init?.headers).get('authorization') === `Bearer ${OWNER_KEY}`
+        return new Response(JSON.stringify(owner ? { login: 'o', owner: true } : { login: null, owner: false }), { status: 200 })
+      }
+      return echoFetch(input, init)
+    }
+    const read = createReadKeyCheck({ token: TOKEN, upstream: UPSTREAM, fetch: whoFetch })
+    const cons = createReadKeyCheck({ token: OWNER_KEY, upstream: UPSTREAM, fetch: whoFetch })
+    const gated = gateKeys(whoFetch, [{ token: TOKEN, check: read }, { token: OWNER_KEY, check: cons }])
+    const proxy = createProxyServer({ distDir: dist, token: TOKEN, readKeyCheck: read, consoleToken: OWNER_KEY, upstream: UPSTREAM, fetch: gated })
+    const port = await listen(proxy, join(tmp, `p${n++}.sock`))
+    try {
+      for (const path of ['/v1/needs-you', '/v1/history', '/v1/status']) {
+        expect((await call(port, 'POST', path, { body: '{}' })).status).toBe(403)
+      }
+      await call(port, 'GET', '/v1/items/GH-1/visuals')
+      await call(port, 'POST', '/_console/sync', { body: '{}' })
+      expect((await call(port, 'POST', '/v1/config', { body: '{}' })).status).toBe(200)
+    } finally { await close(proxy) }
+    expect(seen.some(s => JSON.stringify(s.headers).includes(OWNER_KEY))).toBe(false)
+    expect(seen.map(s => s.url)).toContain(`${UPSTREAM}/v1/config`)
+  })
 })
