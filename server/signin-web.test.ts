@@ -426,6 +426,42 @@ describe('web sign-in', () => {
     }
   })
 
+  it('a sign-out while a refresh runs also revokes the new access token the refresh brings back', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.parse('2026-12-21T09:00:00Z'))
+    fresh({ tokens: [TOKENS_1, TOKENS_2] })
+    const p = await start()
+    try {
+      const cookie = await signInWeb(p)
+      vi.setSystemTime(Date.parse('2026-12-21T17:00:00Z'))
+      let release = () => {}
+      world.gate = new Promise<void>(ok => { release = ok })
+      const during = go(p, 'POST', '/_console/whoami', { body: {}, headers: { cookie } })
+      await vi.waitFor(() => expect(tokenCalls()).toHaveLength(2))
+      expect((await go(p, 'POST', '/_console/signout', { body: {}, headers: { cookie } })).status).toBe(200)
+      release()
+      await during
+      await vi.waitFor(() => expect(calls.filter(c => c.method === 'DELETE')).toHaveLength(2))
+      expect(calls.filter(c => c.method === 'DELETE').map(c => JSON.parse(c.body).access_token)).toEqual([ACCESS_1, ACCESS_2])
+      expect(JSON.parse((await go(p, 'GET', '/_console/session', { headers: { cookie } })).body).decide).toBe('signed-out')
+      expectNoLeak(p)
+    } finally { await stop(p) }
+  })
+
+  it('holds at most 32 sign-ins waiting for GitHub: a new start drops the oldest', async () => {
+    fresh()
+    const p = await start()
+    try {
+      const first = await startWeb(p)
+      for (let i = 0; i < 32; i++) await startWeb(p)
+      const r = await go(p, 'POST', '/_console/signin/finish', { body: { code: CODE, state: first.q.get('state') }, headers: { cookie: first.cookie } })
+      expect(r.status).toBe(400)
+      expect(tokenCalls()).toHaveLength(0)
+      const last = await startWeb(p)
+      expect((await go(p, 'POST', '/_console/signin/finish', { body: { code: CODE, state: last.q.get('state') }, headers: { cookie: last.cookie } })).status).toBe(200)
+    } finally { await stop(p) }
+  })
+
   it('with the secret present, the device sign-in still works and its sign-out revokes nothing', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     fresh({ tokens: [{ access_token: DEVICE_TOKEN }] })

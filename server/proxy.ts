@@ -14,7 +14,7 @@ import { createDecide, redactSecrets, SESSION_COOKIE, stripNonce, type Decide } 
 import { checkPostHeaders, isRemoteRequest, jsonBodyOk, sessionCookieFor } from './guard.ts'
 import { type ReadKeyCheck, stripRaisedTitles } from './read-key.ts'
 import { JWT_HEADER, type RemoteAccess } from './remote.ts'
-import { createVisuals } from './visuals.ts'
+import { createVisuals, VISUALS_PATH } from './visuals.ts'
 
 export const HOST = '127.0.0.1'
 export const FACTORY_API = 'http://127.0.0.1:7461'
@@ -361,7 +361,7 @@ export function createProxyServer(opts: ProxyOptions): Server {
             : forward(res, pathname, opts, opts.token, decide.secrets(), 'POST', body)
         }
         // A web sign-in's token is refreshed first when it is about to end, as visuals send it with the request.
-        if (local && method === 'GET') await decide.freshen(req)
+        if (local && method === 'GET' && VISUALS_PATH.test(pathname)) await decide.freshen(req)
         const visual = visuals.handle(req, res, pathname, method, local)
         if (visual) return visual
         if (method === 'GET' && EXPLAIN_PATH.test(pathname)) return forward(res, pathname, opts, opts.token, decide.secrets(), 'GET')

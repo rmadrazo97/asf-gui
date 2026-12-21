@@ -289,6 +289,9 @@ export interface Decide {
   handle(req: IncomingMessage, res: ServerResponse, pathname: string, method: string, local: boolean, body: Buffer | null): Promise<number> | null
 }
 
+/** Most web sign-ins waiting for GitHub's redirect at once; a new start drops the oldest past this. */
+const WEB_PENDING_MAX = 32
+
 export function createDecide(opts: DecideOptions): Decide {
   const pending = new Map<string, Pending>()
   const webPending = new Map<string, WebPending>()
@@ -359,7 +362,14 @@ export function createDecide(opts: DecideOptions): Decide {
       const r = await refreshToken(opts.fetch, GITHUB_TOKEN_URL, { clientId: web.clientId, secret: signInSecret, refreshToken: old.refresh })
       const t = await tokenAnswer(r, Date.now())
       const until = Date.now() + SESSION_MS
-      if (t.ok) {
+      if (t.ok && sessions.get(id) !== s) {
+        // Signed out while the refresh ran: the revoke went to the old token, so revoke the new one too.
+        retire(old.access, until)
+        retire(old.refresh, until)
+        retire(t.accessToken, until)
+        if (t.refreshToken) retire(t.refreshToken, until)
+        await revokeToken(opts.fetch, { clientId: web.clientId, secret: signInSecret, accessToken: t.accessToken })
+      } else if (t.ok) {
         retire(old.access, until)
         retire(old.refresh, until)
         s.githubToken = t.accessToken
@@ -498,6 +508,12 @@ export function createDecide(opts: DecideOptions): Decide {
     const state = newState()
     const id = newId()
     const now = Date.now()
+    // Each start holds a pending entry for WEB_FLOW_MS; keep only the newest few.
+    while (webPending.size >= WEB_PENDING_MAX) {
+      const oldest = webPending.keys().next().value
+      if (oldest === undefined) break
+      webPending.delete(oldest)
+    }
     webPending.set(id, { clientId: g.clientId, state, verifier, redirect, returnTo: returnPath(body.returnTo), expiresAt: now + WEB_FLOW_MS })
     return json(res, 200, { authorizeUrl: authorizeUrl(g.clientId, redirect, state, challenge) }, opts.cookie(req, id, WEB_FLOW_MS / 1000))
   }
