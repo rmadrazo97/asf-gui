@@ -29,7 +29,7 @@ const token = await readToken(settings.tokenFile)
 // Say where the key was looked for, never what it is.
 if (!token) console.warn(`asf-gui: no console read key found at ${settings.tokenFile}; the console shows no factory data (factory setup writes ~/.config/asf/api-token-console; or pass --token-file)`)
 const consoleToken = await readToken(settings.consoleTokenFile)
-if (!consoleToken) console.warn(`asf-gui: no console API key found at ${settings.consoleTokenFile}; the console stays read-only (set --console-token-file or ASF_API_CONSOLE_TOKEN_FILE)`)
+if (!consoleToken && token) console.warn(`asf-gui: no console API key found at ${settings.consoleTokenFile}; the console stays read-only (set --console-token-file or ASF_API_CONSOLE_TOKEN_FILE)`)
 
 // Remote access through Cloudflare Access is on only when .factory/console/remote.yaml exists and is valid.
 const remoteFile = fileURLToPath(new URL('../.factory/console/remote.yaml', import.meta.url))
@@ -47,7 +47,7 @@ const server = createProxyServer({
 try {
   const bound = await listenOnFreePort(server, HOST, settings.port)
   console.log(`asf-gui: factory API ${settings.apiUrl}`)
-  console.log(`asf-gui: serving http://${HOST}:${bound} ${consoleToken ? '(decisions on this computer)' : '(read-only)'}`)
+  console.log(`asf-gui: serving http://${HOST}:${bound} ${consoleToken ? '(decisions on this computer)' : token ? '(read-only)' : '(no factory key: no data)'}`)
   if (remote) console.log(`asf-gui: remote access on for ${remote.config.hostname} (Cloudflare Access)`)
 } catch (e) {
   fail(e)

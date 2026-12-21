@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createReadKeyCheck, isPersonKeyFile, OWNER_KEY_REFUSED, stripRaisedTitles } from './read-key.ts'
+import { createReadKeyCheck, isPersonKeyFile, KEY_NOT_TAKEN, OWNER_KEY_REFUSED, stripRaisedTitles } from './read-key.ts'
 
 const UPSTREAM = 'http://127.0.0.1:7461'
 const KEY = ['fake', 'read', 'key', '51c0'].join('-')
@@ -57,9 +57,8 @@ describe('the read key check', () => {
     const s = stub(['throw', { status: 401, body: { error: 'unauthorized' } }, { status: 200, body: 'not an object' }, { status: 200, body: NOBODY }])
     const check = createReadKeyCheck({ token: KEY, upstream: UPSTREAM, fetch: s.fetchImpl })
     expect(await check()).toEqual({ ok: false, status: 502, error: 'factory unreachable' })
-    const second = await check()
-    expect(second).toMatchObject({ ok: false, status: 503 })
-    expect(second.ok ? '' : second.error).toContain('HTTP 401')
+    expect(await check()).toEqual({ ok: false, status: 503, error: KEY_NOT_TAKEN })
+    expect(KEY_NOT_TAKEN).toContain('Fix: run factory setup again')
     expect(await check()).toMatchObject({ ok: false, status: 503 })
     expect(await check()).toEqual({ ok: true })
     expect(s.calls).toHaveLength(4)

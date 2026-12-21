@@ -178,8 +178,11 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
   from `--console-token-file` or `ASF_API_CONSOLE_TOKEN_FILE` (default `~/.config/asf/api-token-console`),
   read once at start. A local request's `/v1/needs-you`, `/v1/history` and `/v1/status` reads go with it too when
   it is there (the console door shows raised titles); the status forward still drops `decisionNonce`. A 401 to the
-  console key is asked once more with the read key, so a console key the factory no longer takes does not stop the reads. Without it the console stays read-only and says so, naming the path. The server
-  never reads or uses the CLI API token or the Slack tokens.
+  console key is asked once more with the read key when the two differ. By default they are the same key, so a
+  missing console key means no factory data at all (the start log names the path and that factory setup writes it),
+  and a console key the factory does not take means every read is refused (the whoami check answers 503, naming the
+  fix). With a separate read key (`--token-file`) and no console key the console stays read-only and says so. The
+  server never reads or uses the CLI API token or the Slack tokens.
 - **GitHub sign-in**: the GitHub token stays in server memory. It never appears in HTML, JS, local
   storage, a URL, a response or a log line; the browser holds only the session cookie's random id. It leaves the
   server only to the factory: in the body of a decision (the schema's `userToken`), and in the `x-asf-user-token`

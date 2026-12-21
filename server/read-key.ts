@@ -30,6 +30,11 @@ export const personKeyFileMessage = (flag: string, path: string): string =>
 export const OWNER_KEY_REFUSED = `the console's read key acts as the owner at the factory (it is the CLI's token, or a copy); `
   + `the console refuses to use it and forwards no read. Fix: ${READ_KEY_FIX}, then restart the console`
 
+/** The factory does not take the key (401): not this factory's console door key, or a key setup has since replaced. */
+export const KEY_NOT_TAKEN = `the factory does not take the console's read key (HTTP 401); no read is forwarded. `
+  + 'Fix: run factory setup again (it writes ~/.config/asf/api-token-console when it is missing; restart the factory service if it was new), '
+  + 'then restart the console without --token-file and ASF_API_TOKEN_FILE'
+
 export type ReadKeyState = { ok: true } | { ok: false; status: number; error: string }
 export type ReadKeyCheck = () => Promise<ReadKeyState>
 
@@ -71,8 +76,9 @@ export function createReadKeyCheck(o: ReadKeyCheckOptions): ReadKeyCheck {
     try {
       body = await res.json()
     } catch { /* not JSON */ }
+    if (res.status === 401) return { ok: false, status: 503, error: KEY_NOT_TAKEN }
     if (res.status !== 200 || !isObj(body)) {
-      return { ok: false, status: 503, error: `the factory did not confirm the console's read key (HTTP ${res.status}); no read is forwarded until it does` }
+      return { ok: false, status: 503, error: `the factory did not confirm the console's read key (HTTP ${res.status}); no read is forwarded until it does, and the next read asks again` }
     }
     if (body.owner === false && body.login === null) return (settled = { ok: true })
     o.log?.(`asf-gui: ${OWNER_KEY_REFUSED}`)
