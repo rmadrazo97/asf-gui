@@ -6,7 +6,8 @@
 // REQUEST_SHOTS=<folder> saves a screenshot of each.
 import { join } from 'node:path'
 import { expect, test, type Page, type Route } from '@playwright/test'
-import { STATUS } from './fixtures.ts'
+import { itemStatus, STATUS } from './fixtures.ts'
+import { THEME_KEY } from '../src/theme.ts'
 import { overflowing } from './overflowing.ts'
 
 const NOW = new Date('2026-12-20T12:00:00.000Z')
@@ -22,8 +23,8 @@ function watchErrors(page: Page): string[] {
   const errors: string[] = []
   page.on('response', r => {
     const path = new URL(r.url()).pathname
-    // The stub serves no suggestions and no explain diagrams, and knows no item the test just made up.
-    if (r.status() === 404 && (path === '/v1/learn/suggestions' || /^\/v1\/items\/[A-Z0-9-]+\/explain\.json$/.test(path) || path === '/v1/status')) return
+    // The stub serves no suggestions and no explain diagrams.
+    if (r.status() === 404 && (path === '/v1/learn/suggestions' || /^\/v1\/items\/[A-Z0-9-]+\/explain\.json$/.test(path) )) return
     if (r.status() >= 400) errors.push(`${r.status()} ${path}`)
   })
   page.on('console', m => { if (m.type() === 'error' && !/^Failed to load resource/.test(m.text())) errors.push(m.text()) })
@@ -33,26 +34,35 @@ function watchErrors(page: Page): string[] {
 
 const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
-/** Signs the page in as the owner, and answers `act` with `answers[action]`; returns what was sent. */
-async function signIn(page: Page, answers: Record<string, unknown>) {
+/**
+ * Signs the page in as the owner, and answers `act` with `answers[action]`; returns what was sent. The factory's status
+ * follows what was sent: paused after `pause`, not after `resume` (`paused` sets where it starts), and the item a
+ * request made is readable as the stub's SHOP-40 under its new key.
+ */
+async function signIn(page: Page, answers: Record<string, unknown>, start: { paused: boolean } = { paused: false }) {
   const sent: unknown[] = []
+  const factory = { ...start, made: null as string | null }
   await page.route('**/_console/session', r => json(r, { decide: 'signed-in', decisions: 'on', expiresAt: '2026-12-20T20:00:00.000Z' }))
   await page.route('**/_console/whoami', r => json(r, { viewer: 'signed-in', whoami: OWNER }))
   await page.route('**/_console/act', async r => {
     const body = r.request().postDataJSON() as { action: string }
     sent.push(body)
-    return json(r, answers[body.action] ?? { error: 'not here' }, answers[body.action] ? 200 : 400)
+    const answer = answers[body.action] as Record<string, unknown> | undefined
+    if (!answer) return json(r, { error: 'not here' }, 400)
+    if (body.action === 'pause' || body.action === 'resume') factory.paused = answer.paused === true
+    if (body.action === 'request') factory.made = String(answer.key)
+    return json(r, answer)
   })
-  return sent
-}
-
-/** The stub's factory status, paused with a reason. */
-async function paused(page: Page) {
   await page.route('**/v1/status', r => {
     const body = r.request().postDataJSON() as Record<string, unknown> | null
-    if (body && typeof body.key === 'string') return r.fallback()
-    return json(r, { ...STATUS, paused: true, pauseReason: 'Release window' })
+    if (body && typeof body.key === 'string') {
+      if (body.key !== factory.made) return r.fallback()
+      const one = itemStatus('SHOP-40')!
+      return json(r, { ...one, item: { ...one.item, key: factory.made, title: 'Show the total in the basket' } })
+    }
+    return json(r, { ...STATUS, paused: factory.paused, pauseReason: factory.paused ? 'Release window' : null })
   })
+  return sent
 }
 
 for (const width of [1440, 390] as const) {
@@ -113,6 +123,8 @@ for (const width of [1440, 390] as const) {
       await box.locator('[data-request-open]').click()
       await expect(box).toHaveCount(0)
       await expect(page).toHaveURL(/#app\/shop\/inbox\/SHOP-41$/)
+      await expect(page.locator('aside.inbox-panel[data-panel="SHOP-41"]')).toBeVisible()
+      await expect(page).toHaveURL(/#app\/shop\/inbox\/SHOP-41$/)
       expect(errors).toEqual([])
     })
 
@@ -128,10 +140,9 @@ for (const width of [1440, 390] as const) {
       await expect(box.locator('textarea')).toHaveValue('Add a search box')
     })
 
-    test('paused: the header and the banner offer Resume; it confirms, then sends {}', async ({ page }) => {
+    test('paused: the header and the banner offer Resume; it confirms, sends {}, and the page follows the factory', async ({ page }) => {
       const errors = watchErrors(page)
-      const sent = await signIn(page, { resume: { paused: false } })
-      await paused(page)
+      const sent = await signIn(page, { resume: { paused: false } }, { paused: true })
       await page.goto('/#app/shop/inbox')
       const banner = page.locator('[data-banner="paused"]')
       await expect(banner).toContainText('The factory is paused: Release window.')
@@ -148,19 +159,24 @@ for (const width of [1440, 390] as const) {
 
       await banner.locator('[data-factory-run-banner]').click()
       const box = page.locator('[data-factory-run-dialog="resume"]')
-      await expect(box).toContainText('factory kill --app')
+      await expect(box).toContainText('It also lifts every app that was stopped on its own.')
       expect(await overflowing(page, ['[data-factory-run-dialog]'])).toEqual([])
       await shot(page, `resume-${width}`)
       await box.locator('[data-factory-run-send]').click()
       await expect(box).toHaveCount(0)
+      // The factory's next status read: the banner goes, the header offers Pause and has the focus, the line stays.
+      await expect(banner).toHaveCount(0)
+      await expect(page.locator('header [data-factory-run="pause"]')).toBeFocused()
       await expect(page.locator('[data-factory-run-done]')).toHaveText('Resumed · new runs start again')
       expect(sent).toEqual([{ action: 'resume', input: {} }])
       expect(errors).toEqual([])
     })
 
-    test('signed in, not paused: Pause confirms and sends {}', async ({ page }) => {
+    test('signed in, not paused: Pause confirms, sends {}, and the banner and Resume follow', async ({ page }) => {
+      const errors = watchErrors(page)
       const sent = await signIn(page, { pause: { paused: true } })
       await page.goto('/#inbox')
+      await expect(page.locator('[data-banner="paused"]')).toHaveCount(0)
       await page.locator('header [data-factory-run="pause"]').click()
       const box = page.locator('[data-factory-run-dialog="pause"]')
       await expect(box.locator('[data-factory-run-cli] code')).toHaveText('factory pause')
@@ -168,7 +184,29 @@ for (const width of [1440, 390] as const) {
       await shot(page, `pause-${width}`)
       await box.locator('[data-factory-run-send]').click()
       await expect(page.locator('[data-factory-run-done]')).toHaveText('Factory paused · no new run starts')
+      await expect(page.locator('[data-banner="paused"]')).toContainText('The factory is paused: Release window.')
+      await expect(page.locator('header [data-factory-run="resume"]')).toBeFocused()
       expect(sent).toEqual([{ action: 'pause', input: {} }])
+      expect(errors).toEqual([])
     })
+  })
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`the pause confirm and the sent note in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [THEME_KEY, theme])
+    await signIn(page, { request: { key: 'SHOP-41', state: 'created' } })
+    await page.goto('/#app/shop/inbox')
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+    await page.locator('header [data-factory-run="pause"]').click()
+    await expect(page.locator('[data-factory-run-dialog="pause"]')).toBeVisible()
+    await shot(page, `pause-dialog-${theme}`)
+    await page.keyboard.press('Escape')
+    await page.locator('header [data-new-request]').click()
+    await page.keyboard.type('Show the total in the basket')
+    await page.locator('[data-request-send]').click()
+    await expect(page.locator('[data-request-sent="SHOP-41"]')).toBeVisible()
+    await shot(page, `sent-${theme}`)
   })
 }

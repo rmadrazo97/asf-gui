@@ -434,7 +434,7 @@ export interface HistoryView {
 }
 
 /* ---------- run control on the console door: POST /v1/retry, /v1/close, /v1/kill ---------- */
-/* These change things. Nothing sends them yet; from Inbox PR A2 only the console server will, for a local signed-in request. */
+/* These change things. Only the console server sends them (its `act` route), for a local signed-in request. */
 
 export interface RetryInput { key: string }
 /** A new run (`queued`, or `waiting` when a parked run verifies again), or triage again after a failed triage (`created`). */

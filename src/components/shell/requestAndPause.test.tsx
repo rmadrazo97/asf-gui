@@ -69,7 +69,7 @@ describe('request text rules', () => {
   it('says what happened after pause and resume, from the factory\'s answer', () => {
     expect(doneText('pause', true)).toBe('Factory paused · no new run starts')
     expect(doneText('resume', false)).toBe('Resumed · new runs start again')
-    expect(doneText('resume', true)).toContain('still paused')
+    expect(doneText('resume', true)).toBe('Resume sent, but the factory still says it is paused: see Factory settings')
   })
 })
 
@@ -232,10 +232,10 @@ describe('Pause and Resume', () => {
     header(s.api, OWNER, true)
     await act(async () => { fireEvent.click(document.querySelector('[data-factory-run="resume"]')!) })
     const box = document.querySelector<HTMLElement>('[data-factory-run-dialog="resume"]')!
-    expect(box.textContent).toContain('factory kill --app')
+    expect(box.textContent).toContain('It also lifts every app that was stopped on its own.')
     await act(async () => { fireEvent.click(box.querySelector('[data-factory-run-send]')!) })
     expect(s.calls).toEqual([{ url: '/_console/act', body: { action: 'resume', input: {} } }])
-    expect(document.querySelector('[data-factory-run-done]')?.textContent).toContain('still paused')
+    expect(document.querySelector('[data-factory-run-done]')?.textContent).toContain('still says it is paused')
   })
 
   it('a refusal stays in the confirm with the factory\'s words; unavailable adds the command', async () => {

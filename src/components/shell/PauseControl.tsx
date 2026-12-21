@@ -10,7 +10,7 @@ import { Cmd } from '../CopyCommand.tsx'
 import { WhyLine } from '../inbox/RunControl.tsx'
 import { Button } from '../ui/button.tsx'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog.tsx'
-import { doneText, FACTORY_RUN_COMMAND, type FactoryRun } from '../../factoryRun.ts'
+import { doneText, FACTORY_RUN_COMMAND, FactoryRunNotice, type FactoryRun } from '../../factoryRun.ts'
 
 /** What each confirm says. Pause keeps no reason: the factory's `pause` takes no fields. */
 const WORDS: Record<FactoryRun, { button: string; title: string; points: readonly string[]; yes: string }> = {
@@ -28,10 +28,24 @@ const WORDS: Record<FactoryRun, { button: string; title: string; points: readonl
     button: 'Resume', title: 'Resume the factory?', yes: 'Resume the factory',
     points: [
       'New runs start again, from the queue.',
-      'It also lifts every app stopped on its own (factory kill --app).',
+      'It also lifts every app that was stopped on its own.',
       'A pause written in the control repo stays until a pull request lifts it.',
     ],
   },
+}
+
+/**
+ * The banner's button goes with the pause, whenever the next status read lands: once it has gone, and focus with it,
+ * focus moves to the header's control, which stays. Gives up after about two seconds.
+ */
+function handOff(el: HTMLElement | null) {
+  let frames = 0
+  const tick = () => {
+    if (el?.isConnected && frames++ < 120) { requestAnimationFrame(tick); return }
+    const at = document.activeElement
+    if (!at || at === document.body) document.querySelector<HTMLElement>('header [data-factory-run]')?.focus()
+  }
+  requestAnimationFrame(tick)
 }
 
 /**
@@ -49,6 +63,7 @@ export function PauseControl({ paused, viewer, onSent, only, now }: {
   now?: number
 }) {
   const decide = useContext(DecideContext)
+  const notice = useContext(FactoryRunNotice)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<{ text: string; command: boolean } | null>(null)
@@ -76,9 +91,12 @@ export function PauseControl({ paused, viewer, onSent, only, now }: {
     const r = await sendFactoryAct(decide.fetcher, action, {})
     if (r.ok) {
       setOpen(false)
-      setToast(doneText(action, r.body.paused === true))
+      const text = doneText(action, r.body.paused === true)
+      if (notice) notice(text)
+      else setToast(text)
       await onSent?.().catch(() => {})
       setBusy(false)
+      if (banner) handOff(button.current)
       return
     }
     setBusy(false)
