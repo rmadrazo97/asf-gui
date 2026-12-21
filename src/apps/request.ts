@@ -1,5 +1,6 @@
-// The New request dialog's texts to copy. The console never sends a request: the person pastes one of
-// these into their coding agent, terminal or MCP client. Pure, so what is shown is what is tested.
+// The New request dialog's texts to copy. Signed in on this computer, the dialog can also send the request itself
+// (src/components/shell/NewRequestDialog.tsx); everyone else pastes one of these into their coding agent, terminal or
+// MCP client. Pure, so what is shown is what is tested.
 
 export type RequestWay = 'agent' | 'cli' | 'mcp'
 export const REQUEST_WAYS: [RequestWay, string][] = [['agent', 'Coding agent'], ['cli', 'CLI'], ['mcp', 'MCP']]

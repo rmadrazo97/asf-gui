@@ -117,3 +117,15 @@ export function why(action: Action, v: Viewer, now: number = Date.now()): Why | 
 export function decidesHere(needs: readonly Pick<Need, 'kind'>[], v: Viewer, now: number = Date.now()): boolean {
   return needs.some(n => ((n.kind === 'brief' || n.kind === 'raised') && !why('accept', v, now)) || (n.kind === 'question' && !why('answer', v, now)))
 }
+
+/**
+ * Null when the viewer may send a new request here; else why not. Signed in is enough on the console's side: the
+ * factory checks who may request (the configured owner, at a level once a config is applied) and its refusal is shown
+ * as sent. Every other viewer gets the same words as run control.
+ */
+export function whyRequest(v: Viewer, now: number = Date.now()): Why | null {
+  return v.kind === 'signed-in' ? null : why('kill', v, now)
+}
+
+/** Pause and resume are run control: Build level or above (`canAct`), as kill is. */
+export const whyPause = (v: Viewer, now: number = Date.now()): Why | null => why('kill', v, now)

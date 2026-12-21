@@ -4,7 +4,8 @@
 // showed. See server/decide.ts.
 import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
-  CloseInput, CloseOutput, ItemBrief, KillInput, KillOutput, RetryInput, RetryOutput, RunQuestion, WhoamiView,
+  CloseInput, CloseOutput, ItemBrief, KillInput, KillOutput, PauseInput, PauseOutput, RequestInput, RequestOutput, ResumeInput,
+  ResumeOutput, RetryInput, RetryOutput, RunQuestion, WhoamiView,
 } from './api.ts'
 import { REFRESH_MS } from './live.ts'
 import type { Fetch } from './useItemDetail.ts'
@@ -141,6 +142,29 @@ export type ActAction = keyof ActInputs
 /** Sends one run control action. The server adds the person's GitHub token; the factory checks their level. */
 export const sendAct = <A extends ActAction>(f: Fetch, action: A, input: ActInputs[A]) =>
   outcome<ActOutputs[A]>(post(f, '/_console/act', { action, input }))
+
+/** What the console sends through `act` for the whole factory or a new item (not run control on one item). */
+export interface FactoryActInputs { request: RequestInput; pause: PauseInput; resume: ResumeInput }
+export interface FactoryActOutputs { request: RequestOutput; pause: PauseOutput; resume: ResumeOutput }
+export type FactoryAction = keyof FactoryActInputs
+
+/**
+ * Sends a new request, pause or resume. The server adds the person's GitHub token; the factory checks who may. A
+ * request is not idempotent: it is sent once and never retried here.
+ */
+export const sendFactoryAct = <A extends FactoryAction>(f: Fetch, action: A, input: FactoryActInputs[A]) =>
+  outcome<FactoryActOutputs[A]>(post(f, '/_console/act', { action, input }))
+
+/** The longest request text the factory takes (STEP_LIMITS.requestText in @asf/api; REQUEST_TEXT_MAX in server/decide.ts). */
+export const REQUEST_TEXT_MAX = 8000
+
+/** Why a request text cannot be sent, or null. The text is sent trimmed; the factory takes 1 to 8000 characters. */
+export function requestProblem(text: string): string | null {
+  const t = text.trim()
+  if (!t) return 'Write what should change.'
+  if (t.length > REQUEST_TEXT_MAX) return `Too long: ${t.length} of ${REQUEST_TEXT_MAX} characters.`
+  return null
+}
 
 /**
  * Who the person here is, from POST /_console/whoami. `signed-in` and `signed-out` carry the factory's

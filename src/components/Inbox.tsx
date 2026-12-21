@@ -488,7 +488,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
       <div className="inbox ix" style={stripH}>
         {split(<Deck ids={deck} cards={deckCards} env={deckEnv} fetcher={fetcher} onSent={deckSent} onOpen={open} onExit={() => { refocus.current = true; setDeck(null) }}
           paneOpen={!!openItem} onClosePane={close} showApp={!app} styleOf={styleOf} app={app} now={now}
-          banners={<Banners banners={banners} pauseReason={d.pauseReason} />} />)}
+          banners={<Banners banners={banners} pauseReason={d.pauseReason} viewer={viewer} onResumed={reread} now={now} />} />)}
       </div>
     )
   }
@@ -499,7 +499,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
         <div className="ix-listcol">
           {top}
           <div className="ix-body">
-            <Banners banners={banners} pauseReason={d.pauseReason} />
+            <Banners banners={banners} pauseReason={d.pauseReason} viewer={viewer} onResumed={reread} now={now} />
             <div role="group" aria-label="Show" className="ix-chips" data-segmented>
               {chips.map(([id, label]) => {
                 const mark = id === 'all' ? null : GROUP_MARK[id]

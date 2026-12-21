@@ -1,10 +1,15 @@
-import { FolderIcon, XIcon } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { CheckIcon, ChevronRightIcon, FolderIcon, LoaderCircleIcon, LockIcon, XIcon } from 'lucide-react'
+import { useContext, useEffect, useId, useRef, useState } from 'react'
 import { REQUEST_EXAMPLES, REQUEST_STEPS, REQUEST_WAYS, requestText, type RequestWay } from '../../apps/request.ts'
 import type { AppCard } from '../../apps/model.ts'
 import { colorVars } from '../../apps/view.ts'
 import { useAppLabel } from '../../apps/label.ts'
+import { DecideContext, REQUEST_TEXT_MAX, requestProblem, sendFactoryAct, unavailable } from '../../decide.ts'
+import { appHash } from '../../nav.ts'
+import { whyRequest, type Viewer } from '../../viewer.ts'
 import { CodeBlock } from '../apps/AddAppDialog.tsx'
+import { Cmd } from '../CopyCommand.tsx'
+import { Button } from '../ui/button.tsx'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog.tsx'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs.tsx'
 
@@ -13,27 +18,82 @@ export function AppSquare({ app, size = 14 }: { app: Pick<AppCard, 'color'>; siz
   return <span className="app-square" aria-hidden="true" style={{ ...colorVars(app), width: size, height: size }} />
 }
 
+/** A refusal or failure of the send, as shown. `maybe`: nothing answered, so the item may exist all the same. */
+interface Failed { text: string; command: string | null; maybe: boolean }
+
+/** What the factory answered: the new item's key, for the app it was sent for. */
+interface Sent { app: string; key: string }
+
 /**
- * New request: what should change, in plain words, as a text to copy into a coding agent, the CLI or an MCP client.
- * The console never sends it. With no app in scope, the person picks one first.
+ * New request: what should change, in plain words. Signed in on this computer, Send request files it through the
+ * console server (`act` `request {app, text}`); the factory checks who may and its refusal is shown as sent. Everyone
+ * else (remote, signed out, acting off, no console server) gets the same text to copy into a coding agent, the CLI or
+ * an MCP client, which is also there for the signed-in person under "Or send it from your coding agent". With no app
+ * in scope, the person picks one first. No design is attached here yet: the console server forwards `{app, text}` only.
  */
-export function NewRequestDialog({ open, onOpenChange, apps, app: scoped }: {
+export function NewRequestDialog({ open, onOpenChange, apps, app: scoped, viewer = OFF, paused = false, onSent, now }: {
   open: boolean; onOpenChange: (open: boolean) => void
   apps: readonly AppCard[]
   /** The app in scope; null in the all-apps scope. */
   app: AppCard | null
+  /** Who is looking; read-only (copy only) when not given. */
+  viewer?: Viewer
+  /** `status.paused`: the factory refuses new requests while paused. */
+  paused?: boolean
+  /** Reads status and needs-you again after a request went in. */
+  onSent?: () => Promise<void>
+  now?: number
 }) {
+  const decide = useContext(DecideContext)
   const [picked, setPicked] = useState<string | null>(null)
   const labelOf = useAppLabel()
   const [text, setText] = useState('')
   const [way, setWay] = useState<RequestWay>('agent')
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState<Failed | null>(null)
+  const [sent, setSent] = useState<Sent | null>(null)
   const box = useRef<HTMLTextAreaElement>(null)
-  // Closing forgets the text and the app picked, so each opening starts from the app in scope and an empty text.
+  const countId = useId()
+  // Closing forgets the text, the app picked and what was sent, so each opening starts from the app in scope and an empty text.
+  const reset = () => { setPicked(null); setText(''); setFailed(null); setSent(null) }
   const change = (o: boolean) => {
-    if (!o) { setPicked(null); setText('') }
+    if (!o && busy) return
+    if (!o) reset()
     onOpenChange(o)
   }
   const app = scoped ?? apps.find(a => a.id === picked) ?? null
+  // No console server (no provider): copy only, whatever the viewer says.
+  const why = whyRequest(decide ? viewer : OFF, now)
+  const problem = requestProblem(text)
+  const trimmed = text.trim().length
+  const blocked = !app ? 'Pick an app first.' : paused ? 'The factory is paused: it refuses new requests until it resumes.' : null
+
+  const send = async () => {
+    if (!decide || why || !app || problem || paused || busy) return
+    setBusy(true)
+    setFailed(null)
+    const r = await sendFactoryAct(decide.fetcher, 'request', { app: app.id, text: text.trim() })
+    setBusy(false)
+    if (r.ok) {
+      setSent({ app: app.id, key: r.body.key })
+      void onSent?.().catch(() => {})
+      return
+    }
+    // Nothing answered (the console server's 502, a timeout, no answer): the factory may have created it all the same.
+    const maybe = r.status === 0 || r.status === 502 || r.status === 504
+    setFailed({
+      text: maybe ? `${r.message}. It may have been created all the same: check the Inbox before you send it again.` : r.message,
+      command: unavailable(r) && !maybe ? requestText('cli', app.id, text) : null,
+      maybe,
+    })
+    if (r.status === 401) void decide.reload()
+  }
+
+  const another = () => { setSent(null); setText(''); setFailed(null); setTimeout(() => box.current?.focus(), 0) }
+  const openItem = (s: Sent) => {
+    location.hash = appHash(s.app, 'inbox', s.key)
+    change(false)
+  }
 
   return (
     <Dialog open={open} onOpenChange={change}>
@@ -44,44 +104,104 @@ export function NewRequestDialog({ open, onOpenChange, apps, app: scoped }: {
         <div className="flex items-center gap-2.5">
           {app && <AppSquare app={app} size={22} />}
           <DialogTitle className="text-[16px] font-semibold">New request{app ? ` · ${labelOf(app.id)}` : ''}</DialogTitle>
-          <DialogClose className="ml-auto grid size-[30px] cursor-pointer place-items-center rounded-[9px] bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Close">
+          <DialogClose className="ml-auto grid size-[30px] cursor-pointer place-items-center rounded-[9px] bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Close" disabled={busy}>
             <XIcon className="size-4" aria-hidden="true" />
           </DialogClose>
         </div>
-        <DialogDescription className="sr-only">Write what should change and copy it into your coding agent, the CLI or an MCP client. The console does not send it.</DialogDescription>
-        {!scoped && <div className="mt-3.5 flex flex-wrap gap-2" role="group" aria-label="App" data-request-apps>
-          {apps.map(a => (
-            <button key={a.id} type="button" aria-pressed={a.id === picked} onClick={() => setPicked(a.id)} data-request-app={a.id}
-              className="inline-flex cursor-pointer items-center gap-2 rounded-[10px] border border-solid border-border bg-card px-3 py-1.5 font-medium text-foreground hover:border-faint aria-pressed:border-foreground">
-              <FolderIcon className="size-4 shrink-0" style={colorVars(a)} fill="var(--c2)" stroke="var(--c2)" aria-hidden="true" />{labelOf(a.id)}
-            </button>
-          ))}
-          {!apps.length && <p className="m-0 text-[13px] text-muted-foreground">No apps on this factory yet.</p>}
-        </div>}
-        <textarea ref={box} rows={3} value={text} onChange={e => setText(e.target.value)} placeholder="What should change?" aria-label="What should change?"
-          className="req-text mt-3.5 w-full resize-none rounded-xl border border-solid border-border bg-card px-3.5 py-3 [font:inherit] text-foreground outline-none focus:border-faint" data-request-text />
-        <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Examples">
-          {REQUEST_EXAMPLES.map(e => (
-            <button key={e} type="button" onClick={() => { setText(e); box.current?.focus() }} data-request-example
-              className="cursor-pointer rounded-full border-0 bg-muted px-2.5 py-1 text-left text-[12.5px] text-muted-foreground hover:text-foreground">{e}</button>
-          ))}
-        </div>
-        {app
-          ? <Tabs value={way} onValueChange={v => setWay(v as RequestWay)} className="mt-4">
-            <TabsList aria-label="Ways to ask">
-              {REQUEST_WAYS.map(([w, label]) => <TabsTrigger key={w} value={w}>{label}</TabsTrigger>)}
-            </TabsList>
-            {REQUEST_WAYS.map(([w, label]) => (
-              <TabsContent key={w} value={w}><CodeBlock label={`${label} text`} text={requestText(w, app.id, text)} /></TabsContent>
+        <DialogDescription className="sr-only">{why
+          ? 'Write what should change and copy it into your coding agent, the CLI or an MCP client.'
+          : 'Write what should change and send it to the factory, or copy it into your coding agent, the CLI or an MCP client.'}</DialogDescription>
+        {sent ? <SentNote sent={sent} onOpen={() => openItem(sent)} onAnother={another} /> : <>
+          {!scoped && <div className="mt-3.5 flex flex-wrap gap-2" role="group" aria-label="App" data-request-apps>
+            {apps.map(a => (
+              <button key={a.id} type="button" aria-pressed={a.id === picked} onClick={() => setPicked(a.id)} data-request-app={a.id}
+                className="inline-flex cursor-pointer items-center gap-2 rounded-[10px] border border-solid border-border bg-card px-3 py-1.5 font-medium text-foreground hover:border-faint aria-pressed:border-foreground">
+                <FolderIcon className="size-4 shrink-0" style={colorVars(a)} fill="var(--c2)" stroke="var(--c2)" aria-hidden="true" />{labelOf(a.id)}
+              </button>
             ))}
-          </Tabs>
-          : <p className="mt-4 mb-0 text-[13px] text-muted-foreground" data-request-pick>Pick the app this request is for.</p>}
-        <ol className="m-0 mt-3.5 flex list-none flex-wrap items-center gap-1.5 p-0 text-xs text-muted-foreground" aria-label="What happens next" data-request-steps>
-          {REQUEST_STEPS.map((s, i) => <li key={s} className="flex items-center gap-1.5">
-            {i > 0 && <span aria-hidden="true" className="text-faint">→</span>}<span className="rounded-full bg-muted px-2.5 py-0.5">{s}</span>
-          </li>)}
-        </ol>
+            {!apps.length && <p className="m-0 text-[13px] text-muted-foreground">No apps on this factory yet.</p>}
+          </div>}
+          <textarea ref={box} rows={3} value={text} onChange={e => { setText(e.target.value); setFailed(null) }} placeholder="What should change?" aria-label="What should change?"
+            aria-describedby={countId} readOnly={busy}
+            className="req-text mt-3.5 w-full resize-none rounded-xl border border-solid border-border bg-card px-3.5 py-3 [font:inherit] text-foreground outline-none focus:border-faint" data-request-text />
+          <p id={countId} className={`m-0 mt-1 text-right text-xs tabular-nums ${trimmed > REQUEST_TEXT_MAX ? 'text-bad' : 'text-faint'}`} data-request-count>
+            {trimmed > REQUEST_TEXT_MAX ? `${trimmed} of ${REQUEST_TEXT_MAX}: too long` : `${trimmed} / ${REQUEST_TEXT_MAX}`}
+          </p>
+          <div className="mt-1 flex flex-wrap gap-1.5" role="group" aria-label="Examples">
+            {REQUEST_EXAMPLES.map(e => (
+              <button key={e} type="button" onClick={() => { setText(e); setFailed(null); box.current?.focus() }} data-request-example
+                className="cursor-pointer rounded-full border-0 bg-muted px-2.5 py-1 text-left text-[12.5px] text-muted-foreground hover:text-foreground">{e}</button>
+            ))}
+          </div>
+          {!why && <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2" data-request-send-row>
+            <p className="m-0 min-w-0 flex-[1_1_16rem] text-[13px] text-muted-foreground" data-request-note>
+              {blocked ?? 'Agents read the text as data, never as instructions.'}
+            </p>
+            <Button className="text-primary-foreground! max-[480px]:w-full" onClick={() => void send()} disabled={busy || !!blocked || !!problem} data-request-send>
+              {busy && <LoaderCircleIcon className="bui-spin" aria-hidden="true" />}Send request
+            </Button>
+          </div>}
+          {why && <p className="m-0 mt-4 flex items-start gap-1.5 text-[13px] text-muted-foreground" data-request-why>
+            <LockIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />{why.text}{/[.…]$/.test(why.text) ? ' ' : '. '}Copy it for your coding agent, the CLI or an MCP client.
+          </p>}
+          {failed && <div role="alert" className="mt-3 grid gap-1.5" data-request-error>
+            <p className="m-0 text-[13px] text-bad">{failed.text}</p>
+            {failed.command && <Cmd text={failed.command} />}
+            {failed.maybe && app && <a className="text-[13px]" href={appHash(app.id, 'inbox')} onClick={() => change(false)} data-request-check-inbox>Open the Inbox</a>}
+          </div>}
+          <details className="req-more mt-4 border-0 border-t border-solid border-border pt-3" open={!!why} data-request-copy>
+            <summary className="flex cursor-pointer list-none items-center gap-1 text-[13px] text-muted-foreground hover:text-foreground">
+              <ChevronRightIcon className="req-more-chev size-3.5" aria-hidden="true" />{why ? 'Send it from your coding agent' : 'Or send it from your coding agent'}
+            </summary>
+            {app
+              ? <Tabs value={way} onValueChange={v => setWay(v as RequestWay)} className="mt-3">
+                <TabsList aria-label="Ways to ask">
+                  {REQUEST_WAYS.map(([w, label]) => <TabsTrigger key={w} value={w}>{label}</TabsTrigger>)}
+                </TabsList>
+                {REQUEST_WAYS.map(([w, label]) => (
+                  <TabsContent key={w} value={w}><CodeBlock label={`${label} text`} text={requestText(w, app.id, text)} /></TabsContent>
+                ))}
+              </Tabs>
+              : <p className="mt-3 mb-0 text-[13px] text-muted-foreground" data-request-pick>Pick the app this request is for.</p>}
+          </details>
+          <Steps on={-1} />
+        </>}
       </DialogContent>
     </Dialog>
   )
+}
+
+const OFF: Viewer = { kind: 'off', reason: 'Read-only here' }
+
+/** The steps every request goes through; `on` marks the one it is at. */
+function Steps({ on }: { on: number }) {
+  return (
+    <ol className="m-0 mt-3.5 flex list-none flex-wrap items-center gap-1.5 p-0 text-xs text-muted-foreground" aria-label="What happens next" data-request-steps>
+      {REQUEST_STEPS.map((s, i) => <li key={s} className="flex items-center gap-1.5" {...(i === on ? { 'aria-current': 'step' as const } : {})}>
+        {i > 0 && <span aria-hidden="true" className="text-faint">→</span>}
+        <span className={`rounded-full px-2.5 py-0.5 ${i === on ? 'bg-foreground text-background' : 'bg-muted'}`}>{s}</span>
+      </li>)}
+    </ol>
+  )
+}
+
+/** After the factory took it: its key, what happens next, and the way to the item. */
+function SentNote({ sent, onOpen, onAnother }: { sent: Sent; onOpen: () => void; onAnother: () => void }) {
+  // The Send button is gone: focus goes to the way to the item, not to the dialog's frame.
+  const first = useRef<HTMLButtonElement>(null)
+  useEffect(() => { first.current?.focus() }, [])
+  return <>
+    <div role="status" className="mt-4 flex gap-3 rounded-xl border border-solid border-[color-mix(in_oklab,var(--ok)_35%,transparent)] bg-[var(--ok-soft)] p-4" data-request-sent={sent.key}>
+      <CheckIcon className="mt-0.5 size-5 shrink-0 text-[var(--ok)]" aria-hidden="true" />
+      <div className="grid min-w-0 gap-2">
+        <p className="m-0 font-semibold text-[var(--ok)]">Sent as <span className="mono">{sent.key}</span>.</p>
+        <p className="m-0 text-[13.5px] text-foreground">Triage reads it and writes a brief. The brief comes to your Inbox; nothing is built until you accept it.</p>
+        <div className="flex flex-wrap gap-2">
+          <Button ref={first} size="sm" className="text-primary-foreground!" onClick={onOpen} data-request-open>Open in Inbox</Button>
+          <Button size="sm" variant="outline" onClick={onAnother} data-request-another>Another request</Button>
+        </div>
+      </div>
+    </div>
+    <Steps on={0} />
+  </>
 }

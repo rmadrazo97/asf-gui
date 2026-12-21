@@ -417,6 +417,10 @@ pre.file .k { color: var(--accent); }
 /* The global h2 rule is unlayered and would beat the dialog's Tailwind size: 16px/600 as the mock. */
 [data-request-dialog] h2 { font-size: 16px; }
 /* The global :focus-visible radius would square its corners; #999 in light as the mock, the same mix in dark. */
+.req-more > summary::-webkit-details-marker { display: none; }
+.req-more[open] .req-more-chev { transform: rotate(90deg); }
+.req-more-chev { transition: transform .15s ease; }
+@media (prefers-reduced-motion: reduce) { .req-more-chev { transition: none; } }
 .req-text:focus-visible { outline: none; border-radius: 12px; border-color: color-mix(in srgb, var(--fg) 35%, var(--line)); }
 .btn-sync { padding: 7px 12px; border-radius: 10px; font-size: 13px; }
 .btn-sync:disabled, .btn-dark:disabled { opacity: .6; cursor: default; }
