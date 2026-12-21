@@ -14,6 +14,7 @@ import type { ConfigBudget, OperationsResponse } from './settingsApi.ts'
 import type {
   AppHeartbeat, AppHeartbeatRow, BlockedRow, BriefRow, CloseReason, DigestResponse, DigestResults, DigestWindow, EndedRow, FailedRunRow, FailedRuns, HandOver, HistoryInput, HistoryState, KillInput, Level, LevelWaitRow, NoChange, NeedsYouResponse, Plain, Progress,
   QuestionRow, RaisedRow, RunEndReason, RunPrRow, SessionPrRow, SpendRow, StepKind, StepsRow, TakenBackRow, WhoamiView, StatusItem, StatusResponse,
+  DeployCheck, DeployState, PauseInput, RequestInput, RequestOutput, ResumeInput,
 } from './api.ts'
 import {
   BARE_ROWS, BLOCKED, CLOSE_IN, CLOSE_OUT, FAILED_RUN_NO_CHANGE, FAILED_RUN_PR_MERGED, FAILED_TRIAGE, FULL_ROWS, HISTORY_PAGE, HISTORY_ROWS, KILL_IN, KILL_OUT, LEVEL_WAIT,
@@ -160,11 +161,12 @@ const SESSION_STATES = {
   draft: 1, in_review: 1, changes_requested: 1, checks_red: 1, base_conflict: 1, approved: 1, waiting_slot: 1,
 } satisfies Record<SessionPrRow['states'][number], 1>
 const DOORS = { cli: 1, console: 1, mcp: 1, chat: 1 } satisfies Record<WhoamiView['decisionDoors'][number], 1>
+const DEPLOY_STATES = { passed: 1, failed: 1, pending: 1, skipped: 1, none: 1, unknown: 1 } satisfies Record<DeployState, 1>
 
 describe('the Inbox types are the schema, field for field', () => {
   it('the generator wrote the run control as its own part, with the console door\'s inputs', () => {
     expect(Object.keys(schemas)).toEqual(['$comment', 'actions', 'decisions', 'runControl'])
-    expect(Object.keys(schemas.runControl).sort()).toEqual(['/v1/close', '/v1/kill', '/v1/retry'])
+    expect(Object.keys(schemas.runControl).sort()).toEqual(['/v1/close', '/v1/kill', '/v1/pause', '/v1/request', '/v1/resume', '/v1/retry'])
     for (const path of ['/v1/whoami', '/v1/history']) expect(Object.keys(schemas.actions)).toContain(path)
     expect(Object.keys(part('actions', '/v1/whoami').input.properties!)).toEqual(['signedInAt'])
   })
@@ -260,6 +262,33 @@ describe('the Inbox types are the schema, field for field', () => {
     // The schema also takes {app} and {all: true}; the console's type has the key only.
     expect(misfits(part('runControl', '/v1/kill').input, { all: true })).toEqual([])
     expectTypeOf<keyof KillInput>().toEqualTypeOf<'key'>()
+  })
+
+  it('request, pause and resume: the inputs the console sends and their answers fit, a design included', () => {
+    const request = part('runControl', '/v1/request')
+    const plain = { app: 'shop', text: 'Add a footer with the year' } satisfies RequestInput
+    const withDesign = { ...plain, design: { kind: 'html', body: '<p>Footer</p>' } } satisfies Required<RequestInput>
+    expect(misfits(request.input, plain)).toEqual([])
+    expect(misfits(request.input, withDesign)).toEqual([])
+    expect(sorted(Object.keys(withDesign))).toEqual(sorted(Object.keys(request.input.properties!)))
+    expect(sorted(Object.keys(withDesign.design))).toEqual(sorted(Object.keys(request.input.properties!.design.properties!)))
+    expect(request.input.properties!.design.properties!.body.maxLength).toBe(32 * 1024)
+    expect(misfits(request.input, { ...plain, design: { kind: 'png', body: 'x' } })).not.toEqual([])
+    expect(misfits(request.output, { key: 'SHOP-9', state: 'created' } satisfies RequestOutput)).toEqual([])
+    expect(misfits(part('runControl', '/v1/pause').input, {} satisfies PauseInput)).toEqual([])
+    expect(misfits(part('runControl', '/v1/resume').input, {} satisfies ResumeInput)).toEqual([])
+  })
+
+  it('status {key}: the deploy line\'s field is the schema\'s, state for state', () => {
+    const out = part('actions', '/v1/status').output
+    const item = (out.oneOf ?? out.anyOf)!.find(v => v.properties!.kind.const === 'item')!
+    const deploy = item.properties!.deploy
+    expect(sorted(values(deploy.properties!.state))).toEqual(sorted(Object.keys(DEPLOY_STATES)))
+    expect(sorted(deploy.required!)).toEqual(['sha', 'state'])
+    expect(item.required).not.toContain('deploy')
+    const check = { state: 'passed', sha: 'a91c3e0'.padEnd(40, '0') } satisfies DeployCheck
+    expect(misfits(deploy, check)).toEqual([])
+    expect(misfits(deploy, { ...check, sha: 'a91c3e0' })).not.toEqual([])
   })
 
   it('the checker itself refuses a wrong shape', () => {

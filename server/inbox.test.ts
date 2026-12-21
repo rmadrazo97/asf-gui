@@ -9,7 +9,7 @@ import type { HistoryView, WhoamiView } from '../src/api.ts'
 import { questionsDigest } from '../src/decide.ts'
 import { GH98 } from '../src/fixtures.ts'
 import { LIVE_CONFIG } from '../src/fixtures/v1-live.ts'
-import { actInput, ACT_ACTIONS, ACT_REMOTE_REFUSED, REQUEST_TEXT_MAX, GITHUB_DEVICE_CODE_URL, GITHUB_TOKEN_URL, questionsSha256, SESSION_MS, seenInput, WHOAMI_CACHE_MS } from './decide.ts'
+import { actInput, ACT_ACTIONS, ACT_REMOTE_REFUSED, REQUEST_DESIGN_MAX_BYTES, REQUEST_TEXT_MAX, GITHUB_DEVICE_CODE_URL, GITHUB_TOKEN_URL, questionsSha256, SESSION_MS, seenInput, WHOAMI_CACHE_MS } from './decide.ts'
 import { createProxyServer } from './proxy.ts'
 import type { RemoteAccess } from './remote.ts'
 
@@ -554,6 +554,15 @@ describe('POST /_console/act', () => {
     ['request with text too long', { action: 'request', input: { app: 'factory', text: 'x'.repeat(REQUEST_TEXT_MAX + 1) } }],
     ['request without an app', { action: 'request', input: { text: 'Add a footer' } }],
     ['request with another field', { action: 'request', input: { app: 'factory', text: 'Add a footer', chatUser: 'u' } }],
+    ['request with a design of another kind', { action: 'request', input: { app: 'factory', text: 'Add a footer', design: { kind: 'png', body: 'x' } } }],
+    ['request with a design without a kind', { action: 'request', input: { app: 'factory', text: 'Add a footer', design: { body: '<p>x</p>' } } }],
+    ['request with a design with another field', { action: 'request', input: { app: 'factory', text: 'Add a footer', design: { kind: 'html', body: '<p>x</p>', name: 'a.html' } } }],
+    ['request with an empty design', { action: 'request', input: { app: 'factory', text: 'Add a footer', design: { kind: 'html', body: '' } } }],
+    ['request with a design as text', { action: 'request', input: { app: 'factory', text: 'Add a footer', design: '<p>x</p>' } }],
+    ['request with a null design', { action: 'request', input: { app: 'factory', text: 'Add a footer', design: null } }],
+    ['request with a design over 32 KiB', { action: 'request', input: { app: 'factory', text: 'Add a footer', design: { kind: 'html', body: 'x'.repeat(REQUEST_DESIGN_MAX_BYTES + 1) } } }],
+    // 11 000 characters but 33 000 bytes of UTF-8: the cap is in bytes, as the factory's.
+    ['request with a design over 32 KiB of UTF-8', { action: 'request', input: { app: 'factory', text: 'Add a footer', design: { kind: 'html', body: '€'.repeat(11_000) } } }],
     ['onboard (config as code, never the console)', { action: 'onboard', input: { repo: REPO, name: 'shop' } }],
     ['takeover', { action: 'takeover', input: { key: KEY } }],
     ['a decision', { action: 'accept', input: { key: KEY } }],
@@ -576,6 +585,8 @@ describe('POST /_console/act', () => {
     ['kill', { key: KEY }],
     ['close', { key: KEY, reason: 'not-worth-it' }],
     ['request', { app: 'factory', text: 'Add a footer with the year' }],
+    ['request', { app: 'factory', text: 'Add a footer with the year', design: { kind: 'html', body: '<body><p style="color:#a33">Footer here</p></body>' } }],
+    ['request', { app: 'factory', text: 'Add a footer', design: { kind: 'html', body: 'x'.repeat(REQUEST_DESIGN_MAX_BYTES) } }],
     ['pause', {}],
     ['resume', {}],
     ['resume', { app: 'factory' }],
@@ -615,6 +626,19 @@ describe('POST /_console/act', () => {
     } finally { await stop(p) }
   })
 
+  it('a design that escapes past the 64 KiB body cap (32 KiB of quotes) is 413, and nothing is forwarded', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    fresh()
+    const p = await start()
+    try {
+      const cookie = await signIn(p)
+      calls = []
+      const design = { kind: 'html', body: '"'.repeat(REQUEST_DESIGN_MAX_BYTES) }
+      expect((await act(p, { action: 'request', input: { app: 'factory', text: 'Add a footer', design } }, { cookie })).status).toBe(413)
+      expect(calls).toEqual([])
+    } finally { await stop(p) }
+  })
+
   it('an unreachable factory is 502', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     fresh({ act: 'throw' })
@@ -640,6 +664,7 @@ describe('POST /_console/act', () => {
 
   it.each([
     ['request', { app: 'factory', text: 'Add a footer' }],
+    ['request', { app: 'factory', text: 'Add a footer', design: { kind: 'html', body: '<p>Footer</p>' } }],
     ['pause', {}],
     ['resume', {}],
   ])('%s is refused remote (403) and signed out (401), and nothing is forwarded', async (action, input) => {
@@ -687,13 +712,18 @@ describe('POST /_console/act', () => {
     } finally { await stop(p) }
   })
 
-  it('actInput takes exactly request {app, text}, pause {} and resume {} or {app}, and never onboard', () => {
+  it('actInput takes exactly request {app, text, design?}, pause {} and resume {} or {app}, and never onboard', () => {
     expect(actInput('request', { app: 'factory', text: 'x'.repeat(REQUEST_TEXT_MAX) })).toEqual({ app: 'factory', text: 'x'.repeat(REQUEST_TEXT_MAX) })
     expect(actInput('pause', {})).toEqual({})
     expect(actInput('pause', null)).toBeNull()
     expect(actInput('resume', {})).toEqual({})
     expect(actInput('resume', { app: 'factory' })).toEqual({ app: 'factory' })
     expect(actInput('request', [{ app: 'factory', text: 'x' }])).toBeNull()
+    // The design is passed on as sent, rebuilt with only its two fields.
+    const body = '<p>"quoted" \u2014 €</p>'
+    expect(actInput('request', { app: 'factory', text: 'x', design: { kind: 'html', body } })).toEqual({ app: 'factory', text: 'x', design: { kind: 'html', body } })
+    expect(actInput('request', { app: 'factory', text: 'x', design: { kind: 'html', body: '€'.repeat(10_922) } })).not.toBeNull()
+    expect(actInput('request', { app: 'factory', text: 'x', design: { kind: 'html', body: '€'.repeat(10_923) } })).toBeNull()
     expect(actInput('onboard', { repo: REPO, name: 'shop' })).toBeNull()
     expect(ACT_ACTIONS).not.toContain('onboard')
   })

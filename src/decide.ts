@@ -91,6 +91,19 @@ export function failureMessage(text: string, status: number): string {
  */
 export type Outcome<T> = { ok: true; body: T } | {
   ok: false; status: number; message: string; brief?: ItemBrief | null; runId?: string | null; questions?: RunQuestion[]
+  /** The factory refusal's `error.rule`, a code (`design-html-script`), when it sent one. */
+  rule?: string
+}
+
+/** A refusal's `error.rule` when it is a plain code; null otherwise. */
+export function failureRule(text: string): string | null {
+  try {
+    const e = (JSON.parse(text) as { error?: { rule?: unknown } } | null)?.error
+    const rule = e && typeof e === 'object' ? e.rule : null
+    return typeof rule === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(rule) ? rule : null
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -112,6 +125,8 @@ async function outcome<T>(r: Promise<Response>): Promise<Outcome<T>> {
     try { return { ok: true, body: JSON.parse(text) as T } } catch { return { ok: true, body: {} as T } }
   }
   const out: Outcome<T> = { ok: false, status: res.status, message: failureMessage(text, res.status) }
+  const rule = failureRule(text)
+  if (rule) out.rule = rule
   if (res.status === 409) {
     try {
       const b = JSON.parse(text) as { brief?: unknown; runId?: unknown; questions?: unknown }

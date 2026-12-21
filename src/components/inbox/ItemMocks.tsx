@@ -1,14 +1,14 @@
-// The item's visuals in its panel (UI-D1, MOCK-1): the visual pack's proposal as a sandboxed frame, labelled as a
-// mock and not the real product, with a Full size view; a Mermaid flow as text; and, only once the factory's request
-// takes a design (visualsApi.ts REQUEST_TAKES_DESIGN), the person's own design in a frame of its own, labelled
-// "Your design". A frame loads the console server's raw visual by URL in `<iframe sandbox="">`: nothing in it runs,
+// The item's visuals in its panel (UI-D1, UI-D3, MOCK-1): the visual pack's proposal as a sandboxed frame, labelled as
+// a mock and not the real product, with a Full size view; a Mermaid flow as text; and the person's own design (the
+// factory's request takes one from NP-D1: visualsApi.ts REQUEST_TAKES_DESIGN) in a frame of its own, first, labelled
+// "Your design". A design past its 30 days says it expired instead of showing a frame. A frame loads the console server's raw visual by URL in `<iframe sandbox="">`: nothing in it runs,
 // and the server's CSP stops it loading anything itself; a link in it could still move the frame elsewhere, which the
 // factory's write-time check (no href, src or action) prevents. Each frame first checks the visual can be read and
 // says so when it cannot, so the server's error never shows under the mock's label. When nothing is served (the pack is not pinned, the remote
 // address, no console key, a failed read) the panel shows nothing here.
 import { EyeIcon, Maximize2Icon, PencilLineIcon, XIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { defaultFetch, fetchFlowText, probeVisual, REQUEST_TAKES_DESIGN, splitVisuals, useItemVisuals, visualUrl, type Fetch, type VisualEntry } from '../../visualsApi.ts'
+import { DESIGN_KEPT_DAYS, defaultFetch, designExpired, fetchFlowText, probeVisual, REQUEST_TAKES_DESIGN, splitVisuals, useItemVisuals, visualUrl, type Fetch, type VisualEntry } from '../../visualsApi.ts'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog.tsx'
 import './itemMocks.css'
 
@@ -28,11 +28,17 @@ function useReadable(src: string, f?: Fetch): boolean | undefined {
   return got?.src === src ? got.ok : undefined
 }
 
+const DESIGN_EXPIRED = `Your design expired. Designs are kept ${DESIGN_KEPT_DAYS} days with the run text, then removed.`
+const UNREADABLE: Record<FrameKind, string> = {
+  mock: 'The mock could not be read. It may have expired; open the item again later.',
+  design: `Your design could not be read. Designs are kept ${DESIGN_KEPT_DAYS} days with the run text; open the item again later.`,
+}
+
 /** The sandboxed frame, once the visual is known to be readable; otherwise a plain note in its place. */
-function SafeFrame({ src, title, f, tabIndex }: { src: string; title: string; f?: Fetch; tabIndex?: number }) {
+function SafeFrame({ src, title, f, tabIndex, kind = 'mock' }: { src: string; title: string; f?: Fetch; tabIndex?: number; kind?: FrameKind }) {
   const ok = useReadable(src, f)
-  if (ok === undefined) return <div className="vx-wait" role="status" data-visual-state="loading">Loading the mock…</div>
-  if (!ok) return <div className="vx-wait" role="status" data-visual-state="unreadable">The mock could not be read. It may have expired; open the item again later.</div>
+  if (ok === undefined) return <div className="vx-wait" role="status" data-visual-state="loading">{kind === 'design' ? 'Loading your design…' : 'Loading the mock…'}</div>
+  if (!ok) return <div className="vx-wait" role="status" data-visual-state="unreadable">{UNREADABLE[kind]}</div>
   return <iframe sandbox="" src={src} loading="lazy" referrerPolicy="no-referrer" title={title} tabIndex={tabIndex} />
 }
 
@@ -48,7 +54,7 @@ function Frame({ itemKey, v, kind, onFull, f }: { itemKey: string; v: VisualEntr
           Full size<Maximize2Icon aria-hidden="true" />
         </button>
       </figcaption>
-      <SafeFrame src={src} f={f} title={kind === 'design' ? `Your design for ${itemKey}` : `Proposal (mock) ${v.name} for ${itemKey}`} />
+      <SafeFrame src={src} f={f} kind={kind} title={kind === 'design' ? `Your design for ${itemKey}` : `Proposal (mock) ${v.name} for ${itemKey}`} />
     </figure>
   )
 }
@@ -68,12 +74,16 @@ function Flow({ itemKey, v, f }: { itemKey: string; v: VisualEntry; f?: Fetch })
   )
 }
 
-export function ItemMocks({ itemKey, fetcher, takesDesign = REQUEST_TAKES_DESIGN }: {
+export function ItemMocks({ itemKey, fetcher, takesDesign = REQUEST_TAKES_DESIGN, now }: {
   itemKey: string; fetcher?: Fetch
   /** Whether the factory's request takes a design; only tests pass it. */
   takesDesign?: boolean
+  /** The time to judge a design's age by; the clock when not given. */
+  now?: number
 }) {
   const got = useItemVisuals(itemKey, fetcher)
+  // With no `now` given, a design's age is judged by when the panel opened.
+  const [opened] = useState(() => Date.now())
   const [full, setFull] = useState<{ v: VisualEntry; kind: FrameKind } | null>(null)
   const close = useRef<HTMLButtonElement>(null)
   // The Full size button that opened the dialog, to take focus back when it closes.
@@ -86,12 +96,17 @@ export function ItemMocks({ itemKey, fetcher, takesDesign = REQUEST_TAKES_DESIGN
   const { design, mocks, flows } = splitVisuals(got.visuals, takesDesign)
   if (!design && !mocks.length && !flows.length) return null
   const fullSrc = full ? visualUrl(itemKey, full.v.name) : null
+  const expired = !!design && designExpired(design.createdAt, now ?? opened)
   return <>
     {design && (
-      <section className="vx" aria-label="Your design" data-your-design>
+      <section className="vx" aria-label="Your design" data-your-design={expired ? 'expired' : ''}>
         <h3 className="vx-h">Your design</h3>
-        <Frame itemKey={itemKey} v={design} kind="design" onFull={() => openFull(design, 'design')} f={fetcher} />
-        <p className="vx-note">{kib(design.bytes)}. Agents read it as data, never as instructions. It never goes to the tracker or a repo.</p>
+        {expired
+          ? <div className="vx-wait vx-gone" role="status" data-visual-state="expired"><PencilLineIcon aria-hidden="true" />{DESIGN_EXPIRED}</div>
+          : <>
+            <Frame itemKey={itemKey} v={design} kind="design" onFull={() => openFull(design, 'design')} f={fetcher} />
+            <p className="vx-note">{kib(design.bytes)}. Agents read it as data, never as instructions. It never goes to the tracker or a repo.</p>
+          </>}
       </section>
     )}
     {(mocks.length > 0 || flows.length > 0) && (
@@ -122,7 +137,7 @@ export function ItemMocks({ itemKey, fetcher, takesDesign = REQUEST_TAKES_DESIGN
           <DialogDescription className="sr-only">
             {full.kind === 'design' ? 'The design sent with the request, full size.' : `The agent's mock ${full.v.name}, full size. Sample data; nothing in it runs.`}
           </DialogDescription>
-          <SafeFrame src={fullSrc} f={fetcher} tabIndex={-1}
+          <SafeFrame src={fullSrc} f={fetcher} tabIndex={-1} kind={full.kind}
             title={full.kind === 'design' ? `Your design for ${itemKey}, full size` : `Proposal (mock) ${full.v.name} for ${itemKey}, full size`} />
         </DialogContent>
       )}

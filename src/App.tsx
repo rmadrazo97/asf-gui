@@ -22,7 +22,7 @@ import { Dashboard } from './components/dashboard/Dashboard.tsx'
 import { needSplit } from './inbox.ts'
 import { useRail } from './rail.ts'
 import { setColors, toApps, type AppCard } from './apps/model.ts'
-import { AppLabelContext, labelsOf } from './apps/label.ts'
+import { AppLabelContext, AppRepoContext, labelsOf, reposOf } from './apps/label.ts'
 import { configFor, contextFor, scopeTo } from './apps/scope.ts'
 import { useSync, type SyncState } from './apps/useSync.ts'
 import { agentOfHash, appHash, appsRoute, canonicalHash, itemHash, machineOfHash, parseAppHash, parseHash, resolveView, SECTION_VIEW, SETTINGS, type Section, type View, type ViewAlias } from './nav.ts'
@@ -380,6 +380,8 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
   const colors = useMemo(() => setColors(d.raw?.config), [d.raw?.config])
   /** What people see for an app (`display.name`, else its id); every screen below reads it from AppLabelContext. */
   const labelOf = useMemo(() => labelsOf(d.raw?.config), [d.raw?.config])
+  /** An app's repo, for the links an item's panel builds (the deploy line). */
+  const repoOf = useMemo(() => reposOf(d.raw?.config), [d.raw?.config])
   const app = scope ? cards.find(a => a.id === scope.app) ?? bareApp(scope.app) : null
   const known = !!scope && cards.some(a => a.id === scope.app)
   const scoped = useMemo(() => scope ? scopeTo(d, scope.app) : d, [d, scope])
@@ -409,7 +411,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
   const dashboard = (one: string | null) => <Dashboard view={offline ? offlineRange(period) : period} status={d.raw ? { dailyRuns: d.raw.dailyRuns as DailyRuns['dailyRuns'] } : null}
     app={one} apps={cards.map(a => a.id)} colors={colors} obs={d.metrics?.obs} link={link} onPeriod={onRange} tab={dashTab} onTab={onDashTab} />
 
-  return <AppLabelContext value={labelOf}><FactoryRunNotice value={setRunNotice}>
+  return <AppLabelContext value={labelOf}><AppRepoContext value={repoOf}><FactoryRunNotice value={setRunNotice}>
     <div className="shell" data-rail={collapsed ? 'collapsed' : 'expanded'}>
       {narrow && <div className="scrim" data-open={drawerOpen} aria-hidden="true" onClick={() => setDrawerOpen(false)} />}
       <Sidebar rail={rail} collapsed={collapsed} asideRef={asideRef} closeRef={closeRef} onKeyDown={trapFocus}
@@ -484,5 +486,5 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
       paused={!!d.raw && d.paused} onSent={afterAct} now={now} />
     {sync.toast && <div className="toast" role="status" data-toast>{sync.toast}</div>}
     {runNotice && !sync.toast && <div className="toast" role="status" data-factory-run-done>{runNotice}</div>}
-  </FactoryRunNotice></AppLabelContext>
+  </FactoryRunNotice></AppRepoContext></AppLabelContext>
 }

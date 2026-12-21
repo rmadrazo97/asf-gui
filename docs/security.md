@@ -70,7 +70,8 @@ There are two gates:
   checks, in order: a remote request is
   403 `run control is only possible on this computer`; no live session (expired sessions are dropped first) is
   401 `sign in again`; an input other than exactly `retry {key}`, `kill {key}`, `close {key, reason}` (reason
-  one of `wrong`, `not-worth-it`, `duplicate`, `later`), `request {app, text}` (text 1 to 8000 characters),
+  one of `wrong`, `not-worth-it`, `duplicate`, `later`), `request {app, text, design?}` (text 1 to 8000 characters;
+  `design` exactly `{kind: "html", body}` with the body 1 byte to 32 KiB of UTF-8, passed on as sent and never read),
   `pause {}`, `resume {}` or `resume {app}` is 400, as is any other action (`kill {app}`, `{all}` and `onboard`
   included); no console key
   is 403; a closed sign-in gate, from a fresh `/v1/config`, is 403. Only then does the server post `/v1/<action>`
@@ -143,7 +144,25 @@ apart from the JSON forward in `server/proxy.ts`, which drops upstream headers a
   on Close (keys pressed inside a sandboxed frame never reach the page). An entry named `design` is labelled "Your
   design" only once the vendored schemas show the factory's `request` takes a design (`REQUEST_TAKES_DESIGN` in
   `src/visualsApi.ts`, checked by its test); until then the name is not reserved, an agent may use it, and it shows as
-  a proposal. Nothing is shown when the list is empty or not served (403, 404, 503).
+  a proposal. The vendored schemas carry it from factory d230686f (NP-D1), which reserves the name, so a `design`
+  entry is the person's own, shown first in its own frame; past its 30 days it says it expired, with no frame. Nothing
+  is shown when the list is empty or not served (403, 404, 503).
+
+## A design attached to a request
+
+"Attach a design (HTML)" in the New request box (`src/components/shell/DesignPicker.tsx`, `src/apps/design.ts`) reads
+one file in the browser. The person's own file is still untrusted text:
+
+- **Bounds**: the size is checked before the file is read (32 KiB), the bytes must be UTF-8, and the whole act call
+  must fit the server's 64 KiB body cap once JSON-escaped (else Send stays off; the server answers 413 and forwards
+  nothing). A `<script` is refused here; every other rule is the factory's, which refuses the whole request with a
+  `design-*` rule code shown as sent, and creates nothing.
+- **Preview**: only in `<iframe sandbox="" srcdoc>`, with no referrer and a Content-Security-Policy put first in the
+  document (`PREVIEW_CSP`: inline styles and `data:` images only, nothing fetched, no base, no form), so nothing in it
+  runs and it loads nothing from outside. `e2e/ship.e2e.ts` checks a handler does not run and no outside load
+  reaches the network. The body goes nowhere else: not to the copy texts, storage or a log.
+- **After sending**, the item's visuals list says whether the factory kept it (`design`); a factory before NP-D2 takes
+  the field and keeps nothing, and the box says so.
 - **The list** is rebuilt field by field (`name`, `kind`, `stepKind`, `bytes`, `createdAt`) without `body`, for
   the item asked about only; entries of another kind are left out, and a malformed list gets 502.
 - **Bounds**: at most 64 KiB of a raw body, 1 MiB of a list and 16 KiB of an error is read from the factory;
@@ -161,6 +180,12 @@ to `https://github.com` only (`src/deploy/link.ts`): the repo's environments pag
 config, each checked against GitHub's name pattern and encoded, and the kit's template, a verbatim copy of the factory's
 `packs/kit/ci/deploy/*.yml` (`src/deploy/templates.ts`, no account, project or domain). The person saves the secret and
 merges the workflow on GitHub; the remote address shows the same dialog.
+
+A merged item's panel shows the factory's read of the check named `deploy` on its merge commit (`status {key}.deploy`,
+`src/deploy/line.ts`, `src/components/inbox/DeployLine.tsx`): six states, display only. Its links (the commit's checks;
+"Run again", GitHub's own workflow page) are built from the app's repo in the applied config and the full commit SHA,
+each checked, and go to `https://github.com` only; on `none`, "Set up deploy" opens the dialog above. A state or SHA
+the factory would not send shows no line, and nothing shows when the field is absent.
 
 ## Session cookies
 

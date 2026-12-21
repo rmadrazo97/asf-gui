@@ -289,3 +289,93 @@ describe('Pause and Resume', () => {
     expect(document.querySelector('[data-banner="paused"] code')?.textContent).toBe('factory resume')
   })
 })
+
+describe('the New request box with a design (UI-A2)', () => {
+  const SKETCH = '<body><h1>All apps</h1><div style="border:2px solid #222">Shop</div><img src="https://example.com/x.png"></body>'
+  const htmlFile = (body: string, name = 'sketch.html') => new File([body], name, { type: 'text/html' })
+  const attach = async (box: HTMLElement, f: File) => {
+    await act(async () => { fireEvent.change(box.querySelector('[data-design-input]')!, { target: { files: [f] } }) })
+    await act(async () => { await new Promise(r => setTimeout(r, 0)) })
+  }
+  const visuals = (list: unknown[] | number) => vi.fn(async () => typeof list === 'number'
+    ? new Response('{}', { status: list }) : json({ key: 'SHOP-41', visuals: list }))
+  const DESIGN_ROW = { name: 'design', kind: 'html', stepKind: 'triage', bytes: 120, createdAt: '2026-12-21T09:00:00.000Z' }
+
+  it('previews the design only in a sandboxed frame that may load nothing, then sends it as design', async () => {
+    const s = server(() => json({ key: 'SHOP-41', state: 'created' }))
+    const { box } = dialog(s.api, OWNER, { visualsFetch: visuals([DESIGN_ROW]) })
+    type(box, 'Make the apps page show the failed app first')
+    await attach(box, htmlFile(SKETCH))
+    const frame = box.querySelector<HTMLIFrameElement>('[data-design-preview]')!
+    expect(frame.getAttribute('sandbox')).toBe('')
+    expect(frame.hasAttribute('src')).toBe(false)
+    const doc = frame.getAttribute('srcdoc')!
+    expect(doc.startsWith(`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:;`)).toBe(true)
+    expect(doc.endsWith(SKETCH)).toBe(true)
+    expect(box.querySelector('[data-design-attached]')?.textContent).toContain('sketch.html')
+    await act(async () => { fireEvent.click(sendButton(box)!) })
+    expect(s.calls.filter(c => c.url === '/_console/act').map(c => c.body)).toEqual([
+      { action: 'request', input: { app: 'shop', text: 'Make the apps page show the failed app first', design: { kind: 'html', body: SKETCH } } },
+    ])
+    expect(box.querySelector('[data-request-sent]')?.textContent).toContain('Sent as SHOP-41 with your design.')
+  })
+
+  it('says so when the factory took the text but kept no design (a factory before NP-D2)', async () => {
+    const s = server(() => json({ key: 'SHOP-41', state: 'created' }))
+    const { box } = dialog(s.api, OWNER, { visualsFetch: visuals([]) })
+    type(box, 'A footer')
+    await attach(box, htmlFile(SKETCH))
+    await act(async () => { fireEvent.click(sendButton(box)!) })
+    expect(box.querySelector('[data-request-sent]')?.textContent).toContain('Sent as SHOP-41.')
+    expect(box.querySelector('[data-request-design-dropped]')?.textContent).toContain('did not keep the design')
+  })
+
+  it('a script is refused before sending: Send stays off and the rule shows, with no preview', async () => {
+    const s = server(() => json({ key: 'SHOP-41', state: 'created' }))
+    const { box } = dialog(s.api, OWNER)
+    type(box, 'A footer')
+    await attach(box, htmlFile('<p>x</p><script>alert(1)</script>'))
+    expect(box.querySelector('[data-design-problem="design-html-script"]')?.textContent).toContain('This design would refuse the request')
+    expect(box.querySelector('iframe')).toBeNull()
+    expect(sendButton(box)!.disabled).toBe(true)
+    fireEvent.click(box.querySelector('[data-design-remove]')!)
+    expect(box.querySelector('[data-design-pick]')).toBeTruthy()
+    expect(sendButton(box)!.disabled).toBe(false)
+  })
+
+  it('a factory refusal of the design shows on the design, with its rule; nothing was created', async () => {
+    const s = server(() => json({ error: { code: 'invalid-input', message: 'design refused', rule: 'design-html-handler' } }, 400))
+    const { box } = dialog(s.api, OWNER)
+    type(box, 'A footer')
+    await attach(box, htmlFile('<p onclick="x()">x</p>'))
+    await act(async () => { fireEvent.click(sendButton(box)!) })
+    const p = box.querySelector('[data-design-problem="design-html-handler"]')!
+    expect(p.textContent).toContain('The factory refused the request for this design: It has an event handler, such as onclick.')
+    expect(p.textContent).toContain('Nothing was created.')
+    expect(box.querySelector('[data-request-sent]')).toBeNull()
+  })
+
+  it('design-unavailable says the visual pack is not pinned', async () => {
+    const s = server(() => json({ error: { code: 'refused', message: 'no visual pack', rule: 'design-unavailable' } }, 422))
+    const { box } = dialog(s.api, OWNER)
+    type(box, 'A footer')
+    await attach(box, htmlFile(SKETCH))
+    await act(async () => { fireEvent.click(sendButton(box)!) })
+    expect(box.querySelector('[data-request-error]')?.textContent).toContain('visual pack is not pinned')
+    expect(box.querySelector('[data-request-error]')?.textContent).toContain('(design-unavailable)')
+  })
+
+  it('a design that would take the request past 64 KiB keeps Send off', async () => {
+    const s = server(() => json({ key: 'SHOP-41', state: 'created' }))
+    const { box } = dialog(s.api, OWNER)
+    type(box, 'A footer')
+    await attach(box, htmlFile('"'.repeat(32 * 1024)))
+    expect(sendButton(box)!.disabled).toBe(true)
+    expect(box.querySelector('[data-request-note]')?.textContent).toContain('too large to send')
+  })
+
+  it('copy only (signed out): no picker', () => {
+    const { box } = dialog(null, OWNER)
+    expect(box.querySelector('[data-design-pick]')).toBeNull()
+  })
+})

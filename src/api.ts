@@ -456,12 +456,17 @@ export interface KillOutput {
 /* ---------- a new request, pause and resume on the console door: POST /v1/request, /v1/pause, /v1/resume ---------- */
 /*
  * These change things; only the console server sends them (its `act` route, server/decide.ts actInput), for a local
- * signed-in person. docs/api/v1-schemas.json does not carry them yet, so these are the literal shapes of @asf/api's
- * ACTIONS (core/packages/api/src/actions.ts at the vendored commit): `request` `{app, text}` (text 1 to 8000
- * characters), `pause` `{}`, `resume` `{}` or `{app}`. The console sends `resume {}` only.
+ * signed-in person. docs/api/v1-schemas.json carries them under `runControl`: `request` `{app, text, design?}` (text 1
+ * to 8000 characters), `pause` `{}`, `resume` `{}` or `{app}`. The console sends `resume {}` only.
  */
 
-export interface RequestInput { app: string; text: string }
+/**
+ * request.design (DesignSchema, factory NP-D1): the person's own static HTML mock, at most 32 KiB. Untrusted like the
+ * text: the factory checks it (rules `design-*`) and refuses the whole request when it breaks one, or `design-unavailable`
+ * when the app's visual pack is not pinned.
+ */
+export interface RequestDesign { kind: 'html'; body: string }
+export interface RequestInput { app: string; text: string; design?: RequestDesign }
 /** The new item: `key` is the tracker's key, `url` its link (absent while no tracker is wired). Never a title. */
 export interface RequestOutput { key: string; state: 'created'; url?: string }
 /** `pause` takes no fields: the factory keeps no reason from this door. */
@@ -714,6 +719,10 @@ export interface ItemEvent {
   data?: Record<string, unknown> | null
 }
 
+/** status {key}.deploy (DeployCheckSchema, factory ship v1 F2): the check named `deploy` on a merged item's merge commit. */
+export type DeployState = 'passed' | 'failed' | 'pending' | 'skipped' | 'none' | 'unknown'
+export interface DeployCheck { state: DeployState; sha: string }
+
 export interface ItemStatusResponse {
   kind: 'item'
   item?: (Partial<StatusItem> & { [field: string]: unknown }) | null
@@ -722,6 +731,11 @@ export interface ItemStatusResponse {
   step?: ItemStep | null
   events?: ItemEvent[] | null
   lastLogId?: number
+  /**
+   * On a merged item only: the state of the check named `deploy` on its merge commit. Display only; absent when the
+   * item is not merged, has no merge SHA, or the factory does not read it yet.
+   */
+  deploy?: DeployCheck
 }
 
 /* ---------- GET /v1/items/<KEY>/explain.json ---------- */

@@ -1,5 +1,6 @@
 import { CheckIcon, ChevronRightIcon, FolderIcon, LoaderCircleIcon, LockIcon, XIcon } from 'lucide-react'
 import { useContext, useEffect, useId, useRef, useState } from 'react'
+import { designRefusal, readDesignFile, requestFits } from '../../apps/design.ts'
 import { REQUEST_EXAMPLES, REQUEST_STEPS, REQUEST_WAYS, requestText, type RequestWay } from '../../apps/request.ts'
 import type { AppCard } from '../../apps/model.ts'
 import { colorVars } from '../../apps/view.ts'
@@ -7,11 +8,13 @@ import { useAppLabel } from '../../apps/label.ts'
 import { DecideContext, REQUEST_TEXT_MAX, requestProblem, sendFactoryAct, unavailable } from '../../decide.ts'
 import { appHash } from '../../nav.ts'
 import { whyRequest, type Viewer } from '../../viewer.ts'
+import { DESIGN_NAME, defaultFetch, fetchVisuals, type Fetch } from '../../visualsApi.ts'
 import { CodeBlock } from '../apps/AddAppDialog.tsx'
 import { Cmd } from '../CopyCommand.tsx'
 import { Button } from '../ui/button.tsx'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog.tsx'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs.tsx'
+import { DesignPicker, type DesignState } from './DesignPicker.tsx'
 
 /** An app's colour as a small square. */
 export function AppSquare({ app, size = 14 }: { app: Pick<AppCard, 'color'>; size?: number }) {
@@ -21,17 +24,31 @@ export function AppSquare({ app, size = 14 }: { app: Pick<AppCard, 'color'>; siz
 /** A refusal or failure of the send, as shown. `maybe`: nothing answered, so the item may exist all the same. */
 interface Failed { text: string; command: string | null; maybe: boolean }
 
-/** What the factory answered: the new item's key, for the app it was sent for. */
-interface Sent { app: string; key: string }
+/**
+ * What the factory answered: the new item's key, for the app it was sent for. `design`: whether the factory kept the
+ * design sent with it (read back from the item's visuals), `dropped` when it did not (a factory older than NP-D2
+ * takes the field and keeps nothing), `unchecked` when the visuals could not be read; null when none was sent.
+ */
+interface Sent { app: string; key: string; design: 'kept' | 'dropped' | 'unchecked' | null }
+
+/** Whether the new item has the design, read once from its visuals. Never throws. */
+async function designKept(key: string, f: Fetch): Promise<'kept' | 'dropped' | 'unchecked'> {
+  const v = await fetchVisuals(key, f)
+  if (v.state === 'ok') return v.visuals.some(x => x.name === DESIGN_NAME && x.kind === 'html') ? 'kept' : 'dropped'
+  // 404: no visuals are served for the item, so nothing was kept.
+  return v.state === 'none' ? 'dropped' : 'unchecked'
+}
 
 /**
  * New request: what should change, in plain words. Signed in on this computer, Send request files it through the
  * console server (`act` `request {app, text}`); the factory checks who may and its refusal is shown as sent. Everyone
  * else (remote, signed out, acting off, no console server) gets the same text to copy into a coding agent, the CLI or
  * an MCP client, which is also there for the signed-in person under "Or send it from your coding agent". With no app
- * in scope, the person picks one first. No design is attached here yet: the console server forwards `{app, text}` only.
+ * in scope, the person picks one first. Signed in, the person may attach a design (one HTML file, up to 32 KiB:
+ * DesignPicker), previewed in a sandbox and sent as `design`; the factory checks it and refuses the whole request when
+ * it breaks a rule. After a send with a design, the item's visuals say whether the factory kept it.
  */
-export function NewRequestDialog({ open, onOpenChange, apps, app: scoped, viewer = OFF, paused = false, onSent, now }: {
+export function NewRequestDialog({ open, onOpenChange, apps, app: scoped, viewer = OFF, paused = false, onSent, now, visualsFetch = defaultFetch }: {
   open: boolean; onOpenChange: (open: boolean) => void
   apps: readonly AppCard[]
   /** The app in scope; null in the all-apps scope. */
@@ -43,6 +60,8 @@ export function NewRequestDialog({ open, onOpenChange, apps, app: scoped, viewer
   /** Reads status and needs-you again after a request went in. */
   onSent?: () => Promise<void>
   now?: number
+  /** Reads the new item's visuals after a send with a design; only tests pass it. */
+  visualsFetch?: Fetch
 }) {
   const decide = useContext(DecideContext)
   const [picked, setPicked] = useState<string | null>(null)
@@ -52,10 +71,11 @@ export function NewRequestDialog({ open, onOpenChange, apps, app: scoped, viewer
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<Failed | null>(null)
   const [sent, setSent] = useState<Sent | null>(null)
+  const [design, setDesign] = useState<DesignState | null>(null)
   const box = useRef<HTMLTextAreaElement>(null)
   const countId = useId()
-  // Closing forgets the text, the app picked and what was sent, so each opening starts from the app in scope and an empty text.
-  const reset = () => { setPicked(null); setText(''); setFailed(null); setSent(null) }
+  // Closing forgets the text, the design, the app picked and what was sent, so each opening starts from the app in scope and an empty text.
+  const reset = () => { setPicked(null); setText(''); setFailed(null); setSent(null); setDesign(null) }
   const change = (o: boolean) => {
     if (!o && busy) return
     if (!o) reset()
@@ -64,25 +84,44 @@ export function NewRequestDialog({ open, onOpenChange, apps, app: scoped, viewer
   const app = scoped ?? apps.find(a => a.id === picked) ?? null
   // No console server (no provider): copy only, whatever the viewer says.
   const why = whyRequest(decide ? viewer : OFF, now)
-  const problem = requestProblem(text)
   const trimmed = text.trim().length
-  const blocked = !app ? 'Pick an app first.' : paused ? 'The factory is paused: it refuses new requests until it resumes.' : null
+  const body = design && !design.problem ? design.design.body : null
+  const tooBig = !!app && !!body && !requestFits(app.id, text.trim(), body)
+  // A design that breaks a rule keeps Send off until it is fixed or removed; the picker says why.
+  const problem = requestProblem(text) ?? (design?.problem ? design.problem.text : null)
+  const blocked = !app ? 'Pick an app first.' : paused ? 'The factory is paused: it refuses new requests until it resumes.'
+    : tooBig ? 'The text and the design together are too large to send: shorten the text or the design.' : null
+  const pick = async (file: File) => {
+    setFailed(null)
+    const r = await readDesignFile(file)
+    setDesign('design' in r ? { design: r.design, problem: null } : { design: { name: r.name, body: '', bytes: r.bytes }, problem: r.problem })
+  }
 
   const send = async () => {
     if (!decide || why || !app || problem || paused || busy) return
     setBusy(true)
     setFailed(null)
-    const r = await sendFactoryAct(decide.fetcher, 'request', { app: app.id, text: text.trim() })
-    setBusy(false)
+    const r = await sendFactoryAct(decide.fetcher, 'request', body === null
+      ? { app: app.id, text: text.trim() }
+      : { app: app.id, text: text.trim(), design: { kind: 'html', body } })
     if (r.ok && typeof r.body?.key === 'string' && r.body.key) {
-      setSent({ app: app.id, key: r.body.key })
+      const kept = body === null ? null : await designKept(r.body.key, visualsFetch)
+      setBusy(false)
+      setSent({ app: app.id, key: r.body.key, design: kept })
       void onSent?.().catch(() => {})
+      return
+    }
+    setBusy(false)
+    // The factory refused the design (a `design-*` rule): nothing was created; show why on the design itself.
+    const refused = !r.ok && design ? designRefusal(r.rule, r.message) : null
+    if (refused && refused.rule !== 'design-unavailable' && design) {
+      setDesign({ design: design.design, problem: { ...refused, fromFactory: true } })
       return
     }
     // Nothing answered (the console server's 502, a timeout, no answer), a 5xx after the factory may have opened the
     // issue (only its 503 says nothing was created), or a 2xx without a key: the item may exist all the same.
     const maybe = r.ok || r.status === 0 || (r.status >= 500 && r.status !== 503)
-    const message = r.ok ? 'The factory answered without a key' : r.message
+    const message = r.ok ? 'The factory answered without a key' : refused ? `${refused.text} (${refused.rule})` : r.message
     setFailed({
       text: maybe ? `${message}. It may have been created all the same: check the Inbox before you send it again.` : message,
       command: !maybe && !r.ok && unavailable(r) ? requestText('cli', app.id, text) : null,
@@ -91,7 +130,7 @@ export function NewRequestDialog({ open, onOpenChange, apps, app: scoped, viewer
     if (!r.ok && r.status === 401) void decide.reload()
   }
 
-  const another = () => { setSent(null); setText(''); setFailed(null); setTimeout(() => box.current?.focus(), 0) }
+  const another = () => { setSent(null); setText(''); setFailed(null); setDesign(null); setTimeout(() => box.current?.focus(), 0) }
   const openItem = (s: Sent) => {
     location.hash = appHash(s.app, 'inbox', s.key)
     change(false)
@@ -135,9 +174,10 @@ export function NewRequestDialog({ open, onOpenChange, apps, app: scoped, viewer
                 className="cursor-pointer rounded-full border-0 bg-muted px-2.5 py-1 text-left text-[12.5px] text-muted-foreground hover:text-foreground">{e}</button>
             ))}
           </div>
+          {!why && <DesignPicker value={design} onPick={f => void pick(f)} onRemove={() => { setDesign(null); setFailed(null) }} disabled={busy} />}
           {!why && <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2" data-request-send-row>
             <p className="m-0 min-w-0 flex-[1_1_16rem] text-[13px] text-muted-foreground" data-request-note>
-              {blocked ?? 'Agents read the text as data, never as instructions.'}
+              {blocked ?? (body ? 'Agents read the text and the design as data, never as instructions.' : 'Agents read the text as data, never as instructions.')}
             </p>
             <Button className="text-primary-foreground! max-[480px]:w-full" onClick={() => void send()} disabled={busy || !!blocked || !!problem} data-request-send>
               {busy && <LoaderCircleIcon className="bui-spin" aria-hidden="true" />}Send request
@@ -163,6 +203,7 @@ export function NewRequestDialog({ open, onOpenChange, apps, app: scoped, viewer
                 {REQUEST_WAYS.map(([w, label]) => (
                   <TabsContent key={w} value={w}><CodeBlock label={`${label} text`} text={requestText(w, app.id, text)} /></TabsContent>
                 ))}
+                {design && <p className="m-0 mt-2 text-xs text-muted-foreground" data-request-copy-no-design>These texts carry the words only, not the design.</p>}
               </Tabs>
               : <p className="mt-3 mb-0 text-[13px] text-muted-foreground" data-request-pick>Pick the app this request is for.</p>}
           </details>
@@ -196,8 +237,14 @@ function SentNote({ sent, onOpen, onAnother }: { sent: Sent; onOpen: () => void;
     <div role="status" className="mt-4 flex gap-3 rounded-xl border border-solid border-[color-mix(in_oklab,var(--ok)_35%,transparent)] bg-[var(--ok-soft)] p-4" data-request-sent={sent.key}>
       <CheckIcon className="mt-0.5 size-5 shrink-0 text-[var(--ok)]" aria-hidden="true" />
       <div className="grid min-w-0 gap-2">
-        <p className="m-0 font-semibold text-[var(--ok)]">Sent as <span className="mono">{sent.key}</span>.</p>
-        <p className="m-0 text-[13.5px] text-foreground">Triage reads it and writes a brief. The brief comes to your Inbox; nothing is built until you accept it.</p>
+        <p className="m-0 font-semibold text-[var(--ok)]">Sent as <span className="mono">{sent.key}</span>{sent.design === 'kept' ? ' with your design' : ''}.</p>
+        <p className="m-0 text-[13.5px] text-foreground">Triage reads it{sent.design === 'kept' ? ' and your design' : ''} and writes a brief. The brief comes to your Inbox; nothing is built until you accept it.</p>
+        {sent.design === 'dropped' && <p className="m-0 text-[13px] text-bad" data-request-design-dropped>
+          The factory took the text but did not keep the design: it does not store designs yet. Describe what you want in the item, or send it again once the factory is updated.
+        </p>}
+        {sent.design === 'unchecked' && <p className="m-0 text-[13px] text-muted-foreground" data-request-design-unchecked>
+          The console could not check that the factory kept your design. The item&apos;s panel shows it once it is there.
+        </p>}
         <div className="flex flex-wrap gap-2">
           <Button ref={first} size="sm" className="text-primary-foreground!" onClick={onOpen} data-request-open>Open in Inbox</Button>
           <Button size="sm" variant="outline" onClick={onAnother} data-request-another>Another request</Button>

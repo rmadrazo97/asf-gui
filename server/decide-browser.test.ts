@@ -56,7 +56,7 @@ describe('sendAct', () => {
     const r = await sendAct(answering(422, { error: { code: 'refused', message: 'your level does not allow this action', rule: 'level-too-low' } }, sent), 'close', { key: 'GH-98', reason: 'duplicate' })
     expect(sent[0].url).toBe('/_console/act')
     expect(JSON.parse(String(sent[0].init?.body))).toEqual({ action: 'close', input: { key: 'GH-98', reason: 'duplicate' } })
-    expect(r).toEqual({ ok: false, status: 422, message: 'your level does not allow this action' })
+    expect(r).toEqual({ ok: false, status: 422, message: 'your level does not allow this action', rule: 'level-too-low' })
   })
 })
 
