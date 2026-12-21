@@ -26,6 +26,7 @@ forwards the signed-in person's GitHub token, and the factory decides every acti
   5. Last: merge `access.fromGitHub: true` in the control repo. That is not safe yet:
      - the console's reads below still go without a person;
      - the factory sends no roles to the console (`whoami` has none), so the roles shown here stay unavailable;
+     - `request`, `retry` and `close` still follow the control repo's level, for every app;
      - merge still needs the configured owner's approval;
      - a decision still needs a sign-in under 8 hours old.
 - **Merge** is never the console's: people approve and request changes on GitHub.
@@ -168,7 +169,11 @@ working beside it. Who may decide or act is unchanged: the factory decides that 
     With no applied config only the configured owner may act.
   - **With it on**, `kill {key}` needs write on the item's app repo, `pause` and `resume {}` need maintain on the
     control repo, and `resume {app}` needs maintain on that app's repo (or on the control repo). `request`, `retry`
-    and `close` keep the level rule above until the factory moves them to roles.
+    and `close` keep the level rule above until the factory moves them to roles. That level is read on the control
+    repo, so it covers every app, not only the apps whose repo the person can write to.
+  - With it on, the owner's own `kill` and `pause` from the console need GitHub too: if GitHub cannot be read, the
+    factory refuses them. The CLI's stop falls back to the door token (after at most 5 s), so keep `factory kill`
+    as the break-glass.
   `resume {}` lifts the pause and every app kill, and `resume {app}` lifts that app's kill only, even a kill
   issued from another door, although the console cannot issue an app kill itself.
   So any member signed in on this computer with that level can file a request; the console adds no owner check
