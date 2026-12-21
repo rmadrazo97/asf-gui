@@ -14,6 +14,7 @@ import { createDecide, redactSecrets, SESSION_COOKIE, stripNonce, type Decide } 
 import { checkPostHeaders, isRemoteRequest, jsonBodyOk, sessionCookieFor } from './guard.ts'
 import { type ReadKeyCheck, stripRaisedTitles } from './read-key.ts'
 import { JWT_HEADER, type RemoteAccess } from './remote.ts'
+import { NO_SERVED_URLS, type ServedUrl, type ServedUrls } from './served.ts'
 import { createVisuals, VISUALS_PATH } from './visuals.ts'
 
 export const HOST = '127.0.0.1'
@@ -106,6 +107,11 @@ export interface ProxyOptions {
   /** Remote access through Cloudflare Access (from .factory/console/remote.yaml); null or absent keeps it off. */
   remote?: RemoteAccess | null
   /**
+   * The URLs the factory lists for the console (`signIn.urls`, served.ts), read per request as main.ts may read them
+   * again. Absent or empty: none, exactly as before. On a listed URL GitHub's web sign-in is the gate (see hostOk).
+   */
+  served?: () => ServedUrls
+  /**
    * The sign-in App's client secret (signin-web.ts), or null/absent: the device sign-in only, as before. Never logged.
    */
   signInSecret?: string | null
@@ -118,8 +124,11 @@ export interface ProxyOptions {
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]'])
 
-/** Who may use this request: a loopback request (no email), a verified remote person, or nobody. */
-export type Access = { ok: true; email: string | null } | { ok: false }
+/**
+ * Who may use this request: a loopback request (no email), a verified remote person, a request on a listed URL
+ * (`served`: its reads wait for a GitHub sign-in, see proxy's handle), or nobody.
+ */
+export type Access = { ok: true; email: string | null; served?: ServedUrl } | { ok: false }
 
 const hostName = (host: string): string =>
   (host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.split(':')[0]).toLowerCase()
@@ -139,15 +148,18 @@ export const viaCloudflare = (req: IncomingMessage): boolean =>
  * Guard against DNS rebinding. Loopback host names pass at once, as before, unless the request
  * carries a Cloudflare header: then, like a request for the configured remote hostname, it passes
  * only with a valid Cloudflare Access token naming an approved email (a promise, as the token is
- * checked against the team's signing keys), and is refused when remote access is off. Every other
- * host is refused.
+ * checked against the team's signing keys), and is refused when remote access is off. A Host that is
+ * exactly a URL the factory lists (served.ts) passes as `served`, with or without Cloudflare in front:
+ * GitHub's web sign-in is its gate, whatever remote.yaml says. Every other host is refused.
  */
-export function hostOk(req: IncomingMessage, remote: RemoteAccess | null | undefined): Access | Promise<Access> {
+export function hostOk(req: IncomingMessage, remote: RemoteAccess | null | undefined, served: ServedUrls = NO_SERVED_URLS): Access | Promise<Access> {
   const host = req.headers.host
   if (!host) return { ok: false }
   const name = hostName(host)
   const loopback = LOOPBACK_HOSTS.has(name)
   if (loopback && !viaCloudflare(req)) return { ok: true, email: null }
+  const listed = served.byHost(host)
+  if (listed) return { ok: true, email: null, served: listed }
   if (!remote || !(loopback || remote.isRemoteHost(name))) return { ok: false }
   const raw = req.headers[JWT_HEADER]
   return remote.verify(typeof raw === 'string' ? raw : undefined).then((email): Access => (email ? { ok: true, email } : { ok: false }))
@@ -284,6 +296,7 @@ async function serveStatic(res: ServerResponse, pathname: string, distDir: strin
 
 export function createProxyServer(opts: ProxyOptions): Server {
   const log = opts.log ?? (() => {})
+  const served = (): ServedUrls => opts.served?.() ?? NO_SERVED_URLS
   // The port the console is bound to, for the POST guard's own hosts and origins. main.ts picks it
   // only at listen time (the first free port from 5174 to 5199), so it is read per request.
   const boundPort = (): number | null => {
@@ -295,8 +308,10 @@ export function createProxyServer(opts: ProxyOptions): Server {
   const decide: Decide = createDecide({
     token: opts.token, readKeyCheck: opts.readKeyCheck, consoleToken: opts.consoleToken ?? null, consoleTokenFile: opts.consoleTokenFile ?? null,
     upstream: opts.upstream ?? FACTORY_API, fetch: opts.fetch ?? fetch,
-    cookie: (req, value, maxAgeS) => sessionCookieFor(req, opts.remote, SESSION_COOKIE, value, maxAgeS),
+    cookie: (req, value, maxAgeS) => sessionCookieFor(req, opts.remote, SESSION_COOKIE, value, maxAgeS, served()),
     signInSecret: opts.signInSecret ?? null, port: () => boundPort(),
+    // Only a request hostOk let in as `served` (never a loopback one: a listed URL is https and has a host name).
+    servedAt: req => served().byHost(req.headers.host),
   })
   // An item's visuals (mocks), local only, with the console key and the person's token: see visuals.ts.
   const visuals = createVisuals({
@@ -313,12 +328,12 @@ export function createProxyServer(opts: ProxyOptions): Server {
 
     const forbidden = () => { send(res, 403, JSON.stringify({ error: 'forbidden' })); done(403) }
 
-    const handle = async (access: { email: string | null }): Promise<number> => {
+    const handle = async (access: { email: string | null; served?: ServedUrl }): Promise<number> => {
       // Every POST, whatever its route, passes the POST guard before any handler runs: its Host and
       // Origin (or Referer) are the console's own, and its body is application/json that parses.
       let body: Buffer | null = null
       if (method === 'POST') {
-        const check = checkPostHeaders(req, opts.remote, boundPort())
+        const check = checkPostHeaders(req, opts.remote, boundPort(), served())
         if (!check.ok) {
           send(res, check.status, JSON.stringify({ error: check.error }))
           return check.status
@@ -333,8 +348,8 @@ export function createProxyServer(opts: ProxyOptions): Server {
           return 400
         }
       }
-      // Local only: a loopback Host with no Cloudflare header (hostOk gave no email) and not the remote hostname.
-      const local = access.email === null && !isRemoteRequest(req, opts.remote)
+      // Local only: a loopback Host with no Cloudflare header (hostOk gave no email), not a listed URL and not the remote hostname.
+      const local = access.email === null && !access.served && !isRemoteRequest(req, opts.remote)
       if (pathname === '/v1' || pathname.startsWith('/v1/')) {
         // A read never asks the factory to apply its config: that is Sync, local only (/_console/sync).
         if (pathname === '/v1/config' && method === 'POST' && asksRefresh(body)) {
@@ -342,6 +357,14 @@ export function createProxyServer(opts: ProxyOptions): Server {
           return 403
         }
         const forwarded = (method === 'POST' && ALLOWED_ACTIONS.has(pathname)) || (method === 'GET' && EXPLAIN_PATH.test(pathname))
+        // On a listed URL a read goes only for a live GitHub sign-in there, of the person the factory names its owner.
+        if (forwarded && access.served) {
+          const who = await decide.servedRead(req)
+          if (!who.ok) {
+            send(res, who.status, JSON.stringify({ error: who.error }))
+            return who.status
+          }
+        }
         if (forwarded && opts.token && opts.readKeyCheck) {
           const key = await opts.readKeyCheck()
           if (!key.ok) {
@@ -382,14 +405,14 @@ export function createProxyServer(opts: ProxyOptions): Server {
       notFound(res)
       return 404
     }
-    const run = (access: { email: string | null }) => handle(access).then(done, () => {
+    const run = (access: { email: string | null; served?: ServedUrl }) => handle(access).then(done, () => {
       if (!res.headersSent) send(res, 500, JSON.stringify({ error: 'internal error' }))
       else res.end()
       done(500)
     })
 
-    // Guard against DNS rebinding: only loopback host names, or the remote hostname with a valid Access token.
-    const access = hostOk(req, opts.remote)
+    // Guard against DNS rebinding: only loopback host names, the remote hostname with a valid Access token, or a listed URL.
+    const access = hostOk(req, opts.remote, served())
     if (access instanceof Promise) {
       access.then(a => (a.ok ? run(a) : forbidden()), forbidden)
       return

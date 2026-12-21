@@ -6,6 +6,7 @@
 // dev server and `vite preview` serve the page. See docs/security.md.
 import type { IncomingMessage } from 'node:http'
 import type { RemoteAccess } from './remote.ts'
+import type { ServedUrls } from './served.ts'
 
 /** The port the Vite dev server and `vite preview` serve on; their pages POST through it, so it is always allowed. */
 export const DEV_PORT = 5174
@@ -32,21 +33,25 @@ const remoteName = (remote: RemoteAccess | null | undefined): string | null => r
 
 /**
  * True when the Host header is exactly one of the console's own hosts: 127.0.0.1 or localhost on the
- * bound port or 5174, or the remote hostname (port 443 or none).
+ * bound port or 5174, the remote hostname (port 443 or none), or a URL the factory lists (served.ts).
  */
-export function postHostOk(host: string | undefined, remote: RemoteAccess | null | undefined, port?: number | null): boolean {
+export function postHostOk(host: string | undefined, remote: RemoteAccess | null | undefined, port?: number | null, served?: ServedUrls | null): boolean {
   if (!host) return false
   const h = host.toLowerCase()
   if (localHosts(port).includes(h)) return true
+  if (served?.byHost(h)) return true
   const name = remoteName(remote)
   return name !== null && (h === name || h === `${name}:443`)
 }
 
-/** The origins allowed to POST: the local ones and, when remote access is on, https://<remote hostname>. */
-export function allowedOrigins(remote: RemoteAccess | null | undefined, port?: number | null): Set<string> {
+/**
+ * The origins allowed to POST: the local ones, https://<remote hostname> when remote access is on, and the origin of
+ * each URL the factory lists.
+ */
+export function allowedOrigins(remote: RemoteAccess | null | undefined, port?: number | null, served?: ServedUrls | null): Set<string> {
   const name = remoteName(remote)
   const local = localOrigins(port)
-  return new Set(name ? [...local, `https://${name}`] : local)
+  return new Set([...local, ...(name ? [`https://${name}`] : []), ...(served?.urls.map(u => u.origin) ?? [])])
 }
 
 /** The origin (scheme://host[:port]) of a URL, or null when it is not an http(s) URL. */
@@ -64,8 +69,8 @@ function originOf(url: string): string | null {
  * must be on an allowed origin. A request with neither is refused: browsers send at least one on the
  * console's own POSTs, and local scripts call the factory API directly, not the console.
  */
-export function originOk(req: IncomingMessage, remote: RemoteAccess | null | undefined, port?: number | null): boolean {
-  const allowed = allowedOrigins(remote, port)
+export function originOk(req: IncomingMessage, remote: RemoteAccess | null | undefined, port?: number | null, served?: ServedUrls | null): boolean {
+  const allowed = allowedOrigins(remote, port, served)
   const origin = req.headers.origin
   if (origin !== undefined) return allowed.has(origin.toLowerCase())
   const referer = req.headers.referer
@@ -105,9 +110,9 @@ export function jsonBodyOk(body: Buffer): boolean {
 }
 
 /** The header checks every POST must pass before its body is read: Host, Origin or Referer, Content-Type. */
-export function checkPostHeaders(req: IncomingMessage, remote: RemoteAccess | null | undefined, port?: number | null): PostCheck {
-  if (!postHostOk(req.headers.host, remote, port)) return { ok: false, status: 403, error: 'forbidden' }
-  if (!originOk(req, remote, port)) return { ok: false, status: 403, error: 'forbidden' }
+export function checkPostHeaders(req: IncomingMessage, remote: RemoteAccess | null | undefined, port?: number | null, served?: ServedUrls | null): PostCheck {
+  if (!postHostOk(req.headers.host, remote, port, served)) return { ok: false, status: 403, error: 'forbidden' }
+  if (!originOk(req, remote, port, served)) return { ok: false, status: 403, error: 'forbidden' }
   if (!contentTypeOk(req.headers['content-type'])) return { ok: false, status: 415, error: 'content type must be application/json' }
   return { ok: true }
 }
@@ -137,7 +142,9 @@ export function sessionCookie(name: string, value: string, opts: { secure: boole
   return parts.join('; ')
 }
 
-/** The session cookie for this request: Secure exactly when it came for the remote hostname. */
-export function sessionCookieFor(req: IncomingMessage, remote: RemoteAccess | null | undefined, name: string, value: string, maxAgeS?: number): string {
-  return sessionCookie(name, value, { secure: isRemoteRequest(req, remote), maxAgeS })
+/** The session cookie for this request: Secure exactly when it came for the remote hostname or a listed (https) URL. */
+export function sessionCookieFor(
+  req: IncomingMessage, remote: RemoteAccess | null | undefined, name: string, value: string, maxAgeS?: number, served?: ServedUrls | null,
+): string {
+  return sessionCookie(name, value, { secure: isRemoteRequest(req, remote) || !!served?.byHost(req.headers.host), maxAgeS })
 }
