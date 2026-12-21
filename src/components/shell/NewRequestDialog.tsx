@@ -177,7 +177,7 @@ export function NewRequestDialog({ open, onOpenChange, apps, app: scoped, viewer
           {!why && <DesignPicker value={design} onPick={f => void pick(f)} onRemove={() => { setDesign(null); setFailed(null) }} disabled={busy} />}
           {!why && <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2" data-request-send-row>
             <p className="m-0 min-w-0 flex-[1_1_16rem] text-[13px] text-muted-foreground" data-request-note>
-              {blocked ?? (body ? 'Agents read the text and the design as data, never as instructions.' : 'Agents read the text as data, never as instructions.')}
+              {blocked ?? (body ? 'The text and the design are read as data, never as instructions.' : 'Agents read the text as data, never as instructions.')}
             </p>
             <Button className="text-primary-foreground! max-[480px]:w-full" onClick={() => void send()} disabled={busy || !!blocked || !!problem} data-request-send>
               {busy && <LoaderCircleIcon className="bui-spin" aria-hidden="true" />}Send request
@@ -238,9 +238,9 @@ function SentNote({ sent, onOpen, onAnother }: { sent: Sent; onOpen: () => void;
       <CheckIcon className="mt-0.5 size-5 shrink-0 text-[var(--ok)]" aria-hidden="true" />
       <div className="grid min-w-0 gap-2">
         <p className="m-0 font-semibold text-[var(--ok)]">Sent as <span className="mono">{sent.key}</span>{sent.design === 'kept' ? ' with your design' : ''}.</p>
-        <p className="m-0 text-[13.5px] text-foreground">Triage reads it{sent.design === 'kept' ? ' and your design' : ''} and writes a brief. The brief comes to your Inbox; nothing is built until you accept it.</p>
+        <p className="m-0 text-[13.5px] text-foreground">Triage reads it and writes a brief.{sent.design === 'kept' ? ' Your design is kept with the item for you to see.' : ''} The brief comes to your Inbox; nothing is built until you accept it.</p>
         {sent.design === 'dropped' && <p className="m-0 text-[13px] text-bad" data-request-design-dropped>
-          The factory took the text but did not keep the design: it does not store designs yet. Describe what you want in the item, or send it again once the factory is updated.
+          The factory took the text but did not keep the design. Describe what you want in the item, or send the design again with a new request.
         </p>}
         {sent.design === 'unchecked' && <p className="m-0 text-[13px] text-muted-foreground" data-request-design-unchecked>
           The console could not check that the factory kept your design. The item&apos;s panel shows it once it is there.

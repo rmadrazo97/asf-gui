@@ -158,12 +158,17 @@ one file in the browser. The person's own file is still untrusted text:
 
 - **Bounds**: the size is checked before the file is read (32 KiB), the bytes must be UTF-8, and the whole act call
   must fit the server's 64 KiB body cap once JSON-escaped (else Send stays off; the server answers 413 and forwards
-  nothing). A `<script` is refused here; every other rule is the factory's, which refuses the whole request with a
-  `design-*` rule code shown as sent, and creates nothing.
+  nothing). Line ends become LF. The factory's cheap rules (script, frame, object, embed, link, meta, base, form,
+  handler, script URL, `@import`, a CSS `url()` that is not a `data:` image, any URL attribute, an HTML comment, a
+  control or invisible character) are checked here on the raw body, never stricter than the factory, and all that hit
+  are shown before Send. The factory still checks the decoded body, the tag and attribute allowlists and the rest, and
+  refuses the whole request with a `design-*` rule code shown as sent, and creates nothing.
 - **Preview**: only in `<iframe sandbox="" srcdoc>`, with no referrer and a Content-Security-Policy put first in the
   document (`PREVIEW_CSP`: inline styles and `data:` images only, nothing fetched, no base, no form), so nothing in it
-  runs and it loads nothing from outside. `e2e/ship.e2e.ts` checks a handler does not run and no outside load
-  reaches the network, with a control frame without the policy that does load, so the check can fail. The body goes nowhere else: not to the copy texts, storage or a log.
+  runs and it loads nothing from outside. The frame takes no clicks (`pointer-events: none`), so a link in it cannot
+  move it. `e2e/ship.e2e.ts` checks that an outside load the console's own check cannot see (a CSS escape in `url(`)
+  never reaches the network, with a control frame without the policy that does load, so the check can fail; the
+  "Your design" frame checks a handler does not run. The body goes nowhere else: not to the copy texts, storage or a log.
 - **After sending**, the item's visuals list says whether the factory kept it (`design`); a factory before NP-D2 takes
   the field and keeps nothing, and the box says so.
 - **The list** is rebuilt field by field (`name`, `kind`, `stepKind`, `bytes`, `createdAt`) without `body`, for

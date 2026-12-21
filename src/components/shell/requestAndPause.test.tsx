@@ -291,7 +291,7 @@ describe('Pause and Resume', () => {
 })
 
 describe('the New request box with a design (UI-A2)', () => {
-  const SKETCH = '<body><h1>All apps</h1><div style="border:2px solid #222">Shop</div><img src="https://example.com/x.png"></body>'
+  const SKETCH = '<body><h1>All apps</h1><div style="border:2px solid #222">Shop</div><div style="background:url(data:image/png;base64,AAAA)">logo</div></body>'
   const htmlFile = (body: string, name = 'sketch.html') => new File([body], name, { type: 'text/html' })
   const attach = async (box: HTMLElement, f: File) => {
     await act(async () => { fireEvent.change(box.querySelector('[data-design-input]')!, { target: { files: [f] } }) })
@@ -344,13 +344,13 @@ describe('the New request box with a design (UI-A2)', () => {
   })
 
   it('a factory refusal of the design shows on the design, with its rule; nothing was created', async () => {
-    const s = server(() => json({ error: { code: 'invalid-input', message: 'design refused', rule: 'design-html-handler' } }, 400))
+    const s = server(() => json({ error: { code: 'invalid-input', message: 'design refused', rule: 'design-html-tag' } }, 400))
     const { box } = dialog(s.api, OWNER)
     type(box, 'A footer')
-    await attach(box, htmlFile('<p onclick="x()">x</p>'))
+    await attach(box, htmlFile('<marquee>x</marquee>'))
     await act(async () => { fireEvent.click(sendButton(box)!) })
-    const p = box.querySelector('[data-design-problem="design-html-handler"]')!
-    expect(p.textContent).toContain('The factory refused the request for this design: It has an event handler, such as onclick.')
+    const p = box.querySelector('[data-design-problem="design-html-tag"]')!
+    expect(p.textContent).toContain('The factory refused the request for this design: It has a tag the factory does not take.')
     expect(p.textContent).toContain('Nothing was created.')
     expect(box.querySelector('[data-request-sent]')).toBeNull()
   })

@@ -2,7 +2,7 @@
 // uploaded anywhere but in the request itself. The preview is the person's own file, untrusted all the same: it is
 // shown only in `<iframe sandbox="">` (no script, no form, no navigation of the page, an opaque origin) through
 // `srcdoc`, with a Content-Security-Policy put before it that lets it load nothing from outside (design.ts `PREVIEW_CSP`), and
-// no referrer. A design that breaks a rule (checked here, or refused by the factory) shows the rule instead of a preview.
+// no referrer, and it takes no clicks (a link in it cannot move the frame). A design that breaks a rule (checked here, or refused by the factory) shows the rule instead of a preview.
 import { FileIcon, PaperclipIcon, PencilLineIcon, TriangleAlertIcon, XIcon } from 'lucide-react'
 import { useId, useRef } from 'react'
 import { DESIGN_MAX_BYTES, kib, previewDoc, type DesignProblem, type PickedDesign } from '../../apps/design.ts'
@@ -50,8 +50,11 @@ export function DesignPicker({ value, onPick, onRemove, disabled = false }: {
         ? <div className="dz-err" role="alert" data-design-problem={problem.rule}>
           <TriangleAlertIcon aria-hidden="true" />
           <div>
-            <b>{problem.fromFactory ? 'The factory refused the request for this design:' : 'This design would refuse the request:'}</b> {problem.text}{' '}
+            <b>{problem.fromFactory ? 'The factory refused the request for this design:' : problem.also?.length ? 'This design would refuse the request, for each of these:' : 'This design would refuse the request:'}</b> {problem.text}{' '}
             <span className="mono dz-code">{problem.rule}</span>
+            {problem.also?.length ? <ul className="dz-also" data-design-also>
+              {problem.also.map(p => <li key={p.rule}>{p.text} <span className="mono dz-code">{p.rule}</span></li>)}
+            </ul> : null}
             <br /><span className="dz-mut">{problem.fromFactory ? 'Nothing was created. ' : ''}Fix the file and attach it again, or remove it to send the text alone.</span>
           </div>
         </div>

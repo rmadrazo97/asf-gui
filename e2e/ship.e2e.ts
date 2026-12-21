@@ -20,6 +20,14 @@ const DESIGN = `<body style="margin:0;font:14px system-ui;background:#fffef8;col
 <div class="card" style="border:2px solid #222;border-radius:12px;padding:10px;margin-top:12px">Shop · 2 for you</div>
 <p id="m">static</p><img alt="" src="data:," onerror="document.getElementById('m').textContent='ran'">
 <img alt="" src="https://example.invalid/pixel.png"><div style="background:url(https://example.invalid/bg.png)">bg</div></div></body>`
+/**
+ * A made-up design the console's own check passes (no src, href, handler or plain url()), with one outside load it
+ * cannot see: a CSS escape in `url(`, which the factory decodes and refuses. The preview's policy must still block it.
+ */
+const PICKED = `<body style="margin:0;font:14px system-ui;background:#fffef8;color:#222"><div style="padding:16px">
+<div style="display:flex;border-bottom:2px dashed #bbb;padding-bottom:8px"><b style="font-size:20px">All apps</b></div>
+<div class="card" style="border:2px solid #222;border-radius:12px;padding:10px;margin-top:12px">Shop · 2 for you</div>
+<div style="background:u\\72l(https://example.invalid/bg.png);height:20px">bg</div></div></body>`
 
 async function shot(page: Page, name: string) {
   const dir = process.env.SHIP_SHOTS
@@ -185,18 +193,17 @@ for (const theme of ['light', 'dark'] as const) {
         const box = page.locator('[data-request-dialog]')
         await box.locator('textarea').fill('Make the apps page show the failed app first')
         await expect(box.locator('[data-design-pick]')).toContainText('Attach a design (HTML)')
-        await box.locator('[data-design-input]').setInputFiles({ name: 'apps-sketch.html', mimeType: 'text/html', buffer: Buffer.from(DESIGN) })
+        await box.locator('[data-design-input]').setInputFiles({ name: 'apps-sketch.html', mimeType: 'text/html', buffer: Buffer.from(PICKED) })
         await expect(box.locator('[data-design-attached="apps-sketch.html"]')).toBeVisible()
         const preview = box.locator('[data-design-preview]')
         await expect(preview).toHaveAttribute('sandbox', '')
         const inner = page.frameLocator('[data-design-preview]')
         await expect(inner.locator('.card')).toHaveText('Shop · 2 for you')
-        await expect(inner.locator('#m')).toHaveText('static')
         expect(await overflowing(page, ['[data-request-dialog]'])).toEqual([])
         await shot(page, `request-design-${width}-${theme}`)
         await box.locator('[data-request-send]').click()
         await expect(box.locator('[data-request-sent="SHOP-41"]')).toContainText('Sent as SHOP-41 with your design.')
-        expect(sent).toEqual([{ action: 'request', input: { app: 'shop', text: 'Make the apps page show the failed app first', design: { kind: 'html', body: DESIGN } } }])
+        expect(sent).toEqual([{ action: 'request', input: { app: 'shop', text: 'Make the apps page show the failed app first', design: { kind: 'html', body: PICKED } } }])
         expect(outside).toEqual([])
         // The control: the same design in a sandboxed frame without the preview's policy does load from outside, so
         // the empty list above means the policy blocked it, not that the watch saw nothing.
@@ -205,7 +212,7 @@ for (const theme of ['light', 'dark'] as const) {
           f.setAttribute('sandbox', '')
           f.srcdoc = body
           document.body.append(f)
-        }, DESIGN)
+        }, PICKED)
         await expect.poll(() => outside.length).toBeGreaterThan(0)
         expect(errors).toEqual([])
       })
@@ -223,6 +230,14 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(box.locator('[data-request-send]')).toBeDisabled()
         expect(await overflowing(page, ['[data-request-dialog]'])).toEqual([])
         await shot(page, `request-refused-${width}-${theme}`)
+        await box.locator('[data-design-remove]').click()
+        // A page that breaks several rules shows them all at once, before Send.
+        await box.locator('[data-design-input]').setInputFiles({ name: 'apps-sketch.html', mimeType: 'text/html', buffer: Buffer.from(DESIGN) })
+        await expect(box.locator('[data-design-problem="design-html-handler"]')).toBeVisible()
+        await expect(box.locator('[data-design-also]')).toContainText('design-html-external-url')
+        await expect(box.locator('[data-design-also]')).toContainText('design-html-css-url')
+        await expect(box.locator('iframe')).toHaveCount(0)
+        expect(await overflowing(page, ['[data-request-dialog]'])).toEqual([])
         await box.locator('[data-design-remove]').click()
         await expect(box.locator('[data-design-pick]')).toBeVisible()
         await expect(box.locator('[data-request-send]')).toBeEnabled()

@@ -46,7 +46,7 @@ Node 24, pnpm (CI pins pnpm 11.1.3).
   New request box and Pause and Resume at 1440 and 390 px: copy only with acting off (the served default), and signed in
   with `page.route` standing in for `/_console/session`, `/_console/whoami` and `/_console/act` (`REQUEST_SHOTS=<dir>`).
   `e2e/ship.e2e.ts` checks the deploy line on a merged item in its six states, "Your design" in the pane, and attaching a
-  design in the New request box (sandboxed preview, no outside load, a script refused) at 1280 and 390 px in light and
+  design in the New request box (sandboxed preview, no outside load, a script refused, every rule a page breaks shown at once) at 1280 and 390 px in light and
   dark (`SHIP_SHOTS=<dir>`). Test files are
   `e2e/*.e2e.ts`, so Vitest never collects them; CI runs them
   in the `e2e` job.

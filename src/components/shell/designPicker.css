@@ -19,7 +19,8 @@
 .dz-x svg { width: 14px; height: 14px; }
 .dz-pvl { display: flex; align-items: center; gap: 6px; padding: 5px 10px; font-size: 11.5px; color: var(--accent); background: var(--accent-soft); border-bottom: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); }
 .dz-pvl svg { flex: none; width: 12px; height: 12px; }
-.dz-pv iframe { display: block; width: 100%; height: 190px; border: 0; background: #fff; }
+.dz-pv iframe { display: block; width: 100%; height: 190px; border: 0; background: #fff; pointer-events: none; }
+.dz-also { margin: 4px 0 0; padding-left: 18px; }
 .dz-err { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; font-size: 12.5px; line-height: 1.5; color: var(--fg); background: var(--bad-soft); overflow-wrap: anywhere; }
 .dz-err > svg { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--bad); }
 .dz-code { font-family: var(--font-mono); font-size: 11.5px; padding: 0 5px; border: 1px solid color-mix(in srgb, var(--bad) 40%, transparent); border-radius: 5px; color: var(--bad); background: var(--panel); }
