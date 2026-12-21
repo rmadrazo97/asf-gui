@@ -1,6 +1,6 @@
 // The Skills & tools screen through the stub factory (src/fixtures/v1-skills.ts), at 1440 and 390 px: the tree, a
-// skill opened (on its own view with "‹ Back" at 390 px), the list, the Tools tab, and a 500-skill answer (through
-// page.route). Each logs no console error and does not overflow the page.
+// skill opened (on its own view with "‹ Back" at 390 px), the list, the Tools tab, and a 500-skill answer the factory
+// cut at its cap (through page.route). Each logs no console error and does not overflow the page.
 import { expect, test } from '@playwright/test'
 import { SKILLS_ANSWER } from '../src/fixtures/v1-skills.ts'
 import type { SkillRow } from '../src/skillsApi.ts'
@@ -55,10 +55,11 @@ for (const width of [1440, 390] as const) {
         ...base, id: `a-rather-long-skill-name-number-${i}`, pack: i % 2 ? 'core' : 'visual',
         path: `packs/${i % 2 ? 'core' : 'visual'}/ofs/skills/a-rather-long-skill-name-number-${i}/SKILL.md`, body: `# Skill ${i}\n\n${'Some text. '.repeat(80)}`,
       }))
-      await page.route('**/v1/skills', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...SKILLS_ANSWER, skills: many }) }))
+      await page.route('**/v1/skills', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...SKILLS_ANSWER, skills: many, skillsTruncated: true }) }))
       await page.goto('/#app/shop/skills')
       await expect(page.locator('[data-sk-skill]').first()).toBeVisible()
       await expect(page.locator('[data-sk-count]')).toHaveText('500 skills')
+      await expect(page.locator('[data-skills-truncated]')).toHaveText('Only the first 500 skills are listed.')
       await page.locator('[data-sk-search]').fill('number-49')
       await expect(page.locator('[data-sk-count]')).toHaveText('11 skills')
       expect(await overflowing(page, [...SHELL, '.cx-pane'])).toEqual([])

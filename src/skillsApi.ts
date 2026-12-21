@@ -34,7 +34,8 @@ export interface SkillRow {
   /** SKILL.md without its frontmatter, masked, at most 64 KiB. */
   body: string
   truncated: boolean
-  bytes: number
+  /** The file's size in bytes, as stored; null when unknown (its pack could not be read). */
+  bytes: number | null
   /** false: a local folder no app lists, or a pack skill nothing uses. */
   loaded: boolean
   usedBy: SkillUsedBy
@@ -52,16 +53,19 @@ export interface ToolRow {
   workers: string[]
   /** Where it is declared (worker.md for run tools, the api's actions for mcp); null when not known. */
   path: string | null
-  /** The agent's tools and the effective `ceilings.tools` both hold it. The screen shows no label when it is missing. */
-  allowed?: boolean
+  /**
+   * A tool `ceilings.tools` gates (`raise`): true when the effective `ceilings.tools` and a listed holder's tools both
+   * hold it. Null: not gated (`get_step_input`, the MCP door's tools). The screen shows no label for null.
+   */
+  allowed: boolean | null
 }
 
 export interface SkillsResponse {
   pin: SkillsPin[]
   control: SkillsControl
   skills: SkillRow[]
-  /** true when the factory cut the skills list at its cap. */
-  skillsTruncated?: boolean
+  /** true when the factory cut the skills list at its cap: only the first ones are listed. */
+  skillsTruncated: boolean
   tools: ToolRow[]
   /** Which config mode the sources come from. */
   mode: 'legacy' | 'ofs'

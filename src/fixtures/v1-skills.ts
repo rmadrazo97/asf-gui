@@ -1,7 +1,8 @@
 // An example answer of POST /v1/skills for the Skills & tools screen's tests and the e2e stub factory. Every name,
 // description and body here is invented for the example (illustrative skills of a made-up factory), in the shape the
 // factory's `skills` read sends: local skills (listed and not listed by an app), core and visual pack skills and
-// worker kits, run and MCP tools (one not allowed by the ceilings), and skills with a problem.
+// worker kits, run and MCP tools (only the gated run tools say allowed or not; the rest are null, as the factory sends
+// them), skills with a problem, and one skill whose size the factory does not know (null bytes).
 import type { SkillRow, SkillsResponse, ToolRow } from '../skillsApi.ts'
 
 export const CONTROL_REF = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678'
@@ -65,17 +66,17 @@ export const SKILLS: SkillRow[] = [
   pack('visual', 'explain', 'Draws a small diagram that explains a change.', '# Explain\n\nDraw the parts that changed and how they connect.', {
     usedBy: { stages: [], workers: [], apps: ['shop'] },
   }),
-  pack('visual', 'diagram-style', 'The colours and shapes diagrams use.', '# Diagram style\n\nBoxes for parts, arrows for calls.', { loaded: false }),
+  pack('visual', 'diagram-style', 'The colours and shapes diagrams use.', '# Diagram style\n\nBoxes for parts, arrows for calls.', { loaded: false, bytes: null }),
 ]
 
 export const TOOLS: ToolRow[] = [
-  { name: 'get_step_input', group: 'run', description: 'Reads the step\'s task: the brief, the review text, the check results.', workers: ['*'], path: null, allowed: true },
+  { name: 'get_step_input', group: 'run', description: 'Reads the step\'s task: the brief, the review text, the check results.', workers: ['*'], path: null, allowed: null },
   { name: 'raise', group: 'run', description: 'Raises a finding for a person to decide.', workers: ['builder', 'scanner'], path: 'packs/core/ofs/workers/builder/worker.md', allowed: true },
   { name: 'read_ci_log', group: 'run', description: 'Reads the log of a failed check.', workers: ['fixer'], path: 'packs/core/ofs/workers/fixer/worker.md', allowed: false },
-  { name: 'request', group: 'mcp', description: 'Sends a new request to the factory.', workers: [], path: 'packages/api/src/actions.ts', allowed: true },
-  { name: 'status', group: 'mcp', description: 'Shows the state of every item.', workers: [], path: 'packages/api/src/actions.ts', allowed: true },
-  { name: 'needs_you', group: 'mcp', description: 'Lists what waits for a person.', workers: [], path: 'packages/api/src/actions.ts', allowed: true },
-  { name: 'whoami', group: 'mcp', description: 'Says who the caller is.', workers: [], path: 'packages/api/src/actions.ts', allowed: true },
+  { name: 'request', group: 'mcp', description: 'Sends a new request to the factory.', workers: [], path: 'packages/api/src/actions.ts', allowed: null },
+  { name: 'status', group: 'mcp', description: 'Shows the state of every item.', workers: [], path: 'packages/api/src/actions.ts', allowed: null },
+  { name: 'needs_you', group: 'mcp', description: 'Lists what waits for a person.', workers: [], path: 'packages/api/src/actions.ts', allowed: null },
+  { name: 'whoami', group: 'mcp', description: 'Says who the caller is.', workers: [], path: 'packages/api/src/actions.ts', allowed: null },
 ]
 
 export const SKILLS_ANSWER: SkillsResponse = {

@@ -5,7 +5,7 @@
 import { InfoIcon, ListIcon, ListTreeIcon, SearchIcon } from 'lucide-react'
 import { useDeferredValue, useMemo, useState } from 'react'
 import {
-  buildSkillTree, DEFAULT_SK_SORT, FOOTER_PATH, FOOTER_TEXT, nextSkSort, READ_ONLY_TEXT, READ_ONLY_TITLE, shownSkills, skillTabs, onSkillTab, matches,
+  buildSkillTree, DEFAULT_SK_SORT, FOOTER_PATH, FOOTER_TEXT, listCutText, nextSkSort, READ_ONLY_TEXT, READ_ONLY_TITLE, shownSkills, skillTabs, onSkillTab, matches,
   type Catalogue, type SkillTab, type SkSort,
 } from '../../skills.ts'
 import type { Fetch } from '../../useItemDetail.ts'
@@ -99,6 +99,7 @@ export function SkillsView({ app, cat, stale }: { app: string; cat: Catalogue; s
       </div>
       <div className="cx-foot">
         <span data-sk-count>{`${shown.length} ${shown.length === 1 ? 'skill' : 'skills'}`}</span>
+        {cat.skillsTruncated && <span className="sk-cut" data-skills-truncated>{listCutText(cat.skills.length)}</span>}
         <span className="cx-sp" />
         <span data-sk-foot>{FOOTER_TEXT} <code className="sk-mono">{FOOTER_PATH}</code></span>
       </div>

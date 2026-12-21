@@ -52,7 +52,7 @@ describe('Skills & tools screen', () => {
     const v = c.querySelector('[data-sk-view]')!
     const s = SKILLS_ANSWER.skills.find(x => x.id === 'checks')!
     expect(v.querySelector('.cx-crumb')?.textContent).toBe(s.path)
-    expect(v.querySelector('[data-sk-meta]')?.textContent).toBe(`core pack·pinned @${SKILLS_ANSWER.pin[0]!.ref.slice(0, 7)}·${(s.bytes / 1024).toFixed(1)} KB·Open in GitHub`)
+    expect(v.querySelector('[data-sk-meta]')?.textContent).toBe(`core pack·pinned @${SKILLS_ANSWER.pin[0]!.ref.slice(0, 7)}·${(s.bytes! / 1024).toFixed(1)} KB·Open in GitHub`)
     const a = v.querySelector<HTMLAnchorElement>('[data-sk-github]')!
     expect([a.href, a.target, a.rel]).toEqual([s.url, '_blank', 'noopener noreferrer'])
     expect(v.querySelector('.sk-lead')?.textContent).toBe(s.description)
@@ -81,9 +81,30 @@ describe('Skills & tools screen', () => {
     expect(c.querySelector('[data-sk-truncated]')?.textContent).toBe('Not all of the text is shown: open it in GitHub for the rest.')
   })
 
+  it('a size the factory does not know is left out (not 0.0 KB); a pack with no pin says not pinned', () => {
+    const c = view()
+    click(c, '[data-sk-skill="diagram-style"]')
+    expect(c.querySelector('[data-sk-meta]')?.textContent).toBe(`visual pack·pinned @${SKILLS_ANSWER.pin[1]!.ref.slice(0, 7)}·Open in GitHub`)
+    cleanup()
+    const d = view({ ...SKILLS_ANSWER, pin: [{ pack: 'core', ref: SKILLS_ANSWER.pin[0]!.ref }] })
+    click(d, '[data-sk-skill="explain"]')
+    expect(d.querySelector('[data-sk-meta]')?.textContent).toMatch(/^visual pack·not pinned·[\d.]+ KB·Open in GitHub$/)
+    expect(d.querySelector('[data-sk-dir="/Packs/visual"]')?.textContent).toContain('not pinned')
+  })
+
+  it('a cut skills list says only the first N are listed; a whole one says nothing', () => {
+    expect(view().querySelector('[data-skills-truncated]')).toBeNull()
+    cleanup()
+    const c = view({ ...SKILLS_ANSWER, skillsTruncated: true })
+    expect(c.querySelector('[data-skills-truncated]')?.textContent).toBe(`Only the first ${SKILLS_ANSWER.skills.length} skills are listed.`)
+    // The note counts what the factory sent, not what a search shows.
+    fireEvent.change(c.querySelector('[data-sk-search]')!, { target: { value: 'diagram' } })
+    expect(c.querySelector('[data-skills-truncated]')?.textContent).toBe(`Only the first ${SKILLS_ANSWER.skills.length} skills are listed.`)
+  })
+
   it('a tool the factory sends no allowed for has no label; a skill cut to nothing by the total cap says so', () => {
     const cut: SkillRow = { ...SKILLS_ANSWER.skills[0]!, id: 'cut', path: '.factory/skills/cut/SKILL.md', url: null, body: '', truncated: true }
-    const c = view({ ...SKILLS_ANSWER, skills: [cut], tools: [{ name: 'quiet', group: 'mcp', description: 'x', workers: [], path: null }] })
+    const c = view({ ...SKILLS_ANSWER, skills: [cut], tools: [{ name: 'quiet', group: 'mcp', description: 'x', workers: [], path: null, allowed: null }] })
     click(c, '[data-sk-skill="cut"]')
     expect(c.querySelector('[data-ctx-body]')).toBeNull()
     expect(c.querySelector('[data-sk-truncated]')?.textContent).toBe('Not all of the text is shown.')
@@ -139,15 +160,17 @@ describe('Skills & tools screen', () => {
     click(c, '.sk-top [data-filter="tools"]')
     expect(texts(c, '[data-tool-group] .sk-h')).toEqual(['In runs · 3', 'For your agents · 4'])
     const row = (n: string) => c.querySelector(`[data-tool="${n}"]`)!
-    expect(row('get_step_input').querySelector('.sk-tu')?.textContent).toBe('every stepAllowed')
+    // Not gated by ceilings.tools (null): no label. Gated: Allowed or not.
+    expect(row('get_step_input').querySelector('.sk-tu')?.textContent).toBe('every step')
+    expect(row('raise').querySelector('[data-allowed]')?.textContent).toBe('Allowed')
     expect(row('read_ci_log').querySelector('[data-allowed]')?.textContent).toBe('Not allowed by ceilings.tools')
-    expect(row('status').querySelector('[data-allowed]')?.textContent).toBe('Allowed')
+    expect(row('status').querySelector('[data-allowed]')).toBeNull()
     expect(c.querySelector('[data-tools-count]')?.textContent).toBe('7 tools')
     expect(c.textContent).not.toMatch(/MCP servers/)
   })
 
   it('an empty catalogue says so', () => {
-    const c = view({ pin: [], control: { repo: null, ref: 'x' }, skills: [], tools: [], mode: 'legacy' })
+    const c = view({ pin: [], control: { repo: null, ref: 'x' }, skills: [], skillsTruncated: false, tools: [], mode: 'legacy' })
     expect(c.querySelector('[data-sk-none]')?.textContent).toBe('The factory lists no skills.')
     click(c, '.sk-top [data-filter="tools"]')
     expect(c.querySelector('[data-sk-no-tools]')).toBeTruthy()

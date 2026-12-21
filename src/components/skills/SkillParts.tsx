@@ -2,7 +2,7 @@ import { ChevronRightIcon, ExternalLinkIcon, FileTextIcon, FolderIcon } from 'lu
 import { Fragment, type ReactNode } from 'react'
 import { EXTERNAL_REL, githubHref } from '../../links.ts'
 import {
-  shortRef, sizeText, skillRef, sortSkills, sourceLabel, statusLines, usedChips, usedCount,
+  NOT_PINNED, shortRef, sizeText, skillRef, sortSkills, sourceLabel, statusLines, usedChips, usedCount,
   type Catalogue, type Skill, type SkSort, type SkSortKey, type SkTree,
 } from '../../skills.ts'
 import { Markdown } from '../context/FileView.tsx'
@@ -78,8 +78,9 @@ export function SkillView({ skill: s, cat, q, onBack }: { skill: Skill | null; c
   if (!s) return <div className="cx-view"><div className="cx-empty">Select a skill</div></div>
   const ref = shortRef(skillRef(s, cat))
   const href = githubHref(s.url)
-  const meta = [s.source === 'local' ? 'Control repo' : sourceLabel(s), ref ? (s.source === 'local' ? `@${ref}` : `pinned @${ref}`) : null, sizeText(s.bytes)]
-    .filter((m): m is string => m !== null)
+  // A pack skill whose pack has no pin says so, as its folder in the tree does; an unknown size is left out.
+  const pin = s.source === 'local' ? (ref ? `@${ref}` : null) : ref ? `pinned @${ref}` : s.pack !== null ? NOT_PINNED : null
+  const meta = [s.source === 'local' ? 'Control repo' : sourceLabel(s), pin, sizeText(s.bytes)].filter((m): m is string => m !== null)
   const chips = usedChips(s)
   return <div className="cx-view" data-sk-view={s.key}>
     <button type="button" className="cx-back" onClick={onBack} data-sk-back>‹ Back</button>
