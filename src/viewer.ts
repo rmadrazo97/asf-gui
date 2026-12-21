@@ -160,6 +160,8 @@ export function whyRequest(v: Viewer, now: number = Date.now(), repo?: string | 
 
 /**
  * Pause and resume are run control: Build level or above (`canAct`), as kill is. With roles known, they need maintain
- * on the control repo.
+ * on the control repo, and no app role: once that passes, only the factory's own flags count (kill's app-role check
+ * would fail closed with no app repo).
  */
-export const whyPause = (v: Viewer, now: number = Date.now()): Why | null => roleWhy('pause', v, null) ?? why('kill', v, now)
+export const whyPause = (v: Viewer, now: number = Date.now()): Why | null =>
+  roleWhy('pause', v, null) ?? why('kill', v.kind === 'signed-in' ? { ...v, access: undefined } : v, now)

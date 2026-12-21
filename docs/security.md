@@ -103,9 +103,11 @@ working beside it. Who may decide or act is unchanged: the factory decides that 
   `https://github.com/login/oauth/authorize?`; anything else is refused with no navigation. `returnTo` is the page's own
   path and hash, at most 512 characters, no `//`, backslash or space (else `/`). A web session's end (about 6 months)
   shows as a date, never a time of day. GitHub roles shown in the console (`src/access.ts`) only choose what is offered;
-  the factory checks every action, and today it sends no roles, so nothing is gated by them. Once it does, every
-  console gate on an item (its cards, the pane's decision panel, the selection bar's bulk run control) checks the
-  role on that item's own app repo, and a request with no known repo is refused (fails closed).
+  the factory checks every action, and today it sends no roles, so nothing is gated by them. Once it does, the Inbox's
+  gates on an item (its cards, the pane's decision panel, the selection bar's bulk run control) check the role on that
+  item's own app repo, pause and resume check maintain on the control repo, and a request with no known repo is
+  refused (fails closed). The item page's own decision panel (outside the Inbox) is not role-gated yet; the factory
+  still refuses there.
 - **An ended sign-in**: the page keeps one localStorage key, `asf-console.signed-in` = `"1"`, while it last read the
   session as signed in (no token, no name, no time). A page that opens signed out with the key there, and no Sign out
   in between, shows "Your GitHub sign-in ended." once and drops the key. Sign out drops it too. A whoami that answers
