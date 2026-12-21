@@ -65,7 +65,8 @@ Each console talks to one factory. Settings, flag over env var over default:
 - Second factory: `ASF_API_URL=http://127.0.0.1:7471 ASF_API_CONSOLE_TOKEN_FILE=~/.config/asf-b/api-token-console pnpm serve`
   (or `node server/main.ts --api-url ... --console-token-file ...`).
 - The console never holds the CLI's `api-token` (it acts as the owner). `server/read-key.ts` refuses it by file name at
-  start and, before the first read, any key the factory's `/v1/whoami` says names a person.
+  start (any letter case) and, before anything is sent with the read key or the console key, any key the factory's
+  `/v1/whoami` says names a person (`gateKeys` wraps the server's fetch in `server/main.ts`).
 - The header's health pill (`src/components/shell/HealthPill.tsx`) opens the factory's control repo (`controlRepo` from
   `/v1/config`), the console's own address and the API port, so two consoles can't be confused; the This factory panel
   shows the port too. The proxy serves the port at GET `/_console.json`.

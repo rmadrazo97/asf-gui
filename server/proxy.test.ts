@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ACTIONS, TIMEOUT_MS } from '../src/live.ts'
 import { ALLOWED_ACTIONS, CONSOLE_INFO_PATH, createProxyServer, EXPLAIN_PATH, DEFAULT_UPSTREAM_TIMEOUT_MS, HOST, readToken, upstreamTimeoutMs } from './proxy.ts'
-import type { ReadKeyCheck } from './read-key.ts'
+import { createReadKeyCheck, gateKeys, type ReadKeyCheck } from './read-key.ts'
 
 const TOKEN = 'tok_test_6f1c2d9e8a7b4c3d'
 
@@ -370,5 +370,33 @@ describe('the read key is the console\'s own', () => {
       expect((await call(port, 'GET', '/')).status).toBe(200)
       expect((await call(port, 'GET', CONSOLE_INFO_PATH)).status).toBe(200)
     }, TOKEN, echoFetch, async () => REFUSED)
+  })
+})
+
+describe('a console key that acts as the owner (gated fetch, as main.ts wires it)', () => {
+  const OWNER_KEY = ['fake', 'owner', 'key', '77b2'].join('-')
+  it('local reads, visuals and sync never send it; the read key still reads', async () => {
+    const whoFetch: typeof fetch = async (input, init) => {
+      if (String(input).endsWith('/v1/whoami')) {
+        const owner = new Headers(init?.headers).get('authorization') === `Bearer ${OWNER_KEY}`
+        return new Response(JSON.stringify(owner ? { login: 'o', owner: true } : { login: null, owner: false }), { status: 200 })
+      }
+      return echoFetch(input, init)
+    }
+    const read = createReadKeyCheck({ token: TOKEN, upstream: UPSTREAM, fetch: whoFetch })
+    const cons = createReadKeyCheck({ token: OWNER_KEY, upstream: UPSTREAM, fetch: whoFetch })
+    const gated = gateKeys(whoFetch, [{ token: TOKEN, check: read }, { token: OWNER_KEY, check: cons }])
+    const proxy = createProxyServer({ distDir: dist, token: TOKEN, readKeyCheck: read, consoleToken: OWNER_KEY, upstream: UPSTREAM, fetch: gated })
+    const port = await listen(proxy, join(tmp, `p${n++}.sock`))
+    try {
+      for (const path of ['/v1/needs-you', '/v1/history', '/v1/status']) {
+        expect((await call(port, 'POST', path, { body: '{}' })).status).toBe(403)
+      }
+      await call(port, 'GET', '/v1/items/GH-1/visuals')
+      await call(port, 'POST', '/_console/sync', { body: '{}' })
+      expect((await call(port, 'POST', '/v1/config', { body: '{}' })).status).toBe(200)
+    } finally { await close(proxy) }
+    expect(seen.some(s => JSON.stringify(s.headers).includes(OWNER_KEY))).toBe(false)
+    expect(seen.map(s => s.url)).toContain(`${UPSTREAM}/v1/config`)
   })
 })

@@ -76,8 +76,12 @@ describe('API URL and token file', () => {
     for (const [argv, env, named] of cases) {
       expect(() => resolveSettings(argv, env)).toThrow(SettingsError)
       expect(() => resolveSettings(argv, env)).toThrow(named)
-      expect(() => resolveSettings(argv, env)).toThrow(/the console never holds it\. Fix: start the console without --token-file and ASF_API_TOKEN_FILE/)
+      expect(() => resolveSettings(argv, env)).toThrow(/console/i.test(named)
+        ? /the console never holds it\. Fix: start the console without --console-token-file, --token-file, ASF_API_CONSOLE_TOKEN_FILE and ASF_API_TOKEN_FILE/
+        : /the console never holds it\. Fix: start the console without --token-file and ASF_API_TOKEN_FILE/)
     }
+    // Any letter case: on a case-insensitive disk keys/API-TOKEN opens api-token.
+    expect(() => resolveSettings(['--console-token-file', '/home/o/keys/API-TOKEN'], {})).toThrow(SettingsError)
   })
 
   it('refuses a link to the CLI token under another name; a plain console key passes', async () => {

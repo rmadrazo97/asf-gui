@@ -73,7 +73,7 @@ export function parsePort(raw: string): number {
 
 const realPathOrNull = (path: string): string | null => {
   try {
-    return realpathSync(path)
+    return realpathSync.native(path)
   } catch {
     return null
   }
