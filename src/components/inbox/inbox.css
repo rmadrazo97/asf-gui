@@ -84,6 +84,8 @@
 .ix-ban [data-pause-reason] { overflow-wrap: anywhere; }
 .ix-ban[data-banner="remote"], .ix-ban[data-banner="decisions-off"] { background: var(--ix-ban-view); border-color: var(--ix-ban-view-line); color: var(--ix-ban-view-fg); }
 .ix-ban[data-banner="signed-out"] { background: var(--ix-ban-sign); border-color: var(--ix-ban-sign-line); color: var(--ix-ban-sign-fg); }
+/* The sign-in here ended without Sign out (the v23 mock's amber line). */
+.ix-ban[data-banner="signed-out"][data-sign-in-ended] { background: var(--ix-warm); border-color: var(--ix-warm-line); color: var(--ix-warm-fg); }
 .ix-ban[data-banner="paused"] { background: var(--ix-warm); border-color: var(--ix-warm-line); color: var(--ix-warm-fg); }
 .ix-ban[data-banner="github-partial"] { background: var(--ix-ban-err); border-color: var(--ix-ban-err-line); color: var(--ix-ban-err-fg); }
 .ix-ban button { font-size: 12.5px; }

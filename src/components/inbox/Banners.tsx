@@ -12,11 +12,11 @@ const ICON: Record<Banner, LucideIcon> = {
 }
 
 /** One line above the list (a tinted, bordered strip, as in the mock): what limits this page now, and what to do about it. Agent text shows as text only. */
-function Line({ id, children, aside }: { id: Banner; children: ReactNode; aside?: ReactNode }) {
+function Line({ id, children, aside, ended = false }: { id: Banner; children: ReactNode; aside?: ReactNode; ended?: boolean }) {
   const Icon = ICON[id]
   return (
-    <div role="status" data-banner={id} {...(id === 'github-partial' ? { 'data-needs-partial': '' } : {})}
-      className="ix-ban">
+    <div role="status" data-banner={id} {...(id === 'github-partial' ? { 'data-needs-partial': '' } : {})} {...(ended ? { 'data-sign-in-ended': '' } : {})}
+      className={ended ? 'ix-ban si-end' : 'ix-ban'}>
       <Icon aria-hidden="true" />
       <span className="ix-ban-text">{children}</span>
       {aside}
@@ -42,9 +42,12 @@ export function Banners({ banners, pauseReason, viewer, onResumed, now }: {
       {banners.map(b => {
         switch (b) {
           case 'remote': return <Line key={b} id={b}><b>View only on the remote address.</b> Actions are commands to copy.</Line>
-          case 'signed-out': return <Line key={b} id={b} aside={decide?.session && <SignIn session={decide.session} fetcher={decide.fetcher} onChange={decide.reload} flow={decide.flow} />}>
-            <b>Sign in to decide and act here.</b> You can read everything now.
-          </Line>
+          case 'signed-out': {
+            const aside = decide?.session && <SignIn session={decide.session} fetcher={decide.fetcher} onChange={decide.reload} flow={decide.flow} again={decide.ended} />
+            // A sign-in here ended without Sign out (its time ran out, or GitHub no longer takes it): say so, once.
+            if (decide?.ended) return <Line key={b} id={b} ended aside={aside}><b>Your GitHub sign-in ended.</b> Sign in again to decide and act here.</Line>
+            return <Line key={b} id={b} aside={aside}><b>Sign in to decide and act here.</b> You can read everything now.</Line>
+          }
           case 'paused': return <Line key={b} id={b} aside={decide && viewer && !whyPause(viewer, now)
             ? <PauseControl paused only="resume" viewer={viewer} onSent={onResumed} now={now} />
             : <Cmd text="factory resume" />}>

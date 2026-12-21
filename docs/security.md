@@ -97,6 +97,11 @@ working beside it. Who may decide or act is unchanged: the factory decides that 
 - **Sign-out** revokes the access token (`DELETE https://api.github.com/applications/{client_id}/token`, Basic
   auth with the secret), which also ends its refresh token; never the grant, which would end the person's other
   sessions. Best effort: the session is gone here whatever GitHub answers.
+- **The browser side** (plan item 17): the page goes only to an `authorizeUrl` that starts with
+  `https://github.com/login/oauth/authorize?`; anything else is refused with no navigation. `returnTo` is the page's own
+  path and hash, at most 512 characters, no `//`, backslash or space (else `/`). A web session's end (about 6 months)
+  shows as a date, never a time of day. GitHub roles shown in the console (`src/access.ts`) only choose what is offered;
+  the factory checks every action, and today it sends no roles, so nothing is gated by them.
 - `POST /_console/whoami` (body `{}`, anything else is 400): who the person here is. A remote request gets
   `{viewer: "remote"}` and the factory is not asked. Otherwise, behind the sign-in gate (403), the server posts
   `/v1/whoami` with the console key, and only for a live session the person's GitHub token in the

@@ -31,6 +31,19 @@ export function hhmm(iso: string): string | null {
   return Number.isNaN(d.getTime()) ? null : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/**
+ * When a sign-in ends, in words: "14:30" within a day (the device sign-in's 8 hours), else the date, "21 Jun 2027" (a
+ * web sign-in lasts as long as its refresh token, about 6 months). Null when the time is not readable.
+ */
+export function untilText(iso: string, now: number = Date.now()): string | null {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return null
+  if (d.getTime() - now <= 24 * 60 * 60 * 1000) return hhmm(iso)
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`
+}
+
 /** What the person row says under the login: "Owner · Ship level" from whoami's owner flag and level. */
 export function roleText(owner: boolean, level: string | null): string {
   const lv = level ? `${level[0].toUpperCase()}${level.slice(1)} level` : null

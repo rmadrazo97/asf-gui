@@ -8,12 +8,15 @@ import type { AppCard } from '../../apps/model.ts'
 import { initials } from '../../apps/pages.ts'
 import { useAppLabel } from '../../apps/label.ts'
 import { DecideContext } from '../../decide.ts'
-import { hhmm, roleText } from '../../shell.ts'
+import { roleText, untilText } from '../../shell.ts'
 import { useWhoami } from '../../useWhoami.ts'
 import type { Link } from '../../live.ts'
 import { ALL_MENU, APP_MENU, appHash, HASH, menuEntry, type Section, type View } from '../../nav.ts'
 import type { Rail } from '../../rail.ts'
 import { AsfLogo } from '../AsfLogo.tsx'
+import { roleOn } from '../../access.ts'
+import { toViewer } from '../../viewer.ts'
+import { AccountMenu } from './AccountMenu.tsx'
 import { ScopeSwitcher } from './ScopeSwitcher.tsx'
 import { ThemeButton } from './ThemeButton.tsx'
 
@@ -33,7 +36,7 @@ interface Entry { id: string; href: string; label: string; Icon: LucideIcon; cur
  * "This factory" panel (status, Factory settings, the theme button and who is signed in). Collapsed, it is a 72px
  * rail of icons with tooltips; below 1024 px it is a drawer.
  */
-export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, app, view, section, inbox, running, link, slots, apiPort, remoteEmail }: {
+export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, app, view, section, inbox, running, link, slots, apiPort, remoteEmail, controlRepo = null }: {
   rail: Rail; collapsed: boolean
   asideRef?: Ref<HTMLElement>; closeRef?: Ref<HTMLButtonElement>; onKeyDown?: (e: ReactKeyboardEvent) => void
   apps: readonly AppCard[]
@@ -45,6 +48,8 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
   inbox: number | null; running: number
   link: Link; slots: number | null; apiPort: number | null
   remoteEmail?: string | null
+  /** The factory's control repo ("owner/name"), for Your access. */
+  controlRepo?: string | null
 }) {
   const { narrow, drawerOpen, setDrawerOpen } = rail
   const decide = useContext(DecideContext)
@@ -106,10 +111,15 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
   const modeTip = tipOf('mode', 'Local mode')
 
   const signedIn = session?.decide === 'signed-in'
-  const until = signedIn && session.expiresAt ? hhmm(session.expiresAt) : null
+  const until = signedIn && session.expiresAt ? untilText(session.expiresAt) : null
   // Who is signed in here, from whoami: read only while signed in on this computer (the Inbox reads it on its own).
   const who = useWhoami(signedIn ? session : null, !!remoteEmail, decide?.fetcher).whoami
   const me = who?.viewer === 'signed-in' && who.whoami.login ? who.whoami : null
+  // The person's GitHub roles: never set until the factory's whoami sends them (src/access.ts).
+  const signedInViewer = signedIn && who ? toViewer(session, who, !!remoteEmail) : null
+  const access = signedInViewer?.kind === 'signed-in' ? signedInViewer.access : undefined
+  const web = session?.signIn === 'web'
+  const ended = !!decide?.ended
   const person = remoteEmail
     ? { name: remoteEmail, what: 'Signed in remotely · read-only', avatar: initials(remoteEmail), title: undefined }
     : signedIn && me ? { name: me.login!, what: roleText(me.owner, me.level), avatar: initials(me.login!), title: `On this computer${until ? ` · until ${until}` : ''}` }
@@ -167,7 +177,10 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
           </a>
           <ThemeButton tip={themeTip.el} {...themeTip.props} />
         </div>
-        {person
+        {person && me && flow && !remoteEmail
+          ? <AccountMenu login={me.login!} what={access ? app ? `${roleOn(access, app.repo) ?? 'no access'} on ${labelOf(app.id)}` : 'Signed in with GitHub' : person.what} avatar={person.avatar} title={person.title} collapsed={collapsed} tip={personTip}
+            access={access} app={app} apps={apps} controlRepo={controlRepo} today={roleText(me.owner, me.level)} onSignOut={flow.signOut} />
+          : person
           ? <div className="sb-me" data-person={remoteEmail ? 'remote' : 'signed-in'} tabIndex={collapsed ? 0 : undefined} title={person.title}
             role={collapsed ? 'img' : undefined} aria-label={collapsed ? `${person.name} · ${person.what}` : undefined} {...personTip.props}>
             <span className="sb-av" aria-hidden="true">{person.avatar ?? <UserIcon />}</span>
@@ -181,7 +194,9 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
               : <button type="button" className="sb-signin" onClick={flow.start} disabled={flow.busy}
                 aria-label={collapsed ? 'Sign in' : undefined} data-sign-in-button {...personTip.props}>
                 <span className="sb-av" aria-hidden="true"><LogInIcon /></span>
-                <span className="sb-lbl"><b>Sign in</b><small>To decide on this computer</small></span>{personTip.el}
+                <span className="sb-lbl">{web
+                  ? ended ? <><b>Sign-in ended</b><small>Sign in again</small></> : <><b>Sign in with GitHub</b><small>To decide on this computer</small></>
+                  : <><b>Sign in</b><small>To decide on this computer</small></>}</span>{personTip.el}
               </button>}
             {flow.error && <span role="alert" className="sb-err">{flow.error}</span>}
           </div>}

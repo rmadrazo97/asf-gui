@@ -13,6 +13,10 @@ import { FactorySettings } from './components/settings/FactorySettings.tsx'
 import { HealthPill } from './components/shell/HealthPill.tsx'
 import { NewRequestDialog } from './components/shell/NewRequestDialog.tsx'
 import { PauseControl } from './components/shell/PauseControl.tsx'
+import { AccountMenu, NoAccess } from './components/shell/AccountMenu.tsx'
+import { roleOn } from './access.ts'
+import { initials } from './apps/pages.ts'
+import { roleText } from './shell.ts'
 import { FactoryRunNotice } from './factoryRun.ts'
 import { useViewer } from './useViewer.ts'
 import { Sidebar } from './components/shell/Sidebar.tsx'
@@ -27,7 +31,7 @@ import { configFor, contextFor, scopeTo } from './apps/scope.ts'
 import { useSync, type SyncState } from './apps/useSync.ts'
 import { agentOfHash, appHash, appsRoute, canonicalHash, itemHash, machineOfHash, parseAppHash, parseHash, resolveView, SECTION_VIEW, SETTINGS, type Section, type View, type ViewAlias } from './nav.ts'
 import { useNow } from './useNow.ts'
-import { hhmm } from './shell.ts'
+import { untilText } from './shell.ts'
 export type { View } from './nav.ts'
 import { offlineRange, rangeReadsOn } from './metrics.ts'
 import { type DailyRuns, DEFAULT_PERIOD, loadPeriod, periodView, periodWeeks, type Period, type PeriodView, type Tab as DashboardTab } from './dashboard.ts'
@@ -312,9 +316,10 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
   const rail = useRail()
   const { narrow, drawerOpen, setDrawerOpen } = rail
   // Signed in on this computer, the console is no longer read-only.
-  const session = useContext(DecideContext)?.session
+  const decideApi = useContext(DecideContext)
+  const session = decideApi?.session
   const signedIn = session?.decide === 'signed-in'
-  const until = signedIn && session.expiresAt ? hhmm(session.expiresAt) : null
+  const until = signedIn && session.expiresAt ? untilText(session.expiresAt) : null
   const collapsed = rail.collapsed && !narrow
   const asideRef = useRef<HTMLElement>(null)
   const menuRef = useRef<HTMLButtonElement>(null)
@@ -360,6 +365,9 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
   const [asking, setAsking] = useState(false)
   // Who may pause, resume and request here: the same reads the Inbox makes.
   const { viewer, refresh: refreshViewer } = useViewer(!!remoteEmail)
+  // The signed-in person on this computer, for the header's account menu on small screens.
+  const me = viewer.kind === 'signed-in' && viewer.login && !remoteEmail
+    ? { login: viewer.login, what: roleText(viewer.owner, viewer.level), access: viewer.access } : null
   const afterAct = useCallback(async () => { await Promise.all([reread?.(), refreshViewer()]) }, [reread, refreshViewer])
   // The line after a pause or resume, shown here so it outlives the paused banner's button.
   const [runNotice, setRunNotice] = useState<string | null>(null)
@@ -390,6 +398,12 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
   // The sidebar then shows the all-apps menu with nothing current, not a menu of an app that is not there.
   const noSuchApp = !!scope && loaded && !known && !d.unavailable?.config && Array.isArray(d.raw?.config?.apps)
 
+  // A signed-in person with no role on this app's repo gets one page, "ask for access on GitHub" (github-signin §5.7).
+  // Only once the factory sends roles (never today): a person the factory refuses still reads the app as before.
+  const noAccess = !scope || !app || remoteEmail ? null
+    : viewer.kind === 'signed-in' && viewer.access && roleOn(viewer.access, app.repo) === null ? { login: viewer.login, message: undefined }
+      : null
+
   // The Inbox shows its own skeleton rows before any read; the other data views say they are connecting.
   const notLoaded = loaded ? undefined : scope ? (scope.section === 'runs' ? 'Runs' : undefined) : DATA_TITLES[view]
 
@@ -416,7 +430,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
       {narrow && <div className="scrim" data-open={drawerOpen} aria-hidden="true" onClick={() => setDrawerOpen(false)} />}
       <Sidebar rail={rail} collapsed={collapsed} asideRef={asideRef} closeRef={closeRef} onKeyDown={trapFocus}
         apps={cards} app={noSuchApp ? null : app} view={noSuchApp ? null : view} section={noSuchApp ? null : scope?.section ?? null} inbox={needs} running={running}
-        link={link} slots={slots} apiPort={apiPort} remoteEmail={remoteEmail} />
+        link={link} slots={slots} apiPort={apiPort} remoteEmail={remoteEmail} controlRepo={d.controlRepo || null} />
       <div className="main" inert={drawerOpen}>
         <header className="strip">
           {narrow && <button ref={menuRef} className="sb-icon menu-btn" type="button" aria-label="Open navigation"
@@ -442,6 +456,9 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
           <button type="button" className="btn-dark" onClick={() => setAsking(true)} data-new-request title="New request">
             <PlusIcon className="size-3.5" aria-hidden="true" /><span className="btn-lbl">New request</span>
           </button>
+          {/* Below 1024px the sidebar's account row is in the closed drawer: the header keeps the account's avatar. */}
+          {narrow && me && decideApi?.flow && <AccountMenu variant="top" login={me.login} what={me.what} avatar={initials(me.login)}
+            access={me.access} app={app} apps={cards} controlRepo={d.controlRepo || null} today={me.what} onSignOut={decideApi.flow.signOut} />}
         </header>
         {link === 'offline' && <div className="offline" role="status" data-offline={loaded ? 'last-data' : 'never-loaded'}>
           {loaded
@@ -454,7 +471,9 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
           {scope && app ? <>
             {noSuchApp && <div className="card card-b sub" data-no-app={scope.app}>No app named <span className="mono">{scope.app}</span> on this factory. <a href="#apps">See all apps</a>.</div>}
             {loaded && !known && settingsWhy === 'failed' && <div className="card card-b sub" data-app-unchecked={scope.app}>Can't check that <span className="mono">{scope.app}</span> is an app on this factory: /v1/config did not answer. <a href="#apps">See all apps</a>.</div>}
-            {!noSuchApp && <>
+            {!noSuchApp && noAccess && <NoAccess app={scope.app} login={noAccess.login} repo={app.repo} message={noAccess.message}
+              onSignOut={() => decideApi?.flow?.signOut()} />}
+            {!noSuchApp && !noAccess && <>
               {scope.section === 'inbox' && <Home d={scoped} now={now} link={item} onLink={onItem} loaded={loaded} app={scope.app} remote={!!remoteEmail} offline={offline} reread={reread} />}
               {loaded && scope.section === 'runs' && <Runs key={scope.app} d={scoped} now={now} link={item} onLink={onItem} loaded app={scope.app} />}
               {scope.section === 'dashboard' && dashboard(scope.app)}

@@ -1,6 +1,7 @@
-import { LoaderCircleIcon, LockIcon } from 'lucide-react'
+import { EyeIcon, LoaderCircleIcon, LockIcon } from 'lucide-react'
 import { useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { cancelCommand, closeCommand, killCommand, retryCommand, CLOSE_REASONS, type PersonReason } from '../../commands.ts'
+import { useItemRepo } from '../../access.ts'
 import { DecideContext, seenOf, sendAct, sendDecision, unavailable, type ActAction } from '../../decide.ts'
 import type { ItemDetail } from '../../live.ts'
 import { why, type Action, type Viewer, type Why } from '../../viewer.ts'
@@ -12,7 +13,13 @@ import { Button } from '../ui/button.tsx'
  * Why an action is not offered here, with the command that does it in a terminal. Never a disabled button with no word.
  * Several actions held back for the same reason share one line, their commands side by side (wrapping when narrow).
  */
-export function WhyLine({ why: w, command }: { why: Why; command: string | null | readonly string[] }) {
+export function WhyLine({ why: w, command, label }: {
+  why: Why; command: string | null | readonly string[]
+  /** The action's button words, shown disabled when a GitHub role is missing. */
+  label?: string
+}) {
+  // A missing GitHub role: the button, disabled, says which role on which repo; no command, as the factory refuses it too.
+  if (w.need) return <NeedsRole why={w} label={label} />
   const commands = command === null ? [] : typeof command === 'string' ? [command] : command
   return (
     <div className="grid min-w-0 gap-1.5" data-why>
@@ -25,6 +32,23 @@ export function WhyLine({ why: w, command }: { why: Why; command: string | null 
           {commands.map(c => <div key={c} className="min-w-0 flex-[1_1_14rem]" data-why-command><Cmd text={c} /></div>)}
         </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * An action the person's GitHub role does not reach: a disabled button whose tip (hover and focus) says "Needs write on
+ * owner/name", and the same words as a line, so they never hide behind a pointer.
+ */
+export function NeedsRole({ why: w, label }: { why: Why; label?: string }) {
+  return (
+    <div className="grid min-w-0 gap-1.5" data-why data-needs-role={w.need?.role}>
+      {label && <span className="si-tw" data-si-tip={w.text}>
+        <Button size="sm" variant="outline" disabled aria-description={w.text} data-needs-role-button>{label}</Button>
+      </span>}
+      <p className="m-0 flex items-center gap-1.5 text-[13px] text-muted-foreground" data-why-text>
+        <EyeIcon className="size-3.5 shrink-0" aria-hidden="true" />{w.text}
+      </p>
     </div>
   )
 }
@@ -102,7 +126,7 @@ export function RunControl({ action, itemKey, viewer, now, onSent, primary = fal
   label?: string
 }) {
   const decide = useContext(DecideContext)
-  const w = why(action as Action, viewer, now)
+  const w = why(action as Action, viewer, now, useItemRepo())
   const words = WORDS[action]
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState<PersonReason | null>(null)
@@ -135,7 +159,7 @@ export function RunControl({ action, itemKey, viewer, now, onSent, primary = fal
     return (
       <div className="grid gap-2" data-act={action} data-act-gated>
         {action === 'close' && <ReasonPicker value={reason} onChange={setReason} label={`Reason to close ${itemKey}`} />}
-        <WhyLine why={w} command={command} />
+        <WhyLine why={w} command={command} label={label ?? words.button} />
         {action === 'close' && !command && <p className="m-0 text-xs text-faint">Pick a reason to get the command.</p>}
       </div>
     )
@@ -224,7 +248,7 @@ export function CancelControl({ itemKey, viewer, now, detail, onSent, onReload, 
   link?: boolean
 }) {
   const decide = useContext(DecideContext)
-  const w = why('cancel', viewer, now)
+  const w = why('cancel', viewer, now, useItemRepo())
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState<PersonReason | null>(null)
   const [busy, setBusy] = useState(false)
@@ -249,7 +273,7 @@ export function CancelControl({ itemKey, viewer, now, detail, onSent, onReload, 
     hide()
   }
 
-  if (w) return <div className="grid gap-2" data-act="cancel" data-act-gated><WhyLine why={w} command={cancelCommand(itemKey)} /></div>
+  if (w) return <div className="grid gap-2" data-act="cancel" data-act-gated><WhyLine why={w} command={cancelCommand(itemKey)} label="Cancel" /></div>
   if (detail.state === 'loading') {
     return <div className="grid gap-2" data-act="cancel" data-decide-loading aria-label="Loading"><ShimmerBar className="h-8 w-20 rounded-md" /></div>
   }
