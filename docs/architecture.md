@@ -30,7 +30,7 @@ flowchart LR
 ```
 
 The console has two parts. A React single-page app runs in the browser. A small server, built on `node:http` with no
-runtime dependencies, serves that app and is its only path to the factory API. The browser never talks to the factory.
+runtime dependencies, serves that app and is its only path to the factory API.
 
 The server binds 127.0.0.1 only. It takes the first free port from 5174 to 5199, or the one `--port` names. It refuses
 a factory API address that is not on loopback. One console talks to one factory; a second factory needs a second
@@ -81,7 +81,7 @@ decision nonce from every answer. The browser cannot reach `/v1/whoami`; only th
 | Secret | Where it lives | Who holds it |
 | --- | --- | --- |
 | Console key (`api-token-console`) | a file, read once at start | the server; sent only to the factory API |
-| Read key | the console key, unless `--token-file` names another console-door key | the server |
+| Read key | the console key, unless `--token-file` names another key the factory issued for the console | the server |
 | The CLI's owner token (`api-token`) | refused | nobody |
 | A person's GitHub token | server memory | the server; sent to the factory with each decision or action |
 | Session cookie `asf_console` | the browser | a random id, HttpOnly |
@@ -106,7 +106,7 @@ key and a factory config that names a sign-in client.
 
 | Route | Actions | Gate, read fresh each time | Proof sent to the factory |
 | --- | --- | --- | --- |
-| `/_console/decide` | accept, adjust, cancel, answer | local, signed in, sign-in set up, and `console` among the factory's decision doors | decision nonce, GitHub token and sign-in time, in the body |
+| `/_console/decide` | accept, adjust, cancel, answer | local, signed in, sign-in set up, and the factory's config lets the console decide | decision nonce, GitHub token and sign-in time, in the body |
 | `/_console/act` | retry, kill, close, request, pause, resume | local, signed in, sign-in set up | GitHub token in a header |
 | `/_console/sync` | re-read the control repo now | local | GitHub token when signed in |
 
@@ -178,12 +178,14 @@ stateDiagram-v2
   live --> stale: a status, needs-you or config read fails
   stale --> live: every failed read answers again
   stale --> offline: 3 failed status reads in a row, or 60 s with none
-  offline --> live: a good status read
+  offline --> live: status, needs-you and config all answer
+  offline --> stale: status answers, another read still fails
 ```
 
 The app reads status, needs-you and config every 15 seconds, each on its own timer. A failed read keeps the last real
 data and shows its age. The console never shows sample data in place of live data. A field the factory does not send
-shows as unavailable or not reported. Other screens poll their own reads only while they are shown.
+shows as unavailable or not reported. Other screens poll their own reads only while shown; the sidebar reads the slot
+count every minute.
 
 ## Testing
 
@@ -196,9 +198,11 @@ pnpm exec playwright install --only-shell chromium
 pnpm test:e2e                                # builds dist/, then Playwright
 ```
 
+Both end with a passed count and no failures.
+
 The end-to-end harness starts the real console server in front of a stub factory on a random loopback port. It writes
-a made-up read key to a temporary folder and gives no console key, so the console runs read-only. It never reads your
-factory's key files. The stub answers reads from fixtures with one example app, `shop`. It does not serve digest,
+a made-up read key to a temporary folder and gives no console key, so the console runs read-only. It never uses your
+factory's keys or talks to your factory. The stub answers reads from fixtures with one example app, `shop`. It does not serve digest,
 suggestions, explain.json, visuals or any write, so those parts show as unavailable.
 
 To browse the fixtures yourself:
@@ -217,7 +221,8 @@ Open `http://127.0.0.1:5299`. You should see the example app `shop`. To save scr
 - Sessions live in one server's memory. A restart signs everyone out.
 - Remote viewers can only read. Remote decisions are planned.
 - The web sign-in works only at `127.0.0.1:<port>`, not at `localhost` or the tunnel hostname.
-- GitHub roles are built, not proven: the factory's whoami sends no roles yet, so the no-access page never shows.
+- Role checks in the console are built, not proven: the factory's whoami sends no roles yet. The factory still checks
+  every action.
 - The Pipeline screen's types are written by hand. A test checks them against the vendored schemas.
 - `pnpm dev` runs Vite on port 5174 and fails while another console holds that port.
 
