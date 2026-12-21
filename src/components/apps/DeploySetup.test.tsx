@@ -68,7 +68,7 @@ describe('the Set up deploy dialog', () => {
   const open = (repo: string | null = 'example/shop') => render(<DeploySetup app="shop" name="Shop" repo={repo} open onOpenChange={() => {}} />)
   const link = (name: string) => document.querySelector<HTMLAnchorElement>(`[data-deploy-link="${name}"]`)!
 
-  it('links to the environments page, the filled editor, the runs and the guide; each opens GitHub in a new tab', () => {
+  it('links to the environments page, the filled editor, and the runs; each opens GitHub in a new tab', () => {
     open()
     expect(link('environments').href).toBe('https://github.com/example/shop/settings/environments')
     const editor = new URL(link('workflow').href)
@@ -76,7 +76,7 @@ describe('the Set up deploy dialog', () => {
     expect(editor.searchParams.get('filename')).toBe('.github/workflows/deploy.yml')
     expect(editor.searchParams.get('value')).toBe(CLOUDFLARE_WORKERS_YML)
     expect(link('runs').href).toBe('https://github.com/example/shop/actions/workflows/deploy.yml')
-    expect(link('docs').href).toMatch(/\/docs\/getting-started\/09-deploy\.md$/)
+    expect(link('docs')).toBeNull()
     for (const a of document.querySelectorAll<HTMLAnchorElement>('[data-deploy-setup] a')) {
       expect(new URL(a.href).origin).toBe('https://github.com')
       expect(a.target).toBe('_blank')
@@ -103,9 +103,9 @@ describe('the Set up deploy dialog', () => {
     expect(document.querySelector('[data-code="workflow file"] pre')?.textContent).toBe(CLOUDFLARE_WORKERS_YML)
   })
 
-  it('without a usable repo, links nothing but the guide', () => {
+  it('without a usable repo, links nothing and names the guide as text', () => {
     open('not a repo')
-    expect(document.querySelector('[data-deploy-no-repo]')).toBeTruthy()
-    expect([...document.querySelectorAll('[data-deploy-setup] a')].map(a => a.getAttribute('data-deploy-link'))).toEqual([null, 'docs'])
+    expect(document.querySelector('[data-deploy-no-repo]')?.textContent).toContain('docs/getting-started/09-deploy.md')
+    expect(document.querySelectorAll('[data-deploy-setup] a')).toHaveLength(0)
   })
 })

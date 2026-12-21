@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEPLOY_DOCS_HREF, DEPLOY_HOSTS, deployLinks, MAX_LINK_LENGTH, repoParts, templateHref, WORKFLOW_PATH } from './link.ts'
+import { DEPLOY_DOCS_PATH, DEPLOY_HOSTS, deployLinks, MAX_LINK_LENGTH, repoParts, templatePath, WORKFLOW_PATH } from './link.ts'
 import { CLOUDFLARE_WORKERS_YML, DEPLOY_HOOK_YML } from './templates.ts'
 
 const [cf, hook] = DEPLOY_HOSTS
@@ -33,9 +33,9 @@ describe('deployLinks', () => {
     for (const h of DEPLOY_HOSTS) expect(deployLinks('example/shop', h)!.addWorkflow!.length).toBeLessThanOrEqual(MAX_LINK_LENGTH)
   })
 
-  it('links the guide and the templates in the factory repo', () => {
-    expect(DEPLOY_DOCS_HREF).toMatch(/^https:\/\/github\.com\/[^/]+\/[^/]+\/blob\/main\/docs\/getting-started\/09-deploy\.md$/)
-    expect(templateHref(hook)).toMatch(/\/blob\/main\/packs\/kit\/ci\/deploy\/deploy-hook\.yml$/)
+  it('names the guide and the templates in the factory repo as text', () => {
+    expect(DEPLOY_DOCS_PATH).toBe('docs/getting-started/09-deploy.md')
+    expect(templatePath(hook)).toBe('packs/kit/ci/deploy/deploy-hook.yml')
   })
 })
 

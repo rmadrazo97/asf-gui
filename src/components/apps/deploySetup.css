@@ -11,7 +11,6 @@
 .dp-seg button { font: inherit; font-size: 13px; border: 0; background: none; color: var(--muted); padding: 6px 11px; border-radius: 7px; cursor: pointer; min-height: 32px; }
 .dp-seg button[aria-pressed="true"] { background: var(--panel); color: var(--fg); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / .08); }
 .dp-small { margin: 6px 0 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
-a.dp-small { display: inline-flex; align-items: center; gap: 3px; margin: 0; color: var(--accent); min-height: 32px; }
 .dp-steps { list-style: none; margin: 0; padding: 0; display: grid; counter-reset: dp; }
 .dp-steps > li { counter-increment: dp; position: relative; padding: 14px 0 14px 36px; border-top: 1px solid var(--line); min-width: 0; }
 .dp-steps > li::before { content: counter(dp); position: absolute; left: 0; top: 14px; width: 24px; height: 24px; border-radius: 99px; background: var(--fg); color: var(--panel); font-size: 12px; font-weight: 700; display: grid; place-items: center; }
@@ -28,8 +27,11 @@ a.dp-small { display: inline-flex; align-items: center; gap: 3px; margin: 0; col
 .dp-file { margin-top: 10px; min-width: 0; }
 .dp-file .code pre { max-height: 260px; overflow: auto; }
 .dp-none { margin: 0; font-size: 13px; color: var(--muted); }
-.dp-foot { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
+/* The footer stays in view while the steps scroll, so Done never needs a scroll. */
+.dp-foot { position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); margin: 0 -22px -22px; padding: 12px 22px 22px; background: var(--panel); }
+.dp-foot .dp-small { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 480px) {
   .dialog-content.dp { padding: 16px; }
+  .dp-foot { margin: 0 -16px -16px; padding: 12px 16px 16px; }
   .dp-steps > li { padding-left: 32px; }
 }

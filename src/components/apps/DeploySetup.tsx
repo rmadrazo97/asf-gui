@@ -3,7 +3,7 @@
 // console never asks for, sees or stores the secret, and starts nothing, so the remote address shows the same.
 import { ArrowUpRightIcon, KeyRoundIcon, RocketIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { DEFAULT_BRANCH, DEPLOY_DOCS_HREF, DEPLOY_HOSTS, deployLinks, templateHref, WORKFLOW_PATH, type DeployHost } from '../../deploy/link.ts'
+import { DEFAULT_BRANCH, DEPLOY_DOCS_PATH, DEPLOY_HOSTS, deployLinks, templatePath, WORKFLOW_PATH, type DeployHost } from '../../deploy/link.ts'
 import { EXTERNAL_REL } from '../../links.ts'
 import { CodeBlock } from './AddAppDialog.tsx'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog.tsx'
@@ -57,8 +57,8 @@ export function DeploySetup({ app, name, repo, open, onOpenChange, returnFocus }
         </DialogDescription>
         {!links ? (
           <p className="dp-none" role="status" data-deploy-no-repo>
-            The factory’s config names no GitHub repo for this app, so there is nothing to link to. Follow the{' '}
-            <a href={DEPLOY_DOCS_HREF} target="_blank" rel={EXTERNAL_REL}>deploy guide</a> by hand.
+            The factory’s config names no GitHub repo for this app, so there is nothing to link to. Follow the factory’s deploy guide
+            (<span className="mono">{DEPLOY_DOCS_PATH}</span>) by hand.
           </p>
         ) : <>
           <div className="dp-host">
@@ -93,7 +93,7 @@ export function DeploySetup({ app, name, repo, open, onOpenChange, returnFocus }
               {shown && <div id={`dp-file-${app}`} className="dp-file">
                 <CodeBlock label="workflow file" text={h.template} />
                 <p className="dp-small">If GitHub opens an empty file, paste this text. It names the secret and holds none.
-                  From the factory kit: <a href={templateHref(h)} target="_blank" rel={EXTERNAL_REL}>{h.file}</a>.</p>
+                  From the factory kit: <span className="mono">{templatePath(h)}</span>.</p>
               </div>}
             </li>
             <li>
@@ -104,7 +104,7 @@ export function DeploySetup({ app, name, repo, open, onOpenChange, returnFocus }
           </ol>
         </>}
         <div className="dp-foot">
-          <a href={DEPLOY_DOCS_HREF} target="_blank" rel={EXTERNAL_REL} className="dp-small" data-deploy-link="docs">Read the deploy guide<ArrowUpRightIcon className="inline size-3" aria-hidden="true" /></a>
+          <p className="dp-small">The factory’s deploy guide: <span className="mono">{DEPLOY_DOCS_PATH}</span>.</p>
           <span className="flex-1" />
           <DialogClose asChild><button type="button" className="dp-btn" data-deploy-done>Done</button></DialogClose>
         </div>

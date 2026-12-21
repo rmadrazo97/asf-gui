@@ -40,7 +40,8 @@ export function AppMenu({ app, name, repo, onDeploy }: {
             <RocketIcon aria-hidden="true" />Set up deploy
           </button>
         )}
-        <a role="menuitem" tabIndex={-1} href={appHash(app, 'settings')} onClick={() => setOpen(false)} data-menu-item="settings">
+        <a role="menuitem" tabIndex={-1} href={appHash(app, 'settings')} onClick={() => setOpen(false)} data-menu-item="settings"
+          onKeyDown={e => { if (e.key === ' ') { e.preventDefault(); e.currentTarget.click() } }}>
           <SettingsIcon aria-hidden="true" />App settings
         </a>
       </PopoverContent>

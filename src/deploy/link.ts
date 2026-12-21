@@ -3,7 +3,6 @@
 // workflow on a branch with a pull request. The links carry fixed text only: the kit's template, and the app's owner
 // and repo from the applied config, each checked and encoded. The host is always https://github.com.
 import { githubHref } from '../links.ts'
-import { FACTORY_REPO } from '../versions.ts'
 import { CLOUDFLARE_WORKERS_YML, DEPLOY_HOOK_YML } from './templates.ts'
 
 export type DeployHost = 'cloudflare-workers' | 'deploy-hook'
@@ -75,6 +74,6 @@ export function deployLinks(repo: unknown, host: DeployHostInfo): DeployLinks | 
   return { environments, addWorkflow: filled.length <= MAX_LINK_LENGTH ? githubHref(filled) : null, addWorkflowEmpty, runs }
 }
 
-/** The factory's deploy guide and a template's file, on GitHub. */
-export const DEPLOY_DOCS_HREF = `https://github.com/${FACTORY_REPO}/blob/main/docs/getting-started/09-deploy.md`
-export const templateHref = (host: DeployHostInfo) => `https://github.com/${FACTORY_REPO}/blob/main/packs/kit/ci/deploy/${host.file}`
+/** Where the guide and the templates live in the factory repo, named as text: that repo is not public, so no link. */
+export const DEPLOY_DOCS_PATH = 'docs/getting-started/09-deploy.md'
+export const templatePath = (host: DeployHostInfo) => `packs/kit/ci/deploy/${host.file}`

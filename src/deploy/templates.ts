@@ -1,7 +1,7 @@
 // The kit's two deploy-on-merge workflows, copied verbatim from the factory repo at commit 179b1763
 // (packs/kit/ci/deploy/, factory pull request #265). They name a secret and hold none, and carry no account, project
 // or domain, so they are safe in this public repo. The console only puts them in a GitHub link and a Copy box; it
-// never sees the secret. Copy them again when the kit changes (deploy.test.ts checks the shape the factory reads).
+// never sees the secret. Copy them again when the kit changes (link.test.ts checks the shape the factory reads).
 
 /** The factory commit the templates were copied from. */
 export const TEMPLATES_COMMIT = '179b1763'

@@ -92,6 +92,22 @@ export async function fetchFlowText(key: string, name: string, f: Fetch, signal?
   }
 }
 
+/**
+ * Whether one HTML visual can be read now: a 200 answered as text/html. A frame shows the body only then, so a
+ * visual that expired, a restart or a sign-out never shows the server's error JSON under the mock's label. The body
+ * is not read here; the frame loads it by URL. Never throws.
+ */
+export async function probeVisual(url: string, f: Fetch, signal?: AbortSignal): Promise<boolean> {
+  try {
+    const res = await f(url, { method: 'GET', headers: { accept: 'text/html' }, signal })
+    const ok = res.ok && (res.headers.get('content-type') ?? '').startsWith('text/html')
+    void res.body?.cancel().catch(() => {})
+    return ok
+  } catch {
+    return false
+  }
+}
+
 /** The browser's fetch, as one stable function (a hook's dependency). */
 export const defaultFetch: Fetch = (i, init) => fetch(i, init)
 
