@@ -23,8 +23,9 @@ function watchErrors(page: Page): string[] {
   const errors: string[] = []
   page.on('response', r => {
     const path = new URL(r.url()).pathname
-    // The stub serves no suggestions and no explain diagrams.
+    // The stub serves no suggestions and no explain diagrams, and with no console key the server's visuals route is 503.
     if (r.status() === 404 && (path === '/v1/learn/suggestions' || /^\/v1\/items\/[A-Z0-9-]+\/explain\.json$/.test(path) )) return
+    if (r.status() === 503 && /^\/v1\/items\/[A-Z0-9-]+\/visuals$/.test(path)) return
     if (r.status() >= 400) errors.push(`${r.status()} ${path}`)
   })
   page.on('console', m => { if (m.type() === 'error' && !/^Failed to load resource/.test(m.text())) errors.push(m.text()) })
