@@ -13,6 +13,9 @@ export const FOOTER_PATH = '.factory/skills/'
 export const NOT_LOADED_LOCAL = 'Not loaded: no app lists it'
 export const NOT_ATTACHED = 'Available, not attached'
 export const NOT_ALLOWED = 'Not allowed by ceilings.tools'
+export const NOT_PINNED = 'not pinned'
+/** The note when the factory cut the skills list at its cap; `n` is how many it sent. */
+export const listCutText = (n: number): string => `Only the first ${n} ${n === 1 ? 'skill is' : 'skills are'} listed.`
 
 /* ---------- the answer, read defensively ---------- */
 
@@ -29,6 +32,8 @@ export interface Catalogue {
   pins: ReadonlyMap<string, string>
   control: { repo: string | null; ref: string | null }
   mode: 'legacy' | 'ofs' | null
+  /** The factory cut the skills list at its cap: only the first ones are here. */
+  skillsTruncated: boolean
 }
 
 const obj = (x: unknown): Record<string, unknown> | null => (x && typeof x === 'object' && !Array.isArray(x) ? x as Record<string, unknown> : null)
@@ -48,7 +53,8 @@ function toSkill(x: unknown): SkillRow | null {
   if (!id) return null
   const source = o.source === 'local' ? 'local' : 'pack'
   const u = obj(o.usedBy)
-  const bytes = typeof o.bytes === 'number' && Number.isFinite(o.bytes) && o.bytes >= 0 ? o.bytes : 0
+  // Null when the factory does not know the size (its pack could not be read), or sends something odd: never "0.0 KB".
+  const bytes = typeof o.bytes === 'number' && Number.isFinite(o.bytes) && o.bytes >= 0 ? o.bytes : null
   return {
     id, ref: str(o.ref) || id, source, pack: source === 'pack' ? strOrNull(o.pack) : null, kind: o.kind === 'kit' ? 'kit' : 'skill',
     path, url: strOrNull(o.url), description: str(o.description), body: str(o.body), truncated: o.truncated === true, bytes,
@@ -61,7 +67,7 @@ function toTool(x: unknown): ToolRow | null {
   if (!o || !str(o.name)) return null
   return {
     name: str(o.name), group: o.group === 'mcp' ? 'mcp' : 'run', description: str(o.description), workers: strs(o.workers), path: strOrNull(o.path),
-    ...(typeof o.allowed === 'boolean' ? { allowed: o.allowed } : {}),
+    allowed: typeof o.allowed === 'boolean' ? o.allowed : null,
   }
 }
 
@@ -87,6 +93,7 @@ export function toCatalogue(raw: unknown): Catalogue {
   return {
     skills, tools: list(o.tools).map(toTool).filter((t): t is ToolRow => t !== null), pins,
     control: { repo: strOrNull(c?.repo), ref: strOrNull(c?.ref) }, mode: o.mode === 'legacy' || o.mode === 'ofs' ? o.mode : null,
+    skillsTruncated: o.skillsTruncated === true,
   }
 }
 
@@ -124,12 +131,14 @@ export const shortRef = (ref: string | null | undefined): string | null => (ref 
 export const sourceLabel = (s: SkillRow): string => (s.source === 'local' ? 'This factory' : s.pack ? `${s.pack} pack` : 'pack')
 export const usedCount = (s: SkillRow): number => s.usedBy.stages.length + s.usedBy.workers.length + s.usedBy.apps.length
 
-/** The commit the skill's text was read at: its pack's pin, or the control repo's applied commit. Null when not known. */
-export const skillRef = (s: SkillRow, cat: Catalogue): string | null =>
-  (s.source === 'local' ? cat.control.ref : s.pack !== null ? cat.pins.get(s.pack) || null : null)
+/** The commit a pack is pinned at; null for a pack with no pin (or an unnamed one). */
+const pinOf = (s: SkillRow, cat: Catalogue): string | null => (s.pack !== null ? cat.pins.get(s.pack) || null : null)
 
-/** "1.2 KB". */
-export const sizeText = (bytes: number): string => `${(bytes / 1024).toFixed(1)} KB`
+/** The commit the skill's text was read at: its pack's pin, or the control repo's applied commit. Null when not known. */
+export const skillRef = (s: SkillRow, cat: Catalogue): string | null => (s.source === 'local' ? cat.control.ref : pinOf(s, cat))
+
+/** "1.2 KB"; null when the size is not known. */
+export const sizeText = (bytes: number | null): string | null => (bytes === null ? null : `${(bytes / 1024).toFixed(1)} KB`)
 
 export interface Chip { kind: 'stage' | 'worker' | 'app'; value: string }
 export const usedChips = (s: SkillRow): Chip[] => [
@@ -163,21 +172,23 @@ export const KITS_DIR = 'Worker kits'
 
 /**
  * This factory (`.factory/skills`) first, then Packs → each pack → Worker kits and its general skills. Folders before
- * skills, each by name; empty folders are not shown. The Packs folder says the pin when every pack has the same one,
- * else each pack folder says its own.
+ * skills, each by name; empty folders are not shown. The Packs folder says the pin when every pack in the catalogue
+ * has the same one, else each pack folder says its own, or "not pinned" (so a pack with no pin never sits under a
+ * Packs folder that says pinned).
  */
 export function buildSkillTree(skills: readonly Skill[], cat: Catalogue): SkTree[] {
   const top = emptyDir()
   const into = (d: Dir, name: string): Dir => { let n = d.dirs.get(name); if (!n) { n = emptyDir(); d.dirs.set(name, n) } return n }
-  const refs = new Set([...cat.pins.values()].filter(Boolean))
+  // Over the whole catalogue, not the shown skills, so the hints do not move with a tab or a search.
+  const refs = new Set(cat.skills.filter(s => s.source === 'pack').map(s => pinOf(s, cat)))
   const oneRef = refs.size === 1 ? [...refs][0] ?? null : null
   for (const s of skills) {
     if (s.source === 'local') { into(top, LOCAL_DIR).files.push(s); continue }
     const packs = into(top, PACKS_DIR)
     const alias = packOf(s)
     const pack = into(packs, alias)
-    const ref = s.pack !== null ? cat.pins.get(s.pack) : undefined
-    if (!oneRef) packs.hints.set(alias, ref ? `pinned @${shortRef(ref)}` : 'not pinned')
+    const ref = pinOf(s, cat)
+    if (!oneRef) packs.hints.set(alias, ref ? `pinned @${shortRef(ref)}` : NOT_PINNED)
     ;(s.kind === 'kit' ? into(pack, KITS_DIR) : pack).files.push(s)
   }
   top.hints.set(LOCAL_DIR, '.factory/skills')

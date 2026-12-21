@@ -153,8 +153,9 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   `.factory/skills`, then Packs → pack → Worker kits and skills, with the pin) or List (Name, Source, Used by), and the
   open skill (path, source, pin, size, Open in GitHub, the description, "Not loaded: no app lists it" / "Available, not
   attached" / the factory's problem, the used-by chips, the body through the Context screen's `Markdown`). Tools: In runs
-  (the workers that get each) and For your agents (the MCP door), with Allowed / "Not allowed by ceilings.tools" only when
-  the factory says. Used-by, pins and links come only from the answer, never from names. It reuses `context.css` and the
+  (the workers that get each) and For your agents (the MCP door), with Allowed / "Not allowed by ceilings.tools" only for
+  a tool `ceilings.tools` gates (`allowed` null: no label). A size the factory does not know (`bytes` null) is left out,
+  a pack with no pin says "not pinned", and a cut list (`skillsTruncated`) says "Only the first N skills are listed". Used-by, pins and links come only from the answer, never from names. It reuses `context.css` and the
   `cx-*` classes (one pane at 760 px and below, with "‹ Back"). Read: POST `/v1/skills` `{app}` (`readSkills` in
   `src/live.ts`, `useSkills`), types in `src/skillsApi.ts`, pure rules in `src/skills.ts` (`toCatalogue` reads the answer
   defensively), fixture `src/fixtures/v1-skills.ts` (invented example).

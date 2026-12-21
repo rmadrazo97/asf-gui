@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { PACK_REF, SKILLS_ANSWER } from './fixtures/v1-skills.ts'
 import {
-  allowedText, buildSkillTree, DEFAULT_SK_SORT, matches, nextSkSort, NOT_ALLOWED, NOT_ATTACHED, NOT_LOADED_LOCAL, packTab, shownSkills, sizeText, skillRef,
+  allowedText, buildSkillTree, DEFAULT_SK_SORT, listCutText, matches, nextSkSort, NOT_ALLOWED, NOT_ATTACHED, NOT_LOADED_LOCAL, packTab, shownSkills, sizeText, skillRef,
   skillTabs, sortSkills, sourceLabel, statusLines, toCatalogue, toolGroups, toolsSourceFile, toolUsers, usedChips, usedCount, type SkTree,
 } from './skills.ts'
 import type { SkillRow, SkillsResponse } from './skillsApi.ts'
@@ -21,7 +21,7 @@ const row = (p: Partial<SkillRow>): SkillRow => ({
   truncated: false, bytes: 0, loaded: true, usedBy: { stages: [], workers: [], apps: [] }, problem: null, ...p,
 })
 const answer = (skills: SkillRow[], extra: Partial<SkillsResponse> = {}): SkillsResponse =>
-  ({ pin: [], control: { repo: null, ref: 'c0ffee0' }, skills, tools: [], mode: 'ofs', ...extra })
+  ({ pin: [], control: { repo: null, ref: 'c0ffee0' }, skills, skillsTruncated: false, tools: [], mode: 'ofs', ...extra })
 
 describe('reading the answer', () => {
   it('keeps every fixture skill and tool, with a unique key each', () => {
@@ -40,9 +40,20 @@ describe('reading the answer', () => {
     const c = toCatalogue({ skills: [null, 3, {}, { path: 'a/b/SKILL.md' }, { id: 'ok', usedBy: { stages: ['s', 4], apps: 'no' }, bytes: -1 }], tools: [{}, { name: 't', allowed: 'yes' }] })
     expect(ids(c.skills)).toEqual(['b', 'ok'])
     expect(c.skills[1]?.usedBy).toEqual({ stages: ['s'], workers: [], apps: [] })
-    expect(c.skills[1]?.bytes).toBe(0)
+    // An odd size is unknown, not 0.
+    expect(c.skills[1]?.bytes).toBeNull()
     expect(c.skills[1]?.loaded).toBe(true)
-    expect(c.tools).toEqual([{ name: 't', group: 'run', description: '', workers: [], path: null }])
+    expect(c.tools).toEqual([{ name: 't', group: 'run', description: '', workers: [], path: null, allowed: null }])
+    expect(c.skillsTruncated).toBe(false)
+  })
+
+  it('a null size stays null, a real 0 stays 0; skillsTruncated is read only when it is true', () => {
+    const c = toCatalogue({ ...answer([row({ id: 'a', bytes: null }), row({ id: 'b', bytes: 0 })]), skillsTruncated: true })
+    expect(c.skills.map(s => s.bytes)).toEqual([null, 0])
+    expect(c.skillsTruncated).toBe(true)
+    expect(toCatalogue({ ...answer([]), skillsTruncated: 'yes' }).skillsTruncated).toBe(false)
+    expect(CAT.skillsTruncated).toBe(false)
+    expect([listCutText(500), listCutText(1)]).toEqual(['Only the first 500 skills are listed.', 'Only the first 1 skill is listed.'])
   })
 
   it('ids that are Object.prototype members are plain rows', () => {
@@ -99,6 +110,13 @@ describe('the tree', () => {
       '  core [6]', '    Worker kits [3]', '      kit-review', '      kit-spec', '      kit-triage', '    checks', '    raise-findings', '    verify',
       '  visual [2]', '    diagram-style', '    explain',
     ])
+  })
+
+  it('one pack pinned and one not: no Packs-wide pin, each pack says its own', () => {
+    const c = toCatalogue(answer([row({ id: 'x', source: 'pack', pack: 'core' }), row({ id: 'y', source: 'pack', pack: 'extra' })], { pin: [{ pack: 'core', ref: '1111111aaaa' }] }))
+    expect(lines(buildSkillTree(c.skills, c))).toEqual(['Packs [2]', '  core (pinned @1111111) [1]', '    x', '  extra (not pinned) [1]', '    y'])
+    // A search that shows only the pinned pack does not move the hint up to Packs.
+    expect(lines(buildSkillTree(shownSkills(c, 'all', 'x'), c))).toEqual(['Packs [1]', '  core (pinned @1111111) [1]', '    x'])
   })
 
   it('packs pinned at different refs say their own pin', () => {
@@ -169,6 +187,8 @@ describe('the viewer\'s words', () => {
     expect(skillRef(byId('checks'), CAT)).toBe(PACK_REF)
     expect(skillRef(byId('conventions'), CAT)).toBe(SKILLS_ANSWER.control.ref)
     expect(sizeText(1536)).toBe('1.5 KB')
+    expect(sizeText(0)).toBe('0.0 KB')
+    expect(sizeText(null)).toBeNull()
   })
 })
 
@@ -178,12 +198,12 @@ describe('tools', () => {
     expect([run?.title, run?.tools.map(t => t.name)]).toEqual(['In runs', ['get_step_input', 'raise', 'read_ci_log']])
     expect([mcp?.title, mcp?.tools.map(t => t.name)]).toEqual(['For your agents', ['request', 'status', 'needs_you', 'whoami']])
     expect(run?.tools.map(toolUsers)).toEqual(['every step', 'builder · scanner', 'fixer'])
-    expect(run?.tools.map(allowedText)).toEqual(['Allowed', 'Allowed', NOT_ALLOWED])
+    // Only the gated run tools say allowed or not; get_step_input and the MCP door's are not gated (null).
+    expect(run?.tools.map(allowedText)).toEqual([null, 'Allowed', NOT_ALLOWED])
     expect(NOT_ALLOWED).toBe('Not allowed by ceilings.tools')
-    expect(mcp?.tools.map(allowedText)).toEqual(['Allowed', 'Allowed', 'Allowed', 'Allowed'])
-    // The factory said nothing: no claim either way.
-    expect(allowedText({ name: 'x', group: 'mcp', description: '', workers: [], path: null })).toBeNull()
-    expect(toolUsers({ name: 'x', group: 'run', description: '', workers: [], path: null })).toBe('no worker lists it')
+    expect(mcp?.tools.map(allowedText)).toEqual([null, null, null, null])
+    expect(allowedText({ name: 'x', group: 'mcp', description: '', workers: [], path: null, allowed: null })).toBeNull()
+    expect(toolUsers({ name: 'x', group: 'run', description: '', workers: [], path: null, allowed: null })).toBe('no worker lists it')
   })
   it('says where run tools are set by the factory mode, and nothing when the mode is unknown', () => {
     const lede = (m: 'legacy' | 'ofs' | null) => toolGroups(CAT.tools, m)[0]?.lede
