@@ -31,6 +31,8 @@ const TIMEOUT_MS = 10_000
 
 /** Where setup writes the sign-in App's client secret, beside the console key. */
 export const defaultSignInSecretFile = (): string => join(homedir(), '.config', 'asf', 'signin-client-secret')
+/** Where `factory setup review` writes the review App's client secret, beside the sign-in App's. */
+export const defaultReviewSecretFile = (): string => join(homedir(), '.config', 'asf', 'review-client-secret')
 
 const SECRET = /^[\x21-\x7e]{20,255}$/
 
@@ -42,7 +44,12 @@ const SECRET = /^[\x21-\x7e]{20,255}$/
  * It is opened once with O_NOFOLLOW (a link is refused by the open itself) and O_NONBLOCK (a FIFO never hangs the
  * start), and every check reads that one open file, so nothing can swap the path between the checks and the read.
  */
-export async function readSignInSecret(path: string): Promise<{ secret: string } | { problem: string } | null> {
+export function readSignInSecret(path: string): Promise<{ secret: string } | { problem: string } | null> {
+  return readClientSecret(path, 'sign-in')
+}
+
+/** readSignInSecret for any of the console's App secrets; `app` names the App in the problem ("sign-in", "review"). */
+export async function readClientSecret(path: string, app: string): Promise<{ secret: string } | { problem: string } | null> {
   let fh: FileHandle
   try {
     fh = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
@@ -50,31 +57,31 @@ export async function readSignInSecret(path: string): Promise<{ secret: string }
     const code = (e as NodeJS.ErrnoException).code
     if (code === 'ENOENT') return null
     // A link: Linux and macOS say ELOOP, FreeBSD EMLINK.
-    if (code === 'ELOOP' || code === 'EMLINK') return { problem: `the sign-in client secret file ${path} is not a regular file` }
-    return { problem: `the sign-in client secret file ${path} cannot be read` }
+    if (code === 'ELOOP' || code === 'EMLINK') return { problem: `the ${app} client secret file ${path} is not a regular file` }
+    return { problem: `the ${app} client secret file ${path} cannot be read` }
   }
   try {
     let st: Awaited<ReturnType<FileHandle['stat']>>
     try {
       st = await fh.stat()
     } catch {
-      return { problem: `the sign-in client secret file ${path} cannot be read` }
+      return { problem: `the ${app} client secret file ${path} cannot be read` }
     }
-    if (!st.isFile()) return { problem: `the sign-in client secret file ${path} is not a regular file` }
+    if (!st.isFile()) return { problem: `the ${app} client secret file ${path} is not a regular file` }
     if ((Number(st.mode) & 0o077) !== 0) {
-      return { problem: `the sign-in client secret file ${path} is open to others (mode ${(Number(st.mode) & 0o777).toString(8)}); run chmod 600 ${path}` }
+      return { problem: `the ${app} client secret file ${path} is open to others (mode ${(Number(st.mode) & 0o777).toString(8)}); run chmod 600 ${path}` }
     }
     if (typeof process.getuid === 'function' && Number(st.uid) !== process.getuid()) {
-      return { problem: `the sign-in client secret file ${path} belongs to another user` }
+      return { problem: `the ${app} client secret file ${path} belongs to another user` }
     }
     let text: string
     try {
       text = await fh.readFile('utf8')
     } catch {
-      return { problem: `the sign-in client secret file ${path} cannot be read` }
+      return { problem: `the ${app} client secret file ${path} cannot be read` }
     }
     const secret = text.replace(/\r?\n$/, '')
-    if (!SECRET.test(secret)) return { problem: `the sign-in client secret file ${path} does not hold one secret on one line` }
+    if (!SECRET.test(secret)) return { problem: `the ${app} client secret file ${path} does not hold one secret on one line` }
     return { secret }
   } finally {
     await fh.close().catch(() => {})

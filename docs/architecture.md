@@ -59,13 +59,14 @@ flowchart TD
   KC -->|"factory unreachable or key not taken"| E9["502 or 503"]
   KC -->|ok| FW["Forward to the factory"]
   RT -->|"/_console/..."| D["Session, whoami, sign-in, decide, act, sync"]
-  RT -->|"/_console.json"| I["API port, verified email"]
+  RT -->|"/_console.json"| I["API port, verified email, App secret states"]
   RT -->|"other GET"| SF["Static file or 404"]
 ```
 
 | Route | Method | Key the server adds | Who may use it |
 | --- | --- | --- | --- |
 | `status`, `needs-you`, `history`, `config`, `digest`, `slots`, `vm/toolchains`, `learn/suggestions`, `context/files`, `context/file`, `pipeline`, `skills`, `machines`, `agents`, `operations` under `/v1/` | POST | read key; console key for local `status`, `needs-you` and `history` | local and remote |
+| `access/people`, `access/checks`, `access/decisions` under `/v1/` | POST | console key and the person's GitHub token, local and signed in; else the read key alone | local and remote |
 | `/v1/items/<KEY>/explain.json` | GET | read key | local and remote |
 | `/v1/items/<KEY>/visuals[/<name>]` | GET | console key and the person's GitHub token | local only |
 | any other `/v1` path | any | none | nobody: 404 |
@@ -84,6 +85,7 @@ signed in and what they may do from `/_console/session` and `/_console/whoami`.
 | A person's GitHub token | server memory | the server; sent to the factory with each decision or action |
 | Session cookie `asf_console` | the browser | a random id, HttpOnly |
 | Sign-in client secret | an optional 0600 file | the server; sent only to GitHub |
+| Review App client secret | an optional 0600 file | checked at start, only its state kept (`/_console.json`) |
 
 The console never holds the owner's token. It stops at start when a key file carries that name. Before it sends any
 key, it asks the factory's `/v1/whoami` who the key is, and refuses a key that names a person. At start the server

@@ -185,6 +185,7 @@ function start(args: string[], env: Record<string, string> = {}): Child {
   const child = spawn(process.execPath, [MAIN, '--dist', dist, ...args], {
     env: {
       ...process.env, ASF_API_TOKEN_FILE: join(tmp, 'missing-token'), ASF_API_CONSOLE_TOKEN_FILE: join(tmp, 'missing-console-key'),
+      ASF_CONSOLE_SIGNIN_SECRET_FILE: join(tmp, 'missing-signin-secret'), ASF_CONSOLE_REVIEW_SECRET_FILE: join(tmp, 'missing-review-secret'),
       ASF_API_URL: '', ...env,
     },
   })
@@ -289,6 +290,33 @@ describe('server process', () => {
       await close(f.server)
     }
   }, 15_000)
+
+  it('/_console.json says the sign-in and review App secrets as codes: missing, then ok, then an open file as a problem', async () => {
+    const info = async (env: Record<string, string>) => {
+      const c = start(['--port', '0'], env)
+      try {
+        const port = await servingPort(c)
+        const body = await (await fetch(`http://127.0.0.1:${port}/_console.json`)).json() as Record<string, unknown>
+        return { body, out: c.out() }
+      } finally { await c.kill() }
+    }
+    const secret = ['planted', 'client', 'secret', '0123456789abcdef'].join('-')
+    const good = join(tmp, 'review-secret-ok')
+    await writeFile(good, `${secret}\n`, { mode: 0o600 })
+    const open = join(tmp, 'review-secret-open')
+    await writeFile(open, `${secret}\n`, { mode: 0o644 })
+    const none = await info({})
+    expect(none.body).toMatchObject({ signIn: { web: 'off' }, review: { secret: 'missing' } })
+    const ok = await info({ ASF_CONSOLE_REVIEW_SECRET_FILE: good, ASF_CONSOLE_SIGNIN_SECRET_FILE: good })
+    expect(ok.body).toMatchObject({ signIn: { web: 'on' }, review: { secret: 'ok' } })
+    const bad = await info({ ASF_CONSOLE_REVIEW_SECRET_FILE: open, ASF_CONSOLE_SIGNIN_SECRET_FILE: open })
+    expect(bad.body).toMatchObject({ signIn: { web: 'problem' }, review: { secret: 'problem' } })
+    expect(bad.out).toContain(`asf-gui: the review client secret file ${open} is open to others`)
+    for (const r of [none, ok, bad]) {
+      expect(JSON.stringify(r.body)).not.toContain(secret)
+      expect(r.out).not.toContain(secret)
+    }
+  }, 30_000)
 
   it('runs two consoles side by side, each on its own port and its own factory', async () => {
     const a = start(['--port', '0'], { ASF_API_URL: 'http://127.0.0.1:7461' })

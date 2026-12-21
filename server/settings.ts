@@ -9,7 +9,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { isPersonKeyFile, personKeyFileMessage } from './read-key.ts'
-import { defaultSignInSecretFile } from './signin-web.ts'
+import { defaultReviewSecretFile, defaultSignInSecretFile } from './signin-web.ts'
 
 export const DEFAULT_API_URL = 'http://127.0.0.1:7461'
 /** Ports tried in order when no --port is given. */
@@ -39,6 +39,11 @@ export interface Settings {
    * ASF_CONSOLE_SIGNIN_SECRET_FILE > ~/.config/asf/signin-client-secret. No file there: the device sign-in only.
    */
   signInSecretFile: string
+  /**
+   * The review App's client secret file (0600), written by `factory setup review`: --review-secret-file >
+   * ASF_CONSOLE_REVIEW_SECRET_FILE > ~/.config/asf/review-client-secret. Only its state is said (GET /_console.json).
+   */
+  reviewSecretFile: string
   /** Explicit --port, or null to pick the first free port in PORT_FIRST..PORT_LAST. */
   port: number | null
   distDir: string | null
@@ -92,18 +97,20 @@ export function checkKeyFile(flag: string, path: string): void {
 
 /**
  * Reads flags and environment: --api-url > ASF_API_URL > default; --signin-secret-file > ASF_CONSOLE_SIGNIN_SECRET_FILE > default;
+ * --review-secret-file > ASF_CONSOLE_REVIEW_SECRET_FILE > default;
  * --console-token-file > ASF_API_CONSOLE_TOKEN_FILE > default; --token-file > ASF_API_TOKEN_FILE > the console key file.
  * Either key file naming a person's key (checkKeyFile) is a SettingsError.
  */
 export function resolveSettings(argv: string[], env: NodeJS.ProcessEnv = process.env): Settings {
-  let values: { port?: string; dist?: string; 'api-url'?: string; 'token-file'?: string; 'console-token-file'?: string; 'signin-secret-file'?: string }
+  let values: { port?: string; dist?: string; 'api-url'?: string; 'token-file'?: string; 'console-token-file'?: string; 'signin-secret-file'?: string
+    'review-secret-file'?: string }
   try {
     ({ values } = parseArgs({
       args: argv,
       options: {
         port: { type: 'string' }, dist: { type: 'string' },
         'api-url': { type: 'string' }, 'token-file': { type: 'string' }, 'console-token-file': { type: 'string' },
-        'signin-secret-file': { type: 'string' },
+        'signin-secret-file': { type: 'string' }, 'review-secret-file': { type: 'string' },
       },
     }))
   } catch (e) {
@@ -117,6 +124,7 @@ export function resolveSettings(argv: string[], env: NodeJS.ProcessEnv = process
   return {
     apiUrl, apiPort, tokenFile, consoleTokenFile,
     signInSecretFile: values['signin-secret-file'] || env.ASF_CONSOLE_SIGNIN_SECRET_FILE || defaultSignInSecretFile(),
+    reviewSecretFile: values['review-secret-file'] || env.ASF_CONSOLE_REVIEW_SECRET_FILE || defaultReviewSecretFile(),
     port: values.port === undefined ? null : parsePort(values.port),
     distDir: values.dist ?? null,
   }

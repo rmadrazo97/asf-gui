@@ -32,6 +32,8 @@ interface World {
   /** GitHub's answers to the token polls, in order. */
   polls: unknown[]
   decision: { status: number; body: unknown }
+  /** A bearer key the factory answers 401 (a console key it no longer takes). */
+  refuseKey?: string
 }
 let calls: Call[] = []
 let world: World
@@ -41,6 +43,7 @@ const stub: typeof fetch = async (input, init) => {
   const url = String(input)
   const headers = (init?.headers ?? {}) as Record<string, string>
   calls.push({ url, auth: headers.authorization, user: headers['x-asf-user-token'], body: String(init?.body ?? '') })
+  if (world.refuseKey && headers.authorization === `Bearer ${world.refuseKey}`) return reply({ error: 'unauthorized' }, 401)
   if (url === GITHUB_DEVICE_CODE_URL) {
     return reply({ device_code: DEVICE_CODE, user_code: 'WDJB-MJHT', verification_uri: 'https://github.com/login/device', expires_in: 900, interval: 5 })
   }
@@ -552,6 +555,90 @@ describe('sync', () => {
       expect((await go(p, 'POST', '/v1/config', { body: {} })).status).toBe(200)
       expect((await go(p, 'POST', '/v1/config', { body: { refresh: false } })).status).toBe(200)
       expect(calls.filter(c => c.url === `${UPSTREAM}/v1/config`).map(c => c.auth)).toEqual([`Bearer ${READ_KEY}`, `Bearer ${READ_KEY}`])
+    } finally { await stop(p) }
+  })
+})
+
+describe('the access reads (Security & access) go with the signed-in person, never with the console key alone', () => {
+  const ACCESS = ['/v1/access/people', '/v1/access/checks', '/v1/access/decisions']
+  const sent = () => calls.filter(c => c.url.startsWith(`${UPSTREAM}/v1/access/`)).map(c => ({ path: c.url.slice(UPSTREAM.length), auth: c.auth, user: c.user }))
+  // A factory that echoes every key and token back: none of them may reach the browser.
+  const KEYS = [READ_KEY, CONSOLE_KEY, GH_TOKEN, DEVICE_CODE]
+  const echo = { status: 200, body: { echo: KEYS } }
+
+  it('on this computer, signed in: the console key with the person\'s GitHub token in the header; the answer is redacted', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    fresh({ decision: echo })
+    const p = await start()
+    try {
+      const cookie = await signIn(p)
+      calls = []
+      for (const path of ACCESS) {
+        const r = await go(p, 'POST', path, { body: {}, headers: { cookie } })
+        expect(r.status).toBe(200)
+        for (const v of KEYS) expect(r.body).not.toContain(v)
+      }
+      expect(sent()).toEqual(ACCESS.map(path => ({ path, auth: `Bearer ${CONSOLE_KEY}`, user: GH_TOKEN })))
+      expect(p.logs.join('\n')).not.toContain(GH_TOKEN)
+    } finally { await stop(p) }
+  })
+
+  it('not signed in: the read key alone, never the console key', async () => {
+    fresh()
+    const p = await start()
+    try {
+      for (const path of ACCESS) expect((await go(p, 'POST', path, { body: { limit: 5 } })).status).toBe(200)
+      expect(sent()).toEqual(ACCESS.map(path => ({ path, auth: `Bearer ${READ_KEY}`, user: undefined })))
+      expect(calls.filter(c => c.url.includes('/v1/access/')).map(c => c.body)).toEqual(ACCESS.map(() => '{"limit":5}'))
+    } finally { await stop(p) }
+  })
+
+  it('with no console key: the read key alone, even for a session cookie', async () => {
+    fresh()
+    const p = await start({ consoleToken: null })
+    try {
+      expect((await go(p, 'POST', '/v1/access/people', { body: {}, headers: { cookie: 'asf_console=made-up' } })).status).toBe(200)
+      expect(sent()).toEqual([{ path: '/v1/access/people', auth: `Bearer ${READ_KEY}`, user: undefined }])
+    } finally { await stop(p) }
+  })
+
+  it('a remote request carrying a local session\'s cookie: the read key alone, no person', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    fresh()
+    const p = await start({ remote: REMOTE })
+    try {
+      const cookie = await signIn(p)
+      calls = []
+      const remote = { host: 'console.example.com', origin: 'https://console.example.com', 'cf-access-jwt-assertion': 'x', cookie }
+      expect((await go(p, 'POST', '/v1/access/people', { body: {}, headers: remote })).status).toBe(200)
+      expect(sent()).toEqual([{ path: '/v1/access/people', auth: `Bearer ${READ_KEY}`, user: undefined }])
+    } finally { await stop(p) }
+  })
+
+  it('a console key the factory answers 401: asked again with the read key, and the person is not sent with it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    fresh({ refuseKey: CONSOLE_KEY })
+    const p = await start()
+    try {
+      const cookie = await signIn(p)
+      calls = []
+      expect((await go(p, 'POST', '/v1/access/checks', { body: {}, headers: { cookie } })).status).toBe(200)
+      expect(sent()).toEqual([
+        { path: '/v1/access/checks', auth: `Bearer ${CONSOLE_KEY}`, user: GH_TOKEN },
+        { path: '/v1/access/checks', auth: `Bearer ${READ_KEY}`, user: undefined },
+      ])
+    } finally { await stop(p) }
+  })
+
+  it('the other reads do not carry the person', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    fresh()
+    const p = await start()
+    try {
+      const cookie = await signIn(p)
+      calls = []
+      for (const path of ['/v1/status', '/v1/needs-you', '/v1/config', '/v1/digest']) await go(p, 'POST', path, { body: {}, headers: { cookie } })
+      expect(calls.filter(c => c.url.startsWith(`${UPSTREAM}/v1/`)).every(c => c.user === undefined)).toBe(true)
     } finally { await stop(p) }
   })
 })

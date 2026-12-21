@@ -1,4 +1,4 @@
-// Entry point: `node server/main.ts [--port N] [--api-url URL] [--console-token-file PATH] [--token-file PATH] [--signin-secret-file PATH] [--dist dist]`.
+// Entry point: `node server/main.ts [--port N] [--api-url URL] [--console-token-file PATH] [--token-file PATH] [--signin-secret-file PATH] [--review-secret-file PATH] [--dist dist]`.
 // Binds 127.0.0.1 only. Without --port it takes the first free port from 5174 to 5199.
 // ASF_API_URL, ASF_API_CONSOLE_TOKEN_FILE and ASF_API_TOKEN_FILE set the factory API, the console key file and the
 // read key file; the flags win over them. The read key is the console key unless --token-file names another
@@ -9,7 +9,7 @@ import { createProxyServer, HOST, readToken } from './proxy.ts'
 import { CONSOLE_KEY_REFUSED, createReadKeyCheck, gateKeys } from './read-key.ts'
 import { loadRemoteAccess } from './remote.ts'
 import { listenOnFreePort, resolveSettings, SettingsError, type Settings } from './settings.ts'
-import { readSignInSecret } from './signin-web.ts'
+import { readClientSecret, readSignInSecret } from './signin-web.ts'
 
 const fail = (e: unknown): never => {
   if (e instanceof SettingsError) {
@@ -38,6 +38,15 @@ if (!consoleToken && token) console.warn(`asf-gui: no console API key found at $
 const secretFile = await readSignInSecret(settings.signInSecretFile)
 if (secretFile && 'problem' in secretFile) console.warn(`asf-gui: ${secretFile.problem}; web sign-in is off, device sign-in stays`)
 const signInSecret = secretFile && 'secret' in secretFile ? secretFile.secret : null
+const signInWeb = signInSecret ? 'on' : secretFile ? 'problem' : 'off'
+
+// The review App's client secret: only its state is kept here (ok, missing or problem) for Security & access; the
+// secret itself is not held. Unsafe: the log names the path, as for the sign-in secret.
+const reviewSecret = await (async () => {
+  const f = await readClientSecret(settings.reviewSecretFile, 'review')
+  if (f && 'problem' in f) console.warn(`asf-gui: ${f.problem}`)
+  return !f ? 'missing' : 'secret' in f ? 'ok' : 'problem'
+})()
 
 // Remote access through Cloudflare Access is on only when .factory/console/remote.yaml exists and is valid.
 const remoteFile = fileURLToPath(new URL('../.factory/console/remote.yaml', import.meta.url))
@@ -62,6 +71,7 @@ const gatedFetch = gateKeys(fetch, [{ token, check: readKeyCheck }, { token: con
 
 const server = createProxyServer({
   distDir, token, readKeyCheck, consoleToken, consoleTokenFile: settings.consoleTokenFile, upstream: settings.apiUrl, apiPort: settings.apiPort, remote, fetch: gatedFetch, signInSecret,
+  signInWeb, reviewSecret,
   log: line => console.log(`asf-gui: ${line}`),
 })
 try {

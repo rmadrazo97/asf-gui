@@ -67,6 +67,7 @@ Each console talks to one factory. Settings, flag over env var over default:
 | Console key file (decisions, run control, reads) | `--console-token-file` | `ASF_API_CONSOLE_TOKEN_FILE` | `~/.config/asf/api-token-console` |
 | Read key file (another console-door key, rarely) | `--token-file` | `ASF_API_TOKEN_FILE` | the console key file |
 | Sign-in App client secret file (GitHub web sign-in; 0600) | `--signin-secret-file` | `ASF_CONSOLE_SIGNIN_SECRET_FILE` | `~/.config/asf/signin-client-secret` |
+| Review App client secret file (0600; only its state is shown, on Security & access) | `--review-secret-file` | `ASF_CONSOLE_REVIEW_SECRET_FILE` | `~/.config/asf/review-client-secret` |
 | Console port | `--port` | | first free of 5174-5199 |
 
 - No sign-in secret file: the device sign-in only, exactly as before. With one (0600, owned by you), the console at
