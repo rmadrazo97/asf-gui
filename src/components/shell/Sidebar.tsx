@@ -121,7 +121,8 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
       data-drawer={narrow ? (drawerOpen ? 'open' : 'closed') : undefined} inert={narrow && !drawerOpen}
       onScroll={tip ? () => setTip(null) : undefined}>
       <div className="sb-brand">
-        <AsfLogo size={30} title="A.S.F" />
+        {/* Named only when the rail hides the word "Factory" beside it. */}
+        <AsfLogo size={30} title={collapsed ? 'Factory' : undefined} />
         <b className="sb-lbl">Factory</b>
         {narrow
           ? <button ref={closeRef} className="sb-icon" type="button" aria-label="Close navigation" onClick={() => setDrawerOpen(false)}><XIcon aria-hidden="true" /></button>
