@@ -137,7 +137,7 @@ pnpm test:e2e    # build, then Playwright against the stub factory
 - **Never show sample data as live.** A field the factory does not send shows as unavailable.
 - **Screenshots come from the fixture harness only.**
 
-Read next:
+## Read next
 
 - [Console architecture](docs/architecture.md): how the server and the app fit.
 - [Console security](docs/security.md): what the console trusts and refuses.
