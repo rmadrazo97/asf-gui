@@ -64,8 +64,12 @@ Each console talks to one factory. Settings, flag over env var over default:
 | Factory API URL (loopback only) | `--api-url` | `ASF_API_URL` | `http://127.0.0.1:7461` |
 | Console key file (decisions, run control, reads) | `--console-token-file` | `ASF_API_CONSOLE_TOKEN_FILE` | `~/.config/asf/api-token-console` |
 | Read key file (another console-door key, rarely) | `--token-file` | `ASF_API_TOKEN_FILE` | the console key file |
+| Sign-in App client secret file (GitHub web sign-in; 0600) | `--signin-secret-file` | `ASF_CONSOLE_SIGNIN_SECRET_FILE` | `~/.config/asf/signin-client-secret` |
 | Console port | `--port` | | first free of 5174-5199 |
 
+- No sign-in secret file: the device sign-in only, exactly as before. With one (0600, owned by you), the console at
+  `http://127.0.0.1:<port>` also offers GitHub's web sign-in (`server/signin-web.ts`, docs/security.md). An unsafe
+  file is ignored with one log line naming the path.
 - An API URL that is not on loopback (127.0.0.0/8, `::1`, `localhost`) stops the console at start.
 - No `--port`: tries 5174, then 5175, ... up to 5199. An explicit `--port` that is busy exits 1
   with a one-line message. `--port 0` takes any free port.

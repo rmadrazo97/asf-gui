@@ -1,4 +1,4 @@
-// Entry point: `node server/main.ts [--port N] [--api-url URL] [--console-token-file PATH] [--token-file PATH] [--dist dist]`.
+// Entry point: `node server/main.ts [--port N] [--api-url URL] [--console-token-file PATH] [--token-file PATH] [--signin-secret-file PATH] [--dist dist]`.
 // Binds 127.0.0.1 only. Without --port it takes the first free port from 5174 to 5199.
 // ASF_API_URL, ASF_API_CONSOLE_TOKEN_FILE and ASF_API_TOKEN_FILE set the factory API, the console key file and the
 // read key file; the flags win over them. The read key is the console key unless --token-file names another
@@ -9,6 +9,7 @@ import { createProxyServer, HOST, readToken } from './proxy.ts'
 import { CONSOLE_KEY_REFUSED, createReadKeyCheck, gateKeys } from './read-key.ts'
 import { loadRemoteAccess } from './remote.ts'
 import { listenOnFreePort, resolveSettings, SettingsError, type Settings } from './settings.ts'
+import { readSignInSecret } from './signin-web.ts'
 
 const fail = (e: unknown): never => {
   if (e instanceof SettingsError) {
@@ -32,6 +33,12 @@ if (!token) console.warn(`asf-gui: no console read key found at ${settings.token
 const consoleToken = await readToken(settings.consoleTokenFile)
 if (!consoleToken && token) console.warn(`asf-gui: no console API key found at ${settings.consoleTokenFile}; the console stays read-only (set --console-token-file or ASF_API_CONSOLE_TOKEN_FILE)`)
 
+// GitHub's web sign-in is on only when the sign-in App's client secret file is there and safe (0600, this user's).
+// Missing: the device sign-in, as before, and nothing is said. Unsafe: the device sign-in, and the log names the path.
+const secretFile = await readSignInSecret(settings.signInSecretFile)
+if (secretFile && 'problem' in secretFile) console.warn(`asf-gui: ${secretFile.problem}; web sign-in is off, device sign-in stays`)
+const signInSecret = secretFile && 'secret' in secretFile ? secretFile.secret : null
+
 // Remote access through Cloudflare Access is on only when .factory/console/remote.yaml exists and is valid.
 const remoteFile = fileURLToPath(new URL('../.factory/console/remote.yaml', import.meta.url))
 const remote = await loadRemoteAccess(remoteFile, line => console.warn(line))
@@ -54,13 +61,14 @@ if (consoleKeyCheck !== readKeyCheck) void consoleKeyCheck()
 const gatedFetch = gateKeys(fetch, [{ token, check: readKeyCheck }, { token: consoleToken, check: consoleKeyCheck }])
 
 const server = createProxyServer({
-  distDir, token, readKeyCheck, consoleToken, consoleTokenFile: settings.consoleTokenFile, upstream: settings.apiUrl, apiPort: settings.apiPort, remote, fetch: gatedFetch,
+  distDir, token, readKeyCheck, consoleToken, consoleTokenFile: settings.consoleTokenFile, upstream: settings.apiUrl, apiPort: settings.apiPort, remote, fetch: gatedFetch, signInSecret,
   log: line => console.log(`asf-gui: ${line}`),
 })
 try {
   const bound = await listenOnFreePort(server, HOST, settings.port)
   console.log(`asf-gui: factory API ${settings.apiUrl}`)
   console.log(`asf-gui: serving http://${HOST}:${bound} ${consoleToken ? '(decisions on this computer)' : token ? '(read-only)' : '(no factory key: no data)'}`)
+  if (signInSecret) console.log('asf-gui: GitHub web sign-in on (sign-in App client secret found)')
   if (remote) console.log(`asf-gui: remote access on for ${remote.config.hostname} (Cloudflare Access)`)
 } catch (e) {
   fail(e)

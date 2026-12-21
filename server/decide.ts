@@ -6,10 +6,16 @@
 // Remote requests (the Cloudflare address, or anything carrying a Cloudflare header) never decide or act.
 // Two gates: the sign-in gate (local, the console key, the factory's consoleSignIn) lets a person sign
 // in, ask whoami and act; the decision gate adds the console in the factory's decisionDoors.
+// With the sign-in App's client secret file present, the console also offers GitHub's web sign-in (signin-web.ts):
+// one click, a session that refreshes in memory, and a revoke at sign-out. Without the file nothing changes.
 // See docs/security.md.
 import { createHash, randomBytes } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ReadKeyCheck } from './read-key.ts'
+import {
+  authorizeUrl, CALLBACK_HEADERS, CALLBACK_HTML, CALLBACK_PATH, exchangeCode, newState, pkcePair, redirectUri, REFRESH_EARLY_MS,
+  refreshToken, returnPath, revokeToken, sameText, tokenAnswer, WEB_FLOW_MS,
+} from './signin-web.ts'
 
 export const SESSION_COOKIE = 'asf_console'
 /** A sign-in lasts 8 hours, or less when GitHub's token expires earlier. */
@@ -57,10 +63,21 @@ export interface DecideOptions {
   fetch: typeof fetch
   /** Builds the session cookie for this request (guard.ts sessionCookieFor). */
   cookie: (req: IncomingMessage, value: string, maxAgeS?: number) => string
+  /**
+   * The sign-in App's client secret (signin-web.ts readSignInSecret), or null: no web sign-in, the device sign-in only.
+   * Held in memory, on the redaction list, never logged or sent anywhere but GitHub's token and revoke endpoints.
+   */
+  signInSecret?: string | null
+  /** The port this console is bound to, for the web sign-in's redirect (http://127.0.0.1:<port>/_console/signin/callback). */
+  port?: () => number | null
 }
 
 interface Pending { clientId: string; deviceCode: string; interval: number; nextPollAt: number; expiresAt: number }
-interface Session { githubToken: string; signedInAt: number; expiresAt: number }
+/** A web sign-in waiting for GitHub to send the browser back. Single use: taken out before the code is swapped. */
+interface WebPending { clientId: string; state: string; verifier: string; redirect: string; returnTo: string; expiresAt: number }
+/** A web sign-in's tokens: the access token (githubToken) ends at tokenExpiresAt and is refreshed in memory before then. */
+interface WebTokens { clientId: string; refreshToken: string | null; tokenExpiresAt: number; refreshing: Promise<void> | null }
+interface Session { githubToken: string; signedInAt: number; expiresAt: number; web?: WebTokens }
 type Gate = { ok: true; clientId: string; decisions: 'on' | 'off' } | { ok: false; code: OffCode; reason: string }
 
 /** Replaces every occurrence of each secret with [redacted]. Empty and null entries are skipped. */
@@ -88,6 +105,8 @@ const KEY = /^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$/
 const SHA256 = /^[0-9a-f]{64}$/
 const NONCE = /^[A-Za-z0-9_-]{43}$/
 const CLIENT_ID = /^[A-Za-z0-9._-]{1,64}$/
+const STATE = /^[A-Za-z0-9_-]{43}$/
+const CODE = /^[A-Za-z0-9_-]{1,256}$/
 const CANCEL_REASONS = new Set(['wrong', 'not-worth-it', 'duplicate', 'later'])
 const RUN_ID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
 const LEVELS = new Set(['ship', 'build', 'propose'])
@@ -264,13 +283,20 @@ export interface Decide {
   secrets(): string[]
   /** The signed-in person's GitHub token for this request's live session, or null (server side only: visuals.ts). */
   personToken(req: IncomingMessage): string | null
+  /** Refreshes this request's web sign-in when its access token is about to end (before a server-side use of personToken). */
+  freshen(req: IncomingMessage): Promise<void>
   /** Answers a /_console/... route; null when the path is not one of them. */
   handle(req: IncomingMessage, res: ServerResponse, pathname: string, method: string, local: boolean, body: Buffer | null): Promise<number> | null
 }
 
+/** Most web sign-ins waiting for GitHub's redirect at once; a new start drops the oldest past this. */
+const WEB_PENDING_MAX = 32
+
 export function createDecide(opts: DecideOptions): Decide {
   const pending = new Map<string, Pending>()
+  const webPending = new Map<string, WebPending>()
   const sessions = new Map<string, Session>()
+  const signInSecret = opts.signInSecret ?? null
   // Device codes after their flow ended and nonces already used, kept on the redaction list until they expire.
   const retired = new Map<string, number>()
   const retire = (value: string, until: number) => retired.set(value, Math.max(until, retired.get(value) ?? 0))
@@ -291,6 +317,7 @@ export function createDecide(opts: DecideOptions): Decide {
 
   const prune = (now: number) => {
     for (const [id, p] of pending) if (now >= p.expiresAt) { retire(p.deviceCode, now + SESSION_MS); pending.delete(id) }
+    for (const [id, w] of webPending) if (now >= w.expiresAt) webPending.delete(id)
     for (const [id, s] of sessions) if (now >= s.expiresAt) { sessions.delete(id); forgetWhoami(id) }
     for (const [v, until] of retired) if (now >= until) retired.delete(v)
   }
@@ -298,10 +325,90 @@ export function createDecide(opts: DecideOptions): Decide {
     const p = pending.get(id)
     if (p) retire(p.deviceCode, Date.now() + SESSION_MS)
     pending.delete(id)
+    webPending.delete(id)
   }
   const secrets = (): string[] => [
-    opts.token, opts.consoleToken, ...[...sessions.values()].map(s => s.githubToken), ...[...pending.values()].map(p => p.deviceCode), ...retired.keys(),
+    opts.token, opts.consoleToken, signInSecret, ...[...sessions.values()].flatMap(s => [s.githubToken, s.web?.refreshToken]),
+    ...[...pending.values()].map(p => p.deviceCode), ...[...webPending.values()].map(w => w.verifier), ...retired.keys(),
   ].filter((s): s is string => !!s)
+
+  /**
+   * Ends a session here and, when the client secret is held, revokes its access token at GitHub (which also ends its
+   * refresh token). Best effort: the session is gone here whatever GitHub answers.
+   */
+  const dropSession = (id: string | null): Promise<void> => {
+    const s = id ? sessions.get(id) : undefined
+    if (id) sessions.delete(id)
+    forgetWhoami(id)
+    if (!s) return Promise.resolve()
+    const until = Date.now() + SESSION_MS
+    retire(s.githubToken, until)
+    if (s.web?.refreshToken) retire(s.web.refreshToken, until)
+    if (!signInSecret || !s.web) return Promise.resolve()
+    return revokeToken(opts.fetch, { clientId: s.web.clientId, secret: signInSecret, accessToken: s.githubToken }).then(() => {})
+  }
+
+  /**
+   * Refreshes a web session's access token in memory when it has less than REFRESH_EARLY_MS left. One refresh at a
+   * time per session (GitHub rotates both tokens, so a second refresh with the old token would fail). GitHub refusing
+   * the refresh token ends the session; GitHub being unreachable keeps it, to try again on the next use.
+   */
+  const refreshIfDue = (id: string, s: Session): Promise<void> => {
+    const web = s.web
+    if (!web || !signInSecret || !web.refreshToken || Date.now() < web.tokenExpiresAt - REFRESH_EARLY_MS) return Promise.resolve()
+    if (web.refreshing) return web.refreshing
+    const old = { access: s.githubToken, refresh: web.refreshToken }
+    web.refreshing = (async () => {
+      const r = await refreshToken(opts.fetch, GITHUB_TOKEN_URL, { clientId: web.clientId, secret: signInSecret, refreshToken: old.refresh })
+      const t = await tokenAnswer(r, Date.now())
+      const until = Date.now() + SESSION_MS
+      if (t.ok && sessions.get(id) !== s) {
+        // Signed out while the refresh ran: the revoke went to the old token, so revoke the new one too.
+        retire(old.access, until)
+        retire(old.refresh, until)
+        retire(t.accessToken, until)
+        if (t.refreshToken) retire(t.refreshToken, until)
+        await revokeToken(opts.fetch, { clientId: web.clientId, secret: signInSecret, accessToken: t.accessToken })
+      } else if (t.ok) {
+        retire(old.access, until)
+        retire(old.refresh, until)
+        s.githubToken = t.accessToken
+        web.tokenExpiresAt = t.accessExpiresAt
+        if (t.refreshToken) {
+          web.refreshToken = t.refreshToken
+          s.expiresAt = t.refreshExpiresAt
+        } else {
+          web.refreshToken = null
+          s.expiresAt = t.accessExpiresAt
+        }
+        forgetWhoami(id)
+      } else if (t.refused && sessions.get(id) === s) {
+        retire(old.access, until)
+        retire(old.refresh, until)
+        sessions.delete(id)
+        forgetWhoami(id)
+      }
+    })().finally(() => { web.refreshing = null })
+    return web.refreshing
+  }
+
+  /** The live session, its web token refreshed first when due. */
+  const freshSession = async (req: IncomingMessage): Promise<Session | null> => {
+    const s = liveSession(req)
+    const id = cookieId(req)
+    if (!s || !id) return null
+    await refreshIfDue(id, s)
+    return liveSession(req)
+  }
+
+  /** The web sign-in's redirect for this request, or null: no secret, an unknown port, or not opened at 127.0.0.1:<port>. */
+  const webRedirect = (req: IncomingMessage, local: boolean): string | null => {
+    if (!signInSecret || !local) return null
+    const port = opts.port?.() ?? null
+    if (!port) return null
+    // Only 127.0.0.1 gets GitHub's any-port rule, and the cookie only comes back to the host it was set on.
+    return (req.headers.host ?? '').toLowerCase() === `127.0.0.1:${port}` ? redirectUri(port) : null
+  }
 
   const liveSession = (req: IncomingMessage): Session | null => {
     const now = Date.now()
@@ -374,17 +481,98 @@ export function createDecide(opts: DecideOptions): Decide {
   async function session(req: IncomingMessage, res: ServerResponse, local: boolean): Promise<number> {
     const g = await gate(local)
     if (!g.ok) return json(res, 200, { decide: 'off', decisions: 'off', code: g.code, reason: g.reason })
-    const s = liveSession(req)
+    const s = await freshSession(req)
+    // `signIn: 'web'` only when this request can use the web sign-in; absent, the device sign-in as before.
+    const web = webRedirect(req, local) ? { signIn: 'web' } : {}
     return s
-      ? json(res, 200, { decide: 'signed-in', decisions: g.decisions, expiresAt: new Date(s.expiresAt).toISOString() })
-      : json(res, 200, { decide: 'signed-out', decisions: g.decisions })
+      ? json(res, 200, { decide: 'signed-in', decisions: g.decisions, expiresAt: new Date(s.expiresAt).toISOString(), ...web })
+      : json(res, 200, { decide: 'signed-out', decisions: g.decisions, ...web })
+  }
+
+  /**
+   * Starts a web sign-in: a pending cookie, a fresh state and PKCE pair kept here, and GitHub's authorize URL for the
+   * browser to open. Refused (409) when this request cannot use it; the device sign-in is still there.
+   */
+  async function startWeb(req: IncomingMessage, res: ServerResponse, local: boolean, raw: Buffer | null): Promise<number> {
+    const g = await gate(local)
+    if (!g.ok) return json(res, 403, { error: g.reason })
+    const redirect = webRedirect(req, local)
+    if (!redirect) return json(res, 409, { error: 'web sign-in is not set up here; use the device sign-in' })
+    let body: unknown = null
+    try { body = raw?.length ? JSON.parse(raw.toString('utf8')) : {} } catch { body = null }
+    if (!isObj(body) || !onlyFields(body, ['returnTo'])) return json(res, 400, { error: 'signin/web takes {returnTo?}' })
+    const old = cookieId(req)
+    if (old) { endFlow(old); void dropSession(old) }
+    whoamiCache.delete('')
+    const { verifier, challenge } = pkcePair()
+    const state = newState()
+    const id = newId()
+    const now = Date.now()
+    // Each start holds a pending entry for WEB_FLOW_MS; keep only the newest few.
+    while (webPending.size >= WEB_PENDING_MAX) {
+      const oldest = webPending.keys().next().value
+      if (oldest === undefined) break
+      webPending.delete(oldest)
+    }
+    webPending.set(id, { clientId: g.clientId, state, verifier, redirect, returnTo: returnPath(body.returnTo), expiresAt: now + WEB_FLOW_MS })
+    return json(res, 200, { authorizeUrl: authorizeUrl(g.clientId, redirect, state, challenge) }, opts.cookie(req, id, WEB_FLOW_MS / 1000))
+  }
+
+  /** GitHub's redirect lands here: a fixed page that posts the code same origin. Nothing in the request is read or echoed. */
+  function callback(res: ServerResponse, local: boolean): number {
+    if (!local) return json(res, 403, { error: REMOTE_REFUSED })
+    res.writeHead(200, { ...CALLBACK_HEADERS })
+    res.end(CALLBACK_HTML)
+    return 200
+  }
+
+  /**
+   * Finishes a web sign-in: the pending cookie's flow, its state matched (and spent, right or wrong), the code swapped
+   * with the client secret and the exact verifier. Signed in: a new session cookie, and the path to go back to.
+   */
+  async function finish(req: IncomingMessage, res: ServerResponse, local: boolean, raw: Buffer | null): Promise<number> {
+    if (!local) return json(res, 403, { error: REMOTE_REFUSED })
+    prune(Date.now())
+    let body: unknown = null
+    try { body = raw?.length ? JSON.parse(raw.toString('utf8')) : null } catch { body = null }
+    if (!isObj(body) || !onlyFields(body, ['code', 'state']) || typeof body.code !== 'string' || !CODE.test(body.code)
+      || typeof body.state !== 'string' || !STATE.test(body.state)) {
+      return json(res, 400, { error: 'malformed sign-in answer' })
+    }
+    const id = cookieId(req)
+    const w = id ? webPending.get(id) : undefined
+    if (!id || !w) return json(res, 400, { error: 'this sign-in has expired; sign in again' }, clearCookie(req))
+    // Single use: a state is spent on its first answer, right or wrong.
+    webPending.delete(id)
+    if (!sameText(body.state, w.state)) return json(res, 400, { error: 'this sign-in did not start here; sign in again' }, clearCookie(req))
+    const secret = signInSecret
+    const g = await gate(local, true)
+    if (!g.ok) return json(res, 403, { error: g.reason }, clearCookie(req))
+    if (!secret || g.clientId !== w.clientId) return json(res, 409, { error: 'the sign-in setup changed; sign in again' }, clearCookie(req))
+    const r = await exchangeCode(opts.fetch, GITHUB_TOKEN_URL, { clientId: w.clientId, secret, code: body.code, redirect: w.redirect, verifier: w.verifier })
+    const at = Date.now()
+    const t = await tokenAnswer(r, at)
+    if (!t.ok) {
+      return t.refused
+        ? json(res, 400, { error: 'GitHub refused the sign-in; sign in again' }, clearCookie(req))
+        : json(res, 502, { error: 'GitHub unreachable' }, clearCookie(req))
+    }
+    const expiresAt = t.refreshToken ? t.refreshExpiresAt : t.accessExpiresAt
+    const sid = newId()
+    sessions.set(sid, {
+      githubToken: t.accessToken, signedInAt: at, expiresAt,
+      web: { clientId: w.clientId, refreshToken: t.refreshToken, tokenExpiresAt: t.accessExpiresAt, refreshing: null },
+    })
+    whoamiCache.clear()
+    whoamiGen++
+    return json(res, 200, { state: 'signed-in', expiresAt: new Date(expiresAt).toISOString(), returnTo: w.returnTo }, opts.cookie(req, sid, (expiresAt - at) / 1000))
   }
 
   async function start(req: IncomingMessage, res: ServerResponse, local: boolean): Promise<number> {
     const g = await gate(local)
     if (!g.ok) return json(res, 403, { error: g.reason })
     const old = cookieId(req)
-    if (old) { endFlow(old); sessions.delete(old) }
+    if (old) { endFlow(old); void dropSession(old) }
     forgetWhoami(old)
     whoamiCache.delete('')
     let r: Response
@@ -452,18 +640,19 @@ export function createDecide(opts: DecideOptions): Decide {
     return json(res, 502, { error: 'GitHub sign-in failed' })
   }
 
-  function signout(req: IncomingMessage, res: ServerResponse, local: boolean): number {
+  /** Signs out here at once; a web sign-in's token is also revoked at GitHub (best effort, it ends the refresh token too). */
+  async function signout(req: IncomingMessage, res: ServerResponse, local: boolean): Promise<number> {
     if (!local) return json(res, 403, { error: REMOTE_REFUSED })
     const id = cookieId(req)
-    if (id) { sessions.delete(id); endFlow(id) }
-    forgetWhoami(id)
+    if (id) endFlow(id)
     whoamiCache.delete('')
+    await dropSession(id)
     return json(res, 200, { decide: 'signed-out' }, clearCookie(req))
   }
 
   async function decide(req: IncomingMessage, res: ServerResponse, local: boolean, raw: Buffer | null): Promise<number> {
     if (!local) return json(res, 403, { error: REMOTE_REFUSED })
-    const s = liveSession(req)
+    const s = await freshSession(req)
     if (!s) return json(res, 401, { error: 'sign in again' })
     let body: unknown = null
     try { body = raw?.length ? JSON.parse(raw.toString('utf8')) : null } catch { body = null }
@@ -549,7 +738,7 @@ export function createDecide(opts: DecideOptions): Decide {
     const g = await gate(local)
     if (!g.ok) return g.code === 'unavailable' ? json(res, 200, { viewer: 'unknown' }) : json(res, 403, { error: g.reason })
     const consoleToken = opts.consoleToken as string
-    const s = liveSession(req)
+    const s = await freshSession(req)
     const id = s ? cookieId(req) ?? '' : ''
     const now = Date.now()
     const hit = whoamiCache.get(id)
@@ -595,7 +784,7 @@ export function createDecide(opts: DecideOptions): Decide {
    */
   async function act(req: IncomingMessage, res: ServerResponse, local: boolean, raw: Buffer | null): Promise<number> {
     if (!local) return json(res, 403, { error: ACT_REMOTE_REFUSED })
-    const s = liveSession(req)
+    const s = await freshSession(req)
     if (!s) return json(res, 401, { error: 'sign in again' })
     let body: unknown = null
     try { body = raw?.length ? JSON.parse(raw.toString('utf8')) : null } catch { body = null }
@@ -634,7 +823,7 @@ export function createDecide(opts: DecideOptions): Decide {
     if (!local) return json(res, 403, { error: SYNC_REMOTE_REFUSED })
     const consoleToken = opts.consoleToken
     if (!consoleToken) return json(res, 200, { synced: false, refused: true, reason: `no console API key at ${opts.consoleTokenFile ?? 'the console token file'}` })
-    const s = liveSession(req)
+    const s = await freshSession(req)
     let r: Response
     try {
       r = await opts.fetch(`${opts.upstream}/v1/config`, {
@@ -660,12 +849,17 @@ export function createDecide(opts: DecideOptions): Decide {
   return {
     secrets,
     personToken: req => liveSession(req)?.githubToken ?? null,
+    freshen: async req => { await freshSession(req) },
     handle(req, res, pathname, method, local, body) {
       if (pathname === '/_console/session' && method === 'GET') return session(req, res, local)
+      // The web sign-in's routes exist only with the client secret; without it they are not there at all (as before).
+      if (pathname === CALLBACK_PATH && method === 'GET' && signInSecret) return Promise.resolve(callback(res, local))
       if (method !== 'POST') return null
       if (pathname === '/_console/signin/start') return start(req, res, local)
       if (pathname === '/_console/signin/poll') return poll(req, res, local)
-      if (pathname === '/_console/signout') return Promise.resolve(signout(req, res, local))
+      if (pathname === '/_console/signin/web' && signInSecret) return startWeb(req, res, local, body)
+      if (pathname === '/_console/signin/finish' && signInSecret) return finish(req, res, local, body)
+      if (pathname === '/_console/signout') return signout(req, res, local)
       if (pathname === '/_console/decide') return decide(req, res, local, body)
       if (pathname === '/_console/whoami') return whoami(req, res, local, body)
       if (pathname === '/_console/act') return act(req, res, local, body)

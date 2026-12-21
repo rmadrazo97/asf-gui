@@ -56,7 +56,47 @@ There are two gates:
   interval (honouring `slow_down`). Answers `{state: pending | signed-in | expired | denied}`. On
   success the GitHub token is kept in memory under a new random 32-byte session id, for 8 hours or
   until GitHub's token expires, whichever is first. A restart forgets every session.
-- `POST /_console/signout`: forgets the session at once and clears the cookie.
+- `POST /_console/signout`: forgets the session at once and clears the cookie. A web sign-in's access token is
+  also revoked at GitHub (below); a device sign-in's is not (no secret is needed for it, and none is used).
+
+### GitHub web sign-in (only with the client secret file)
+
+On only when the sign-in App's client secret file is there: `--signin-secret-file`, else
+`ASF_CONSOLE_SIGNIN_SECRET_FILE`, else `~/.config/asf/signin-client-secret` (`server/signin-web.ts`). The file must be
+a regular file (not a link) owned by this user with no group or other bits (`chmod 600`), one line; one trailing
+newline is dropped. A missing file changes nothing: the routes below do not exist, `session` has no `signIn` field,
+and the device sign-in above is all there is. An unsafe file is not read for use: the start log names the path and
+the fix (never the value) and the device sign-in stays. The secret is read once at start, kept in memory, on the
+redaction list, and sent only to GitHub (the code swap, the refresh and the revoke). The device sign-in keeps
+working beside it. Who may decide or act is unchanged: the factory decides that from the token, whichever flow made it.
+
+- `GET /_console/session` adds `signIn: "web"` when this request can use it: local, opened at
+  `127.0.0.1:<the console's port>` (only 127.0.0.1 gets GitHub's any-port loopback rule, and the cookie only comes
+  back to the host that set it; `localhost` gets the device sign-in).
+- `POST /_console/signin/web` (`{returnTo?}`, a same-origin path): behind the sign-in gate (403); 409 when this
+  request cannot use the web sign-in. Makes a fresh 32-byte `state` and a PKCE pair (S256, 43-character verifier),
+  keeps them under a new random id set as a 10-minute pending cookie, and answers `{authorizeUrl}` (GitHub's
+  `login/oauth/authorize` with `client_id`, `redirect_uri = http://127.0.0.1:<port>/_console/signin/callback`,
+  `state`, `code_challenge`; no scope). The redirect is built from the bound port, never from the Host header.
+- `GET /_console/signin/callback`: local only (403). A fixed page: nothing from the request is read or echoed,
+  and the log line is the path only. Its one script takes `code` and `state` from the address, removes them from
+  the address bar and history, and posts them same origin to `finish`, so the `SameSite=Strict` cookie (not sent on
+  GitHub's cross-site redirect) rides along. Headers: a CSP allowing only that script and style by hash and
+  `connect-src 'self'`, `referrer-policy: same-origin` (so the POST guard still sees an Origin), `no-store`,
+  `x-frame-options: DENY`.
+- `POST /_console/signin/finish` (`{code, state}`): local only. The pending cookie's flow is taken out before
+  anything else, so a state is spent on its first answer, right or wrong (compared in constant time); an expired,
+  unknown or replayed flow is 400. With a fresh sign-in gate and the same client id, the code is swapped at
+  `login/oauth/access_token` with the client secret, the exact verifier and the same `redirect_uri`. Signed in: a
+  new session id, and the session lasts until the refresh token ends (about 6 months) or the console restarts.
+  `signedInAt` is the sign-in time and is not moved by a refresh, so a decision past the factory's 8-hour window
+  still needs a new sign-in (one redirect, no click, while the grant exists).
+- **Refresh**: before a use, when the access token has under 5 minutes left, the server refreshes it with the
+  secret (GitHub rotates both tokens). One refresh at a time per session. GitHub refusing the refresh token ends
+  the session; GitHub unreachable keeps it to try again. Old tokens stay on the redaction list.
+- **Sign-out** revokes the access token (`DELETE https://api.github.com/applications/{client_id}/token`, Basic
+  auth with the secret), which also ends its refresh token; never the grant, which would end the person's other
+  sessions. Best effort: the session is gone here whatever GitHub answers.
 - `POST /_console/whoami` (body `{}`, anything else is 400): who the person here is. A remote request gets
   `{viewer: "remote"}` and the factory is not asked. Otherwise, behind the sign-in gate (403), the server posts
   `/v1/whoami` with the console key, and only for a live session the person's GitHub token in the
@@ -242,7 +282,8 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
   local decision fail with `bad-nonce` until the brief is shown again. Accepted for now; the factory follow-up for a
   strictly read-only door token (no nonce) removes it. The
   server never reads or uses the CLI API token or the Slack tokens.
-- **GitHub sign-in**: the GitHub token stays in server memory. It never appears in HTML, JS, local
+- **GitHub sign-in**: the GitHub token (and a web sign-in's refresh token, the PKCE verifier and the client
+  secret) stays in server memory. It never appears in HTML, JS, local
   storage, a URL, a response or a log line; the browser holds only the session cookie's random id. It leaves the
   server only to the factory: in the body of a decision (the schema's `userToken`), and in the `x-asf-user-token`
   header of whoami, run control, Sync and an item's visuals.
