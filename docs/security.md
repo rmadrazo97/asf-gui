@@ -9,10 +9,11 @@ Every POST, whatever its route, passes `server/guard.ts` before any handler runs
 
 - **Host**: must be `127.0.0.1:<port>` or `localhost:<port>`, where `<port>` is the port the console
   is bound to (the first free one from 5174 to 5199, or `--port`) or 5174, or the remote hostname
-  from `.factory/console/remote.yaml` (no port or `:443`). Anything else gets 403. This is on top of
+  from `.factory/console/remote.yaml` (no port or `:443`), or a URL the factory lists (below, "The console on a
+  listed URL": its exact host, and `:443` for the default port). Anything else gets 403. This is on top of
   the existing DNS-rebinding and Cloudflare Access checks, which apply to every request as before.
 - **Origin**: must be `http://127.0.0.1:<port>` or `http://localhost:<port>` for the same ports, or
-  `https://<remote hostname>`. Anything else, including `null`, gets 403. Without an Origin header,
+  `https://<remote hostname>`, or a listed URL's origin. Anything else, including `null`, gets 403. Without an Origin header,
   the Referer must be on one of those origins, or the request gets 403. A request with neither header
   gets 403: browsers send at least one on the console's own POSTs, and local scripts (curl and the
   like) call the factory API directly, not the console.
@@ -172,7 +173,41 @@ working beside it. Who may decide or act is unchanged: the factory decides that 
 Cloudflare header: any header whose name starts with `cf-`) and its Host is not the remote hostname. Every other request, the owner's on the
 remote address included, gets 403 `decisions are only possible on this computer` from each of these
 routes (`sync is only possible on this computer` from sync, `run control is only possible on this computer`
-from act), `{viewer: "remote"}` from whoami, and `off` from the session route. Nothing is started or forwarded for it.
+from act), `{viewer: "remote"}` from whoami, and `off` from the session route. Nothing is started or forwarded for it. A request on a listed URL
+is not local either: it gets the same 403s, but its session, whoami and web sign-in answer (see "The console on a
+listed URL").
+
+## The console on a listed URL
+
+The factory lists the URLs people use for its console in its host config (`signIn.urls`, github-signin.md §5.7).
+`server/served.ts` reads that list; `server/main.ts` SOURCE_LINE With no list, or an empty one, nothing
+below exists and the console behaves exactly as before, `.factory/console/remote.yaml` included.
+
+- **The HTTPS rule.** Each URL is a whole origin: `https://<host name>[:port]`, no user, path, query or fragment. A
+  URL off 127.0.0.1 that is not https, an IP address, `localhost` and `[::1]` are left out, each with one start log
+  line saying why. `http://127.0.0.1:<port>` is this computer, served as before. At most 10 URLs (GitHub keeps 10
+  callback URLs per App).
+- **Host.** A request whose Host is exactly a listed URL's host passes the DNS-rebinding guard as `served`, with or
+  without Cloudflare in front: its `cf-*` headers and an Access token change nothing there, and its email is never
+  used. GitHub's web sign-in is the gate. `remote.yaml` still guards its own hostname when that host is not listed.
+- **What it serves before a sign-in**: the page itself, `/_console.json` (the API port only), `GET /_console/session`
+  (`signIn: "web"`, `decisions: "off"`), `POST /_console/whoami` (`{viewer: "signed-out"}`, the factory is not
+  asked), and the web sign-in. Every forwarded read (`/v1/...` and an item's `explain.json`) is 401
+  `sign in with GitHub to see this factory`, and nothing is sent to the factory.
+- **Sign-in**: only GitHub's web sign-in, so only with the client secret file (without it the session route says
+  `off`, `no-sign-in`, and every read is 403). The redirect is the listed URL's own
+  `<origin>/_console/signin/callback`, taken from the list, never from the Host header; it must be one of the sign-in
+  App's callback URLs. The pending flow and the session remember where they started: a flow started on this computer
+  does not finish on a listed URL, and a session answers only on the address it was made on (the cookie carried to
+  another address finds no session). The device sign-in (`signin/start`, `signin/poll`) is not offered there (403).
+- **Reads after a sign-in**: forwarded only when the factory's `/v1/whoami`, asked with the console key and the
+  person's token (15 s cache per session), says `owner: true`. Anyone else gets 403 `this factory shows its work at
+  this address to its owner only for now`; a factory that cannot say is 503. Nothing is read for them. Reads go with
+  the read key and the CLI door's needs-you shape, as for the Cloudflare address. Reads filtered by each person's
+  GitHub role are a later step.
+- **Nothing decides or acts there.** Decide, act, Sync and a config refresh get 403 as on the Cloudflare address, and
+  whoami's `canDecide` and `canAct` are `false` there, so the page offers no action. An item's visuals stay on this
+  computer.
 
 ## Mocks (an item's visuals)
 
@@ -255,7 +290,7 @@ the factory would not send shows no line, and nothing shows when the field is ab
 The only cookie is `asf_console`, holding a random id (a pending sign-in or a session), never a token,
 key, device code or nonce. Every session cookie must come from `sessionCookie` or
 `sessionCookieFor` in `server/guard.ts`: `HttpOnly`, `SameSite=Strict`, `Path=/`, never a `Domain`,
-and `Secure` when served on the remote hostname (https). Local origins are plain http, where
+and `Secure` when served on the remote hostname or a listed URL (both https). Local origins are plain http, where
 browsers drop `Secure` cookies, so local cookies do not get `Secure`.
 
 ## Tokens
