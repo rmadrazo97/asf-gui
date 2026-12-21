@@ -106,6 +106,10 @@ export interface ProxyOptions {
   /** Remote access through Cloudflare Access (from .factory/console/remote.yaml); null or absent keeps it off. */
   remote?: RemoteAccess | null
   /**
+   * The sign-in App's client secret (signin-web.ts), or null/absent: the device sign-in only, as before. Never logged.
+   */
+  signInSecret?: string | null
+  /**
    * The console's own port, for the POST guard's allowed hosts and origins (next to 5174). Defaults
    * to the TCP port the server is bound to; tests on a Unix socket pass it.
    */
@@ -292,6 +296,7 @@ export function createProxyServer(opts: ProxyOptions): Server {
     token: opts.token, readKeyCheck: opts.readKeyCheck, consoleToken: opts.consoleToken ?? null, consoleTokenFile: opts.consoleTokenFile ?? null,
     upstream: opts.upstream ?? FACTORY_API, fetch: opts.fetch ?? fetch,
     cookie: (req, value, maxAgeS) => sessionCookieFor(req, opts.remote, SESSION_COOKIE, value, maxAgeS),
+    signInSecret: opts.signInSecret ?? null, port: () => boundPort(),
   })
   // An item's visuals (mocks), local only, with the console key and the person's token: see visuals.ts.
   const visuals = createVisuals({
@@ -355,6 +360,8 @@ export function createProxyServer(opts: ProxyOptions): Server {
             ? forward(res, pathname, opts, opts.consoleToken ?? null, decide.secrets(), 'POST', body, opts.token)
             : forward(res, pathname, opts, opts.token, decide.secrets(), 'POST', body)
         }
+        // A web sign-in's token is refreshed first when it is about to end, as visuals send it with the request.
+        if (local && method === 'GET') await decide.freshen(req)
         const visual = visuals.handle(req, res, pathname, method, local)
         if (visual) return visual
         if (method === 'GET' && EXPLAIN_PATH.test(pathname)) return forward(res, pathname, opts, opts.token, decide.secrets(), 'GET')
