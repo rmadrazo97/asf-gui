@@ -61,7 +61,7 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .sidebar svg { width: 18px; height: 18px; flex: none; }
 .sb-brand { display: flex; align-items: center; gap: 10px; padding: 4px 6px 14px; }
 .sb-brand > b { font-size: 17px; letter-spacing: -.01em; white-space: nowrap; }
-.sb-brand svg[data-asf-logo] { width: 36px; height: 36px; filter: drop-shadow(0 4px 10px #ec489944); }
+.sb-brand svg[data-asf-logo] { width: 36px; height: 36px; }
 .sb-icon { display: inline-grid; place-items: center; padding: 0; width: 32px; height: 32px; flex: none; border-radius: 9px; color: var(--sb-muted); position: relative; }
 .sb-icon:hover { background: var(--sb-hover); color: var(--sb-fg); }
 .sb-brand .sb-icon { margin-left: auto; }
