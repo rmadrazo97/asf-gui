@@ -17,8 +17,8 @@ person's level, which the factory checks; never `onboard`); and the header's
 Sync button asks the factory to read its control repo now (`/v1/config {"refresh": true}`). The
 remote (Cloudflare) address stays read-only for everyone.
 
-**It is not:** a way to change anything else (no merge, request, pause, resume, undo, replay,
-takeover, kill of an app or of everything, or config edit: show the CLI command to copy instead);
+**It is not:** a way to change anything else (no merge, onboard, undo, replay, takeover, kill of an
+app or of everything, or config edit: show the CLI command to copy instead);
 hosted on the internet; multi-user; a console for cloud installs.
 
 ## Build and test
@@ -42,7 +42,9 @@ Node 24, pnpm (CI pins pnpm 11.1.3).
   Factory settings and App settings at 1280 and 390 px in light and dark (served, not served and refused-config cases),
   the Read-only note by keyboard and tap, and the prompt copy (`SETTINGS_SHOTS=<dir>`). `e2e/mocks-deploy.e2e.ts` checks the Inbox pane's
   mock frame (`iframe[sandbox=""]` by URL, its script blocked, Full size and Escape) and the app card's "…" menu and
-  Set up deploy dialog (GitHub links only, no secret field) at 1280 and 390 px in light and dark (`MOCKS_SHOTS=<dir>`). Test files are
+  Set up deploy dialog (GitHub links only, no secret field) at 1280 and 390 px in light and dark (`MOCKS_SHOTS=<dir>`). `e2e/request.e2e.ts` checks the
+  New request box and Pause and Resume at 1440 and 390 px: copy only with acting off (the served default), and signed in
+  with `page.route` standing in for `/_console/session`, `/_console/whoami` and `/_console/act` (`REQUEST_SHOTS=<dir>`). Test files are
   `e2e/*.e2e.ts`, so Vitest never collects them; CI runs them
   in the `e2e` job.
 - Run: `pnpm start` builds, then serves the app and the `/v1` proxy on the first free port from
@@ -89,12 +91,15 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
 - The sidebar (`src/components/shell/`): `Sidebar.tsx` (dark in both themes, its own `--sb-*` tokens; collapsed to a
   72px icon rail with tooltips, kept in localStorage by `src/rail.ts`; a drawer below 1024 px), `ScopeSwitcher.tsx`
   (shadcn Popover, `src/components/ui/popover.tsx`, portalled over the page), `ThemeButton.tsx` (light or dark, through
-  `src/theme.ts`), `AppPages.tsx` (Security & access) and `NewRequestDialog.tsx` (texts to copy from `src/apps/request.ts`; the console never sends a
-  request). `src/apps/scope.ts` filters the reads to one app; `src/apps/useSync.ts` is the header's Sync and its toast.
+  `src/theme.ts`), `AppPages.tsx` (Security & access) and `NewRequestDialog.tsx` (signed in here: Send request files `{app, text}` through
+  `/_console/act`, shows the factory's key or its refusal as sent, and is refused while paused; everyone else, and
+  "Or send it from your coding agent", gets the texts to copy from `src/apps/request.ts`; no design is attached yet,
+  as the console server forwards `{app, text}` only). `src/apps/scope.ts` filters the reads to one app; `src/apps/useSync.ts` is the header's Sync and its toast.
 - The header is one row: the screen and its scope, the health pill ("Healthy · N need you · F failed · M running", no failed part at 0; pressed, it shows
   the link and its age, read-only or signed in, local mode, owner, control repo, console address, API port and versions;
-  texts in `src/shell.ts`), Sync and New request. On a narrow header the pill's text gives way before the app name,
-  Sync and New request show only their icons, and at 760 px and below it takes two rows (the crumbs, then the rest). Local mode also shows in the This factory panel on every screen, with
+  texts in `src/shell.ts`), Sync, Pause (Resume while paused; `src/components/shell/PauseControl.tsx`, a confirm with the
+  command, sending `{}` through `/_console/act`; the paused banner has the same Resume) and New request. On a narrow header the pill's text gives way before the app name,
+  Sync, Pause and New request show only their icons, and at 760 px and below it takes two rows (the crumbs, then the rest). Local mode also shows in the This factory panel on every screen, with
   the slot count (`/v1/slots`, read every 60 s off the Machines screen) and, signed in here, the person from whoami.
 - All apps (`src/components/AppsHome.tsx`): one card per app (`src/components/apps/AppCard.tsx`), as a grid or a graph of
   the context apps share (`AppsBoard.tsx`, FLIP with the Web Animations API, none with reduced motion), and the add-an-app

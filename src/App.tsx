@@ -12,6 +12,9 @@ import { AppSettings } from './components/settings/AppSettings.tsx'
 import { FactorySettings } from './components/settings/FactorySettings.tsx'
 import { HealthPill } from './components/shell/HealthPill.tsx'
 import { NewRequestDialog } from './components/shell/NewRequestDialog.tsx'
+import { PauseControl } from './components/shell/PauseControl.tsx'
+import { FactoryRunNotice } from './factoryRun.ts'
+import { useViewer } from './useViewer.ts'
 import { Sidebar } from './components/shell/Sidebar.tsx'
 import type { ConsoleData, Unavailable as Why } from './data.ts'
 import { ageText, createDigestCache, fetchConsoleInfo, DIGEST_REFRESH_MS, emptyLiveState, startLive, toLiveView, type ConsoleInfo, type Link, type LiveHandle, type LiveState, type LiveView } from './live.ts'
@@ -355,6 +358,16 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
   const own = useSync()
   const sync = shared ?? own
   const [asking, setAsking] = useState(false)
+  // Who may pause, resume and request here: the same reads the Inbox makes.
+  const { viewer, refresh: refreshViewer } = useViewer(!!remoteEmail)
+  const afterAct = useCallback(async () => { await Promise.all([reread?.(), refreshViewer()]) }, [reread, refreshViewer])
+  // The line after a pause or resume, shown here so it outlives the paused banner's button.
+  const [runNotice, setRunNotice] = useState<string | null>(null)
+  useEffect(() => {
+    if (!runNotice) return
+    const t = setTimeout(() => setRunNotice(null), 4000)
+    return () => clearTimeout(t)
+  }, [runNotice])
 
   // What the strip says in place of the owner and control repo when /v1/config has not answered;
   // from the config read itself, also while status has never answered.
@@ -396,7 +409,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
   const dashboard = (one: string | null) => <Dashboard view={offline ? offlineRange(period) : period} status={d.raw ? { dailyRuns: d.raw.dailyRuns as DailyRuns['dailyRuns'] } : null}
     app={one} apps={cards.map(a => a.id)} colors={colors} obs={d.metrics?.obs} link={link} onPeriod={onRange} tab={dashTab} onTab={onDashTab} />
 
-  return <AppLabelContext value={labelOf}>
+  return <AppLabelContext value={labelOf}><FactoryRunNotice value={setRunNotice}>
     <div className="shell" data-rail={collapsed ? 'collapsed' : 'expanded'}>
       {narrow && <div className="scrim" data-open={drawerOpen} aria-hidden="true" onClick={() => setDrawerOpen(false)} />}
       <Sidebar rail={rail} collapsed={collapsed} asideRef={asideRef} closeRef={closeRef} onKeyDown={trapFocus}
@@ -419,6 +432,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
           {/* Below 1024px the sidebar (and its Local mode line) is a closed drawer, so the header keeps the mark. */}
           {narrow && <span className="mode hd-local" data-local-mode-header title="Local mode: seat route, your own repos only. No microVM, open egress, and the claude login sits in the same VM as agent commands. Details in the health pill.">Local</span>}
           <span className="spacer" />
+          <PauseControl paused={loaded && d.raw ? d.paused : undefined} viewer={viewer} onSent={afterAct} now={now} />
           <button type="button" className="btn btn-sync" onClick={() => { void sync.sync() }} disabled={sync.syncing} data-sync="page"
             title="Ask the factory to read its control repo now (factory config --refresh)">
             <RefreshCwIcon className="size-3.5" aria-hidden="true" /><span className="btn-lbl">{sync.syncing ? 'Syncing…' : 'Sync'}</span>
@@ -466,7 +480,9 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
         </main>
       </div>
     </div>
-    <NewRequestDialog open={asking} onOpenChange={setAsking} apps={cards} app={scope && known ? app : null} />
+    <NewRequestDialog open={asking} onOpenChange={setAsking} apps={cards} app={scope && known ? app : null} viewer={viewer}
+      paused={!!d.raw && d.paused} onSent={afterAct} now={now} />
     {sync.toast && <div className="toast" role="status" data-toast>{sync.toast}</div>}
-  </AppLabelContext>
+    {runNotice && !sync.toast && <div className="toast" role="status" data-factory-run-done>{runNotice}</div>}
+  </FactoryRunNotice></AppLabelContext>
 }

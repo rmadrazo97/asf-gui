@@ -3,6 +3,8 @@ import { useContext, type ReactNode } from 'react'
 import { DecideContext } from '../../decide.ts'
 import { Cmd } from '../CopyCommand.tsx'
 import { SignIn } from '../SignIn.tsx'
+import { whyPause, type Viewer } from '../../viewer.ts'
+import { PauseControl } from '../shell/PauseControl.tsx'
 import type { Banner } from './banners.ts'
 
 const ICON: Record<Banner, LucideIcon> = {
@@ -22,8 +24,17 @@ function Line({ id, children, aside }: { id: Banner; children: ReactNode; aside?
   )
 }
 
-/** The banners, in order; `pauseReason` is the factory's, shown as sent. */
-export function Banners({ banners, pauseReason }: { banners: readonly Banner[]; pauseReason?: string }) {
+/**
+ * The banners, in order; `pauseReason` is the factory's, shown as sent. Paused, for a person who may resume here, the
+ * banner has the Resume button and its confirm; for everyone else, the command to copy.
+ */
+export function Banners({ banners, pauseReason, viewer, onResumed, now }: {
+  banners: readonly Banner[]; pauseReason?: string
+  viewer?: Viewer
+  /** Reads status and needs-you again after a resume. */
+  onResumed?: () => Promise<void>
+  now?: number
+}) {
   const decide = useContext(DecideContext)
   if (!banners.length) return null
   return (
@@ -34,8 +45,10 @@ export function Banners({ banners, pauseReason }: { banners: readonly Banner[]; 
           case 'signed-out': return <Line key={b} id={b} aside={decide?.session && <SignIn session={decide.session} fetcher={decide.fetcher} onChange={decide.reload} flow={decide.flow} />}>
             <b>Sign in to decide and act here.</b> You can read everything now.
           </Line>
-          case 'paused': return <Line key={b} id={b} aside={<Cmd text="factory resume" />}>
-            <b>The factory is paused</b>{pauseReason ? <>: <span data-pause-reason>{pauseReason}</span>.</> : '.'} Nothing new starts.
+          case 'paused': return <Line key={b} id={b} aside={decide && viewer && !whyPause(viewer, now)
+            ? <PauseControl paused only="resume" viewer={viewer} onSent={onResumed} now={now} />
+            : <Cmd text="factory resume" />}>
+            <b>The factory is paused</b>{pauseReason ? <>: <span data-pause-reason>{pauseReason}</span>.</> : '.'} Nothing new starts; running steps finish.
           </Line>
           case 'decisions-off': return <Line key={b} id={b}><b>Decisions are off on the console.</b> Accept, adjust, cancel and answer are commands to copy.</Line>
           case 'github-partial': return <Line key={b} id={b}><b>GitHub could not be read:</b> some rows may be missing.</Line>

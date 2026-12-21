@@ -434,7 +434,7 @@ export interface HistoryView {
 }
 
 /* ---------- run control on the console door: POST /v1/retry, /v1/close, /v1/kill ---------- */
-/* These change things. Nothing sends them yet; from Inbox PR A2 only the console server will, for a local signed-in request. */
+/* These change things. Only the console server sends them (its `act` route), for a local signed-in request. */
 
 export interface RetryInput { key: string }
 /** A new run (`queued`, or `waiting` when a parked run verifies again), or triage again after a failed triage (`created`). */
@@ -452,6 +452,25 @@ export interface KillOutput {
   paused: boolean
   killedLiveStep: boolean
 }
+
+/* ---------- a new request, pause and resume on the console door: POST /v1/request, /v1/pause, /v1/resume ---------- */
+/*
+ * These change things; only the console server sends them (its `act` route, server/decide.ts actInput), for a local
+ * signed-in person. docs/api/v1-schemas.json does not carry them yet, so these are the literal shapes of @asf/api's
+ * ACTIONS (core/packages/api/src/actions.ts at the vendored commit): `request` `{app, text}` (text 1 to 8000
+ * characters), `pause` `{}`, `resume` `{}` or `{app}`. The console sends `resume {}` only.
+ */
+
+export interface RequestInput { app: string; text: string }
+/** The new item: `key` is the tracker's key, `url` its link (absent while no tracker is wired). Never a title. */
+export interface RequestOutput { key: string; state: 'created'; url?: string }
+/** `pause` takes no fields: the factory keeps no reason from this door. */
+export type PauseInput = Record<string, never>
+export interface PauseOutput { paused: true }
+/** `{}` lifts the pause and every app kill. */
+export type ResumeInput = Record<string, never>
+/** `paused` stays true when the pause is held in the control repo's code (operations as code). */
+export interface ResumeOutput { paused: boolean }
 
 /* ---------- /v1/digest ---------- */
 
