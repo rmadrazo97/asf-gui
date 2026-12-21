@@ -7,14 +7,15 @@ except for decisions and run control made on this computer.
 
 The factory itself, a service that turns a plain request into a reviewed pull request, lives in
 [agentic-software-factory](https://github.com/rmadrazo97/agentic-software-factory). Both repos are a
-proof of concept, and neither has a licence yet.
+proof of concept, and neither has a licence yet. The factory repo is private for now, so links to it fail
+without access; the fixtures mode below works for everyone.
 
 ## Two ways to run it
 
 | Mode | Command | What you need | What works |
 | --- | --- | --- | --- |
 | Fixtures | `E2E_PORT=5299 node e2e/serve.ts` | Node 24, pnpm 11 or later, a build | Most screens, on example data, read-only |
-| Your factory | `pnpm start` | A local factory and its console key file | Live data, plus decisions and run control after sign-in |
+| Your factory | `pnpm start` | A local factory and its console token file | Live data, plus decisions and run control after sign-in |
 
 ### Try it in two minutes, no factory needed
 
@@ -41,7 +42,7 @@ suggestions, design diagrams, mocks and sign-in are off.
 
 You need a local factory, set up with the
 [factory quickstart](https://github.com/rmadrazo97/agentic-software-factory/blob/main/docs/quickstart.md).
-Its setup writes the console key file, `~/.config/asf/api-token-console`. From this repo:
+Its setup writes the console token file, `~/.config/asf/api-token-console`. From this repo:
 
 ```sh
 pnpm install --frozen-lockfile
@@ -53,24 +54,24 @@ line gives the URL and the mode:
 
 | The line ends with | Meaning |
 | --- | --- |
-| `(decisions on this computer)` | The console key is there: sign in to decide |
-| `(read-only)` | Only a read key is there |
-| `(no factory key: no data)` | No key file: the screens stay empty |
+| `(decisions on this computer)` | The console token is there: sign in to decide |
+| `(read-only)` | Only a read token is there |
+| `(no factory key: no data)` | No token file: the screens stay empty |
 
-The console talks only to a factory API on loopback. It never holds the CLI's owner key,
-`api-token`: it stops at start on a file with that name, and refuses any key the factory says acts
+The console talks only to a factory API on loopback. It never holds the CLI's owner token,
+`api-token`: it stops at start on a file with that name, and refuses any token the factory says acts
 as the owner.
 
 | Setting | Flag | Env var | Default |
 | --- | --- | --- | --- |
 | Factory API URL (loopback only) | `--api-url` | `ASF_API_URL` | `http://127.0.0.1:7461` |
-| Console key file | `--console-token-file` | `ASF_API_CONSOLE_TOKEN_FILE` | `~/.config/asf/api-token-console` |
-| Read key file | `--token-file` | `ASF_API_TOKEN_FILE` | the console key file |
+| Console token file | `--console-token-file` | `ASF_API_CONSOLE_TOKEN_FILE` | `~/.config/asf/api-token-console` |
+| Read token file | `--token-file` | `ASF_API_TOKEN_FILE` | the console token file |
 | Sign-in client secret file | `--signin-secret-file` | `ASF_CONSOLE_SIGNIN_SECRET_FILE` | `~/.config/asf/signin-client-secret` |
 | Port | `--port` | | first free from 5174 to 5199 |
 
 Flags win over env vars. For a named factory instance, give its API URL (`factory instances` lists
-its API port) and its console key file:
+its API port) and its console token file:
 
 ```sh
 ASF_API_URL=http://127.0.0.1:<api port> \
@@ -79,9 +80,9 @@ ASF_API_CONSOLE_TOKEN_FILE=~/.config/asf/instances/<name>/api-token-console pnpm
 
 ## Sign in to decide
 
-To accept, adjust, cancel or answer a plan, or to retry, close, kill, pause, resume or file a
-request, a person signs in with GitHub on this computer. The factory, not the console, checks what
-that person may do.
+To decide on a plan (accept, adjust or cancel; the console labels the plan a brief), answer questions,
+or retry, close, kill, pause, resume or file a request, a person signs in with GitHub on this computer.
+The factory, not the console, checks what that person may do.
 
 - **Device sign-in works today.** "Sign in to decide here" shows a short code to enter at GitHub.
 - **Web sign-in is off by default.** It needs the sign-in client secret file (mode 0600) that
@@ -91,15 +92,15 @@ that person may do.
 Both need console sign-in set up in the factory. The factory accepts a decision only from a
 sign-in made in the last 8 hours, and a console restart ends every sign-in.
 
-## Remote viewing
+## Remote access
 
 ```mermaid
 flowchart LR
   B[Remote browser] --> A[Cloudflare Access<br/>email check] --> T[Cloudflare Tunnel] --> C[Console<br/>127.0.0.1]
-  C -->|read key| F[Factory API<br/>127.0.0.1:7461]
+  C -->|read token| F[Factory API<br/>127.0.0.1:7461]
 ```
 
-Remote viewing works today, read-only. Set up a Cloudflare Tunnel to the console's port and an
+Remote access is off by default and read-only. To turn it on, set up a Cloudflare Tunnel to the console's port and an
 Access app on its hostname. Then copy `.factory/console/remote.example.yaml` to
 `.factory/console/remote.yaml`, which git ignores:
 
@@ -135,7 +136,9 @@ pnpm exec playwright install chromium   # once, before the first test:e2e
 pnpm test:e2e    # build, then Playwright against the stub factory
 ```
 
-`pnpm dev` needs port 5174 free. CI runs lint, build, test and test:e2e.
+`pnpm dev` needs port 5174 free. CI runs lint, build, test and test:e2e. To save screenshots from fixture data, set
+one of `AGENTS_SHOTS`, `MACHINES_SHOTS`, `MOCKS_SHOTS`, `PIPELINE_SHOTS`, `REQUEST_SHOTS`, `SETTINGS_SHOTS`,
+`SHIP_SHOTS` or `SIGNIN_SHOTS` to a folder before `pnpm test:e2e`.
 
 - **API shapes come from the factory.** They are [vendored as JSON Schemas](docs/api/README.md).
   Never guess a field.

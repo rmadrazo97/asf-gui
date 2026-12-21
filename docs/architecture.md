@@ -4,9 +4,6 @@ This page explains how the console is built: its server, what that server forwar
 and how live data reaches them. The security rules behind each check are in [the console security rules](security.md);
 this page names the checks and links there.
 
-The console is a local web console for one owner's factory. It works today on the owner's computer. Remote access is
-off by default and read-only.
-
 ## Two parts
 
 ```mermaid
@@ -15,16 +12,16 @@ flowchart LR
   subgraph S["Console server, 127.0.0.1:5174-5199"]
     ST["Static files (dist/)"]
     PX["/v1 allowlist proxy"]
-    CR["/_console routes: sign-in, decide, act, sync"]
+    CR["/_console routes: session, whoami, sign-in, decide, act, sync"]
   end
   F["Factory API, 127.0.0.1:7461"]
   G["GitHub sign-in"]
-  K["Key files: console key, sign-in secret"]
+  K["Token files: console token, sign-in secret"]
   B -->|same origin| ST
   B -->|"/v1/... reads"| PX
   B -->|"/_console/..."| CR
-  PX -->|"read key or console key"| F
-  CR -->|"console key + person's GitHub token"| F
+  PX -->|"read token or console token"| F
+  CR -->|"console token + person's GitHub token"| F
   CR --> G
   K -.->|read once at start| S
 ```
@@ -55,41 +52,42 @@ flowchart TD
   P -->|no| RT
   RT -->|"/v1/..."| V{"Which /v1 route?"}
   V -->|"config with refresh"| E6["403: Sync only"]
-  V -->|"allowlisted read or explain.json"| KC{"Read key checked?"}
+  V -->|"allowlisted read or explain.json"| KC{"Read token checked?"}
   V -->|"item visuals"| VI["Local only, else 403"]
   V -->|"anything else"| E7["404"]
-  KC -->|"key acts as the owner"| E8["403"]
-  KC -->|"factory unreachable or key not taken"| E9["502 or 503"]
+  KC -->|"token acts as the owner"| E8["403"]
+  KC -->|"factory unreachable or token not taken"| E9["502 or 503"]
   KC -->|ok| FW["Forward to the factory"]
-  RT -->|"/_console/..."| D["Sign-in, decide, act, sync"]
+  RT -->|"/_console/..."| D["Session, whoami, sign-in, decide, act, sync"]
   RT -->|"/_console.json"| I["API port, verified email"]
   RT -->|"other GET"| SF["Static file or 404"]
 ```
 
-| Route | Method | Key the server adds | Who may use it |
+| Route | Method | Token the server adds | Who may use it |
 | --- | --- | --- | --- |
-| `status`, `needs-you`, `history`, `config`, `digest`, `slots`, `vm/toolchains`, `learn/suggestions`, `context/files`, `context/file`, `pipeline`, `skills`, `machines`, `agents`, `operations` under `/v1/` | POST | read key; console key for local `status`, `needs-you` and `history` | local and remote |
-| `/v1/items/<KEY>/explain.json` | GET | read key | local and remote |
-| `/v1/items/<KEY>/visuals[/<name>]` | GET | console key and the person's GitHub token | local only |
+| `status`, `needs-you`, `history`, `config`, `digest`, `slots`, `vm/toolchains`, `learn/suggestions`, `context/files`, `context/file`, `pipeline`, `skills`, `machines`, `agents`, `operations` under `/v1/` | POST | read token; console token for local `status`, `needs-you` and `history` | local and remote |
+| `/v1/items/<KEY>/explain.json` | GET | read token | local and remote |
+| `/v1/items/<KEY>/visuals[/<name>]` | GET | console token and the person's GitHub token | local only |
 | any other `/v1` path | any | none | nobody: 404 |
 
-The server sends upstream only a content type and its own bearer key, never a browser header. It removes keys and the
-decision nonce from every answer. The browser cannot reach `/v1/whoami`; only the server asks it.
+The server sends upstream only a content type and its own bearer token, never a browser header. It removes tokens and the
+decision nonce from every answer. The browser cannot reach `/v1/whoami`; only the server asks it. The browser reads who is
+signed in and what they may do from `/_console/session` and `/_console/whoami`.
 
-## Keys
+## Tokens
 
 | Secret | Where it lives | Who holds it |
 | --- | --- | --- |
-| Console key (`api-token-console`) | a file, read once at start | the server; sent only to the factory API |
-| Read key | the console key, unless `--token-file` names another key the factory issued for the console | the server |
+| Console token (`api-token-console`) | a file, read once at start | the server; sent only to the factory API |
+| Read token | the console token, unless `--token-file` names another key the factory issued for the console | the server |
 | The CLI's owner token (`api-token`) | refused | nobody |
 | A person's GitHub token | server memory | the server; sent to the factory with each decision or action |
 | Session cookie `asf_console` | the browser | a random id, HttpOnly |
 | Sign-in client secret | an optional 0600 file | the server; sent only to GitHub |
 
-The console never holds the owner's token. It stops at start when a key file carries that name. Before it sends any
-key, it asks the factory's `/v1/whoami` who the key is, and refuses a key that names a person. At start the server
-prints its mode: decisions on this computer, read-only when there is no console key, or no data when there is no key.
+The console never holds the owner's token. It stops at start when a token file carries that name. Before it sends any
+token, it asks the factory's `/v1/whoami` who the token is, and refuses a token that names a person. At start the server
+prints its mode: decisions on this computer, read-only when there is no console token, or no data when there is no key.
 
 ## Sign-in
 
@@ -100,7 +98,7 @@ prints its mode: decisions on this computer, read-only when there is no console 
 
 Sessions live in server memory. A restart signs everyone out. The factory refuses a decision whose sign-in is older
 than 8 hours, so a person on a longer web session signs in again to decide. Sign-in needs a local request, a console
-key and a factory config that names a sign-in client.
+token and a factory config that names a sign-in client.
 
 ## Decisions and run control
 
@@ -119,14 +117,14 @@ sequenceDiagram
   C->>C: local, signed in, input valid
   C->>F: POST /v1/config, fresh
   F-->>C: sign-in client and decision doors
-  C->>F: POST /v1/status for the item, with the console key
+  C->>F: POST /v1/status for the item, with the console token
   F-->>C: decision nonce and the live plan
   alt plan or questions changed
     C-->>P: 409 with the live plan
   else same plan
     C->>F: POST /v1/accept, adjust, cancel or answer with nonce, token and sign-in time
     F-->>C: answer
-    C-->>P: answer, keys and nonce removed
+    C-->>P: answer, tokens and nonce removed
   end
 ```
 
@@ -144,7 +142,7 @@ Every remote request must carry an Access token signed with RS256 by the team's 
 match, it must be unexpired, and its email must be on the list. A request with any `cf-` header counts as remote,
 whatever its Host says.
 
-Remote viewers read the same allowlist with the read key. Needs-you loses the titles of rows an agent raised. Sign-in,
+Remote viewers read the same allowlist with the read token. Needs-you loses the titles of rows an agent raised. Sign-in,
 decisions, run control, Sync and visuals answer 403. Remote decisions are planned. The email list lives in two places,
 the Access policy and `remote.yaml`, and a change needs a console restart.
 
@@ -189,36 +187,14 @@ count every minute.
 
 ## Testing
 
-Prerequisites: Node 24 and pnpm. Run these from the repository root.
-
-```sh
-pnpm install
-pnpm test                                    # unit tests (Vitest)
-pnpm exec playwright install --only-shell chromium
-pnpm test:e2e                                # builds dist/, then Playwright
-```
-
-Both end with a passed count and no failures.
-
 The end-to-end harness starts the real console server in front of a stub factory on a random loopback port. It writes
-a made-up read key to a temporary folder and gives no console key, so the console runs read-only. It never uses your
-factory's keys or talks to your factory. The stub answers reads from fixtures with one example app, `shop`. It does not serve digest,
-suggestions, explain.json, visuals or any write, so those parts show as unavailable.
-
-To browse the fixtures yourself:
-
-```sh
-pnpm build
-E2E_PORT=5299 node e2e/serve.ts
-```
-
-Open `http://127.0.0.1:5299`. You should see the example app `shop`. To save screenshots from fixture data, set one of
-`AGENTS_SHOTS`, `MACHINES_SHOTS`, `MOCKS_SHOTS`, `PIPELINE_SHOTS`, `REQUEST_SHOTS`, `SETTINGS_SHOTS`, `SHIP_SHOTS` or
-`SIGNIN_SHOTS` to a folder before `pnpm test:e2e`.
+a made-up read token to a temporary folder and gives no console token, so the console runs read-only. It never uses your
+factory's tokens or talks to your factory. The stub answers reads from fixtures with one example app, `shop`. It does not serve digest,
+suggestions, explain.json, visuals or any write, so those parts show as unavailable. The commands are in the
+[README](../README.md#contributing).
 
 ## Known limits
 
-- Sessions live in one server's memory. A restart signs everyone out.
 - Remote viewers can only read. Remote decisions are planned.
 - The web sign-in works only at `127.0.0.1:<port>`, not at `localhost` or the tunnel hostname.
 - Role checks in the console are built, not proven: the factory's whoami sends no roles yet. The factory still checks
