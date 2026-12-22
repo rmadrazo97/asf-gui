@@ -279,7 +279,7 @@ any entry when it was not opened by GitHub's redirect (a trip abandoned, refused
 either way; and the query leaves the address bar on first read. Back from GitHub, an approval asks once more (confirm); a request
 for changes was already confirmed with its note, so it is sent once the viewer is known to be signed in. Every sentence
 the card shows for a refusal is the console's, mapped from the factory's codes (a plain one for a code it does not know,
-and never a raw answer); review notes and logins from the factory are shown as
+the console server's own words for a refusal with no code, never a raw answer); review notes and logins from the factory are shown as
 text only, and "View review" links go through `githubHref` (GitHub addresses only).
 
 ## Sync on this computer

@@ -147,7 +147,8 @@ for (const width of [1280, 390] as const) {
     test('no review App: the card as before, with the link and the merge command, and no history', async ({ page }) => {
       const errors = watchErrors(page)
       await setUp(page, OWNER, { card: cardOf({ ...CARD_CODE_OWNER_MINE, reviewApp: null }), then: null, submit: { status: 200, body: {} } })
-      await page.goto(`/#app/shop/inbox/${KEY}`)
+      // The factory's card is read (with no review App) before the card is checked.
+      await Promise.all([page.waitForResponse(r => new URL(r.url()).pathname === '/v1/review/card'), page.goto(`/#app/shop/inbox/${KEY}`)])
       const runPr = page.locator('aside.inbox-panel [data-card="run-pr"]')
       await expect(runPr.locator('[data-merge-command]')).toBeVisible()
       await expect(runPr.locator('[data-open-pr]')).toBeVisible()

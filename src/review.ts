@@ -293,7 +293,8 @@ export async function submitReview(f: Fetch, input: { key: string; act: ReviewAc
 /**
  * What was asked before the browser went to GitHub: the key, the act, the head and, for a request for changes, the
  * note, so the card can go on when GitHub sends the browser back. sessionStorage, this tab only, 10 minutes at most;
- * taken out when read. It holds no token: the review token stays on the console server.
+ * taken out when the card goes on with it (or the page's first read finds it of no use). It holds no token: the review
+ * token stays on the console server.
  */
 export interface ReviewAsk { key: string; act: ReviewAct; headSha: string; note?: string; at: number }
 export const ASK_KEY = 'asf-console.review-ask'
