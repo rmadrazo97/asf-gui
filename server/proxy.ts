@@ -1,16 +1,19 @@
 // A small local door to the factory API. It serves the built console and forwards only read-only
-// routes to the factory: fifteen actions with POST (status also answers one item for a {"key"} body)
+// routes to the factory: eighteen actions with POST (status also answers one item for a {"key"} body)
 // and one item's explain.json with GET, adding the read key itself (the console's own key, never the CLI's: a read
 // waits until read-key.ts has checked with the factory that the key names no person); an item's visuals (mocks) go through visuals.ts
 // with GET, on this computer only, with the console key. On this computer only, needs-you,
 // history and status go with the console key when there is one (the console door shows raised titles),
 // and the /_console/ routes in decide.ts add a GitHub sign-in, whoami, the owner's decisions and run
-// control, sent with the console key. Keys are read once at startup and never reach the browser, a response or a log line.
+// control, sent with the console key. The three access reads (Security & access) follow the factory's access.fromGitHub:
+// off, the read key alone, as every read; on, only with the console key and the signed-in person's GitHub token on this
+// computer, and the console itself refuses them with no person.
+// Keys are read once at startup and never reach the browser, a response or a log line.
 // Every POST first passes the guard in guard.ts (Host, Origin or Referer, JSON only); see docs/security.md.
 import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { extname, normalize, resolve, sep } from 'node:path'
-import { createDecide, redactSecrets, SESSION_COOKIE, stripNonce, type Decide } from './decide.ts'
+import { createDecide, redactSecrets, SESSION_COOKIE, stripNonce, USER_TOKEN_HEADER, type Decide } from './decide.ts'
 import { checkPostHeaders, isRemoteRequest, jsonBodyOk, sessionCookieFor } from './guard.ts'
 import { type ReadKeyCheck, stripRaisedTitles } from './read-key.ts'
 import { JWT_HEADER, type RemoteAccess } from './remote.ts'
@@ -27,8 +30,9 @@ export const CONSOLE_INFO_PATH = '/_console.json'
  * Each is a read-only action of @asf/api (listed in docs/api/v1-schemas.json): slots, vm/toolchains and
  * learn/suggestions feed the Machines and Context screens, context/files and context/file the Context screen's
  * file browser, pipeline the Pipeline screen, skills the Skills & tools screen, machines the Machines screen, agents the
- * Agents screen, operations Factory settings, history the Inbox's Done group. All fifteen are on the factory's console door, so the
- * console's own key reads them. All fifteen go remote too, with the read key (docs/security.md).
+ * Agents screen, operations Factory settings, history the Inbox's Done group, access/* Security & access. All eighteen are on the
+ * factory's console door, so the console's own key reads them. All eighteen go remote too, with the read key, except the
+ * access reads while access.fromGitHub is on, which need a signed-in person on this computer (docs/security.md).
  * `/v1/whoami` is never here: only the console server asks it, through POST /_console/whoami.
  */
 export const ALLOWED_ACTIONS: ReadonlySet<string> = new Set([
@@ -51,7 +55,19 @@ export const ALLOWED_ACTIONS: ReadonlySet<string> = new Set([
   // Pause, cap, restart-needed and drift as the factory runs them (Factory settings). Served only on an OFS tree;
   // read-only, on the cli, mcp and console doors.
   '/v1/operations',
+  // Security & access: the people and their GitHub roles per app, the sign-in App and MCP door checks, and recent
+  // decisions by person. On the cli and console doors, not on MCP. See PERSON_READS for the key they go with.
+  '/v1/access/people', '/v1/access/checks', '/v1/access/decisions',
 ])
+
+/**
+ * Reads that answer for a person (the apps they hold a role on). They follow the factory's `access.fromGitHub`
+ * (decide.accessFromGitHub, from /v1/config): off, they go with the read key alone, as every read, and carry no person.
+ * On, they go only for a signed-in session on this computer, with the console key and the person's GitHub token in
+ * the x-asf-user-token header, and with no fallback; with no person (signed out, no console key, or remote) the console
+ * refuses them itself (422 sign-in-again) and nothing reaches the factory. The switch unreadable: 503, not forwarded.
+ */
+export const PERSON_READS: ReadonlySet<string> = new Set(['/v1/access/people', '/v1/access/checks', '/v1/access/decisions'])
 
 /** Reads forwarded with the console key, when there is one, for a local request only; remote requests always use the read key. */
 export const CONSOLE_KEY_READS: ReadonlySet<string> = new Set(['/v1/needs-you', '/v1/history', '/v1/status'])
@@ -114,7 +130,17 @@ export interface ProxyOptions {
    * to the TCP port the server is bound to; tests on a Unix socket pass it.
    */
   port?: number
+  /**
+   * The web sign-in's state for GET /_console.json: `on` with the sign-in App's client secret, `problem` when its file
+   * is there but unsafe or malformed (main.ts), else `off`. Defaults from signInSecret.
+   */
+  signInWeb?: SignInWeb
+  /** The review App's client secret file, for GET /_console.json: `ok`, `missing` or `problem` (main.ts). Default `missing`. */
+  reviewSecret?: ReviewSecret
 }
+
+export type SignInWeb = 'on' | 'off' | 'problem'
+export type ReviewSecret = 'ok' | 'missing' | 'problem'
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]'])
 
@@ -198,6 +224,7 @@ export const CLIENT_CLOSED = 499
 async function forward(
   res: ServerResponse, path: string, opts: ProxyOptions, token: string | null, secrets: readonly string[],
   method: 'POST' | 'GET' = 'POST', body: Buffer | null = null, fallback: string | null = null, shape: (text: string) => string = t => t,
+  person: string | null = null,
 ): Promise<number> {
   if (!token) {
     send(res, 503, JSON.stringify({ error: 'no factory API token on this machine' }))
@@ -218,7 +245,10 @@ async function forward(
       upstream = await (opts.fetch ?? fetch)(`${opts.upstream ?? FACTORY_API}${path}`, method === 'POST'
         ? {
           method: 'POST',
-          headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${token}` },
+          headers: {
+            'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${token}`,
+            ...(person ? { [USER_TOKEN_HEADER]: person } : {}),
+          },
           body: body?.length ? body : '{}',
           signal,
           redirect: 'error',
@@ -237,6 +267,7 @@ async function forward(
     if (upstream.status === 401 && fallback && fallback !== token) {
       await upstream.body?.cancel()
       if (gone.signal.aborted) return CLIENT_CLOSED
+      // The fallback never carries the person: the read key alone names no one.
       return forward(res, path, opts, fallback, secrets, method, body, null, shape)
     }
     try {
@@ -249,7 +280,7 @@ async function forward(
     res.off('close', onClose)
   }
   // The decision nonce stays on the server: the console's own decide route reads it with the console key.
-  const text = redact(shape(path === '/v1/status' ? stripNonce(raw) : raw), [token, ...secrets])
+  const text = redact(shape(path === '/v1/status' ? stripNonce(raw) : raw), [token, person, ...secrets])
   // Only the status and a fixed content type come back; no upstream header is passed on.
   send(res, upstream.status, text)
   return upstream.status
@@ -354,6 +385,29 @@ export function createProxyServer(opts: ProxyOptions): Server {
           if (!local && pathname === '/v1/needs-you') {
             return forward(res, pathname, opts, opts.token, decide.secrets(), 'POST', body, null, stripRaisedTitles)
           }
+          if (PERSON_READS.has(pathname)) {
+            // No read key: the switch cannot be read, so say that as every other read does, not as a config failure.
+            if (!opts.token) return forward(res, pathname, opts, null, decide.secrets())
+            const on = await decide.accessFromGitHub()
+            // The switch unknown: fail closed, nothing is forwarded.
+            if (on === null) {
+              send(res, 503, JSON.stringify({ error: { code: 'unavailable', message: 'the factory config could not be read', rule: 'access-switch' } }))
+              return 503
+            }
+            // Switch off: exactly as every other read, the read key alone; no person, no GitHub call.
+            if (!on) return forward(res, pathname, opts, opts.token, decide.secrets(), 'POST', body)
+            // Switch on: only a signed-in person on this computer, with the console key. A web sign-in's token is
+            // refreshed first when it is about to end, as it goes with the read.
+            if (local && opts.consoleToken) await decide.freshen(req)
+            const person = local && opts.consoleToken ? decide.personToken(req) : null
+            if (!person) {
+              // The console refuses itself: a read with no person never reaches the factory while the switch is on.
+              send(res, 422, JSON.stringify({ error: { code: 'refused', message: 'sign in on this computer to see who has access', rule: 'sign-in-again' } }))
+              return 422
+            }
+            // No fallback: a 401 (an ended sign-in, GitHub down, or a refused key) comes back as it is, never as a read with no person.
+            return forward(res, pathname, opts, opts.consoleToken ?? null, decide.secrets(), 'POST', body, null, undefined, person)
+          }
           const withConsoleKey = local && CONSOLE_KEY_READS.has(pathname) && !!opts.consoleToken
           // A console key the factory refuses must not take the local reads down: they fall back to the read key.
           return withConsoleKey
@@ -374,8 +428,11 @@ export function createProxyServer(opts: ProxyOptions): Server {
       }
       if (pathname === CONSOLE_INFO_PATH && (method === 'GET' || method === 'HEAD')) {
         const apiPort = opts.apiPort ?? Number(new URL(opts.upstream ?? FACTORY_API).port)
-        // A remote request also learns the verified email it was let in with, for the rail footer.
-        send(res, 200, JSON.stringify(access.email ? { apiPort, email: access.email } : { apiPort }))
+        // A remote request also learns the verified email it was let in with, for the rail footer. The two App secrets
+        // are said as codes only (Security & access): only this server sees those files.
+        const signIn = { web: opts.signInWeb ?? (opts.signInSecret ? 'on' : 'off') }
+        const review = { secret: opts.reviewSecret ?? 'missing' }
+        send(res, 200, JSON.stringify(access.email ? { apiPort, email: access.email, signIn, review } : { apiPort, signIn, review }))
         return 200
       }
       if (method === 'GET' || method === 'HEAD') return serveStatic(res, pathname, opts.distDir)

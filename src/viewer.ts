@@ -36,8 +36,8 @@ export type Viewer =
     /** The end of the sign-in window a decision needs, when the factory sent one. */
     freshUntil: string | null
     /**
-     * The person's GitHub roles (src/access.ts), once the factory sends them. Never set today: whoami carries no
-     * roles, so every check below stays as it was.
+     * The person's GitHub roles (src/access.ts). Never set today: whoami carries `roles` only while access.fromGitHub
+     * is on, and the console does not read them yet, so every check below stays as it was.
      */
     access?: Access
   }

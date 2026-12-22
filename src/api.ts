@@ -5,6 +5,7 @@
 // event feed, config file text or modules: the console shows those as unavailable in Live mode.
 // The Inbox's shapes (the needs-you rows by kind, whoami, history and the run control's retry, close and kill) are
 // typed exactly as docs/api/v1-schemas.json lists them: optional only where the schema does not require a field.
+import type { GitHubRole } from './access.ts'
 
 /* ---------- /v1/status ---------- */
 
@@ -344,6 +345,25 @@ export interface SessionReviewRow {
   reviewBrief: ReviewBrief
 }
 
+/**
+ * A split run's context waiting for a person. `open`: its code merged and its context pull request (`prNumber`, `prUrl`)
+ * has stayed open too long; `lost`: the context could not be held, so there may be no pull request. `codePrNumber`: the
+ * run's code pull request; `since`: when the context pull request opened, or when the context was lost.
+ */
+export interface ContextPrRow {
+  kind: 'context-pr'
+  id: string
+  key: string
+  app: string
+  runId: string
+  title?: string
+  state: 'open' | 'lost'
+  prNumber: number | null
+  prUrl: string | null
+  codePrNumber: number | null
+  since: string
+}
+
 /** Any other kind the factory may add later; shown generically. */
 export interface OtherNeedRow {
   kind: string
@@ -353,7 +373,7 @@ export interface OtherNeedRow {
 
 export type NeedsYouRow =
   | RunPrRow | FailedRunRow | SessionBranchRow | BriefRow | QuestionRow | RaisedRow | BlockedRow | LevelWaitRow | FailedTriageRow
-  | SessionPrRow | SessionReviewRow | OtherNeedRow
+  | SessionPrRow | SessionReviewRow | ContextPrRow | OtherNeedRow
 
 export interface NeedsYouResponse {
   rows: NeedsYouRow[]
@@ -389,6 +409,18 @@ export interface WhoamiView {
   canAct: boolean
   signInFreshUntil?: string
   decisionDoors: ('cli' | 'console' | 'mcp' | 'chat')[]
+  /** GitHub's roles; present exactly while `access.fromGitHub` is on (absent when off, or on an older factory). */
+  roles?: WhoamiRoles
+}
+
+/**
+ * whoami `roles`: the role on the control repo (null: none) and on each app the person holds one on (others are left
+ * out). `unreadable`: GitHub did not answer for at least one repo; a role it could not read shows as none.
+ */
+export interface WhoamiRoles {
+  factory: GitHubRole | null
+  apps: { app: string; role: GitHubRole }[]
+  unreadable?: true
 }
 
 /* ---------- POST /v1/history ---------- */

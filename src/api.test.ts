@@ -2,6 +2,7 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import schemas from '../docs/api/v1-schemas.json'
 import { NEED_KINDS } from './inbox.ts'
+import { ACT_NEEDS, GITHUB_ROLES } from './access.ts'
 import type { ConfigResponse, ContextFileResponse, ContextFileRow, ContextFilesResponse, ContextLeftOut } from './api.ts'
 import { CONTEXT_BODIES, CONTEXT_FILES, contextFileFor, contextFilesFor, CONTEXT_ROWS } from './fixtures/v1-context.ts'
 import { PIPELINE } from './fixtures/v1-pipeline.ts'
@@ -17,7 +18,7 @@ import type {
   DeployCheck, DeployState, PauseInput, RequestInput, RequestOutput, ResumeInput,
 } from './api.ts'
 import {
-  BARE_ROWS, BLOCKED, CLOSE_IN, CLOSE_OUT, FAILED_RUN_NO_CHANGE, FAILED_RUN_PR_MERGED, FAILED_TRIAGE, FULL_ROWS, HISTORY_PAGE, HISTORY_ROWS, KILL_IN, KILL_OUT, LEVEL_WAIT,
+  BARE_ROWS, BLOCKED, CLOSE_IN, CLOSE_OUT, CONTEXT_PR, CONTEXT_PR_LOST, FAILED_RUN_NO_CHANGE, FAILED_RUN_PR_MERGED, FAILED_TRIAGE, FULL_ROWS, HISTORY_PAGE, HISTORY_ROWS, KILL_IN, KILL_OUT, LEVEL_WAIT,
   RETRY_IN, RETRY_OUT, RETRY_TRIAGE_OUT, RUN_PR_CONFLICT, SESSION_BRANCH, WHOAMI_OWNER, WHOAMI_SIGNED_OUT,
 } from './fixtures/v1-inbox.ts'
 import {
@@ -165,7 +166,7 @@ const DEPLOY_STATES = { passed: 1, failed: 1, pending: 1, skipped: 1, none: 1, u
 
 describe('the Inbox types are the schema, field for field', () => {
   it('the generator wrote the run control as its own part, with the console door\'s inputs', () => {
-    expect(Object.keys(schemas)).toEqual(['$comment', 'actions', 'decisions', 'runControl'])
+    expect(Object.keys(schemas)).toEqual(['$comment', 'actions', 'decisions', 'runControl', 'roles'])
     expect(Object.keys(schemas.runControl).sort()).toEqual(['/v1/close', '/v1/kill', '/v1/pause', '/v1/request', '/v1/resume', '/v1/retry'])
     for (const path of ['/v1/whoami', '/v1/history']) expect(Object.keys(schemas.actions)).toContain(path)
     expect(Object.keys(part('actions', '/v1/whoami').input.properties!)).toEqual(['signedInAt'])
@@ -225,6 +226,14 @@ describe('the Inbox types are the schema, field for field', () => {
     const kinds = part('actions', '/v1/needs-you').output.properties!.rows.items!.oneOf!.map(r => r.properties!.kind.const as string)
     expect(sorted(NEED_KINDS.map(([k]) => k).filter(k => k !== 'budget'))).toEqual(sorted(kinds))
     expect(NEED_KINDS.at(-1)?.[0]).toBe('budget')
+  })
+
+  it('a context pull request row: the full fixture has every field, the lost one only the required ones', () => {
+    expect(misfits(rowSchema('context-pr'), CONTEXT_PR)).toEqual([])
+    expect(misfits(rowSchema('context-pr'), CONTEXT_PR_LOST)).toEqual([])
+    expect(sorted(Object.keys(CONTEXT_PR))).toEqual(sorted(Object.keys(rowSchema('context-pr').properties!)))
+    expect(sorted(Object.keys(CONTEXT_PR_LOST))).toEqual(sorted(rowSchema('context-pr').required!))
+    expect(values(rowSchema('context-pr').properties!.state)).toEqual(['open', 'lost'])
   })
 
   it('needs-you always says whether GitHub could be read', () => {
@@ -615,5 +624,71 @@ describe('the Factory settings and App settings answers fit the schemas the fact
   it('an operations answer in the mock\'s drift shape does not fit', () => {
     const bad = { ...OPERATIONS_CALM, drift: { checkedAt: null, items: [{ setting: 'liveSteps', code: 3, running: 2 }] } }
     expect(misfits(ops().output, bad).some(x => x.startsWith('$.drift.items[0]'))).toBe(true)
+  })
+})
+
+/* ---------- Security & access (SA-C1): the three access reads and the roles table ---------- */
+
+/** The roles part of the vendored file: GitHub's roles in order, and what each action needs (@asf/api ACTION_ROLES). */
+type RoleRow = { scope: string; role?: string; orFactory?: string; rowsByApp?: string; andApp?: string; target?: string }
+const roles = (schemas as unknown as { roles: { order: string[]; scopes: string[]; actions: Record<string, RoleRow | { byInput: Record<string, RoleRow> }> } }).roles
+const roleRow = (action: string, input?: string): RoleRow => {
+  const row = roles.actions[action]
+  return 'byInput' in row ? row.byInput[input!] : row
+}
+
+describe('Security & access: the vendored schemas', () => {
+  const access = (path: string) => part('actions', path)
+
+  it('the three access reads are listed, read-only, under the paths the console server allows', () => {
+    const names = { '/v1/access/people': 'accessPeople', '/v1/access/checks': 'accessChecks', '/v1/access/decisions': 'accessDecisions' }
+    for (const [path, action] of Object.entries(names)) {
+      expect((schemas.actions as Record<string, { action: string }>)[path].action).toBe(action)
+    }
+    for (const path of ['/v1/access/people', '/v1/access/checks']) {
+      expect(Object.keys(access(path).input.properties ?? {})).toEqual([])
+      expect(access(path).input.additionalProperties).toBe(false)
+    }
+    expect(sorted(Object.keys(access('/v1/access/decisions').input.properties!))).toEqual(['limit', 'person'])
+    expect(access('/v1/access/decisions').input.required ?? []).toEqual([])
+  })
+
+  it('people, checks and decisions answer the fields the screen reads', () => {
+    expect(access('/v1/access/people').output.required).toEqual(['fromGitHub', 'owner', 'readAt', 'apps', 'people', 'hiddenApps', 'more'])
+    expect(sorted(Object.keys(access('/v1/access/checks').output.properties!))).toEqual(['github', 'mcp', 'reviewApp', 'signIn', 'since'])
+    expect(access('/v1/access/decisions').output.required).toEqual(['rows', 'hidden', 'unnamedRefusals'])
+  })
+
+  it('/v1/config carries access.fromGitHub, which the console server reads to route the access reads', () => {
+    const a = part('actions', '/v1/config').output.properties!.access
+    expect(a.properties!.fromGitHub).toEqual({ type: 'boolean' })
+    expect(a.required).toEqual(['fromGitHub'])
+    expect(part('actions', '/v1/config').output.required ?? []).not.toContain('access')
+  })
+
+  it('GitHub\'s five roles are the factory\'s, in order, in the roles table and in whoami', () => {
+    expect(roles.order).toEqual([...GITHUB_ROLES])
+    const r = part('actions', '/v1/whoami').output.properties!.roles
+    expect(values(r.properties!.factory)).toEqual([...GITHUB_ROLES])
+    expect(values(r.properties!.apps.items!.properties!.role)).toEqual([...GITHUB_ROLES])
+    expect(part('actions', '/v1/whoami').output.required).not.toContain('roles')
+  })
+
+  it('what each console action needs is the factory\'s ACTION_ROLES row', () => {
+    const input = { kill: 'key', resume: 'all' } as Record<string, string>
+    for (const [act, need] of Object.entries(ACT_NEEDS)) {
+      const row = roleRow(act, input[act])
+      expect([act, row.role, row.scope === 'factory' ? 'factory' : 'app']).toEqual([act, need.role, need.on])
+    }
+  })
+
+  it('the Security & access reads are the control repo\'s read, with people and decisions cut per app', () => {
+    expect(roleRow('accessPeople')).toEqual({ scope: 'factory', role: 'read', rowsByApp: 'read' })
+    expect(roleRow('accessChecks')).toEqual({ scope: 'factory', role: 'read' })
+    expect(roleRow('accessDecisions')).toEqual({ scope: 'factory', role: 'read', rowsByApp: 'read' })
+    for (const row of Object.values(roles.actions).flatMap(r => 'byInput' in r ? Object.values(r.byInput) : [r])) {
+      expect(roles.scopes).toContain(row.scope)
+      for (const k of ['role', 'orFactory', 'rowsByApp', 'andApp', 'target'] as const) if (row[k]) expect(roles.order).toContain(row[k])
+    }
   })
 })

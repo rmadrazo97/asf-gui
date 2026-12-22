@@ -72,7 +72,7 @@ export const NEED_KINDS: readonly (readonly [string, string])[] = [
   ['brief', 'Brief to accept'], ['question', 'Questions'], ['run-pr', 'Pull request to review'],
   ['failed-run', 'Failed run'], ['failed-triage', 'Failed triage'], ['blocked', 'Blocked'], ['level-wait', 'Waiting for a level'],
   ['session-pr', 'Session'], ['session-review', 'Session'], ['session-branch', 'Session'],
-  ['raised', 'Agent-raised'], ['budget', 'Budget'],
+  ['context-pr', 'Context to review'], ['raised', 'Agent-raised'], ['budget', 'Budget'],
 ]
 /** Run PRs are grouped by review tier: full review first, then approve-merge, then no tier. */
 export const TIER_ORDER: readonly string[] = ['full-review', 'approve-merge']

@@ -1,5 +1,5 @@
 {
- "$comment": "Generated from @asf/api (core/packages/api) at factory commit d230686f: `actions` holds the input and output JSON Schema of every read-only factory action the console may call, plus explain.json; `decisions` those of the owner's four decisions on the console door; `runControl` those of retry, close and kill, and of request, pause and resume, on the console door (what /_console/act forwards). The source of truth for /v1 shapes. Regenerate with docs/api/README.md.",
+ "$comment": "Generated from @asf/api (core/packages/api) at factory commit afb625c5: `actions` holds the input and output JSON Schema of every read-only factory action the console may call, plus explain.json; `decisions` those of the owner's four decisions on the console door; `runControl` those of retry, close and kill, and of request, pause and resume, on the console door (what /_console/act forwards); `roles` GitHub's five roles in order and the role each action needs once access.fromGitHub is on (ACTION_ROLES). The source of truth for /v1 shapes. Regenerate with docs/api/README.md.",
  "actions": {
   "/v1/needs-you": {
    "action": "needsYou",
@@ -975,6 +975,95 @@
           "runId",
           "levelNeeded",
           "expiresAt"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "kind": {
+           "type": "string",
+           "const": "context-pr"
+          },
+          "id": {
+           "type": "string"
+          },
+          "key": {
+           "type": "string",
+           "pattern": "^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$"
+          },
+          "app": {
+           "type": "string",
+           "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"
+          },
+          "runId": {
+           "type": "string",
+           "format": "uuid",
+           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "title": {
+           "type": "string",
+           "maxLength": 80
+          },
+          "state": {
+           "type": "string",
+           "enum": [
+            "open",
+            "lost"
+           ]
+          },
+          "prNumber": {
+           "anyOf": [
+            {
+             "type": "integer",
+             "exclusiveMinimum": 0,
+             "maximum": 9007199254740991
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "prUrl": {
+           "anyOf": [
+            {
+             "type": "string",
+             "format": "uri"
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "codePrNumber": {
+           "anyOf": [
+            {
+             "type": "integer",
+             "exclusiveMinimum": 0,
+             "maximum": 9007199254740991
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "since": {
+           "type": "string",
+           "format": "date-time",
+           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          }
+         },
+         "required": [
+          "kind",
+          "id",
+          "key",
+          "app",
+          "runId",
+          "state",
+          "prNumber",
+          "prUrl",
+          "codePrNumber",
+          "since"
          ],
          "additionalProperties": false
         }
@@ -3848,7 +3937,13 @@
             "run.no_change",
             "run.blocked",
             "notes.given",
-            "publish.notes_put_back"
+            "publish.notes_put_back",
+            "context.split_decided",
+            "context.held",
+            "context.held_lost",
+            "context.split",
+            "context.merged",
+            "context.split_ended"
            ]
           },
           "decision": {
@@ -4005,7 +4100,8 @@
           "enum": [
            "when-merged",
            "remembered",
-           "not-merged"
+           "not-merged",
+           "waiting"
           ]
          }
         },
@@ -4683,6 +4779,34 @@
       },
       "required": [
        "autoMerge"
+      ],
+      "additionalProperties": false
+     },
+     "remoteMcp": {
+      "type": "object",
+      "properties": {
+       "text": {
+        "type": "boolean"
+       },
+       "write": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "text",
+       "write"
+      ],
+      "additionalProperties": false
+     },
+     "access": {
+      "type": "object",
+      "properties": {
+       "fromGitHub": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "fromGitHub"
       ],
       "additionalProperties": false
      },
@@ -6763,7 +6887,8 @@
           "session-branch",
           "raised",
           "blocked",
-          "level-wait"
+          "level-wait",
+          "context-pr"
          ]
         },
         "ageDays": {
@@ -7582,7 +7707,7 @@
            "type": "boolean"
           },
           "refusals": {
-           "maxItems": 15,
+           "maxItems": 16,
            "type": "array",
            "items": {
             "type": "string",
@@ -7601,7 +7726,8 @@
              "agent-review-missing",
              "check-weakening",
              "not-accepted",
-             "risk"
+             "risk",
+             "fix-by-non-admin"
             ]
            }
           }
@@ -8069,6 +8195,65 @@
         "chat"
        ]
       }
+     },
+     "roles": {
+      "type": "object",
+      "properties": {
+       "factory": {
+        "anyOf": [
+         {
+          "type": "string",
+          "enum": [
+           "read",
+           "triage",
+           "write",
+           "maintain",
+           "admin"
+          ]
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "apps": {
+        "maxItems": 200,
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "app": {
+           "type": "string",
+           "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"
+          },
+          "role": {
+           "type": "string",
+           "enum": [
+            "read",
+            "triage",
+            "write",
+            "maintain",
+            "admin"
+           ]
+          }
+         },
+         "required": [
+          "app",
+          "role"
+         ],
+         "additionalProperties": false
+        }
+       },
+       "unreadable": {
+        "type": "boolean",
+        "const": true
+       }
+      },
+      "required": [
+       "factory",
+       "apps"
+      ],
+      "additionalProperties": false
      }
     },
     "required": [
@@ -11407,6 +11592,854 @@
     "additionalProperties": false
    }
   },
+  "/v1/access/people": {
+   "action": "accessPeople",
+   "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+   },
+   "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+     "fromGitHub": {
+      "type": "boolean"
+     },
+     "owner": {
+      "type": "object",
+      "properties": {
+       "login": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\\[bot\\])?$"
+       },
+       "id": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991
+       }
+      },
+      "required": [
+       "login",
+       "id"
+      ],
+      "additionalProperties": false
+     },
+     "readAt": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time",
+        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "apps": {
+      "maxItems": 200,
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "app": {
+         "anyOf": [
+          {
+           "type": "string",
+           "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "repo": {
+         "type": "object",
+         "properties": {
+          "owner": {
+           "type": "string",
+           "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$"
+          },
+          "name": {
+           "type": "string",
+           "pattern": "^[A-Za-z0-9._-]{1,100}$"
+          }
+         },
+         "required": [
+          "owner",
+          "name"
+         ],
+         "additionalProperties": false
+        },
+        "control": {
+         "type": "boolean"
+        },
+        "state": {
+         "type": "string",
+         "enum": [
+          "ok",
+          "unreadable"
+         ]
+        },
+        "personal": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "app",
+        "repo",
+        "control",
+        "state",
+        "personal"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "people": {
+      "maxItems": 500,
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "login": {
+         "type": "string",
+         "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\\[bot\\])?$"
+        },
+        "id": {
+         "type": "integer",
+         "exclusiveMinimum": 0,
+         "maximum": 9007199254740991
+        },
+        "name": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 100
+        },
+        "roles": {
+         "maxItems": 201,
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "app": {
+            "anyOf": [
+             {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"
+             },
+             {
+              "type": "null"
+             }
+            ]
+           },
+           "role": {
+            "type": "string",
+            "enum": [
+             "read",
+             "triage",
+             "write",
+             "maintain",
+             "admin"
+            ]
+           }
+          },
+          "required": [
+           "app",
+           "role"
+          ],
+          "additionalProperties": false
+         }
+        }
+       },
+       "required": [
+        "login",
+        "id",
+        "roles"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "hiddenApps": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+     },
+     "more": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "fromGitHub",
+     "owner",
+     "readAt",
+     "apps",
+     "people",
+     "hiddenApps",
+     "more"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "/v1/access/checks": {
+   "action": "accessChecks",
+   "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+   },
+   "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+     "signIn": {
+      "anyOf": [
+       {
+        "type": "object",
+        "properties": {
+         "clientId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,64}$"
+         },
+         "kind": {
+          "type": "string",
+          "enum": [
+           "github-app",
+           "oauth-app"
+          ]
+         },
+         "slug": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+         },
+         "deviceFlow": {
+          "type": "string",
+          "enum": [
+           "on",
+           "off",
+           "not-known"
+          ]
+         },
+         "checkedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+         },
+         "callbacks": {
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "url": {
+             "type": "string",
+             "maxLength": 2048,
+             "format": "uri"
+            },
+            "use": {
+             "type": "string",
+             "enum": [
+              "console-local",
+              "mcp-local",
+              "console-served"
+             ]
+            }
+           },
+           "required": [
+            "url",
+            "use"
+           ],
+           "additionalProperties": false
+          }
+         }
+        },
+        "required": [
+         "clientId",
+         "kind",
+         "deviceFlow",
+         "callbacks"
+        ],
+        "additionalProperties": false
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "reviewApp": {
+      "anyOf": [
+       {
+        "type": "object",
+        "properties": {
+         "clientId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,64}$"
+         },
+         "slug": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+         },
+         "deviceFlow": {
+          "type": "string",
+          "enum": [
+           "on",
+           "off",
+           "not-known"
+          ]
+         }
+        },
+        "required": [
+         "clientId",
+         "deviceFlow"
+        ],
+        "additionalProperties": false
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "mcp": {
+      "type": "object",
+      "properties": {
+       "public": {
+        "anyOf": [
+         {
+          "type": "object",
+          "properties": {
+           "url": {
+            "type": "string",
+            "maxLength": 2048,
+            "format": "uri"
+           },
+           "clientId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,64}$"
+           },
+           "tools": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+             "type": "string",
+             "pattern": "^[a-z][a-z0-9_]{0,63}$"
+            }
+           },
+           "who": {
+            "type": "string",
+            "const": "owner"
+           },
+           "text": {
+            "type": "boolean"
+           },
+           "write": {
+            "type": "boolean"
+           }
+          },
+          "required": [
+           "url",
+           "clientId",
+           "tools",
+           "who",
+           "text",
+           "write"
+          ],
+          "additionalProperties": false
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "required": [
+       "public"
+      ],
+      "additionalProperties": false
+     },
+     "github": {
+      "type": "string",
+      "enum": [
+       "ok",
+       "not-answering"
+      ]
+     },
+     "since": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+     }
+    },
+    "required": [
+     "signIn",
+     "reviewApp",
+     "mcp",
+     "github"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "/v1/access/decisions": {
+   "action": "accessDecisions",
+   "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+     },
+     "person": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\\[bot\\])?$"
+     }
+    },
+    "additionalProperties": false
+   },
+   "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+     "rows": {
+      "maxItems": 100,
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "at": {
+         "type": "string",
+         "format": "date-time",
+         "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "login": {
+         "anyOf": [
+          {
+           "type": "string",
+           "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\\[bot\\])?$"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "verb": {
+         "type": "string",
+         "enum": [
+          "accepted",
+          "adjusted",
+          "cancelled",
+          "answered",
+          "asked",
+          "retried",
+          "closed",
+          "stopped",
+          "paused",
+          "resumed",
+          "approved",
+          "changes-requested",
+          "merged-on-approval",
+          "refused"
+         ]
+        },
+        "key": {
+         "type": "string",
+         "pattern": "^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$"
+        },
+        "app": {
+         "type": "string",
+         "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"
+        },
+        "role": {
+         "anyOf": [
+          {
+           "type": "string",
+           "enum": [
+            "read",
+            "triage",
+            "write",
+            "maintain",
+            "admin"
+           ]
+          },
+          {
+           "type": "string",
+           "const": "owner"
+          }
+         ]
+        },
+        "door": {
+         "type": "string",
+         "enum": [
+          "cli",
+          "console",
+          "chat",
+          "mcp",
+          "github"
+         ]
+        },
+        "refused": {
+         "type": "object",
+         "properties": {
+          "action": {
+           "type": "string",
+           "enum": [
+            "accept",
+            "adjust",
+            "cancel",
+            "answer",
+            "retry",
+            "close",
+            "kill",
+            "approve",
+            "requestChanges",
+            "pause",
+            "resume",
+            "onboard",
+            "request"
+           ]
+          },
+          "rule": {
+           "type": "string",
+           "enum": [
+            "bad-token",
+            "not-owner",
+            "stale-version",
+            "sha-mismatch",
+            "route-unsupported",
+            "expired",
+            "key-mismatch",
+            "door",
+            "repo-not-owned",
+            "unknown-app",
+            "trigger-not-allowed",
+            "config-invalid",
+            "app-exists",
+            "cross-app-plan",
+            "door-off",
+            "bad-nonce",
+            "stale-proof",
+            "answers-incomplete",
+            "already-decided",
+            "not-waiting",
+            "not-requester",
+            "note-unredacted",
+            "head-moved",
+            "self-review",
+            "review-token",
+            "review-rejected",
+            "cross-app",
+            "not-a-member",
+            "level-too-low",
+            "level-unreadable",
+            "paused"
+           ]
+          }
+         },
+         "required": [
+          "action",
+          "rule"
+         ],
+         "additionalProperties": false
+        }
+       },
+       "required": [
+        "at",
+        "login",
+        "verb",
+        "door"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "hidden": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+     },
+     "unnamedRefusals": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+     }
+    },
+    "required": [
+     "rows",
+     "hidden",
+     "unnamedRefusals"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "/v1/review/card": {
+   "action": "reviewCard",
+   "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+     "key": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$"
+     }
+    },
+    "required": [
+     "key"
+    ],
+    "additionalProperties": false
+   },
+   "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+     "key": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$"
+     },
+     "app": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"
+     },
+     "pr": {
+      "type": "object",
+      "properties": {
+       "number": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991
+       },
+       "url": {
+        "type": "string",
+        "maxLength": 2048,
+        "format": "uri"
+       }
+      },
+      "required": [
+       "number",
+       "url"
+      ],
+      "additionalProperties": false
+     },
+     "headSha": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+     },
+     "checks": {
+      "type": "string",
+      "enum": [
+       "green",
+       "pending",
+       "red",
+       "none"
+      ]
+     },
+     "reviewApp": {
+      "anyOf": [
+       {
+        "type": "object",
+        "properties": {
+         "clientId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,64}$"
+         }
+        },
+        "required": [
+         "clientId"
+        ],
+        "additionalProperties": false
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "can": {
+      "type": "object",
+      "properties": {
+       "approve": {
+        "anyOf": [
+         {
+          "type": "string",
+          "enum": [
+           "door-off",
+           "sign-in-again",
+           "role-unreadable",
+           "role-none",
+           "role-too-low",
+           "role-no-repo",
+           "role-owner-only",
+           "not-owner",
+           "self-review"
+          ]
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "requestChanges": {
+        "anyOf": [
+         {
+          "type": "string",
+          "enum": [
+           "door-off",
+           "sign-in-again",
+           "role-unreadable",
+           "role-none",
+           "role-too-low",
+           "role-no-repo",
+           "role-owner-only",
+           "not-owner",
+           "self-review"
+          ]
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "required": [
+       "approve",
+       "requestChanges"
+      ],
+      "additionalProperties": false
+     },
+     "ifApprove": {
+      "type": "string",
+      "enum": [
+       "merges",
+       "merges-when-green",
+       "needs-code-owner",
+       "needs-approvals",
+       "held-by-change-request",
+       "not-known"
+      ]
+     },
+     "ifChanges": {
+      "type": "object",
+      "properties": {
+       "round": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+       },
+       "limit": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+       },
+       "onExhausted": {
+        "anyOf": [
+         {
+          "type": "string",
+          "enum": [
+           "checks",
+           "review",
+           "follow-up"
+          ]
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "thenNeedsPerson": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "round",
+       "limit",
+       "onExhausted",
+       "thenNeedsPerson"
+      ],
+      "additionalProperties": false
+     },
+     "reviews": {
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "reviewId": {
+         "type": "integer",
+         "exclusiveMinimum": 0,
+         "maximum": 9007199254740991
+        },
+        "login": {
+         "type": "string",
+         "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\\[bot\\])?$"
+        },
+        "state": {
+         "type": "string",
+         "enum": [
+          "approved",
+          "changes_requested"
+         ]
+        },
+        "headSha": {
+         "type": "string",
+         "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+        },
+        "onHead": {
+         "type": "boolean"
+        },
+        "at": {
+         "type": "string",
+         "format": "date-time",
+         "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "url": {
+         "type": "string",
+         "maxLength": 2048,
+         "format": "uri"
+        },
+        "note": {
+         "type": "string",
+         "maxLength": 4000
+        }
+       },
+       "required": [
+        "reviewId",
+        "login",
+        "state",
+        "headSha",
+        "onHead",
+        "at",
+        "url"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "mine": {
+      "anyOf": [
+       {
+        "type": "string",
+        "const": "approved-on-head"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "key",
+     "app",
+     "pr",
+     "headSha",
+     "checks",
+     "reviewApp",
+     "can",
+     "ifApprove",
+     "ifChanges",
+     "reviews",
+     "mine"
+    ],
+    "additionalProperties": false
+   }
+  },
   "/v1/items/{key}/explain.json": {
    "action": "explain",
    "output": {
@@ -12776,6 +13809,225 @@
      "reason"
     ],
     "additionalProperties": false
+   }
+  }
+ },
+ "roles": {
+  "order": [
+   "read",
+   "triage",
+   "write",
+   "maintain",
+   "admin"
+  ],
+  "scopes": [
+   "app",
+   "apps",
+   "factory",
+   "person"
+  ],
+  "actions": {
+   "status": {
+    "scope": "apps",
+    "role": "read"
+   },
+   "needsYou": {
+    "scope": "apps",
+    "role": "read"
+   },
+   "history": {
+    "scope": "apps",
+    "role": "read"
+   },
+   "getStepInput": {
+    "scope": "app",
+    "role": "read"
+   },
+   "config": {
+    "scope": "factory",
+    "role": "read"
+   },
+   "digest": {
+    "scope": "factory",
+    "role": "read",
+    "rowsByApp": "read"
+   },
+   "whoami": {
+    "scope": "person"
+   },
+   "request": {
+    "scope": "app",
+    "role": "triage"
+   },
+   "accept": {
+    "scope": "app",
+    "role": "write"
+   },
+   "adjust": {
+    "scope": "app",
+    "role": "write"
+   },
+   "cancel": {
+    "scope": "app",
+    "role": "write"
+   },
+   "answer": {
+    "scope": "app",
+    "role": "write"
+   },
+   "retry": {
+    "scope": "app",
+    "role": "write"
+   },
+   "close": {
+    "scope": "app",
+    "role": "write"
+   },
+   "kill": {
+    "byInput": {
+     "key": {
+      "scope": "app",
+      "role": "write"
+     },
+     "app": {
+      "scope": "app",
+      "role": "maintain",
+      "orFactory": "admin"
+     },
+     "all": {
+      "scope": "factory",
+      "role": "admin"
+     }
+    }
+   },
+   "pause": {
+    "scope": "factory",
+    "role": "maintain"
+   },
+   "resume": {
+    "byInput": {
+     "all": {
+      "scope": "factory",
+      "role": "maintain"
+     },
+     "app": {
+      "scope": "app",
+      "role": "maintain",
+      "orFactory": "maintain"
+     }
+    }
+   },
+   "replay": {
+    "scope": "factory",
+    "role": "maintain",
+    "rowsByApp": "maintain"
+   },
+   "takeover": {
+    "scope": "app",
+    "role": "admin",
+    "orFactory": "admin"
+   },
+   "undo": {
+    "scope": "app",
+    "role": "admin",
+    "orFactory": "admin"
+   },
+   "onboard": {
+    "scope": "factory",
+    "role": "write",
+    "target": "admin"
+   },
+   "settingsPropose": {
+    "scope": "factory",
+    "role": "write"
+   },
+   "operations": {
+    "scope": "factory",
+    "role": "read",
+    "rowsByApp": "read"
+   },
+   "machines": {
+    "scope": "factory",
+    "role": "maintain"
+   },
+   "vmToolchains": {
+    "scope": "factory",
+    "role": "maintain"
+   },
+   "slots": {
+    "scope": "factory",
+    "role": "maintain",
+    "rowsByApp": "read"
+   },
+   "pipeline": {
+    "scope": "factory",
+    "role": "read",
+    "andApp": "read"
+   },
+   "skills": {
+    "scope": "factory",
+    "role": "read",
+    "andApp": "read"
+   },
+   "agents": {
+    "scope": "factory",
+    "role": "read",
+    "andApp": "read"
+   },
+   "accessPeople": {
+    "scope": "factory",
+    "role": "read",
+    "rowsByApp": "read"
+   },
+   "accessChecks": {
+    "scope": "factory",
+    "role": "read"
+   },
+   "accessDecisions": {
+    "scope": "factory",
+    "role": "read",
+    "rowsByApp": "read"
+   },
+   "reviewCard": {
+    "scope": "app",
+    "role": "read"
+   },
+   "approve": {
+    "scope": "app",
+    "role": "write"
+   },
+   "requestChanges": {
+    "scope": "app",
+    "role": "write"
+   },
+   "ask": {
+    "scope": "apps",
+    "role": "read"
+   },
+   "learnSuggestions": {
+    "scope": "apps",
+    "role": "read"
+   },
+   "externalStatus": {
+    "scope": "apps",
+    "role": "read"
+   },
+   "contextFiles": {
+    "scope": "app",
+    "role": "read"
+   },
+   "contextFile": {
+    "scope": "app",
+    "role": "read"
+   },
+   "chatWhoami": {
+    "scope": "person"
+   },
+   "chatLinkCode": {
+    "scope": "person"
+   },
+   "chatUnlink": {
+    "scope": "person"
    }
   }
  }

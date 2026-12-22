@@ -217,7 +217,10 @@ describe('same-origin JSON POST', () => {
         expect(r.status).toBe(200)
       }
     })
-    expect(seen.map(s => s.body)).toEqual([...ALLOWED_ACTIONS].map(() => '{"key":"GH-129"}'))
+    // The console's own read of access.fromGitHub (/v1/config, body {}) is not a forwarded body: left out.
+    const forwarded = seen.filter(s => !(s.url.endsWith('/v1/config') && s.body === '{}'))
+    expect(seen.length - forwarded.length).toBe(1)
+    expect(forwarded.map(s => s.body)).toEqual([...ALLOWED_ACTIONS].map(() => '{"key":"GH-129"}'))
   })
 
   it('the guard runs on every POST route, not only the allowlist', async () => {

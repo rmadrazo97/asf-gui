@@ -2,7 +2,7 @@
 // The values are made up (an `example` org, fixed ids); the shapes are the schema's. `FULL_ROWS` carries every field a
 // row may have and `BARE_ROWS` only the ones the schema requires, so `src/api.test.ts` can prove the types match it.
 import type {
-  BlockedRow, BriefRow, CloseInput, CloseOutput, FailedRunRow, FailedTriageRow, HistoryRow, HistoryView, KillInput, KillOutput,
+  BlockedRow, BriefRow, CloseInput, ContextPrRow, CloseOutput, FailedRunRow, FailedTriageRow, HistoryRow, HistoryView, KillInput, KillOutput,
   LevelWaitRow, NoChange, SessionBranchRow, QuestionRow, RaisedRow, RetryInput, RetryOutput, ReviewBrief, SessionPrRow, SessionReviewRow, WhoamiView,
 } from '../api.ts'
 
@@ -68,6 +68,17 @@ export const SESSION_BRANCH = {
   branchUrl: 'https://github.com/example/shop/tree/session/try-it',
 } satisfies SessionBranchRow
 
+/** A split run's context pull request, open too long after its code merged (every field the schema lists). */
+export const CONTEXT_PR = {
+  kind: 'context-pr', id: `context-pr:${RUN}`, key: 'SHOP-18', app: 'shop', runId: RUN, title: 'Note the price cache rule', state: 'open',
+  prNumber: 44, prUrl: 'https://github.com/example/shop/pull/44', codePrNumber: 42, since: '2026-12-17T09:00:00.000Z',
+} satisfies Required<ContextPrRow>
+/** A split run whose context could not be held, so no pull request (only the fields the schema requires). */
+export const CONTEXT_PR_LOST = {
+  kind: 'context-pr', id: `context-pr:${RUN}:lost`, key: 'SHOP-19', app: 'shop', runId: RUN, state: 'lost', prNumber: null, prUrl: null,
+  codePrNumber: null, since: '2026-12-17T09:00:00.000Z',
+} satisfies ContextPrRow
+
 /** Every new or widened row kind with all its fields. */
 export const FULL_ROWS = [BRIEF, QUESTION, RAISED, BLOCKED, LEVEL_WAIT, FAILED_TRIAGE, SESSION_PR, SESSION_REVIEW] as const
 
@@ -89,7 +100,7 @@ export const BARE_ROWS = [
 
 export const WHOAMI_OWNER = {
   login: 'example-owner', level: 'ship', owner: true, canDecide: true, canAct: true, signInFreshUntil: '2026-12-17T20:00:00.000Z',
-  decisionDoors: ['cli', 'console'],
+  decisionDoors: ['cli', 'console'], roles: { factory: 'admin', apps: [{ app: 'shop', role: 'admin' }] },
 } satisfies Required<WhoamiView>
 /** The console's key with nobody signed in. */
 export const WHOAMI_SIGNED_OUT = {

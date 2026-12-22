@@ -11,7 +11,7 @@ import { createProxyServer } from './proxy.ts'
 import type { RemoteAccess } from './remote.ts'
 import { resolveSettings } from './settings.ts'
 import {
-  CALLBACK_HEADERS, CALLBACK_HTML, CALLBACK_PATH, GITHUB_API, GITHUB_AUTHORIZE_URL, pkcePair, readSignInSecret, REFRESH_EARLY_MS, returnPath,
+  CALLBACK_HEADERS, CALLBACK_HTML, CALLBACK_PATH, GITHUB_API, GITHUB_AUTHORIZE_URL, pkcePair, readClientSecret, readSignInSecret, REFRESH_EARLY_MS, returnPath,
 } from './signin-web.ts'
 
 // Made-up values, joined at run time so no file holds a whole secret-looking value.
@@ -208,6 +208,20 @@ describe('readSignInSecret', () => {
   })
 })
 
+describe('readClientSecret (the review App\'s secret, for its state on Security & access)', () => {
+  it('reads like the sign-in secret and names the review App in a problem', async () => {
+    expect(await readClientSecret(join(tmp, 'absent-review'), 'review')).toBeNull()
+    const f = join(tmp, 'review-secret')
+    await writeFile(f, `${SECRET}\n`, { mode: 0o600 })
+    await chmod(f, 0o600)
+    expect(await readClientSecret(f, 'review')).toEqual({ secret: SECRET })
+    await chmod(f, 0o644)
+    const r = await readClientSecret(f, 'review')
+    expect(r && 'problem' in r ? r.problem : '').toBe(`the review client secret file ${f} is open to others (mode 644); run chmod 600 ${f}`)
+    expect(JSON.stringify(r)).not.toContain(SECRET)
+  })
+})
+
 describe('pieces', () => {
   it('PKCE: a 43-character verifier and its S256 challenge', () => {
     const { verifier, challenge } = pkcePair()
@@ -228,6 +242,13 @@ describe('pieces', () => {
     expect(resolveSettings([], {}).signInSecretFile).toMatch(/\/\.config\/asf\/signin-client-secret$/)
     expect(resolveSettings([], { ASF_CONSOLE_SIGNIN_SECRET_FILE: '/x/env' }).signInSecretFile).toBe('/x/env')
     expect(resolveSettings(['--signin-secret-file', '/x/flag'], { ASF_CONSOLE_SIGNIN_SECRET_FILE: '/x/env' }).signInSecretFile).toBe('/x/flag')
+  })
+
+  it('the review App\'s secret file: flag over env over ~/.config/asf/review-client-secret', () => {
+    expect(resolveSettings([], {}).reviewSecretFile).toMatch(/\/\.config\/asf\/review-client-secret$/)
+    expect(resolveSettings([], { ASF_CONSOLE_REVIEW_SECRET_FILE: '/x/env' }).reviewSecretFile).toBe('/x/env')
+    expect(resolveSettings(['--review-secret-file', '/x/flag'], { ASF_CONSOLE_REVIEW_SECRET_FILE: '/x/env' }).reviewSecretFile).toBe('/x/flag')
+    expect(resolveSettings([], { ASF_CONSOLE_REVIEW_SECRET_FILE: '' }).reviewSecretFile).toMatch(/review-client-secret$/)
   })
 })
 

@@ -68,6 +68,7 @@ as the owner.
 | Console key file | `--console-token-file` | `ASF_API_CONSOLE_TOKEN_FILE` | `~/.config/asf/api-token-console` |
 | Read key file | `--token-file` | `ASF_API_TOKEN_FILE` | the console key file |
 | Sign-in client secret file | `--signin-secret-file` | `ASF_CONSOLE_SIGNIN_SECRET_FILE` | `~/.config/asf/signin-client-secret` |
+| Review App client secret file | `--review-secret-file` | `ASF_CONSOLE_REVIEW_SECRET_FILE` | `~/.config/asf/review-client-secret` |
 | Port | `--port` | | first free from 5174 to 5199 |
 
 Flags win over env vars. For a named factory instance, give its API URL (`factory instances` lists

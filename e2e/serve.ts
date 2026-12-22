@@ -30,6 +30,8 @@ console.log(`e2e: stub factory on http://127.0.0.1:${stubPort}`)
 const consoleServer = spawn(process.execPath, [
   join(root, 'server', 'main.ts'), '--port', port, '--api-url', `http://127.0.0.1:${stubPort}`,
   '--token-file', tokenFile, '--console-token-file', join(dir, 'no-console-key'), '--dist', join(root, 'dist'),
+  // Never the real App secrets under ~/.config/asf: both point into the temp dir, where there are none.
+  '--signin-secret-file', join(dir, 'no-signin-secret'), '--review-secret-file', join(dir, 'no-review-secret'),
 ], { stdio: 'inherit' })
 
 let stopping = false

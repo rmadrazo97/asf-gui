@@ -6,7 +6,9 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ACTIONS, TIMEOUT_MS } from '../src/live.ts'
-import { ALLOWED_ACTIONS, CONSOLE_INFO_PATH, createProxyServer, EXPLAIN_PATH, DEFAULT_UPSTREAM_TIMEOUT_MS, HOST, readToken, upstreamTimeoutMs } from './proxy.ts'
+import {
+  ALLOWED_ACTIONS, CONSOLE_INFO_PATH, CONSOLE_KEY_READS, createProxyServer, EXPLAIN_PATH, DEFAULT_UPSTREAM_TIMEOUT_MS, HOST, PERSON_READS, readToken, upstreamTimeoutMs,
+} from './proxy.ts'
 import { createReadKeyCheck, gateKeys, type ReadKeyCheck } from './read-key.ts'
 
 const TOKEN = 'tok_test_6f1c2d9e8a7b4c3d'
@@ -76,8 +78,8 @@ async function withProxy(
 }
 
 describe('allowlist', () => {
-  const ALLOWED = ['/v1/agents', '/v1/config', '/v1/context/file', '/v1/context/files', '/v1/digest', '/v1/history', '/v1/learn/suggestions', '/v1/machines', '/v1/needs-you', '/v1/operations', '/v1/pipeline', '/v1/skills', '/v1/slots', '/v1/status', '/v1/vm/toolchains']
-  it('forwards exactly the fifteen read-only actions with POST and a bearer token', async () => {
+  const ALLOWED = ['/v1/access/checks', '/v1/access/decisions', '/v1/access/people', '/v1/agents', '/v1/config', '/v1/context/file', '/v1/context/files', '/v1/digest', '/v1/history', '/v1/learn/suggestions', '/v1/machines', '/v1/needs-you', '/v1/operations', '/v1/pipeline', '/v1/skills', '/v1/slots', '/v1/status', '/v1/vm/toolchains']
+  it('forwards exactly the eighteen read-only actions with POST and a bearer token', async () => {
     expect([...ALLOWED_ACTIONS].sort()).toEqual(ALLOWED)
     await withProxy(async port => {
       for (const path of ALLOWED_ACTIONS) {
@@ -85,10 +87,20 @@ describe('allowlist', () => {
         expect(r.status).toBe(200)
       }
     })
-    expect(seen.map(s => s.url).sort()).toEqual(ALLOWED.map(p => UPSTREAM + p))
+    // The access reads first read /v1/config once (access.fromGitHub), so /v1/config is asked twice.
+    expect([...new Set(seen.map(s => s.url))].sort()).toEqual(ALLOWED.map(p => UPSTREAM + p))
+    expect(seen).toHaveLength(ALLOWED.length + 1)
     for (const s of seen) {
       expect(s.method).toBe('POST')
       expect(s.headers.authorization).toBe(`Bearer ${TOKEN}`)
+    }
+  })
+
+  it('the three access reads are the person reads, not console-key reads', () => {
+    expect([...PERSON_READS].sort()).toEqual(['/v1/access/checks', '/v1/access/decisions', '/v1/access/people'])
+    for (const path of PERSON_READS) {
+      expect(ALLOWED_ACTIONS.has(path)).toBe(true)
+      expect(CONSOLE_KEY_READS.has(path)).toBe(false)
     }
   })
 
@@ -106,6 +118,10 @@ describe('allowlist', () => {
     ['POST', '/v1/vm'], ['POST', '/v1/vm/apply'], ['POST', '/v1/vm/toolchains/install'], ['POST', '/v1/slots/1'],
     ['POST', '/v1/slots/'], ['POST', '/v1/raise'], ['POST', '/v1/items/GH-1/explain.json'],
     ['GET', '/v1/slots'], ['GET', '/v1/vm/toolchains'], ['GET', '/v1/learn/suggestions'], ['DELETE', '/v1/slots'], ['PUT', '/v1/vm/toolchains'],
+    // Next to the access reads: nothing else under /v1/access, no GET, and never the review actions (only the console
+    // server's own review route reaches those).
+    ['POST', '/v1/access'], ['POST', '/v1/access/'], ['POST', '/v1/access/people/'], ['POST', '/v1/access/roles'], ['GET', '/v1/access/people'],
+    ['GET', '/v1/access/checks'], ['POST', '/v1/review/approve'], ['POST', '/v1/review/request-changes'], ['POST', '/v1/approve'],
   ])('%s %s returns 404 and is not forwarded', async (method, path) => {
     await withProxy(async port => {
       const r = await call(port, method, path, { body: method === 'GET' ? undefined : '{}' })
@@ -255,15 +271,29 @@ describe('static app', () => {
     })
   })
 
-  it('tells the console which factory API port it talks to, and nothing else', async () => {
+  it('tells the console which factory API port it talks to and the two App secrets\' states, and nothing else', async () => {
     await withProxy(async port => {
       const r = await call(port, 'GET', CONSOLE_INFO_PATH)
       expect(r.status).toBe(200)
-      expect(JSON.parse(r.body)).toEqual({ apiPort: 7461 })
+      expect(JSON.parse(r.body)).toEqual({ apiPort: 7461, signIn: { web: 'off' }, review: { secret: 'missing' } })
       expect(r.body).not.toContain(TOKEN)
       expect((await call(port, 'POST', CONSOLE_INFO_PATH, { body: '{}' })).status).toBe(404)
     })
     expect(seen).toEqual([])
+  })
+
+  it.each([
+    [{ signInSecret: 'planted-signin-secret-0123456789' }, { web: 'on' }, { secret: 'missing' }],
+    [{ signInWeb: 'problem' as const, reviewSecret: 'problem' as const }, { web: 'problem' }, { secret: 'problem' }],
+    [{ signInSecret: 'planted-signin-secret-0123456789', signInWeb: 'on' as const, reviewSecret: 'ok' as const }, { web: 'on' }, { secret: 'ok' }],
+  ])('says the sign-in and review App secrets as codes only (%o)', async (over, signIn, review) => {
+    const proxy = createProxyServer({ distDir: dist, token: TOKEN, upstream: UPSTREAM, fetch: echoFetch, ...over })
+    const port = await listen(proxy, join(tmp, `p${n++}.sock`))
+    try {
+      const r = await call(port, 'GET', CONSOLE_INFO_PATH)
+      expect(JSON.parse(r.body)).toEqual({ apiPort: 7461, signIn, review })
+      expect(r.body).not.toContain('planted')
+    } finally { await close(proxy) }
   })
 })
 
@@ -289,7 +319,8 @@ describe('token stays private', () => {
       expect(logs.length).toBeGreaterThan(0)
       expect(logs.join('\n')).not.toContain(TOKEN)
     })
-    expect(seen).toHaveLength(ALLOWED_ACTIONS.size)
+    // One more: the access reads' /v1/config read of access.fromGitHub (cached).
+    expect(seen).toHaveLength(ALLOWED_ACTIONS.size + 1)
   })
 
   it('answers 503 without contacting the factory when there is no token', async () => {
@@ -314,7 +345,10 @@ describe('token stays private', () => {
     const main = fileURLToPath(new URL('./main.ts', import.meta.url))
     const child = spawn(process.execPath, [main, '--port', '0', '--dist', dist], {
       // No console key: never the one this computer may hold at the default path.
-      env: { ...process.env, ASF_API_TOKEN_FILE: tokenFile, ASF_API_CONSOLE_TOKEN_FILE: `${tokenFile}-console-missing` },
+      env: {
+        ...process.env, ASF_API_TOKEN_FILE: tokenFile, ASF_API_CONSOLE_TOKEN_FILE: `${tokenFile}-console-missing`,
+        ASF_CONSOLE_SIGNIN_SECRET_FILE: `${tokenFile}-signin-missing`, ASF_CONSOLE_REVIEW_SECRET_FILE: `${tokenFile}-review-missing`,
+      },
     })
     let out = ''
     child.stdout.on('data', c => { out += c })
