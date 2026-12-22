@@ -8,7 +8,7 @@ import { pipelineFor } from '../src/fixtures/v1-pipeline.ts'
 import { skillsFor } from '../src/fixtures/v1-skills.ts'
 import { MACHINES, SLOTS_TWO, TOOLCHAINS } from '../src/fixtures/v1-machines.ts'
 import { OPERATIONS_BUSY } from '../src/fixtures/v1-operations.ts'
-import { CONFIG, HISTORY, itemStatus, NEEDS, STATUS } from './fixtures.ts'
+import { CONFIG, HISTORY, itemStatus, NEEDS, reviewCardFor, STATUS } from './fixtures.ts'
 
 const readBody = async (req: IncomingMessage): Promise<Record<string, unknown>> => {
   const chunks: Buffer[] = []
@@ -45,6 +45,8 @@ export function answer(path: string, body: Record<string, unknown>): unknown {
     case '/v1/skills': return skillsFor(body.app)
     case '/v1/agents': return agentsFor(body.app)
     case '/v1/operations': return OPERATIONS_BUSY
+    // A run pull request's review card, as the read key gets it: no person, so neither act is offered.
+    case '/v1/review/card': return typeof body.key === 'string' ? reviewCardFor(body.key) : null
     // The console server asks who its read key is before any read: the console door's key names nobody.
     case '/v1/whoami': return { login: null, level: null, owner: false, canDecide: false, canAct: false, decisionDoors: [] }
     default: return null

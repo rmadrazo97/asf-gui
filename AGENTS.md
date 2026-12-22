@@ -49,7 +49,10 @@ Node 24, pnpm (CI pins pnpm 11.1.3).
   design in the New request box (sandboxed preview, no outside load, a script refused, every rule a page breaks shown at once) at 1280 and 390 px in light and
   dark (`SHIP_SHOTS=<dir>`). `e2e/signin.e2e.ts` checks the GitHub sign-in UI at 1280 and 390 px in light and dark: "Sign in
   with GitHub" (the page goes to GitHub's authorize page, stood in for), the account menu with Your access and Sign out, the
-  sign-in-ended banner (`SIGNIN_SHOTS=<dir>`). Test files are
+  sign-in-ended banner (`SIGNIN_SHOTS=<dir>`). `e2e/review.e2e.ts` checks the Inbox review card at 1280 and 390 px in the
+  rv mock's ten states (ready, signin, approve, approved, recorded, note, changes, moved, nowrite, self) and signed out:
+  `page.route` stands in for the session, whoami, `/v1/review/card`, `/_console/review/start` and `/submit`, and GitHub's
+  authorize page, which sends the browser straight back (`RV_SHOTS=<dir>` saves `rv-built-<state>-<width>.png`). Test files are
   `e2e/*.e2e.ts`, so Vitest never collects them; CI runs them
   in the `e2e` job.
 - Run: `pnpm start` builds, then serves the app and the `/v1` proxy on the first free port from
@@ -293,6 +296,14 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   `src/components/inbox/EventTimeline.tsx` (`toEventRows` in `src/inbox.ts`). One card per needs-you row, by kind, in
   `src/components/inbox/ActionCard.tsx` (its pure rules in `cards.ts`), on the Beautiful UI items `approval-card`,
   `approval-expired`, `agent-ask`, `chat-composer` and `thinking-state` (`src/components/bui/`).
+  A run pull request (no conflict) reads the factory's `reviewCard {key}` (`useReviewCard.ts`); with a review App named
+  it is the review card (`ReviewCard.tsx`, the rv mock): the line under the verb, Approve and Request changes with
+  "Open PR #n", why a button is held back (the factory's `can` rule, the remote line in front) or as whom it is sent, the
+  `signin`, `confirm`, `note` (4000, never cut) and `moved` panels, and the history (each review's note as text, and what
+  became of one sent from here). One trip to GitHub per review: the ask waits in `sessionStorage` (no token) and the page
+  comes back with `?review=back`. Every sentence is mapped from the factory's codes in `src/review.ts` (types in
+  `src/reviewApi.ts`, fixtures `src/fixtures/v1-review.ts`); no card, no review App or a conflict keeps the card as it
+  was (link and merge command). A review sent from here stays above the item's cards once it leaves the review card.
   `src/components/inbox/RunControl.tsx`: retry, close (a reason picker) and kill ("Stop this run") behind a confirm,
   through `sendAct`; and `CancelControl`, Cancel on a failed run or triage (the same reason picker), sent as the
   brief's cancel decision (`sendDecision`, with the plan from the item's read), gated as that decision. A failed run
