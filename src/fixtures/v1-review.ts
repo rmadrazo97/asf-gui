@@ -43,3 +43,32 @@ export const CHANGES_REQUESTED = {
   next: { round: 1, limit: 2 },
 }
 export const CHANGES_REQUESTED_LAST = { ...CHANGES_REQUESTED, reviewId: 903, next: { ends: 'checks' } }
+
+/* ---------- the Inbox review card's states (src/components/inbox/ReviewCard.tsx, e2e/review.e2e.ts) ---------- */
+
+/** Ready: both buttons offered, no review yet, the checks green. */
+export const CARD_READY = { ...REVIEW_CARD, reviews: [] }
+/** Read with no person (signed out, or the read key alone): the factory offers neither act. */
+export const CARD_SIGNED_OUT = { ...CARD_READY, can: { approve: 'sign-in-again', requestChanges: 'sign-in-again' } }
+/** A person with read only on the app's repo. */
+export const CARD_NO_WRITE = { ...CARD_READY, can: { approve: 'role-too-low', requestChanges: 'role-too-low' } }
+/** The person asked for the item and is not admin: someone else approves it; they may still request changes. */
+export const CARD_SELF = { ...CARD_READY, can: { approve: 'self-review', requestChanges: null } }
+/** The console is not in decisionDoors. */
+export const CARD_DOOR_OFF = { ...CARD_READY, can: { approve: 'door-off', requestChanges: 'door-off' } }
+/** No review App set up: the card keeps its pull request link. */
+export const CARD_NO_APP = { ...CARD_READY, reviewApp: null }
+/** A writer's approval on a repo whose rules also need a code owner: what the card shows before and after. */
+export const CARD_CODE_OWNER = { ...CARD_READY, ifApprove: 'needs-code-owner', ifChanges: { ...CARD_READY.ifChanges, thenNeedsPerson: true } }
+export const APPROVED_BY_WRITER = {
+  reviewId: 904, state: 'approved', headSha: REVIEW_HEAD, url: `${PR_URL}#pullrequestreview-904`, adopted: false, next: 'needs-code-owner',
+}
+export const CARD_CODE_OWNER_MINE = {
+  ...CARD_CODE_OWNER, mine: 'approved-on-head',
+  reviews: [{ reviewId: 904, login: 'example-writer', state: 'approved', headSha: REVIEW_HEAD, onHead: true, at: '2026-12-20T11:59:30.000Z', url: APPROVED_BY_WRITER.url }],
+}
+/** No fix round left: a request for changes ends the run as checks. */
+export const CARD_LAST_ROUND = { ...CARD_READY, ifChanges: { round: 3, limit: 2, onExhausted: 'checks', thenNeedsPerson: false } }
+/** The head after a push the card had not seen. */
+export const REVIEW_NEW_HEAD = 'f0'.repeat(20)
+export const CARD_MOVED = { ...CARD_READY, headSha: REVIEW_NEW_HEAD, checks: 'pending' }

@@ -269,6 +269,16 @@ App's Basic auth, never the grant. A revoke GitHub does not answer with 204 is t
 the log says `review revoke failed` (no token, no error text) and GitHub ends the token at its own expiry. A console
 restart loses tokens unrevoked; GitHub ends them at their own expiry.
 
+**The page (Inbox review card).** `src/components/inbox/ReviewCard.tsx` and `src/review.ts`. The browser only names
+the key, the act, the head it showed and, for a request for changes, the note; it never sees a review token, a sign-in
+token or the nonce. Before the trip to GitHub it keeps `{key, act, headSha, note?, at}` in `sessionStorage`
+(`asf-console.review-ask`, this tab only, 10 minutes at most), so the card can go on when GitHub sends the browser back
+to `returnTo` (this page with `?review=back`, a same-origin path). The entry holds no token; it is taken out when read,
+and the query leaves the address bar on first read. Back from GitHub, an approval asks once more (confirm); a request
+for changes was already confirmed with its note, so it is sent once the viewer is known to be signed in. Every sentence
+the card shows is the console's, mapped from the factory's codes; review notes and logins from the factory are shown as
+text only, and "View review" links go through `githubHref` (GitHub addresses only).
+
 ## Sync on this computer
 
 - `POST /_console/sync` (body `{}`): the All apps page's Sync button. The console server posts

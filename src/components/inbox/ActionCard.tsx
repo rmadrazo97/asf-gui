@@ -23,6 +23,9 @@ import { SignIn } from '../SignIn.tsx'
 import { TakenBackText } from '../TakenBackText.tsx'
 import { cardOrder, cardsRepo, decideCommand, decision } from './cards.ts'
 import { CancelControl, RunControl, WhyLine } from './RunControl.tsx'
+import { ReviewHistory, ReviewRunPr } from './ReviewCard.tsx'
+import { fetchOf, useReviewCard, useSentReviews } from './useReviewCard.ts'
+import { historyRows } from '../../review.ts'
 
 /** What every card needs besides its own row: who is looking, the open item's read, and what to do after an action. */
 export interface CardEnv {
@@ -131,6 +134,30 @@ function QuestionCardShell({ need, env }: { need: Need; env: CardEnv }) {
 
 /** A run pull request: the tier and its reasons, why it was handed over, a conflict, the link and the merge command. */
 function RunPrCard({ need, env }: { need: Need; env: CardEnv }) {
+  const decide = useContext(DecideContext)
+  const f = decide?.fetcher ?? fetchOf
+  // The factory's review card, read when shown and again whenever the item's read or the viewer changes. A conflict
+  // keeps the card as it was: the pull request needs a push before anyone reviews it.
+  const viewerTick = env.viewer.kind === 'signed-in' ? `in:${env.viewer.login ?? ''}` : env.viewer.kind
+  const detailTick = env.detail.state === 'ok' ? env.detail.at : env.detail.state
+  const review = useReviewCard(need.key, f, !need.conflict, `${viewerTick}|${detailTick}`)
+  const card = review.card
+  // With a review App set up, Approve and Request changes are GitHub reviews sent from here (spec SA/RV §5.4).
+  if (card?.reviewApp && !need.conflict) {
+    return (
+      <ApprovalCard label={`Pull request ${need.key}`} heading={headingOf(need)}
+        aside={<Expiry at={need.expiresAt} now={env.now} />} data-card="run-pr" data-card-review="">
+        <ReviewRunPr need={need} env={env} card={card} reload={review.reload} />
+        {need.handOver?.reason && <p className="m-0 min-w-0 text-[13px] text-muted-foreground [overflow-wrap:anywhere]" data-hand-over>{need.handOver.reason}</p>}
+        {need.tier && (
+          <p className="m-0 text-[13px] text-muted-foreground" data-tier>
+            Tier <span className="mono text-foreground">{need.tier}</span>
+            {!!need.tierReasons?.length && <> · <span className="mono" data-tier-reasons>{need.tierReasons.join(', ')}</span></>}
+          </p>
+        )}
+      </ApprovalCard>
+    )
+  }
   const merge = mergeCommand(need.prUrl)
   return (
     <ApprovalCard label={`Pull request ${need.key}`} heading={headingOf(need)}
@@ -146,8 +173,17 @@ function RunPrCard({ need, env }: { need: Need; env: CardEnv }) {
       )}
       <p className="m-0 text-[13px] text-muted-foreground">Merging is yours, on GitHub.</p>
       {merge && <div className="min-w-0" data-merge-command><Cmd text={merge} /></div>}
+      {/* Reviews already on the pull request, when the factory sends them without a review App. */}
+      {card && <ReviewHistory rows={historyRows(card, [])} now={env.now} />}
     </ApprovalCard>
   )
+}
+
+/** The reviews this page sent on a request that left the review card (a fix round, a merge): kept above its card. */
+function SentHistory({ itemKey, env }: { itemKey: string; env: CardEnv }) {
+  const sent = useSentReviews(itemKey)
+  if (!sent.length) return null
+  return <div data-card="review-history"><ReviewHistory rows={historyRows(null, sent)} now={env.now} /></div>
 }
 
 /** A session's pull request or branch: the link, and the command to copy. */
@@ -349,6 +385,7 @@ export function ActionCards({ itemKey, needs, item, history, env }: {
           <SignIn session={decide.session} fetcher={decide.fetcher} onChange={decide.reload} flow={decide.flow} buttonOnly />
         </div>
       )}
+      {!ordered.some(n => n.kind === 'run-pr') && <SentHistory itemKey={itemKey} env={env} />}
       {cards}
       {env.viewer.kind !== 'remote' && decide?.session?.decide === 'signed-in' && (
         <div data-signed-in-line><SignIn session={decide.session} fetcher={decide.fetcher} onChange={decide.reload} flow={decide.flow} /></div>

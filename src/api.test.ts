@@ -9,7 +9,10 @@ import { PIPELINE } from './fixtures/v1-pipeline.ts'
 import { SKILLS_ANSWER } from './fixtures/v1-skills.ts'
 import { MACHINES, MACHINES_64, MACHINES_NULLS, machinesWith } from './fixtures/v1-machines.ts'
 import { AGENTS_RESPONSE } from './fixtures/v1-agents.ts'
-import { APPROVE_INPUT, APPROVED, CHANGES_REQUESTED, CHANGES_REQUESTED_LAST, REQUEST_CHANGES_INPUT, REVIEW_CARD } from './fixtures/v1-review.ts'
+import {
+  APPROVE_INPUT, APPROVED, APPROVED_BY_WRITER, CARD_CODE_OWNER, CARD_CODE_OWNER_MINE, CARD_DOOR_OFF, CARD_LAST_ROUND, CARD_MOVED, CARD_NO_APP,
+  CARD_NO_WRITE, CARD_READY, CARD_SELF, CARD_SIGNED_OUT, CHANGES_REQUESTED, CHANGES_REQUESTED_LAST, REQUEST_CHANGES_INPUT, REVIEW_CARD,
+} from './fixtures/v1-review.ts'
 import type { AgentsResponse } from './agentsApi.ts'
 import { OPERATIONS_BUSY, OPERATIONS_CALM, SETTINGS_CONFIG } from './fixtures/v1-operations.ts'
 import type { ConfigBudget, OperationsResponse } from './settingsApi.ts'
@@ -718,7 +721,12 @@ describe('reviews from the console: the console server\'s values fit the contrac
 
   it('the answers fit: an approval says what happens next, a request for changes the round or how the run ends', () => {
     for (const path of ['/v1/review/approve', '/v1/review/request-changes']) {
-      for (const a of [APPROVED, CHANGES_REQUESTED, CHANGES_REQUESTED_LAST]) expect(misfits(part('reviews', path).output, a)).toEqual([])
+      for (const a of [APPROVED, APPROVED_BY_WRITER, CHANGES_REQUESTED, CHANGES_REQUESTED_LAST]) expect(misfits(part('reviews', path).output, a)).toEqual([])
     }
+  })
+
+  it('every review card state the Inbox card and e2e/review.e2e.ts show fits the card read', () => {
+    const states = { CARD_READY, CARD_SIGNED_OUT, CARD_NO_WRITE, CARD_SELF, CARD_DOOR_OFF, CARD_NO_APP, CARD_CODE_OWNER, CARD_CODE_OWNER_MINE, CARD_LAST_ROUND, CARD_MOVED }
+    for (const [name, card] of Object.entries(states)) expect([name, misfits(cardOut(), card)]).toEqual([name, []])
   })
 })

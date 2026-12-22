@@ -11,6 +11,7 @@ import {
   BLOCKED, BRIEF, FAILED_RUN_NO_CHANGE, FAILED_RUN_PR_MERGED, FAILED_TRIAGE, HISTORY_ROWS, LEVEL_WAIT, QUESTION, RAISED,
   RUN_PR_CONFLICT, SESSION_BRANCH, SESSION_PR, SESSION_REVIEW,
 } from '../src/fixtures/v1-inbox.ts'
+import { CARD_SIGNED_OUT } from '../src/fixtures/v1-review.ts'
 
 const EXPIRES = '2026-12-18T15:00:00.000Z'
 const LONG_BRANCH = 'session/a-very-long-branch-name-that-has-no-spaces-at-all-so-it-cannot-wrap-on-a-phone-width-screen'
@@ -117,4 +118,15 @@ export function itemStatus(key: string): ItemStatusResponse | null {
   const rowTitle = row && 'title' in row && typeof row.title === 'string' && row.title ? row.title : null
   const title = fromStatus?.title ?? rowTitle
   return { ...SHOP40, item: { ...SHOP40.item, ...fromStatus, key, title } as ItemStatusResponse['item'], brief: SHOP40.brief ? { ...SHOP40.brief, title: title ?? '' } : SHOP40.brief }
+}
+
+/**
+ * `reviewCard {key}` for a run pull request in the fixtures, as the read key alone gets it (no person): a review App set
+ * up, neither act offered (`sign-in-again`), no review yet. Null for any other key (the stub answers 404). The review
+ * e2e stands in for the signed-in answers with page.route.
+ */
+export function reviewCardFor(key: string): typeof CARD_SIGNED_OUT | null {
+  const row = NEEDS_ROWS.find((r): r is RunPrRow => r.kind === 'run-pr' && r.key === key)
+  if (!row || !row.prUrl || !row.prNumber) return null
+  return { ...CARD_SIGNED_OUT, key, app: row.app ?? 'shop', pr: { number: row.prNumber, url: row.prUrl } }
 }
