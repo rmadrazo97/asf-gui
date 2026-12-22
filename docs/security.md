@@ -191,15 +191,31 @@ below exists and the console behaves exactly as before, `.factory/console/remote
   without Cloudflare in front: its `cf-*` headers and an Access token change nothing there, and its email is never
   used. GitHub's web sign-in is the gate. `remote.yaml` still guards its own hostname when that host is not listed.
 - **What it serves before a sign-in**: the page itself, `/_console.json` (the API port only), `GET /_console/session`
-  (`signIn: "web"`, `decisions: "off"`), `POST /_console/whoami` (`{viewer: "signed-out"}`, the factory is not
-  asked), and the web sign-in. Every forwarded read (`/v1/...` and an item's `explain.json`) is 401
+  (`signIn: "web"`, `decisions: "off"`), `POST /_console/whoami` (`{viewer: "signed-out"}`: the factory's whoami is
+  not asked, though the sign-in gate reads its config, at most once per 15 s), and the web sign-in. Every forwarded read (`/v1/...` and an item's `explain.json`) is 401
   `sign in with GitHub to see this factory`, and nothing is sent to the factory.
 - **Sign-in**: only GitHub's web sign-in, so only with the client secret file (without it the session route says
-  `off`, `no-sign-in`, and every read is 403). The redirect is the listed URL's own
+  `off`, `no-sign-in`, and every read is 403). Whatever turns sign-in off there, the reason given is the same fixed
+  `sign-in is not available at this address`: the caller may be anyone, so a missing console key's file path, for one,
+  is told only on this computer. The redirect is the listed URL's own
   `<origin>/_console/signin/callback`, taken from the list, never from the Host header; it must be one of the sign-in
   App's callback URLs. The pending flow and the session remember where they started: a flow started on this computer
   does not finish on a listed URL, and a session answers only on the address it was made on (the cookie carried to
   another address finds no session). The device sign-in (`signin/start`, `signin/poll`) is not offered there (403).
+- **Limits.** Each listed URL takes at most 30 web sign-in starts and 30 finishes a minute, all callers together (429
+  `too many sign-ins at this address; try again in a minute`): behind a tunnel or a proxy every caller has the same
+  address, so there is no budget per caller. It keeps at most 32 pending sign-ins and 32 sessions; a new one there ends
+  the oldest there. This computer has no such budget, and nothing on a listed URL counts against it or ends a pending
+  sign-in or a session on this computer. A flood there can keep people from signing in there for a while; it cannot
+  reach this computer's console.
+- **Host and Origin go together.** A POST on a listed URL needs that URL's own origin, and a POST with a listed URL's
+  origin needs that URL's own Host. A listed origin on this computer's Host, or one listed URL's origin on another's
+  Host, is 403.
+- **The proxy in front must keep the Host header.** The console tells a listed URL from this computer by the Host
+  header alone. A tunnel or proxy that sends `Host: 127.0.0.1:<port>` upstream makes every visitor "this computer",
+  with its full power. Keep the public host name in Host (check the tunnel's or proxy's host-header setting), or do
+  not list the URL. A request with a loopback Host and a `cf-*` header still takes the Cloudflare Access check, as
+  above, but other proxies add no such header. No proxy in front has been tested live yet.
 - **Reads after a sign-in**: forwarded only when the factory's `/v1/whoami`, asked with the console key and the
   person's token (15 s cache per session), says `owner: true`. Anyone else gets 403 `this factory shows its work at
   this address to its owner only for now`; a factory that cannot say is 503. Nothing is read for them. Reads go with

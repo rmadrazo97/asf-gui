@@ -36,6 +36,17 @@ export const SERVED_SIGN_IN = 'sign in with GitHub to see this factory'
  * reads filtered by each person's GitHub role come in a later step (github-signin.md §8, gap 2).
  */
 export const SERVED_NOT_YET = 'this factory shows its work at this address to its owner only for now'
+/**
+ * Why sign-in is off on a listed URL, whatever the cause: the reason is fixed there, as the caller may be anyone (a
+ * missing console key's file path, for one, is told only on this computer).
+ */
+export const SERVED_OFF = 'sign-in is not available at this address'
+/** A listed URL's web sign-in starts or finishes past its budget (SERVED_SIGNIN_PER_MIN). */
+export const SERVED_BUSY = 'too many sign-ins at this address; try again in a minute'
+/** Most web sign-in starts, and most finishes, each listed URL takes per minute, all callers together (github-signin.md §9.3). */
+export const SERVED_SIGNIN_PER_MIN = 30
+/** Most sessions kept for each listed URL; a new one there ends the oldest there, never one on this computer. */
+export const SERVED_SESSIONS_MAX = 32
 /** How long a whoami answer is reused for the same session. */
 export const WHOAMI_CACHE_MS = 15_000
 /** The header that carries the signed-in person's GitHub token to the factory (USER_TOKEN_HEADER in @asf/api). */
@@ -308,8 +319,11 @@ export interface Decide {
   handle(req: IncomingMessage, res: ServerResponse, pathname: string, method: string, local: boolean, body: Buffer | null): Promise<number> | null
 }
 
-/** Most web sign-ins waiting for GitHub's redirect at once; a new start drops the oldest past this. */
-const WEB_PENDING_MAX = 32
+/**
+ * Most web sign-ins waiting for GitHub's redirect at once in each place (this computer, each listed URL); a new start
+ * drops the oldest of its own place past this, so starts on a listed URL never push out one on this computer.
+ */
+export const WEB_PENDING_MAX = 32
 
 export function createDecide(opts: DecideOptions): Decide {
   const pending = new Map<string, Pending>()
@@ -320,6 +334,18 @@ export function createDecide(opts: DecideOptions): Decide {
   const servedOf = (req: IncomingMessage, local: boolean): ServedUrl | null => (local ? null : opts.servedAt?.(req) ?? null)
   /** Where a session or a pending web sign-in belongs: the listed URL's origin, or null for this computer. */
   const placeOf = (req: IncomingMessage): string | null => opts.servedAt?.(req)?.origin ?? null
+  // Web sign-in starts and finishes on each listed URL in the current minute, all callers together: behind a proxy
+  // or a tunnel every caller has the same address, so there is no per-caller budget. This computer has none.
+  const budget = new Map<string, { minute: number; used: number }>()
+  const withinBudget = (what: 'start' | 'finish', origin: string): boolean => {
+    const minute = Math.floor(Date.now() / 60_000)
+    const key = `${what} ${origin}`
+    const b = budget.get(key)
+    if (!b || b.minute !== minute) { budget.set(key, { minute, used: 1 }); return true }
+    if (b.used >= SERVED_SIGNIN_PER_MIN) return false
+    b.used++
+    return true
+  }
   // Device codes after their flow ended and nonces already used, kept on the redaction list until they expire.
   const retired = new Map<string, number>()
   const retire = (value: string, until: number) => retired.set(value, Math.max(until, retired.get(value) ?? 0))
@@ -349,6 +375,13 @@ export function createDecide(opts: DecideOptions): Decide {
     if (p) retire(p.deviceCode, Date.now() + SESSION_MS)
     pending.delete(id)
     webPending.delete(id)
+  }
+  /** endFlow, only for a flow that started where this request came (a device sign-in is on this computer only). */
+  const endOwnFlow = (id: string, place: string | null) => {
+    const w = webPending.get(id)
+    if (w && w.origin !== place) return
+    if (!w && place !== null) return
+    endFlow(id)
   }
   const secrets = (): string[] => [
     opts.token, opts.consoleToken, signInSecret, ...[...sessions.values()].flatMap(s => [s.githubToken, s.web?.refreshToken]),
@@ -475,6 +508,10 @@ export function createDecide(opts: DecideOptions): Decide {
    * the decision gate opens too (the console in decisionDoors); sign-in, whoami and act need only this one.
    */
   const gate = async (local: boolean, fresh = false, served: ServedUrl | null = null): Promise<Gate> => {
+    const g = await localGate(local, fresh, served)
+    return served && !g.ok ? { ...g, reason: SERVED_OFF } : g
+  }
+  const localGate = async (local: boolean, fresh: boolean, served: ServedUrl | null): Promise<Gate> => {
     if (!local && !served) return { ok: false, code: 'remote', reason: REMOTE_REFUSED }
     // A listed URL has only the web sign-in: without the client secret nobody can sign in there.
     if (served && !signInSecret) return { ok: false, code: 'no-sign-in', reason: 'this console has no GitHub web sign-in (no sign-in App client secret file)' }
@@ -529,6 +566,7 @@ export function createDecide(opts: DecideOptions): Decide {
    */
   async function startWeb(req: IncomingMessage, res: ServerResponse, local: boolean, raw: Buffer | null): Promise<number> {
     const served = servedOf(req, local)
+    if (served && !withinBudget('start', served.origin)) return json(res, 429, { error: SERVED_BUSY })
     const g = await gate(local, false, served)
     if (!g.ok) return json(res, 403, { error: g.reason })
     const redirect = webRedirect(req, local)
@@ -536,21 +574,25 @@ export function createDecide(opts: DecideOptions): Decide {
     let body: unknown = null
     try { body = raw?.length ? JSON.parse(raw.toString('utf8')) : {} } catch { body = null }
     if (!isObj(body) || !onlyFields(body, ['returnTo'])) return json(res, 400, { error: 'signin/web takes {returnTo?}' })
+    const place = served?.origin ?? null
     const old = cookieId(req)
-    if (old) { endFlow(old); void dropSession(old) }
-    whoamiCache.delete('')
+    // Only a flow or a session made where this request came: a cookie carried from another address ends nothing there.
+    if (old) {
+      const own = liveSession(req)
+      endOwnFlow(old, place)
+      if (own) void dropSession(old)
+    }
+    // The signed-out answer is this computer's only (a listed URL answers signed-out without asking).
+    if (!served) whoamiCache.delete('')
     const { verifier, challenge } = pkcePair()
     const state = newState()
     const id = newId()
     const now = Date.now()
-    // Each start holds a pending entry for WEB_FLOW_MS; keep only the newest few.
-    while (webPending.size >= WEB_PENDING_MAX) {
-      const oldest = webPending.keys().next().value
-      if (oldest === undefined) break
-      webPending.delete(oldest)
-    }
+    // Each start holds a pending entry for WEB_FLOW_MS; keep only the newest few of its own place.
+    const mine = [...webPending].filter(([, w]) => w.origin === place).map(([k]) => k)
+    while (mine.length >= WEB_PENDING_MAX) webPending.delete(mine.shift() as string)
     webPending.set(id, {
-      clientId: g.clientId, state, verifier, redirect, returnTo: returnPath(body.returnTo), expiresAt: now + WEB_FLOW_MS, origin: served?.origin ?? null,
+      clientId: g.clientId, state, verifier, redirect, returnTo: returnPath(body.returnTo), expiresAt: now + WEB_FLOW_MS, origin: place,
     })
     return json(res, 200, { authorizeUrl: authorizeUrl(g.clientId, redirect, state, challenge) }, opts.cookie(req, id, WEB_FLOW_MS / 1000))
   }
@@ -570,6 +612,7 @@ export function createDecide(opts: DecideOptions): Decide {
   async function finish(req: IncomingMessage, res: ServerResponse, local: boolean, raw: Buffer | null): Promise<number> {
     const served = servedOf(req, local)
     if (!local && !served) return json(res, 403, { error: REMOTE_REFUSED })
+    if (served && !withinBudget('finish', served.origin)) return json(res, 429, { error: SERVED_BUSY })
     prune(Date.now())
     let body: unknown = null
     try { body = raw?.length ? JSON.parse(raw.toString('utf8')) : null } catch { body = null }
@@ -599,12 +642,20 @@ export function createDecide(opts: DecideOptions): Decide {
     }
     const expiresAt = t.refreshToken ? t.refreshExpiresAt : t.accessExpiresAt
     const sid = newId()
+    if (w.origin !== null) {
+      // A listed URL keeps its newest SERVED_SESSIONS_MAX sessions; this computer's are never counted or ended here.
+      const there = [...sessions].filter(([, x]) => x.origin === w.origin).map(([k]) => k)
+      while (there.length >= SERVED_SESSIONS_MAX) void dropSession(there.shift() as string)
+    }
     sessions.set(sid, {
       githubToken: t.accessToken, signedInAt: at, expiresAt,
       web: { clientId: w.clientId, refreshToken: t.refreshToken, tokenExpiresAt: t.accessExpiresAt, refreshing: null }, origin: w.origin,
     })
-    whoamiCache.clear()
-    whoamiGen++
+    // A new session has no whoami answer yet; one on this computer also renews the others' (as before).
+    if (w.origin === null) {
+      whoamiCache.clear()
+      whoamiGen++
+    }
     return json(res, 200, { state: 'signed-in', expiresAt: new Date(expiresAt).toISOString(), returnTo: w.returnTo }, opts.cookie(req, sid, (expiresAt - at) / 1000))
   }
 
@@ -684,10 +735,11 @@ export function createDecide(opts: DecideOptions): Decide {
   async function signout(req: IncomingMessage, res: ServerResponse, local: boolean): Promise<number> {
     if (!local && !servedOf(req, local)) return json(res, 403, { error: REMOTE_REFUSED })
     const id = cookieId(req)
-    // Only a session made where this request came: a cookie carried to another address signs nobody out there.
+    const place = placeOf(req)
+    // Only a flow or a session made where this request came: a cookie carried to another address signs nobody out there.
     const own = liveSession(req)
-    if (id) endFlow(id)
-    whoamiCache.delete('')
+    if (id) endOwnFlow(id, place)
+    if (place === null) whoamiCache.delete('')
     await dropSession(own ? id : null)
     return json(res, 200, { decide: 'signed-out' }, clearCookie(req))
   }

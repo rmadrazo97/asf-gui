@@ -67,18 +67,25 @@ function originOf(url: string): string | null {
 /**
  * Origin check: the Origin header must be an allowed origin. Without an Origin header, the Referer
  * must be on an allowed origin. A request with neither is refused: browsers send at least one on the
- * console's own POSTs, and local scripts call the factory API directly, not the console.
+ * console's own POSTs, and local scripts call the factory API directly, not the console. A URL the factory lists
+ * (served.ts) goes with itself only: its Host with its own origin, its origin with its own Host.
  */
 export function originOk(req: IncomingMessage, remote: RemoteAccess | null | undefined, port?: number | null, served?: ServedUrls | null): boolean {
   const allowed = allowedOrigins(remote, port, served)
+  const o = requestOrigin(req)
+  if (o === null || !allowed.has(o)) return false
+  // A listed URL pairs with itself only: its Host needs its own origin, and its origin needs its own Host.
+  const listedHost = served?.byHost(req.headers.host) ?? null
+  const listedOrigin = served?.urls.find(u => u.origin === o) ?? null
+  return listedHost === listedOrigin
+}
+
+/** The origin a POST says it came from: its Origin header, else its Referer's origin, else null. */
+function requestOrigin(req: IncomingMessage): string | null {
   const origin = req.headers.origin
-  if (origin !== undefined) return allowed.has(origin.toLowerCase())
+  if (origin !== undefined) return origin.toLowerCase()
   const referer = req.headers.referer
-  if (referer !== undefined) {
-    const o = originOf(referer)
-    return o !== null && allowed.has(o)
-  }
-  return false
+  return referer !== undefined ? originOf(referer) : null
 }
 
 /**

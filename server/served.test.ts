@@ -2,13 +2,16 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { request, type IncomingHttpHeaders, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { LIVE_CONFIG } from '../src/fixtures/v1-live.ts'
-import { GITHUB_TOKEN_URL, SERVED_NOT_YET, SERVED_SIGN_IN } from './decide.ts'
+import {
+  GITHUB_TOKEN_URL, SERVED_BUSY, SERVED_NOT_YET, SERVED_OFF, SERVED_SESSIONS_MAX, SERVED_SIGN_IN, SERVED_SIGNIN_PER_MIN, WEB_PENDING_MAX,
+} from './decide.ts'
 import { createProxyServer } from './proxy.ts'
 import type { RemoteAccess } from './remote.ts'
 import { MAX_SERVED_URLS, NO_SERVED_URLS, parseServedUrls, servedUrl, type ServedUrls } from './served.ts'
 import { CALLBACK_HTML, CALLBACK_PATH, GITHUB_API } from './signin-web.ts'
+import { VISUALS_REMOTE_REFUSED } from './visuals.ts'
 
 describe('servedUrl: the HTTPS rule', () => {
   it('serves an https origin, with its Host headers and its callback', () => {
@@ -86,6 +89,7 @@ const CONSOLE_KEY = ['console', 'key', 'made', 'up', 'e5f6'].join('-')
 const ACCESS = ['access', 'made', 'up', 'a7b8'].join('-')
 const REFRESH = ['refresh', 'made', 'up', 'c9d0'].join('-')
 const CODE = 'code5678abcd1234ef90'
+const KEY_FILE = '/home/someone/.config/asf/console-key-file'
 const UPSTREAM = 'http://127.0.0.1:7461'
 const CLIENT_ID = 'Iv1.servedtest'
 const HOST = 'console.example.com'
@@ -111,6 +115,7 @@ const stub: typeof fetch = async (input, init) => {
   if (url === `${UPSTREAM}/v1/config`) return reply(CONFIG_ON)
   if (url === `${UPSTREAM}/v1/whoami`) return reply(whoami.body, whoami.status)
   if (url === `${UPSTREAM}/v1/needs-you`) return reply({ items: [] })
+  if (url === `${UPSTREAM}/v1/items/GH-1/explain.json`) return reply({ key: 'GH-1' })
   return reply({ ok: true })
 }
 
@@ -124,11 +129,13 @@ beforeAll(async () => {
 afterAll(async () => { await rm(tmp, { recursive: true, force: true }) })
 
 interface Reply { status: number; headers: IncomingHttpHeaders; body: string }
-function call(sock: string, method: string, path: string, opts: { body?: unknown; headers?: Record<string, string> } = {}): Promise<Reply> {
+function call(sock: string, method: string, path: string, opts: { body?: unknown; headers?: Record<string, string | undefined> } = {}): Promise<Reply> {
   return new Promise((ok, fail) => {
     const host = opts.headers?.host ?? HOST
     const origin = host === HOST ? ORIGIN : `http://${host}`
-    const headers = { host, ...(method === 'POST' ? { origin, 'content-type': 'application/json' } : {}), ...opts.headers }
+    const all: Record<string, string | undefined> = { host, ...(method === 'POST' ? { origin, 'content-type': 'application/json' } : {}), ...opts.headers }
+    // A header given as undefined is left out (a POST with a Referer and no Origin).
+    const headers = Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined)) as Record<string, string>
     const req = request({ socketPath: sock, method, path, headers }, res => {
       const chunks: Buffer[] = []
       res.on('data', c => chunks.push(c))
@@ -147,11 +154,12 @@ const REMOTE: RemoteAccess = {
 } as unknown as RemoteAccess
 
 interface Proxy { sock: string; logs: string[]; replies: Reply[]; server: Server }
-async function start(opts: { secret?: string | null; remote?: RemoteAccess | null; served?: ServedUrls } = {}): Promise<Proxy> {
+async function start(opts: { secret?: string | null; remote?: RemoteAccess | null; served?: ServedUrls; consoleToken?: string | null } = {}): Promise<Proxy> {
   const logs: string[] = []
   const served = opts.served ?? parseServedUrls([ORIGIN]).served
   const server = createProxyServer({
-    distDir: join(tmp, 'dist'), token: READ_KEY, consoleToken: CONSOLE_KEY, consoleTokenFile: '/home/someone/.config/asf/api-token-console',
+    distDir: join(tmp, 'dist'), token: READ_KEY, consoleToken: opts.consoleToken === undefined ? CONSOLE_KEY : opts.consoleToken,
+    consoleTokenFile: KEY_FILE,
     upstream: UPSTREAM, fetch: stub, log: l => logs.push(l), remote: opts.remote ?? null, port: 5174,
     signInSecret: opts.secret === undefined ? SECRET : opts.secret, served: () => served,
   })
@@ -160,7 +168,7 @@ async function start(opts: { secret?: string | null; remote?: RemoteAccess | nul
   return { sock, logs, replies: [], server }
 }
 const stop = (p: Proxy) => new Promise<void>(ok => p.server.close(() => ok()))
-async function go(p: Proxy, method: string, path: string, opts: { body?: unknown; headers?: Record<string, string> } = {}): Promise<Reply> {
+async function go(p: Proxy, method: string, path: string, opts: { body?: unknown; headers?: Record<string, string | undefined> } = {}): Promise<Reply> {
   const r = await call(p.sock, method, path, opts)
   p.replies.push(r)
   return r
@@ -344,6 +352,149 @@ describe('the console on a listed URL', () => {
     try {
       expect((await go(p, 'POST', '/_console/signin/web', { body: {}, headers: { origin: 'https://other.example.com' } })).status).toBe(403)
       expect((await go(p, 'POST', '/_console/signin/web', { body: {}, headers: { origin: `http://${HOST}` } })).status).toBe(403)
+    } finally { await stop(p) }
+  })
+
+  it('the owner reads an item\'s explain.json there; anyone else does not; its visuals stay on this computer', async () => {
+    calls = []
+    whoami = person(true)
+    const p = await start()
+    try {
+      const owner = await signIn(p)
+      const r = await go(p, 'GET', '/v1/items/GH-1/explain.json', { headers: { cookie: owner } })
+      expect(r.status).toBe(200)
+      expect(calls.filter(c => c.url.endsWith('/explain.json')).map(c => c.auth)).toEqual([`Bearer ${READ_KEY}`])
+      const v = await go(p, 'GET', '/v1/items/GH-1/visuals', { headers: { cookie: owner } })
+      expect(v.status).toBe(403)
+      expect(JSON.parse(v.body)).toEqual({ error: VISUALS_REMOTE_REFUSED })
+      expect(calls.some(c => c.url.includes('/visuals'))).toBe(false)
+      whoami = person(false)
+      const other = await signIn(p)
+      expect((await go(p, 'GET', '/v1/items/GH-1/explain.json', { headers: { cookie: other } })).status).toBe(403)
+      expect(calls.filter(c => c.url.endsWith('/explain.json'))).toHaveLength(1)
+    } finally { await stop(p) }
+  })
+
+  it('with no console key, the listed URL gets a fixed reason, never the key file\'s path', async () => {
+    calls = []
+    const p = await start({ consoleToken: null })
+    try {
+      const s = JSON.parse((await go(p, 'GET', '/_console/session')).body)
+      expect(s).toMatchObject({ decide: 'off', code: 'no-console-key', reason: SERVED_OFF })
+      expect(JSON.parse((await go(p, 'POST', '/_console/whoami', { body: {} })).body)).toEqual({ error: SERVED_OFF })
+      expect(JSON.parse((await go(p, 'POST', '/_console/signin/web', { body: {} })).body)).toEqual({ error: SERVED_OFF })
+      expect(JSON.parse((await go(p, 'POST', '/v1/status', { body: {} })).body)).toEqual({ error: SERVED_OFF })
+      for (const r of p.replies) expect(r.body).not.toContain(KEY_FILE)
+      // This computer is still told where the key should be, as before.
+      expect(JSON.parse((await go(p, 'GET', '/_console/session', { headers: { host: '127.0.0.1:5174' } })).body).reason).toContain(KEY_FILE)
+    } finally { await stop(p) }
+  })
+
+  it('a flood of sign-ins on a listed URL is limited there and never reaches this computer\'s sign-in', async () => {
+    calls = []
+    whoami = person(true)
+    const realNow = Date.now.bind(Date)
+    let offset = 0
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + offset)
+    const p = await start()
+    try {
+      const local = { host: '127.0.0.1:5174' }
+      // This computer: one person signed in, another half-way through a sign-in.
+      const mine = await signIn(p, local)
+      const half = await go(p, 'POST', '/_console/signin/web', { body: {}, headers: local })
+      const halfState = new URL(JSON.parse(half.body).authorizeUrl as string).searchParams.get('state')
+      // Anonymous starts on the listed URL, minute after minute: the budget holds each minute, and past the pending
+      // cap only the listed URL's own oldest starts go.
+      let first = ''
+      let firstState = ''
+      for (let minute = 0; minute < 2; minute++) {
+        offset = minute * 61_000
+        for (let i = 0; i < SERVED_SIGNIN_PER_MIN; i++) {
+          const r = await go(p, 'POST', '/_console/signin/web', { body: {} })
+          expect(r.status).toBe(200)
+          if (!first) {
+            first = cookieOf(r)
+            firstState = new URL(JSON.parse(r.body).authorizeUrl as string).searchParams.get('state') ?? ''
+          }
+        }
+        const over = await go(p, 'POST', '/_console/signin/web', { body: {} })
+        expect(over.status).toBe(429)
+        expect(JSON.parse(over.body)).toEqual({ error: SERVED_BUSY })
+      }
+      expect(2 * SERVED_SIGNIN_PER_MIN).toBeGreaterThan(WEB_PENDING_MAX)
+      // The listed URL's first start was pushed out by its own later ones.
+      const gone = await go(p, 'POST', '/_console/signin/finish', { body: { code: CODE, state: firstState }, headers: { cookie: first } })
+      expect(gone.status).toBe(400)
+      expect(JSON.parse(gone.body).error).toBe('this sign-in has expired; sign in again')
+      // This computer's sign-in in progress still finishes, and its session still answers.
+      const done = await go(p, 'POST', '/_console/signin/finish', { body: { code: CODE, state: halfState }, headers: { ...local, cookie: cookieOf(half) } })
+      expect(done.status).toBe(200)
+      expect(JSON.parse((await go(p, 'GET', '/_console/session', { headers: { ...local, cookie: mine } })).body)).toMatchObject({ decide: 'signed-in' })
+      // This computer has no budget: a start there still goes.
+      expect((await go(p, 'POST', '/_console/signin/web', { body: {}, headers: local })).status).toBe(200)
+    } finally {
+      clock.mockRestore()
+      await stop(p)
+    }
+  })
+
+  it('a listed URL keeps its newest sessions only, and never ends one on this computer', async () => {
+    calls = []
+    whoami = person(true)
+    const realNow = Date.now.bind(Date)
+    let offset = 0
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + offset)
+    const p = await start()
+    try {
+      const local = { host: '127.0.0.1:5174' }
+      const mine = await signIn(p, local)
+      const served: string[] = []
+      for (let i = 0; i <= SERVED_SESSIONS_MAX; i++) {
+        // A minute on each budget's worth, so the budget does not stop the test.
+        if (i > 0 && i % SERVED_SIGNIN_PER_MIN === 0) offset += 61_000
+        served.push(await signIn(p))
+      }
+      const at = (cookie: string, headers: Record<string, string> = {}) => go(p, 'GET', '/_console/session', { headers: { ...headers, cookie } })
+      expect(JSON.parse((await at(served[0])).body)).toMatchObject({ decide: 'signed-out' })
+      expect(JSON.parse((await at(served[1])).body)).toMatchObject({ decide: 'signed-in' })
+      expect(JSON.parse((await at(served[SERVED_SESSIONS_MAX])).body)).toMatchObject({ decide: 'signed-in' })
+      expect(JSON.parse((await at(mine, local)).body)).toMatchObject({ decide: 'signed-in' })
+    } finally {
+      clock.mockRestore()
+      await stop(p)
+    }
+  })
+
+  it('a start on a listed URL does not end a sign-in made on this computer, even with its cookie', async () => {
+    calls = []
+    whoami = person(true)
+    const p = await start()
+    try {
+      const local = { host: '127.0.0.1:5174' }
+      const mine = await signIn(p, local)
+      expect((await go(p, 'POST', '/_console/signin/web', { body: {}, headers: { cookie: mine } })).status).toBe(200)
+      expect((await go(p, 'POST', '/_console/signout', { body: {}, headers: { cookie: mine } })).status).toBe(200)
+      expect(JSON.parse((await go(p, 'GET', '/_console/session', { headers: { ...local, cookie: mine } })).body)).toMatchObject({ decide: 'signed-in' })
+      expect(calls.some(c => c.url === `${GITHUB_API}/applications/${CLIENT_ID}/token`)).toBe(false)
+    } finally { await stop(p) }
+  })
+
+  it('a listed URL\'s Host and Origin go together', async () => {
+    const other = 'https://other.example.org'
+    const p = await start({ served: parseServedUrls([ORIGIN, other]).served })
+    try {
+      // One listed URL's origin on another's Host, either way.
+      expect((await go(p, 'POST', '/_console/signin/web', { body: {}, headers: { origin: other } })).status).toBe(403)
+      expect((await go(p, 'POST', '/_console/signin/web', { body: {}, headers: { host: 'other.example.org', origin: ORIGIN } })).status).toBe(403)
+      // This computer's origin on a listed Host, and a listed origin on this computer's Host.
+      expect((await go(p, 'POST', '/_console/signin/web', { body: {}, headers: { origin: 'http://127.0.0.1:5174' } })).status).toBe(403)
+      expect((await go(p, 'POST', '/_console/signin/web', { body: {}, headers: { host: '127.0.0.1:5174', origin: ORIGIN } })).status).toBe(403)
+      // A Referer counts as the origin.
+      expect((await go(p, 'POST', '/_console/signin/web', { body: {}, headers: { origin: undefined, referer: `${other}/` } })).status).toBe(403)
+      // Each with its own.
+      expect((await go(p, 'POST', '/_console/signin/web', { body: {} })).status).toBe(200)
+      expect((await go(p, 'POST', '/_console/signin/web', { body: {}, headers: { host: 'other.example.org', origin: other } })).status).toBe(200)
+      expect((await go(p, 'POST', '/_console/signin/web', { body: {}, headers: { host: '127.0.0.1:5174' } })).status).toBe(200)
     } finally { await stop(p) }
   })
 })
