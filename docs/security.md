@@ -328,9 +328,9 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
   as text only), its tools, lanes, runner and each app's step counts and live step.
   Factory settings' `/v1/operations` goes too: pause and its reason, the run cap, restart-needed keys, drift
   reasons and the emergency stop and resume pull requests.
-  Security & access's three reads (`/v1/access/people`, `/v1/access/checks`, `/v1/access/decisions`) go remote too,
-  with the read key alone; what they show then is the factory's choice (with `access.fromGitHub` on it refuses a read
-  that names no person). See **Person reads** below.
+  Security & access's three reads (`/v1/access/people`, `/v1/access/checks`, `/v1/access/decisions`) go remote too
+  while `access.fromGitHub` is off, with the read key alone. With it on, the console refuses them remote itself.
+  See **Person reads** below.
   This is on purpose until access follows GitHub repo permission; `server/inbox.test.ts` pins it.
   With `access.fromGitHub` on, the factory cuts reads to the apps a named person may read. These reads name no
   person, so they would still get the full view. The console has to send the signed-in person's token on reads
@@ -350,12 +350,20 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
   strictly read-only door token (no nonce) removes it. The
   server never reads or uses the CLI API token or the Slack tokens.
 - **Person reads**: `/v1/access/people`, `/v1/access/checks` and `/v1/access/decisions` (`PERSON_READS` in
-  `server/proxy.ts`) answer for a person: the apps they hold a GitHub role on. For a local request with a live
-  session and a console key they go with the console key and the person's GitHub token in `x-asf-user-token`
-  (refreshed first when a web sign-in is about to end), so the factory reads that person's roles. Otherwise (not
-  signed in, no console key, or remote) they go with the read key alone, which names no one. They never go with the
-  console key alone, which reads as the console door. A 401 to the console key is asked once more with the read key,
-  without the person's token. The person's token is on the redaction list of the answer, as every key is.
+  `server/proxy.ts`) answer for a person: the apps they hold a GitHub role on. They follow the factory's
+  `access.fromGitHub`, read from `/v1/config` with the read key and no person (cached 15 seconds, as the sign-in checks):
+  - Off: the read key alone, as every other read. No person's token is sent and GitHub is not called, so nothing
+    changes for the owner.
+  - On: only for a local request with a live session and a console key, with the console key and the person's GitHub
+    token in `x-asf-user-token` (refreshed first when a web sign-in is about to end), so the factory reads that
+    person's roles. With no person (not signed in, no console key, or remote) the console refuses the read itself
+    (422, `{error: {code: "refused", rule: "sign-in-again"}}`) and sends nothing to the factory. There is no fallback:
+    a 401 (an ended sign-in, GitHub down, a refused key) comes back as it is, never as a read with no person.
+  - The config cannot be read: 503 `unavailable`, nothing forwarded.
+
+  The read key is a console-door key too, and by default the same file as the console key, so "the read key alone"
+  means a read with no person, not a weaker key. The person's token is on the redaction list of the answer, as every
+  key is.
 - **GitHub sign-in**: the GitHub token (and a web sign-in's refresh token, the PKCE verifier and the client
   secret) stays in server memory. It never appears in HTML, JS, local
   storage, a URL, a response or a log line; the browser holds only the session cookie's random id. It leaves the

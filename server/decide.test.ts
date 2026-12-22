@@ -32,8 +32,8 @@ interface World {
   /** GitHub's answers to the token polls, in order. */
   polls: unknown[]
   decision: { status: number; body: unknown }
-  /** A bearer key the factory answers 401 (a console key it no longer takes). */
-  refuseKey?: string
+  /** The factory answers 401 (rule user-token) to any call carrying a person's token: an ended sign-in, or GitHub down. */
+  refuseUser?: boolean
 }
 let calls: Call[] = []
 let world: World
@@ -43,7 +43,9 @@ const stub: typeof fetch = async (input, init) => {
   const url = String(input)
   const headers = (init?.headers ?? {}) as Record<string, string>
   calls.push({ url, auth: headers.authorization, user: headers['x-asf-user-token'], body: String(init?.body ?? '') })
-  if (world.refuseKey && headers.authorization === `Bearer ${world.refuseKey}`) return reply({ error: 'unauthorized' }, 401)
+  if (world.refuseUser && headers['x-asf-user-token']) {
+    return reply({ error: { code: 'unauthorized', message: 'sign in again', rule: 'user-token' } }, 401)
+  }
   if (url === GITHUB_DEVICE_CODE_URL) {
     return reply({ device_code: DEVICE_CODE, user_code: 'WDJB-MJHT', verification_uri: 'https://github.com/login/device', expires_in: 900, interval: 5 })
   }
@@ -559,16 +561,19 @@ describe('sync', () => {
   })
 })
 
-describe('the access reads (Security & access) go with the signed-in person, never with the console key alone', () => {
+describe('the access reads (Security & access) follow access.fromGitHub; with it on, only with a person', () => {
   const ACCESS = ['/v1/access/people', '/v1/access/checks', '/v1/access/decisions']
   const sent = () => calls.filter(c => c.url.startsWith(`${UPSTREAM}/v1/access/`)).map(c => ({ path: c.url.slice(UPSTREAM.length), auth: c.auth, user: c.user }))
+  const github = () => calls.filter(c => c.url.startsWith('https://github.com/') || c.url.startsWith('https://api.github.com/'))
   // A factory that echoes every key and token back: none of them may reach the browser.
   const KEYS = [READ_KEY, CONSOLE_KEY, GH_TOKEN, DEVICE_CODE]
   const echo = { status: 200, body: { echo: KEYS } }
+  const SWITCH_ON = { ...CONFIG_ON, access: { fromGitHub: true } }
+  const refusal = (r: Reply) => (JSON.parse(r.body) as { error: { code: string; rule: string } }).error
 
-  it('on this computer, signed in: the console key with the person\'s GitHub token in the header; the answer is redacted', async () => {
+  it('switch on, on this computer, signed in: the console key with the person\'s GitHub token in the header; the answer is redacted', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
-    fresh({ decision: echo })
+    fresh({ decision: echo, config: SWITCH_ON })
     const p = await start()
     try {
       const cookie = await signIn(p)
@@ -583,50 +588,91 @@ describe('the access reads (Security & access) go with the signed-in person, nev
     } finally { await stop(p) }
   })
 
-  it('not signed in: the read key alone, never the console key', async () => {
+  it('switch off, signed in: the read key alone, no person and no GitHub call, as every read', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
     fresh()
     const p = await start()
     try {
-      for (const path of ACCESS) expect((await go(p, 'POST', path, { body: { limit: 5 } })).status).toBe(200)
+      const cookie = await signIn(p)
+      calls = []
+      for (const path of ACCESS) expect((await go(p, 'POST', path, { body: {}, headers: { cookie } })).status).toBe(200)
       expect(sent()).toEqual(ACCESS.map(path => ({ path, auth: `Bearer ${READ_KEY}`, user: undefined })))
-      expect(calls.filter(c => c.url.includes('/v1/access/')).map(c => c.body)).toEqual(ACCESS.map(() => '{"limit":5}'))
+      expect(calls.every(c => c.user === undefined)).toBe(true)
+      expect(github()).toEqual([])
     } finally { await stop(p) }
   })
 
-  it('with no console key: the read key alone, even for a session cookie', async () => {
+  it('switch off, not signed in or remote: the read key alone, the body as sent', async () => {
     fresh()
+    const p = await start({ remote: REMOTE })
+    try {
+      for (const path of ACCESS) expect((await go(p, 'POST', path, { body: { limit: 5 } })).status).toBe(200)
+      const remote = { host: 'console.example.com', origin: 'https://console.example.com', 'cf-access-jwt-assertion': 'x' }
+      expect((await go(p, 'POST', '/v1/access/people', { body: {}, headers: remote })).status).toBe(200)
+      expect(sent()).toEqual([...ACCESS, '/v1/access/people'].map(path => ({ path, auth: `Bearer ${READ_KEY}`, user: undefined })))
+      expect(calls.filter(c => c.url.includes('/v1/access/')).map(c => c.body).slice(0, 3)).toEqual(ACCESS.map(() => '{"limit":5}'))
+    } finally { await stop(p) }
+  })
+
+  it('switch on, not signed in: the console refuses (sign-in-again) and nothing reaches the factory', async () => {
+    fresh({ config: SWITCH_ON })
+    const p = await start()
+    try {
+      for (const path of ACCESS) {
+        const r = await go(p, 'POST', path, { body: {} })
+        expect(r.status).toBe(422)
+        expect(refusal(r)).toMatchObject({ code: 'refused', rule: 'sign-in-again' })
+      }
+      expect(sent()).toEqual([])
+    } finally { await stop(p) }
+  })
+
+  it('switch on, no console key: refused, even for a session cookie', async () => {
+    fresh({ config: SWITCH_ON })
     const p = await start({ consoleToken: null })
     try {
-      expect((await go(p, 'POST', '/v1/access/people', { body: {}, headers: { cookie: 'asf_console=made-up' } })).status).toBe(200)
-      expect(sent()).toEqual([{ path: '/v1/access/people', auth: `Bearer ${READ_KEY}`, user: undefined }])
+      const r = await go(p, 'POST', '/v1/access/people', { body: {}, headers: { cookie: 'asf_console=made-up' } })
+      expect([r.status, refusal(r).rule]).toEqual([422, 'sign-in-again'])
+      expect(sent()).toEqual([])
     } finally { await stop(p) }
   })
 
-  it('a remote request carrying a local session\'s cookie: the read key alone, no person', async () => {
+  it('switch on, a remote request carrying a local session\'s cookie: refused, no person and no read', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
-    fresh()
+    fresh({ config: SWITCH_ON })
     const p = await start({ remote: REMOTE })
     try {
       const cookie = await signIn(p)
       calls = []
       const remote = { host: 'console.example.com', origin: 'https://console.example.com', 'cf-access-jwt-assertion': 'x', cookie }
-      expect((await go(p, 'POST', '/v1/access/people', { body: {}, headers: remote })).status).toBe(200)
-      expect(sent()).toEqual([{ path: '/v1/access/people', auth: `Bearer ${READ_KEY}`, user: undefined }])
+      const r = await go(p, 'POST', '/v1/access/people', { body: {}, headers: remote })
+      expect([r.status, refusal(r).rule]).toEqual([422, 'sign-in-again'])
+      expect(sent()).toEqual([])
     } finally { await stop(p) }
   })
 
-  it('a console key the factory answers 401: asked again with the read key, and the person is not sent with it', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    fresh({ refuseKey: CONSOLE_KEY })
+  for (const [name, consoleToken] of [['distinct keys', CONSOLE_KEY], ['the default single key', READ_KEY]] as const) {
+    it(`switch on, a 401 to the person's read (${name}): passed through as it is, never asked again with no person`, async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      fresh({ config: SWITCH_ON, refuseUser: true })
+      const p = await start({ consoleToken })
+      try {
+        const cookie = await signIn(p)
+        calls = []
+        const r = await go(p, 'POST', '/v1/access/checks', { body: {}, headers: { cookie } })
+        expect([r.status, refusal(r).rule]).toEqual([401, 'user-token'])
+        expect(sent()).toEqual([{ path: '/v1/access/checks', auth: `Bearer ${consoleToken}`, user: GH_TOKEN }])
+      } finally { await stop(p) }
+    })
+  }
+
+  it('the switch cannot be read: refused (unavailable), nothing forwarded', async () => {
+    fresh({ configStatus: 500 })
     const p = await start()
     try {
-      const cookie = await signIn(p)
-      calls = []
-      expect((await go(p, 'POST', '/v1/access/checks', { body: {}, headers: { cookie } })).status).toBe(200)
-      expect(sent()).toEqual([
-        { path: '/v1/access/checks', auth: `Bearer ${CONSOLE_KEY}`, user: GH_TOKEN },
-        { path: '/v1/access/checks', auth: `Bearer ${READ_KEY}`, user: undefined },
-      ])
+      const r = await go(p, 'POST', '/v1/access/people', { body: {} })
+      expect([r.status, refusal(r).code]).toEqual([503, 'unavailable'])
+      expect(sent()).toEqual([])
     } finally { await stop(p) }
   })
 

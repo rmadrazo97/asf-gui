@@ -87,14 +87,16 @@ describe('allowlist', () => {
         expect(r.status).toBe(200)
       }
     })
-    expect(seen.map(s => s.url).sort()).toEqual(ALLOWED.map(p => UPSTREAM + p))
+    // The access reads first read /v1/config once (access.fromGitHub), so /v1/config is asked twice.
+    expect([...new Set(seen.map(s => s.url))].sort()).toEqual(ALLOWED.map(p => UPSTREAM + p))
+    expect(seen).toHaveLength(ALLOWED.length + 1)
     for (const s of seen) {
       expect(s.method).toBe('POST')
       expect(s.headers.authorization).toBe(`Bearer ${TOKEN}`)
     }
   })
 
-  it('the three access reads are the person reads, and none of them goes with the console key alone', () => {
+  it('the three access reads are the person reads, not console-key reads', () => {
     expect([...PERSON_READS].sort()).toEqual(['/v1/access/checks', '/v1/access/decisions', '/v1/access/people'])
     for (const path of PERSON_READS) {
       expect(ALLOWED_ACTIONS.has(path)).toBe(true)
@@ -317,7 +319,8 @@ describe('token stays private', () => {
       expect(logs.length).toBeGreaterThan(0)
       expect(logs.join('\n')).not.toContain(TOKEN)
     })
-    expect(seen).toHaveLength(ALLOWED_ACTIONS.size)
+    // One more: the access reads' /v1/config read of access.fromGitHub (cached).
+    expect(seen).toHaveLength(ALLOWED_ACTIONS.size + 1)
   })
 
   it('answers 503 without contacting the factory when there is no token', async () => {

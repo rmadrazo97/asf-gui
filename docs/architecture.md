@@ -66,7 +66,7 @@ flowchart TD
 | Route | Method | Key the server adds | Who may use it |
 | --- | --- | --- | --- |
 | `status`, `needs-you`, `history`, `config`, `digest`, `slots`, `vm/toolchains`, `learn/suggestions`, `context/files`, `context/file`, `pipeline`, `skills`, `machines`, `agents`, `operations` under `/v1/` | POST | read key; console key for local `status`, `needs-you` and `history` | local and remote |
-| `access/people`, `access/checks`, `access/decisions` under `/v1/` | POST | console key and the person's GitHub token, local and signed in; else the read key alone | local and remote |
+| `access/people`, `access/checks`, `access/decisions` under `/v1/` | POST | `access.fromGitHub` off: read key. On: console key and the person's GitHub token; with no person the console refuses | off: local and remote; on: local, signed in |
 | `/v1/items/<KEY>/explain.json` | GET | read key | local and remote |
 | `/v1/items/<KEY>/visuals[/<name>]` | GET | console key and the person's GitHub token | local only |
 | any other `/v1` path | any | none | nobody: 404 |

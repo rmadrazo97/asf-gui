@@ -285,6 +285,11 @@ export interface Decide {
   personToken(req: IncomingMessage): string | null
   /** Refreshes this request's web sign-in when its access token is about to end (before a server-side use of personToken). */
   freshen(req: IncomingMessage): Promise<void>
+  /**
+   * The factory's `access.fromGitHub` switch, from its /v1/config (read with the read key, no person; cached as the
+   * sign-in checks are): true when on, false when off, null when the config cannot be read.
+   */
+  accessFromGitHub(): Promise<boolean | null>
   /** Answers a /_console/... route; null when the path is not one of them. */
   handle(req: IncomingMessage, res: ServerResponse, pathname: string, method: string, local: boolean, body: Buffer | null): Promise<number> | null
 }
@@ -850,6 +855,11 @@ export function createDecide(opts: DecideOptions): Decide {
     secrets,
     personToken: req => liveSession(req)?.githubToken ?? null,
     freshen: async req => { await freshSession(req) },
+    accessFromGitHub: async () => {
+      const cfg = await readConfig()
+      if (!isObj(cfg)) return null
+      return isObj(cfg.access) && cfg.access.fromGitHub === true
+    },
     handle(req, res, pathname, method, local, body) {
       if (pathname === '/_console/session' && method === 'GET') return session(req, res, local)
       // The web sign-in's routes exist only with the client secret; without it they are not there at all (as before).
