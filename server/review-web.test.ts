@@ -384,6 +384,22 @@ describe('review sign-in and submit', () => {
     } finally { await stop(p) }
   })
 
+  it('refuses a token that ends within a minute as too short, not as replaced, and revokes it', async () => {
+    const p = await start()
+    try {
+      world.tokens = [{ ...TOKENS, expires_in: 60 }]
+      const cookie = await signIn(p)
+      const q = await startReview(p, cookie)
+      const f = await finish(p, cookie, q.get('state') as string)
+      expect(f.status).toBe(502)
+      expect(bodyOf(f).code).toBe('short-expiry')
+      expect(revoked()).toEqual([REVIEW_TOKEN])
+      expect((await submit(p, cookie)).status).toBe(409)
+      expect(upstream('/v1/review/approve')).toHaveLength(0)
+      clean(p)
+    } finally { await stop(p) }
+  })
+
   it('refuses a token answer with no expires_in, and revokes that token', async () => {
     const p = await start()
     try {

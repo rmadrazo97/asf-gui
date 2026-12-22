@@ -239,7 +239,7 @@ redaction list, and sent only to GitHub (the code swap and the revoke). It is ne
   same `redirect_uri`. GitHub's answer must carry `expires_in`: a token without it is refused (502 `no-expiry`) and
   revoked at once. The refresh token is never kept (revoking the access token ends it too). The access token is kept
   in memory for this session for at most 10 minutes, and a minute short of GitHub's own expiry when that is sooner;
-  then it is revoked. Answers `{state: "ready", key, act, headSha, expiresAt, returnTo}`. A sign-out or a new start
+  then it is revoked. A token that ends within a minute is refused (502 `short-expiry`) and revoked at once. Answers `{state: "ready", key, act, headSha, expiresAt, returnTo}`. A sign-out or a new start
   while GitHub answered revokes the new token.
 - `POST /_console/review/submit` `{key, act, headSha, note?}`: no live session 401; any other field 400; `note` is
   required for `requestChanges` (1 to 4000 characters after trim, sent trimmed, never cut) and refused on `approve`.

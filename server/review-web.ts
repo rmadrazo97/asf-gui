@@ -410,9 +410,14 @@ export function createReview(opts: ReviewOptions): Review {
     const life = Math.max(0, Math.min(REVIEW_TOKEN_MS, t.expiresInMs - 60_000))
     const grant: Grant = { key: p.key, act: p.act, headSha: p.headSha, clientId: p.clientId, token: t.accessToken, expiresAt: now + life, timer: null }
     // Signed out, or another review started, while GitHub answered: this token is not wanted.
-    if (!opts.alive(s.id) || pending.has(s.id) || life === 0) {
+    if (!opts.alive(s.id) || pending.has(s.id)) {
       await revoke(grant)
       return json(res, 409, { error: 'this review sign-in was replaced; try again', code: 'expired' })
+    }
+    // GitHub gave a token that ends within a minute: too short to send a review with.
+    if (life === 0) {
+      await revoke(grant)
+      return json(res, 502, { error: 'GitHub gave a review sign-in that ends within a minute; try again', code: 'short-expiry' })
     }
     await dropGrant(s.id)
     grant.timer = setTimeout(() => { if (grants.get(s.id) === grant) { grants.delete(s.id); void revoke(grant) } }, life)
