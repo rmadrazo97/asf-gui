@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { expect, test, type Page, type Route } from '@playwright/test'
 import { NEEDS, STATUS } from './fixtures.ts'
 import { overflowing } from './overflowing.ts'
+import { THEME_KEY } from '../src/theme.ts'
 import {
   APPROVED, APPROVED_BY_WRITER, CARD_CODE_OWNER, CARD_CODE_OWNER_MINE, CARD_MOVED, CARD_NO_WRITE, CARD_READY, CARD_SELF, CHANGES_REQUESTED,
   REVIEW_HEAD,
@@ -134,13 +135,13 @@ for (const width of [1280, 390] as const) {
       expect(errors).toEqual([])
     }
 
-    test('signed out: the stub\'s card offers neither act and says to sign in', async ({ page }) => {
+    test('acting off here (no console key): the stub\'s card offers neither act and says why', async ({ page }) => {
       const errors = watchErrors(page)
       await page.route('**/v1/needs-you', r => json(r, { ...NEEDS, rows: NEEDS.rows.map(x => x.key === KEY ? { ...x, title: TITLE } : x) }))
       await open(page)
       await expect(card(page).locator('[data-review-open="approve"]')).toBeDisabled()
       await expect(card(page).locator('[data-review-why]')).toHaveText('Acting here is off: the console has no console key')
-      await settle(page, 'signedout', errors)
+      await settle(page, 'off', errors)
     })
 
     test('ready, signin, approve, approved: the owner approves, once, and the history says it merges', async ({ page }) => {
@@ -210,7 +211,8 @@ for (const width of [1280, 390] as const) {
       const errors = watchErrors(page)
       const f = await setUp(page, OWNER, {
         card: cardOf(CARD_READY), then: null,
-        submit: { status: 409, body: { error: { code: 'refused', message: 'the pull request moved', rule: 'head-moved' } } },
+        // The factory's refusal as it sends it (review/submit.ts): the rule names it, the new head is in the words only.
+        submit: { status: 409, body: { error: { code: 'conflict', message: 'the pull request moved; show the item again', rule: 'head-moved' } } },
       })
       await open(page)
       await toConfirm(page)
@@ -220,9 +222,25 @@ for (const width of [1280, 390] as const) {
       await expect(moved).toContainText('Not sent: the pull request moved')
       await expect(card(page).locator('[data-review-line]')).toContainText('f0f0f0f')
       await expect(moved).toContainText('GitHub has a newer head, f0f0f0f, than the one you looked at.')
+      // What was sent named the head the confirm showed, never the new one.
+      expect(f.sent).toEqual([{ key: KEY, act: 'approve', headSha: REVIEW_HEAD }])
       await settle(page, 'moved', errors)
       await moved.locator('[data-review-new-head]').click()
       await expect(card(page).locator('[data-review-panel]')).toHaveCount(0)
+    })
+
+    test('dark: the tags, the history and the panels keep their ink', async ({ page }) => {
+      const errors = watchErrors(page)
+      await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [THEME_KEY, 'dark'])
+      const f = await setUp(page, WRITER, { card: cardOf(CARD_CODE_OWNER_MINE), then: null, submit: { status: 500, body: {} } })
+      await open(page)
+      await expect(card(page).locator('[data-review-tag]')).toHaveText('Needs a code owner')
+      await settle(page, 'recorded-dark', errors)
+      f.card = cardOf(CARD_READY)
+      await page.reload()
+      await card(page).locator('[data-review-open="requestChanges"]').click()
+      await card(page).locator('[data-review-note-input]').fill(NOTE)
+      await settle(page, 'note-dark', errors)
     })
 
     test('nowrite and self: the factory\'s rule holds the buttons back, with the reason under them', async ({ page }) => {

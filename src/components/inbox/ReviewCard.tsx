@@ -13,7 +13,7 @@ import { cn } from '../../lib/utils.ts'
 import { EXTERNAL_REL, githubHref } from '../../links.ts'
 import { ago } from '../../live.ts'
 import {
-  afterApprove, afterChanges, afterSent, consumeAsk, failureWords, headMoved, historyRows, NOTE_MAX, peekAsk, recordSent,
+  afterApprove, afterChanges, afterSent, consumeAsk, dropAsk, failureWords, headMoved, historyRows, NOTE_MAX, peekAsk, recordSent,
   REMOTE_WORDS, reviewLine, reviewReturn, ruleWords, saveAsk, shortSha, startReview, submitReview,
   type HistoryRow, type ReviewAct, type ReviewFailure,
 } from '../../review.ts'
@@ -29,7 +29,7 @@ export interface ReviewNav { go: (url: string) => void }
 const BROWSER_NAV: ReviewNav = { go: url => { (globalThis as { location?: { assign: (u: string) => void } }).location?.assign(url) } }
 
 const TAG: Record<'ok' | 'warn' | 'mute', string> = {
-  ok: 'bg-ok text-white', warn: 'bg-warn text-white', mute: 'bg-muted text-muted-foreground',
+  ok: 'bg-ok text-card', warn: 'bg-warn text-card', mute: 'bg-muted text-muted-foreground',
 }
 /** A filled dark button (the mock's), its ink named with `!` past the page's button reset. */
 const DARK = 'border-0 bg-foreground text-background! hover:bg-foreground/90'
@@ -58,7 +58,7 @@ export function ReviewHistory({ rows, now }: { rows: readonly HistoryRow[]; now:
         return (
           <div key={r.reviewId} className={cn('flex min-w-0 items-start gap-2.5 rounded-[10px] border border-solid px-3 py-2 text-[13px]',
             approved ? 'border-ok/30 bg-ok-soft text-ok' : 'border-warn/30 bg-warn-soft text-warn')} data-review-row={approved ? 'approved' : 'changes'}>
-            <span className={cn('mt-px grid size-5 shrink-0 place-items-center rounded-full text-white', approved ? 'bg-ok' : 'bg-warn')} aria-hidden="true">
+            <span className={cn('mt-px grid size-5 shrink-0 place-items-center rounded-full text-card', approved ? 'bg-ok' : 'bg-warn')} aria-hidden="true">
               {approved ? <CheckIcon className="size-3" strokeWidth={3} /> : <PencilIcon className="size-3" strokeWidth={2.4} />}
             </span>
             <div className="grid min-w-0 flex-1 gap-1 leading-[1.45]">
@@ -119,6 +119,10 @@ export function ReviewRunPr({ need, env, card, reload, nav = BROWSER_NAV }: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [moved, setMoved] = useState<string | null>(askMoved ? card.headSha : null)
+  // The head a panel was opened on (or the trip to GitHub asked about): what is shown and sent while it is open. A card
+  // read meanwhile with another head means the pull request moved: the moved panel, nothing sent.
+  const [pin, setPin] = useState<string | null>(ask?.headSha ?? null)
+  const head = pin ?? card.headSha
   // The kept ask is taken out and acted on once per card, even when an effect runs twice.
   const taken = useRef(false)
   const mine = useSentReviews(need.key)
@@ -128,6 +132,7 @@ export function ReviewRunPr({ need, env, card, reload, nav = BROWSER_NAV }: {
   const held = (a: ReviewAct): string | null => {
     if (v.kind === 'remote') return REMOTE_WORDS
     if (v.kind === 'off') return v.reason
+    if (v.kind === 'signed-out') return ruleWords('sign-in-again', repo)
     const rule = card.can[a]
     return rule ? ruleWords(rule, repo) : null
   }
@@ -162,6 +167,7 @@ export function ReviewRunPr({ need, env, card, reload, nav = BROWSER_NAV }: {
       ...(a === 'requestChanges' && text ? { note: text.trim() } : {}),
     })
     setStep(null)
+    setPin(null)
     setNote('')
     await Promise.all([env.onSent(), reload()])
   }, [f, need.key, fail, login, env, card.ifChanges.thenNeedsPerson, reload])
@@ -182,19 +188,22 @@ export function ReviewRunPr({ need, env, card, reload, nav = BROWSER_NAV }: {
     if (held(a)) return
     setError(null)
     setAct(a)
+    setPin(card.headSha)
     setStep(a === 'approve' ? 'signin' : 'note')
   }
-  const cancel = () => { setStep(null); setError(null) }
+  const cancel = () => { setStep(null); setPin(null); setError(null) }
   const toGitHub = async () => {
     setBusy(true)
     setError(null)
     const t = act === 'requestChanges' ? note : undefined
-    saveAsk({ key: need.key, act, headSha: card.headSha, ...(t !== undefined ? { note: t } : {}) })
-    const r = await startReview(f, { key: need.key, act, headSha: card.headSha, returnTo: reviewReturn() })
+    saveAsk({ key: need.key, act, headSha: head, ...(t !== undefined ? { note: t } : {}) })
+    const r = await startReview(f, { key: need.key, act, headSha: head, returnTo: reviewReturn() })
     if (r.ok) {
       nav.go(r.url)
       return
     }
+    // Not going to GitHub: the kept ask goes too.
+    dropAsk()
     setBusy(false)
     fail(r, act)
   }
@@ -207,8 +216,9 @@ export function ReviewRunPr({ need, env, card, reload, nav = BROWSER_NAV }: {
   const long = trimmed > NOTE_MAX
   const rows = historyRows(card, mine)
 
+  const shown: Step = step && step !== 'moved' && pin !== null && card.headSha !== pin ? 'moved' : step
   let panel: ReactNode = null
-  if (step === 'signin') {
+  if (shown === 'signin') {
     panel = (
       <Panel tone="sign" key="signin" data-review-panel="signin" title={<><GitHubMark size={16} /> Allow reviews from the console, once</>}
         actions={<>
@@ -223,11 +233,11 @@ export function ReviewRunPr({ need, env, card, reload, nav = BROWSER_NAV }: {
         </ul>
       </Panel>
     )
-  } else if (step === 'confirm') {
+  } else if (shown === 'confirm') {
     panel = (
-      <Panel key="confirm" data-review-panel="confirm" title={<>Approve head <span className="mono">{shortSha(card.headSha)}</span> on GitHub?</>}
+      <Panel key="confirm" data-review-panel="confirm" title={<>Approve head <span className="mono">{shortSha(head)}</span> on GitHub?</>}
         actions={<>
-          <Button size="sm" className={DARK} onClick={() => void submit('approve', card.headSha, null)} disabled={busy} data-review-send="approve">
+          <Button size="sm" className={DARK} onClick={() => void submit('approve', head, null)} disabled={busy} data-review-send="approve">
             {spin ?? <CheckIcon className="size-3.5" aria-hidden="true" />} Approve{as}
           </Button>
           <button type="button" className={LINK} onClick={cancel} disabled={busy} data-review-cancel>Cancel</button>
@@ -235,9 +245,9 @@ export function ReviewRunPr({ need, env, card, reload, nav = BROWSER_NAV }: {
         <p className="m-0 leading-normal text-muted-foreground">{afterApprove(card.ifApprove)}</p>
       </Panel>
     )
-  } else if (step === 'note') {
+  } else if (shown === 'note') {
     panel = (
-      <Panel key="note" data-review-panel="note" title={<>Request changes on head <span className="mono">{shortSha(card.headSha)}</span></>}
+      <Panel key="note" data-review-panel="note" title={<>Request changes on head <span className="mono">{shortSha(head)}</span></>}
         actions={<>
           <Button size="sm" className={DARK} onClick={() => { setError(null); setStep('signin') }} disabled={!trimmed || long || busy} data-review-send="requestChanges">
             {spin}Request changes{as}
@@ -260,10 +270,10 @@ export function ReviewRunPr({ need, env, card, reload, nav = BROWSER_NAV }: {
         </p>
       </Panel>
     )
-  } else if (step === 'moved') {
+  } else if (shown === 'moved') {
     panel = (
       <Panel tone="err" key="moved" data-review-panel="moved" title={<><CircleHelpIcon className="size-4" aria-hidden="true" /> Not sent: the pull request moved</>}
-        actions={<Button size="sm" variant="outline" onClick={() => { setStep(null); setMoved(null); void reload(); void env.onReload() }} data-review-new-head>Show the new head</Button>}>
+        actions={<Button size="sm" variant="outline" onClick={() => { setStep(null); setMoved(null); setPin(null); void reload(); void env.onReload() }} data-review-new-head>Show the new head</Button>}>
         <p className="m-0 leading-normal text-bad">
           GitHub has a newer head, <span className="mono">{shortSha(moved ?? card.headSha)}</span>, than the one you looked at. Nothing was sent. Check the new head, then review again.
         </p>

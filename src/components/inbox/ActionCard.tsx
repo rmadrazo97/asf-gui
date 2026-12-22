@@ -136,11 +136,11 @@ function QuestionCardShell({ need, env }: { need: Need; env: CardEnv }) {
 function RunPrCard({ need, env }: { need: Need; env: CardEnv }) {
   const decide = useContext(DecideContext)
   const f = decide?.fetcher ?? fetchOf
-  // The factory's review card, read when shown and again whenever the item's read or the viewer changes. A conflict
-  // keeps the card as it was: the pull request needs a push before anyone reviews it.
+  // The factory's review card, read when shown, when the viewer changes, after each review and once a minute (it asks
+  // GitHub for a signed-in person, so it stays off the 15 s tick). A conflict keeps the card as it was: the pull
+  // request needs a push before anyone reviews it.
   const viewerTick = env.viewer.kind === 'signed-in' ? `in:${env.viewer.login ?? ''}` : env.viewer.kind
-  const detailTick = env.detail.state === 'ok' ? env.detail.at : env.detail.state
-  const review = useReviewCard(need.key, f, !need.conflict, `${viewerTick}|${detailTick}`)
+  const review = useReviewCard(need.key, f, !need.conflict, `${viewerTick}|${Math.floor(env.now / 60_000)}`)
   const card = review.card
   // With a review App set up, Approve and Request changes are GitHub reviews sent from here (spec SA/RV §5.4).
   if (card?.reviewApp && !need.conflict) {

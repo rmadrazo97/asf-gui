@@ -147,13 +147,48 @@ describe('approve', () => {
     expect(h.sent.some(s => s.url === '/_console/review/submit')).toBe(false)
   })
 
+  it('a card read with a newer head while the confirm is open: the moved panel, nothing sent, the old head never sent', async () => {
+    const h = harness(CARD_READY)
+    await click(q(h.container, '[data-review-open="approve"]'))
+    expect(q(h.container, '[data-review-panel="signin"]')).not.toBeNull()
+    h.rerenderWith(CARD_MOVED)
+    expect(q(h.container, '[data-review-panel="moved"]')!.textContent).toContain(`GitHub has a newer head, ${REVIEW_NEW_HEAD.slice(0, 7)},`)
+    expect(q(h.container, '[data-review-continue]')).toBeNull()
+    await click(q(h.container, '[data-review-new-head]'))
+    expect(q(h.container, '[data-review-panel]')).toBeNull()
+    await click(q(h.container, '[data-review-open="approve"]'))
+    expect(q(h.container, '[data-review-panel="signin"]')).not.toBeNull()
+    expect(h.sent.some(s => s.url.startsWith('/_console/review/'))).toBe(false)
+  })
+
+  it('back from GitHub, the confirm keeps the head it asked about; a newer card head turns it into the moved panel', async () => {
+    sessionStorage.setItem(ASK_KEY, JSON.stringify({ key: REVIEW_KEY, act: 'approve', headSha: REVIEW_HEAD, at: Date.now() }))
+    resetBack(true)
+    const h = harness(CARD_READY)
+    expect(q(h.container, '[data-review-panel="confirm"]')).not.toBeNull()
+    h.rerenderWith(CARD_MOVED)
+    expect(q(h.container, '[data-review-panel="moved"]')).not.toBeNull()
+    expect(q(h.container, '[data-review-send="approve"]')).toBeNull()
+  })
+
+  it('a start that fails drops the kept ask', async () => {
+    const h = harness(CARD_READY, { answer: s => s.url === '/_console/review/start' ? json({ error: 'reviews from the console are not set up on this computer', code: 'review-off' }, 409) : null })
+    await click(q(h.container, '[data-review-open="approve"]'))
+    await click(q(h.container, '[data-review-continue]'))
+    expect(sessionStorage.getItem(ASK_KEY)).toBeNull()
+    expect(h.go).not.toHaveBeenCalled()
+    expect(q(h.container, '[data-review-error]')!.textContent).toBe('Reviews from the console are not set up on this computer. Review on GitHub.')
+  })
+
   it('the factory refuses head-moved on submit: the moved panel; another refusal: its words under the buttons', async () => {
     sessionStorage.setItem(ASK_KEY, JSON.stringify({ key: REVIEW_KEY, act: 'approve', headSha: REVIEW_HEAD, at: Date.now() }))
     resetBack(true)
     let rule = 'head-moved'
-    const h = harness(CARD_READY, { answer: s => s.url === '/_console/review/submit' ? json({ error: { code: 'refused', message: 'no', rule, headSha: REVIEW_NEW_HEAD } }, 409) : null })
+    const h = harness(CARD_READY, { answer: s => s.url === '/_console/review/submit' ? json({ error: { code: 'conflict', message: `the pull request moved; its head is now ${REVIEW_NEW_HEAD}; show the item again`, rule } }, 409) : null })
+    h.rerenderWith(CARD_READY)
     await click(q(h.container, '[data-review-send="approve"]'))
-    expect(q(h.container, '[data-review-panel="moved"]')!.textContent).toContain(REVIEW_NEW_HEAD.slice(0, 7))
+    expect(q(h.container, '[data-review-panel="moved"]')).not.toBeNull()
+    expect(h.reload).toHaveBeenCalled()
     await click(q(h.container, '[data-review-new-head]'))
     expect(q(h.container, '[data-review-panel]')).toBeNull()
     rule = 'review-app-not-installed'
