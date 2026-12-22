@@ -23,9 +23,20 @@ export type ConsoleAct = 'accept' | 'adjust' | 'cancel' | 'answer' | 'retry' | '
 /**
  * What each console action needs, and on whose repo: `app` is the item's app's repo, `factory` the control repo.
  * Deciding and run control on one item need write; asking for work needs triage; pause and resume of the whole factory
- * need maintain on the control repo (@asf/api roleNeedFor: `kill {key}` is write, `resume {}` is factory maintain).
+ * need maintain on the control repo (@asf/api roleNeedFor: `kill {key}` is write, `resume {}` is factory maintain,
+ * `resume {app}` and `kill {app}` are the app's maintain).
  */
-export const ACT_NEEDS: Readonly<Record<ConsoleAct, { role: GitHubRole; on: 'app' | 'factory' }>> = {
+/**
+ * The same two actions with another input, which the console does not send (no button): `resume {app}` and `kill {app}`,
+ * one app's. Modelled for Security & access's table: maintain on the app's repo, or on the control repo for resume and
+ * admin there for kill (`orFactory`).
+ */
+export type AppScopedAct = 'resume-app' | 'kill-app'
+
+/** What one action needs: the role, on which repo, and the control repo's role that also allows it. */
+export interface ActNeed { role: GitHubRole; on: 'app' | 'factory'; orFactory?: GitHubRole }
+
+export const ACT_NEEDS: Readonly<Record<ConsoleAct | AppScopedAct, ActNeed>> = {
   accept: { role: 'write', on: 'app' },
   adjust: { role: 'write', on: 'app' },
   cancel: { role: 'write', on: 'app' },
@@ -36,6 +47,8 @@ export const ACT_NEEDS: Readonly<Record<ConsoleAct, { role: GitHubRole; on: 'app
   request: { role: 'triage', on: 'app' },
   pause: { role: 'maintain', on: 'factory' },
   resume: { role: 'maintain', on: 'factory' },
+  'resume-app': { role: 'maintain', on: 'app', orFactory: 'maintain' },
+  'kill-app': { role: 'maintain', on: 'app', orFactory: 'admin' },
 }
 
 /**

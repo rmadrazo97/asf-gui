@@ -52,7 +52,10 @@ Node 24, pnpm (CI pins pnpm 11.1.3).
   sign-in-ended banner (`SIGNIN_SHOTS=<dir>`). `e2e/review.e2e.ts` checks the Inbox review card at 1280 and 390 px in the
   rv mock's ten states (ready, signin, approve, approved, recorded, note, changes, moved, nowrite, self) and signed out:
   `page.route` stands in for the session, whoami, `/v1/review/card`, `/_console/review/start` and `/submit`, and GitHub's
-  authorize page, which sends the browser straight back (`RV_SHOTS=<dir>` saves `rv-built-<state>-<width>.png`). Test files are
+  authorize page, which sends the browser straight back (`RV_SHOTS=<dir>` saves `rv-built-<state>-<width>.png`).
+  `e2e/security.e2e.ts` checks Security & access (`#app/<name>/security`) in its
+  four states (switch off through the stub; on, GitHub not answering and a reader who is not the control repo's admin with
+  `page.route`) at 1280 and 390 px, and the signed-out and no-role answers (`SECURITY_SHOTS=<dir>`). Test files are
   `e2e/*.e2e.ts`, so Vitest never collects them; CI runs them
   in the `e2e` job.
 - Run: `pnpm start` builds, then serves the app and the `/v1` proxy on the first free port from
@@ -104,7 +107,7 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
 - The sidebar (`src/components/shell/`): `Sidebar.tsx` (dark in both themes, its own `--sb-*` tokens; collapsed to a
   72px icon rail with tooltips, kept in localStorage by `src/rail.ts`; a drawer below 1024 px), `ScopeSwitcher.tsx`
   (shadcn Popover, `src/components/ui/popover.tsx`, portalled over the page), `ThemeButton.tsx` (light or dark, through
-  `src/theme.ts`), `AppPages.tsx` (Security & access) and `NewRequestDialog.tsx` (signed in here: Send request files `{app, text}` through
+  `src/theme.ts`) and `NewRequestDialog.tsx` (signed in here: Send request files `{app, text}` through
   `/_console/act`, shows the factory's key or its refusal as sent, and is refused while paused; everyone else, and
   "Or send it from your coding agent", gets the texts to copy from `src/apps/request.ts`; signed in, "Attach a design
   (HTML)" (`DesignPicker.tsx`, rules in `src/apps/design.ts`) previews one HTML file in a sandbox and sends it as
@@ -209,7 +212,7 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   A factory that does not serve operations (legacy tree: 404 "no such action") shows those rows as "Not reported".
   Pause says it is set with `factory pause` / `resume`, with no file link. "Set elsewhere" lists the `SETTINGS` screens
   (`src/nav.ts`); Apps links each app's settings. Pure rules: `src/settings.ts`; fixtures: `src/fixtures/v1-operations.ts`
-  (invented, checked against the schema in `src/api.test.ts`). Security & access stays in `shell/AppPages.tsx`.
+  (invented, checked against the schema in `src/api.test.ts`). Security & access is `settings/SecurityAccess.tsx`.
 - `src/components/`: the one component set. The Requests page and its parts (`RequestRow`, `ItemRow`, `StatusChip` (filter chip
   with a count), `ItemDetailPanel`, `StepTimeline`, `QuestionCard`, `DiagramView`, `CopyCommand`), each with its
   own test, plus `StatePill` (a state word as a pill) and `OriginTag` ("by you" or "by agent"). `src/components/ui/`

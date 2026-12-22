@@ -2,7 +2,7 @@
 // the remote flag; `why` says why an action is not offered. The factory enforces every level itself: the console hides a
 // button only so that nobody presses one that will be refused, and always says why, with the command to copy instead.
 import { lacks, needText, type Access, type RoleNeed } from './access.ts'
-import type { Level } from './api.ts'
+import type { Level, WhoamiRoles } from './api.ts'
 import type { Need } from './data.ts'
 import type { ConsoleSession, ConsoleWhoami } from './decide.ts'
 
@@ -40,6 +40,11 @@ export type Viewer =
      * is on, and the console does not read them yet, so every check below stays as it was.
      */
     access?: Access
+    /**
+     * whoami's `roles` as sent (only while access.fromGitHub is on), for Security & access's banner and "You" column
+     * only. Nothing gates on it: the console's buttons read `access`, which stays unset.
+     */
+    githubRoles?: WhoamiRoles
   }
 
 /** What each OffCode means here; the console server's own reason is the fallback. */
@@ -74,6 +79,7 @@ export function toViewer(session: ConsoleSession | null | undefined, whoami: Con
       return {
         kind: 'signed-in', login: w.login, level: w.level, owner: w.owner, canDecide: w.canDecide, canAct: w.canAct,
         decisions: session.decisions === 'off' ? 'off' : 'on', freshUntil: w.signInFreshUntil ?? null,
+        ...(w.roles ? { githubRoles: w.roles } : {}),
       }
     }
   }

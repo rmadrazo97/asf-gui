@@ -7,8 +7,8 @@ import { Cmd } from './components/CopyCommand.tsx'
 import { Home } from './components/Inbox.tsx'
 import { Machines, type MachinesReads } from './components/Machines.tsx'
 import { Card, Status, StatusRow } from './components/Panel.tsx'
-import { Security } from './components/shell/AppPages.tsx'
 import { AppSettings } from './components/settings/AppSettings.tsx'
+import { SecurityAccess } from './components/settings/SecurityAccess.tsx'
 import { FactorySettings } from './components/settings/FactorySettings.tsx'
 import { HealthPill } from './components/shell/HealthPill.tsx'
 import { NewRequestDialog } from './components/shell/NewRequestDialog.tsx'
@@ -483,7 +483,8 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
               {scope.section === 'pipeline' && <ScreenBoundary key={scope.app} what="The pipeline"><Suspense fallback={<PipelineLoading />}><AppPipeline app={scope.app} live={screenLive} offline={offline} /></Suspense></ScreenBoundary>}
               {scope.section === 'agents' && <ScreenBoundary key={scope.app} what="Agents"><Suspense fallback={<AgentsLoading />}><AppAgentsScreen app={scope.app} agent={agent} live={screenLive} offline={offline} liveKey={d.raw?.liveStep ? `${d.raw.liveStep.key}:${d.raw.liveStep.kind}` : null} now={appNow} /></Suspense></ScreenBoundary>}
               {scope.section === 'settings' && <ScreenBoundary key={scope.app} what="App settings"><AppSettings app={scope.app} config={d.raw?.config ?? null} why={configWhy} /></ScreenBoundary>}
-              {scope.section === 'security' && <Security app={scope.app} config={d.raw?.config ?? null} why={configWhy} />}
+              {scope.section === 'security' && <ScreenBoundary key={scope.app} what="Security & access"><SecurityAccess app={scope.app} config={d.raw?.config ?? null} why={configWhy} cards={cards}
+                viewer={viewer} remote={!!remoteEmail} live={screenLive && !offline} /></ScreenBoundary>}
             </>}
           </> : <>
             {view === 'apps' && <AppsHome d={d} loaded={loaded} link={link} now={now} add={appsHash?.add} onAdd={onAdd} sync={sync} />}

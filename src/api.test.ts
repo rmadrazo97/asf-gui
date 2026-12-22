@@ -15,6 +15,8 @@ import {
 } from './fixtures/v1-review.ts'
 import type { AgentsResponse } from './agentsApi.ts'
 import { OPERATIONS_BUSY, OPERATIONS_CALM, SETTINGS_CONFIG } from './fixtures/v1-operations.ts'
+import * as ACCESS from './fixtures/v1-access.ts'
+import { DECISION_DOORS, DECISION_VERBS, REFUSED_ACTIONS, ROLE_TABLE } from './securityAccess.ts'
 import type { ConfigBudget, OperationsResponse } from './settingsApi.ts'
 import type {
   AppHeartbeat, AppHeartbeatRow, BlockedRow, BriefRow, CloseReason, DigestResponse, DigestResults, DigestWindow, EndedRow, FailedRunRow, FailedRuns, HandOver, HistoryInput, HistoryState, KillInput, Level, LevelWaitRow, NoChange, NeedsYouResponse, Plain, Progress,
@@ -679,10 +681,12 @@ describe('Security & access: the vendored schemas', () => {
   })
 
   it('what each console action needs is the factory\'s ACTION_ROLES row', () => {
-    const input = { kill: 'key', resume: 'all' } as Record<string, string>
+    // The action and the input whose row each entry is: `resume {}` is `all`, `resume {app}` is `app`.
+    const asked: Record<string, [string, string?]> = { kill: ['kill', 'key'], resume: ['resume', 'all'], 'resume-app': ['resume', 'app'], 'kill-app': ['kill', 'app'] }
     for (const [act, need] of Object.entries(ACT_NEEDS)) {
-      const row = roleRow(act, input[act])
-      expect([act, row.role, row.scope === 'factory' ? 'factory' : 'app']).toEqual([act, need.role, need.on])
+      const [action, input] = asked[act] ?? [act]
+      const row = roleRow(action, input)
+      expect([act, row.role, row.scope === 'factory' ? 'factory' : 'app', row.orFactory]).toEqual([act, need.role, need.on, need.orFactory])
     }
   })
 
@@ -728,5 +732,36 @@ describe('reviews from the console: the console server\'s values fit the contrac
   it('every review card state the Inbox card and e2e/review.e2e.ts show fits the card read', () => {
     const states = { CARD_READY, CARD_SIGNED_OUT, CARD_NO_WRITE, CARD_SELF, CARD_DOOR_OFF, CARD_NO_APP, CARD_CODE_OWNER, CARD_CODE_OWNER_MINE, CARD_LAST_ROUND, CARD_MOVED }
     for (const [name, card] of Object.entries(states)) expect([name, misfits(cardOut(), card)]).toEqual([name, []])
+  })
+})
+
+describe('Security & access (SA-C2): the screen\'s fixtures, codes and role table against the vendored schemas', () => {
+  const out = (path: string) => part('actions', path).output
+
+  it('every fixture fits its read\'s output schema, and the switch-on config fits /v1/config', () => {
+    for (const p of [ACCESS.PEOPLE_OFF, ACCESS.PEOPLE_ON, ACCESS.PEOPLE_DOWN, ACCESS.PEOPLE_VIEWER, ACCESS.PEOPLE_SHARED_CONTROL]) expect(misfits(out('/v1/access/people'), p)).toEqual([])
+    for (const c of [ACCESS.CHECKS_OFF, ACCESS.CHECKS_ON, ACCESS.CHECKS_DOWN, ACCESS.CHECKS_REVIEW_APP]) expect(misfits(out('/v1/access/checks'), c)).toEqual([])
+    for (const d of [ACCESS.DECISIONS_OFF, ACCESS.DECISIONS_ON, ACCESS.DECISIONS_DOWN, ACCESS.DECISIONS_VIEWER]) expect(misfits(out('/v1/access/decisions'), d)).toEqual([])
+    expect(misfits(out('/v1/config'), ACCESS.ACCESS_CONFIG_ON)).toEqual([])
+  })
+
+  it('the verbs, doors and refused actions the screen words are exactly the factory\'s', () => {
+    const row = out('/v1/access/decisions').properties!.rows.items!.properties!
+    expect([...DECISION_VERBS]).toEqual(values(row.verb))
+    expect([...DECISION_DOORS]).toEqual(values(row.door))
+    expect([...REFUSED_ACTIONS]).toEqual(values(row.refused.properties!.action))
+  })
+
+  it('each row of "What each role may do" states the need of every action it stands for', () => {
+    for (const r of ROLE_TABLE) {
+      for (const a of r.actions) {
+        const row = roleRow(a.action, a.input)
+        const need = a.via === 'orFactory' ? [row.orFactory, 'factory'] : [row.role, row.scope === 'factory' ? 'factory' : 'app']
+        expect([r.id, a.action, ...need]).toEqual([r.id, a.action, r.need, r.on])
+      }
+    }
+    // Every role-gated action the factory names for a person is in the table, or is a read the table does not list.
+    const listed = new Set(ROLE_TABLE.flatMap(r => r.actions.map(a => a.action)))
+    for (const action of ['request', 'accept', 'approve', 'requestChanges', 'kill', 'pause', 'resume', 'undo', 'takeover', 'settingsPropose']) expect(listed).toContain(action)
   })
 })
