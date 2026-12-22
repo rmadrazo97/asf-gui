@@ -1,5 +1,5 @@
 {
- "$comment": "Generated from @asf/api (core/packages/api) at factory commit 53a1508a: `actions` holds the input and output JSON Schema of every read-only factory action the console may call, plus explain.json; `decisions` those of the owner's four decisions on the console door; `runControl` those of retry, close and kill, and of request, pause and resume, on the console door (what /_console/act forwards); `roles` GitHub's five roles in order and the role each action needs once access.fromGitHub is on (ACTION_ROLES). The source of truth for /v1 shapes. Regenerate with docs/api/README.md.",
+ "$comment": "Generated from @asf/api (core/packages/api) at factory commit afb625c5: `actions` holds the input and output JSON Schema of every read-only factory action the console may call, plus explain.json; `decisions` those of the owner's four decisions on the console door; `runControl` those of retry, close and kill, and of request, pause and resume, on the console door (what /_console/act forwards); `roles` GitHub's five roles in order and the role each action needs once access.fromGitHub is on (ACTION_ROLES). The source of truth for /v1 shapes. Regenerate with docs/api/README.md.",
  "actions": {
   "/v1/needs-you": {
    "action": "needsYou",
@@ -4779,6 +4779,22 @@
       },
       "required": [
        "autoMerge"
+      ],
+      "additionalProperties": false
+     },
+     "remoteMcp": {
+      "type": "object",
+      "properties": {
+       "text": {
+        "type": "boolean"
+       },
+       "write": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "text",
+       "write"
       ],
       "additionalProperties": false
      },
@@ -11915,12 +11931,10 @@
             "const": "owner"
            },
            "text": {
-            "type": "boolean",
-            "const": false
+            "type": "boolean"
            },
            "write": {
-            "type": "boolean",
-            "const": false
+            "type": "boolean"
            }
           },
           "required": [

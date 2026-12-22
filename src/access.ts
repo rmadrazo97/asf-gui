@@ -2,9 +2,9 @@
 // an app is their role on that app's GitHub repo, and the control repo's role governs the factory-wide actions (pause,
 // resume). The table mirrors @asf/api's ACTION_ROLES for the actions the console sends.
 //
-// The factory does not send roles yet: its whoami (WhoamiView) has no role field, and roles are read only once
-// `access.fromGitHub` is on (factory plan items 6 to 8). Until whoami carries them, `Viewer.access` is never set, so
-// nothing here changes what anyone sees: the owner's console stays exactly as before. The console never reads a role
+// The factory's whoami carries `roles` (WhoamiView.roles) only while `access.fromGitHub` is on. The console does not
+// read them yet: `Viewer.access` is never set, so nothing here changes what anyone sees and the owner's console stays
+// exactly as before. `src/api.test.ts` checks ACT_NEEDS against the vendored ACTION_ROLES. The console never reads a role
 // from GitHub itself (the person's token is never used to grant power, §5.4).
 import { createContext, useContext } from 'react'
 

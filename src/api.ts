@@ -346,8 +346,9 @@ export interface SessionReviewRow {
 }
 
 /**
- * The curator's context pull request for a run (what the run taught the app's notes), beside the code pull request
- * `codePrNumber`. `lost`: its branch or pull request is gone. Shown generically, with its label.
+ * A split run's context waiting for a person. `open`: its code merged and its context pull request (`prNumber`, `prUrl`)
+ * has stayed open too long; `lost`: the context could not be held, so there may be no pull request. `codePrNumber`: the
+ * run's code pull request; `since`: when the context pull request opened, or when the context was lost.
  */
 export interface ContextPrRow {
   kind: 'context-pr'
@@ -408,11 +409,14 @@ export interface WhoamiView {
   canAct: boolean
   signInFreshUntil?: string
   decisionDoors: ('cli' | 'console' | 'mcp' | 'chat')[]
-  /** GitHub's role per app and on the control repo (`factory`), for a signed-in person; `unreadable` when GitHub did not answer. */
+  /** GitHub's roles; present exactly while `access.fromGitHub` is on (absent when off, or on an older factory). */
   roles?: WhoamiRoles
 }
 
-/** whoami `roles`: GitHub's role on the control repo (null: none) and on each app the person holds one on. */
+/**
+ * whoami `roles`: the role on the control repo (null: none) and on each app the person holds one on (others are left
+ * out). `unreadable`: GitHub did not answer for at least one repo; a role it could not read shows as none.
+ */
 export interface WhoamiRoles {
   factory: GitHubRole | null
   apps: { app: string; role: GitHubRole }[]
