@@ -67,7 +67,7 @@ Each console talks to one factory. Settings, flag over env var over default:
 | Console key file (decisions, run control, reads) | `--console-token-file` | `ASF_API_CONSOLE_TOKEN_FILE` | `~/.config/asf/api-token-console` |
 | Read key file (another console-door key, rarely) | `--token-file` | `ASF_API_TOKEN_FILE` | the console key file |
 | Sign-in App client secret file (GitHub web sign-in; 0600) | `--signin-secret-file` | `ASF_CONSOLE_SIGNIN_SECRET_FILE` | `~/.config/asf/signin-client-secret` |
-| Review App client secret file (0600; only its state is shown, on Security & access) | `--review-secret-file` | `ASF_CONSOLE_REVIEW_SECRET_FILE` | `~/.config/asf/review-client-secret` |
+| Review App client secret file (approve and request changes as GitHub reviews; 0600; its state is shown on Security & access) | `--review-secret-file` | `ASF_CONSOLE_REVIEW_SECRET_FILE` | `~/.config/asf/review-client-secret` |
 | Console port | `--port` | | first free of 5174-5199 |
 
 - No sign-in secret file: the device sign-in only, exactly as before. With one (0600, owned by you), the console at
@@ -247,11 +247,12 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   the page says the factory can't be reached.
 - `server/`: the local proxy (node:http, no dependency). Forwards only POST `/v1/status`,
   `/v1/needs-you`, `/v1/history`, `/v1/config`, `/v1/digest`, `/v1/slots`, `/v1/vm/toolchains`, `/v1/learn/suggestions`,
-  `/v1/context/files`, `/v1/context/file`, `/v1/pipeline`, `/v1/skills`, `/v1/machines`, `/v1/agents`, `/v1/operations`
-  and GET `/v1/items/<KEY>/explain.json` to the factory API
+  `/v1/context/files`, `/v1/context/file`, `/v1/pipeline`, `/v1/skills`, `/v1/machines`, `/v1/agents`, `/v1/operations`,
+  `/v1/review/card` and GET `/v1/items/<KEY>/explain.json` to the factory API
   (default `127.0.0.1:7461`), adding the bearer token: the read key, except that a local request's needs-you,
-  history and status go with the console key when there is one (the console door shows raised titles).
-  `/v1/whoami` and run control are never forwarded from the browser. `server/settings.ts`: flags, env vars, loopback check, port choice.
+  history and status go with the console key when there is one (the console door shows raised titles), and a local
+  signed-in `/v1/review/card` goes with the console key and the person's token (`PERSON_READS`).
+  `/v1/whoami`, run control and the review actions are never forwarded from the browser. `server/settings.ts`: flags, env vars, loopback check, port choice.
   `server/guard.ts`: checks on every POST (Host and Origin or Referer must be the console's own, else 403;
   only `application/json`, else 415; strict JSON, else 400) and the session cookie helper. See `docs/security.md`.
   `server/decide.ts`: the local-only `/_console/` routes (session, GitHub device sign-in, sign-out, whoami, act,
@@ -262,6 +263,9 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   `/v1/items/<KEY>/visuals/<name>` (the raw body), on this computer only, with the console key and the person's
   token (never the read key), the response headers set from a fixed list (the visual CSP plus `frame-ancestors 'self'`).
   Its tests: `visuals.test.ts`.
+  `server/review-web.ts`: Approve and Request changes as GitHub reviews by the signed-in person, with a one-use token
+  of the review App (`/_console/review/start`, `callback`, `finish`, `submit`), local only, on only with the review
+  secret file; the token is revoked after every submit. Its tests: `review-web.test.ts`.
 - `src/decide.ts`: the browser's calls to `/_console/` (`fetchSession`, whose `decisions` says whether the factory takes
   decisions from the console; `fetchWhoami`; `sendDecision`; `sendAct`), the answer builders, `questionsDigest` (the
   questions an answer was made on) and `DecideContext` (the session, read when `App` starts; without it the panel is
@@ -324,6 +328,8 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
     request, with the console key and the person's GitHub token in the `x-asf-user-token` header; never
     `kill {app}`, `{all}` or `onboard`;
   - Sync (`/_console/sync`), which only the console server sends, only for a local request, with the console key.
+  - approve and request changes (`/_console/review/submit`), which only the console server sends, only for a local
+    signed-in request with a review App token made for that one review, with the console key; never from the browser.
 
   Never call any other `/v1` route that changes state, and never forward one from the browser (the `/v1/config`
   forward refuses `refresh`).

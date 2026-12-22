@@ -1,5 +1,5 @@
 {
- "$comment": "Generated from @asf/api (core/packages/api) at factory commit afb625c5: `actions` holds the input and output JSON Schema of every read-only factory action the console may call, plus explain.json; `decisions` those of the owner's four decisions on the console door; `runControl` those of retry, close and kill, and of request, pause and resume, on the console door (what /_console/act forwards); `roles` GitHub's five roles in order and the role each action needs once access.fromGitHub is on (ACTION_ROLES). The source of truth for /v1 shapes. Regenerate with docs/api/README.md.",
+ "$comment": "Generated from @asf/api (core/packages/api) at factory commit afb625c5: `actions` holds the input and output JSON Schema of every read-only factory action the console may call, plus explain.json; `decisions` those of the owner's four decisions on the console door; `runControl` those of retry, close and kill, and of request, pause and resume, on the console door (what /_console/act forwards); `reviews` those of approve and requestChanges on the console door (what /_console/review/submit sends); `roles` GitHub's five roles in order and the role each action needs once access.fromGitHub is on (ACTION_ROLES). The source of truth for /v1 shapes. Regenerate with docs/api/README.md.",
  "actions": {
   "/v1/needs-you": {
    "action": "needsYou",
@@ -13807,6 +13807,274 @@
      "key",
      "state",
      "reason"
+    ],
+    "additionalProperties": false
+   }
+  }
+ },
+ "reviews": {
+  "/v1/review/approve": {
+   "action": "approve",
+   "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+     "key": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$"
+     },
+     "headSha": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+     },
+     "nonce": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$"
+     },
+     "userToken": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+     },
+     "reviewToken": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+     }
+    },
+    "required": [
+     "key",
+     "headSha",
+     "nonce",
+     "userToken",
+     "reviewToken"
+    ],
+    "additionalProperties": false
+   },
+   "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+     "reviewId": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "approved",
+       "changes_requested"
+      ]
+     },
+     "headSha": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+     },
+     "url": {
+      "type": "string",
+      "maxLength": 2048,
+      "format": "uri"
+     },
+     "adopted": {
+      "type": "boolean"
+     },
+     "next": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "merges",
+         "merges-when-green",
+         "needs-code-owner",
+         "needs-approvals",
+         "held-by-change-request",
+         "not-known"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "round": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+         },
+         "limit": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+         }
+        },
+        "required": [
+         "round",
+         "limit"
+        ],
+        "additionalProperties": false
+       },
+       {
+        "type": "object",
+        "properties": {
+         "ends": {
+          "type": "string",
+          "enum": [
+           "checks",
+           "review",
+           "follow-up"
+          ]
+         }
+        },
+        "required": [
+         "ends"
+        ],
+        "additionalProperties": false
+       }
+      ]
+     }
+    },
+    "required": [
+     "reviewId",
+     "state",
+     "headSha",
+     "url",
+     "adopted",
+     "next"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "/v1/review/request-changes": {
+   "action": "requestChanges",
+   "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+     "key": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$"
+     },
+     "headSha": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+     },
+     "nonce": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$"
+     },
+     "userToken": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+     },
+     "reviewToken": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+     },
+     "note": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000
+     }
+    },
+    "required": [
+     "key",
+     "headSha",
+     "nonce",
+     "userToken",
+     "reviewToken",
+     "note"
+    ],
+    "additionalProperties": false
+   },
+   "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+     "reviewId": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "approved",
+       "changes_requested"
+      ]
+     },
+     "headSha": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+     },
+     "url": {
+      "type": "string",
+      "maxLength": 2048,
+      "format": "uri"
+     },
+     "adopted": {
+      "type": "boolean"
+     },
+     "next": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "merges",
+         "merges-when-green",
+         "needs-code-owner",
+         "needs-approvals",
+         "held-by-change-request",
+         "not-known"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "round": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+         },
+         "limit": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+         }
+        },
+        "required": [
+         "round",
+         "limit"
+        ],
+        "additionalProperties": false
+       },
+       {
+        "type": "object",
+        "properties": {
+         "ends": {
+          "type": "string",
+          "enum": [
+           "checks",
+           "review",
+           "follow-up"
+          ]
+         }
+        },
+        "required": [
+         "ends"
+        ],
+        "additionalProperties": false
+       }
+      ]
+     }
+    },
+    "required": [
+     "reviewId",
+     "state",
+     "headSha",
+     "url",
+     "adopted",
+     "next"
     ],
     "additionalProperties": false
    }

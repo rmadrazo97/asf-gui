@@ -1,19 +1,22 @@
 // A small local door to the factory API. It serves the built console and forwards only read-only
-// routes to the factory: eighteen actions with POST (status also answers one item for a {"key"} body)
+// routes to the factory: nineteen actions with POST (status also answers one item for a {"key"} body)
 // and one item's explain.json with GET, adding the read key itself (the console's own key, never the CLI's: a read
 // waits until read-key.ts has checked with the factory that the key names no person); an item's visuals (mocks) go through visuals.ts
 // with GET, on this computer only, with the console key. On this computer only, needs-you,
 // history and status go with the console key when there is one (the console door shows raised titles),
 // and the /_console/ routes in decide.ts add a GitHub sign-in, whoami, the owner's decisions and run
-// control, sent with the console key. The three access reads (Security & access) follow the factory's access.fromGitHub:
-// off, the read key alone, as every read; on, only with the console key and the signed-in person's GitHub token on this
-// computer, and the console itself refuses them with no person.
+// control, sent with the console key, and review-web.ts the console's GitHub reviews. The reads that answer for a
+// person (PERSON_READS: the three access reads of Security & access and the review card) follow the factory's
+// access.fromGitHub: off, the read key alone, as every read, except the review card, which goes with the signed-in
+// person on this computer when there is one; on, only with the console key and the signed-in person's GitHub token on
+// this computer, and the console itself refuses them with no person.
 // Keys are read once at startup and never reach the browser, a response or a log line.
 // Every POST first passes the guard in guard.ts (Host, Origin or Referer, JSON only); see docs/security.md.
 import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { extname, normalize, resolve, sep } from 'node:path'
 import { createDecide, redactSecrets, SESSION_COOKIE, stripNonce, USER_TOKEN_HEADER, type Decide } from './decide.ts'
+import type { ReviewAppSecret } from './review-web.ts'
 import { checkPostHeaders, isRemoteRequest, jsonBodyOk, sessionCookieFor } from './guard.ts'
 import { type ReadKeyCheck, stripRaisedTitles } from './read-key.ts'
 import { JWT_HEADER, type RemoteAccess } from './remote.ts'
@@ -30,10 +33,12 @@ export const CONSOLE_INFO_PATH = '/_console.json'
  * Each is a read-only action of @asf/api (listed in docs/api/v1-schemas.json): slots, vm/toolchains and
  * learn/suggestions feed the Machines and Context screens, context/files and context/file the Context screen's
  * file browser, pipeline the Pipeline screen, skills the Skills & tools screen, machines the Machines screen, agents the
- * Agents screen, operations Factory settings, history the Inbox's Done group, access/* Security & access. All eighteen are on the
- * factory's console door, so the console's own key reads them. All eighteen go remote too, with the read key, except the
- * access reads while access.fromGitHub is on, which need a signed-in person on this computer (docs/security.md).
- * `/v1/whoami` is never here: only the console server asks it, through POST /_console/whoami.
+ * Agents screen, operations Factory settings, history the Inbox's Done group, access/* Security & access, review/card the
+ * Inbox's review card. All nineteen are on the factory's console door, so the console's own key reads them. All nineteen
+ * go remote too, with the read key, except the PERSON_READS while access.fromGitHub is on, which need a signed-in person
+ * on this computer (docs/security.md).
+ * `/v1/whoami` is never here: only the console server asks it, through POST /_console/whoami. Nor are the two review
+ * actions, `/v1/review/approve` and `/v1/review/request-changes`: only POST /_console/review/submit sends them.
  */
 export const ALLOWED_ACTIONS: ReadonlySet<string> = new Set([
   '/v1/status', '/v1/needs-you', '/v1/history', '/v1/config', '/v1/digest',
@@ -58,16 +63,31 @@ export const ALLOWED_ACTIONS: ReadonlySet<string> = new Set([
   // Security & access: the people and their GitHub roles per app, the sign-in App and MCP door checks, and recent
   // decisions by person. On the cli and console doors, not on MCP. See PERSON_READS for the key they go with.
   '/v1/access/people', '/v1/access/checks', '/v1/access/decisions',
+  // One run's pull request as a review card: its head, checks, who may approve or request changes and what follows
+  // (the Inbox's review card). Read-only, on the console door only, not on MCP. The review actions are not here.
+  // See PERSON_READS for the key it goes with.
+  '/v1/review/card',
 ])
 
 /**
- * Reads that answer for a person (the apps they hold a role on). They follow the factory's `access.fromGitHub`
- * (decide.accessFromGitHub, from /v1/config): off, they go with the read key alone, as every read, and carry no person.
- * On, they go only for a signed-in session on this computer, with the console key and the person's GitHub token in
- * the x-asf-user-token header, and with no fallback; with no person (signed out, no console key, or remote) the console
- * refuses them itself (422 sign-in-again) and nothing reaches the factory. The switch unreadable: 503, not forwarded.
+ * Reads that answer for a person: the access reads (the apps they hold a role on) and the review card (its `can` and
+ * `mine` say what the signed-in person may do and did). They follow the factory's `access.fromGitHub`
+ * (decide.accessFromGitHub, from /v1/config):
+ * - Off: they go with the read key alone, as every read, and carry no person; except the review card (PERSON_READS_OFF),
+ *   which goes with the console key and the person's GitHub token (x-asf-user-token) for a signed-in session on this
+ *   computer, so the factory can tell the owner, and falls back to the read key alone on a 401.
+ * - On: they go only for a signed-in session on this computer, with the console key and the person's GitHub token, and
+ *   with no fallback; with no person (signed out, no console key, or remote) the console refuses them itself (422
+ *   sign-in-again) and nothing reaches the factory.
+ * The switch unreadable: 503, not forwarded.
  */
-export const PERSON_READS: ReadonlySet<string> = new Set(['/v1/access/people', '/v1/access/checks', '/v1/access/decisions'])
+export const PERSON_READS: ReadonlySet<string> = new Set(['/v1/access/people', '/v1/access/checks', '/v1/access/decisions', '/v1/review/card'])
+
+/** The PERSON_READS that go with a signed-in person even while access.fromGitHub is off (see PERSON_READS). */
+export const PERSON_READS_OFF: ReadonlySet<string> = new Set(['/v1/review/card'])
+
+/** What the console says when it refuses a PERSON_READS read with no person while access.fromGitHub is on. */
+const SIGN_IN_TO_READ: Readonly<Record<string, string>> = { '/v1/review/card': 'sign in on this computer to see this review' }
 
 /** Reads forwarded with the console key, when there is one, for a local request only; remote requests always use the read key. */
 export const CONSOLE_KEY_READS: ReadonlySet<string> = new Set(['/v1/needs-you', '/v1/history', '/v1/status'])
@@ -125,6 +145,10 @@ export interface ProxyOptions {
    * The sign-in App's client secret (signin-web.ts), or null/absent: the device sign-in only, as before. Never logged.
    */
   signInSecret?: string | null
+  /**
+   * The review App's client secret and client ID (review-web.ts), or null/absent: no reviews from the console. Never logged.
+   */
+  reviewApp?: ReviewAppSecret | null
   /**
    * The console's own port, for the POST guard's allowed hosts and origins (next to 5174). Defaults
    * to the TCP port the server is bound to; tests on a Unix socket pass it.
@@ -327,7 +351,7 @@ export function createProxyServer(opts: ProxyOptions): Server {
     token: opts.token, readKeyCheck: opts.readKeyCheck, consoleToken: opts.consoleToken ?? null, consoleTokenFile: opts.consoleTokenFile ?? null,
     upstream: opts.upstream ?? FACTORY_API, fetch: opts.fetch ?? fetch,
     cookie: (req, value, maxAgeS) => sessionCookieFor(req, opts.remote, SESSION_COOKIE, value, maxAgeS),
-    signInSecret: opts.signInSecret ?? null, port: () => boundPort(),
+    signInSecret: opts.signInSecret ?? null, port: () => boundPort(), reviewApp: opts.reviewApp ?? null, log,
   })
   // An item's visuals (mocks), local only, with the console key and the person's token: see visuals.ts.
   const visuals = createVisuals({
@@ -394,15 +418,22 @@ export function createProxyServer(opts: ProxyOptions): Server {
               send(res, 503, JSON.stringify({ error: { code: 'unavailable', message: 'the factory config could not be read', rule: 'access-switch' } }))
               return 503
             }
-            // Switch off: exactly as every other read, the read key alone; no person, no GitHub call.
-            if (!on) return forward(res, pathname, opts, opts.token, decide.secrets(), 'POST', body)
-            // Switch on: only a signed-in person on this computer, with the console key. A web sign-in's token is
-            // refreshed first when it is about to end, as it goes with the read.
+            // Switch off: exactly as every other read, the read key alone; no person, no GitHub call. The review card
+            // goes with a signed-in person on this computer when there is one (PERSON_READS_OFF).
+            if (!on && !PERSON_READS_OFF.has(pathname)) return forward(res, pathname, opts, opts.token, decide.secrets(), 'POST', body)
+            // A web sign-in's token is refreshed first when it is about to end, as it goes with the read.
             if (local && opts.consoleToken) await decide.freshen(req)
             const person = local && opts.consoleToken ? decide.personToken(req) : null
+            if (!on) {
+              return person
+                ? forward(res, pathname, opts, opts.consoleToken ?? null, decide.secrets(), 'POST', body, opts.token, undefined, person)
+                : forward(res, pathname, opts, opts.token, decide.secrets(), 'POST', body)
+            }
+            // Switch on: only a signed-in person on this computer, with the console key.
             if (!person) {
               // The console refuses itself: a read with no person never reaches the factory while the switch is on.
-              send(res, 422, JSON.stringify({ error: { code: 'refused', message: 'sign in on this computer to see who has access', rule: 'sign-in-again' } }))
+              const message = SIGN_IN_TO_READ[pathname] ?? 'sign in on this computer to see who has access'
+              send(res, 422, JSON.stringify({ error: { code: 'refused', message, rule: 'sign-in-again' } }))
               return 422
             }
             // No fallback: a 401 (an ended sign-in, GitHub down, or a refused key) comes back as it is, never as a read with no person.

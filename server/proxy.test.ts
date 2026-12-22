@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ACTIONS, TIMEOUT_MS } from '../src/live.ts'
 import {
-  ALLOWED_ACTIONS, CONSOLE_INFO_PATH, CONSOLE_KEY_READS, createProxyServer, EXPLAIN_PATH, DEFAULT_UPSTREAM_TIMEOUT_MS, HOST, PERSON_READS, readToken, upstreamTimeoutMs,
+  ALLOWED_ACTIONS, CONSOLE_INFO_PATH, CONSOLE_KEY_READS, createProxyServer, EXPLAIN_PATH, DEFAULT_UPSTREAM_TIMEOUT_MS, HOST, PERSON_READS, PERSON_READS_OFF, readToken, upstreamTimeoutMs,
 } from './proxy.ts'
 import { createReadKeyCheck, gateKeys, type ReadKeyCheck } from './read-key.ts'
 
@@ -78,8 +78,8 @@ async function withProxy(
 }
 
 describe('allowlist', () => {
-  const ALLOWED = ['/v1/access/checks', '/v1/access/decisions', '/v1/access/people', '/v1/agents', '/v1/config', '/v1/context/file', '/v1/context/files', '/v1/digest', '/v1/history', '/v1/learn/suggestions', '/v1/machines', '/v1/needs-you', '/v1/operations', '/v1/pipeline', '/v1/skills', '/v1/slots', '/v1/status', '/v1/vm/toolchains']
-  it('forwards exactly the eighteen read-only actions with POST and a bearer token', async () => {
+  const ALLOWED = ['/v1/access/checks', '/v1/access/decisions', '/v1/access/people', '/v1/agents', '/v1/config', '/v1/context/file', '/v1/context/files', '/v1/digest', '/v1/history', '/v1/learn/suggestions', '/v1/machines', '/v1/needs-you', '/v1/operations', '/v1/pipeline', '/v1/review/card', '/v1/skills', '/v1/slots', '/v1/status', '/v1/vm/toolchains']
+  it('forwards exactly the nineteen read-only actions with POST and a bearer token', async () => {
     expect([...ALLOWED_ACTIONS].sort()).toEqual(ALLOWED)
     await withProxy(async port => {
       for (const path of ALLOWED_ACTIONS) {
@@ -87,7 +87,7 @@ describe('allowlist', () => {
         expect(r.status).toBe(200)
       }
     })
-    // The access reads first read /v1/config once (access.fromGitHub), so /v1/config is asked twice.
+    // The access reads and the review card first read /v1/config once (access.fromGitHub), so /v1/config is asked twice.
     expect([...new Set(seen.map(s => s.url))].sort()).toEqual(ALLOWED.map(p => UPSTREAM + p))
     expect(seen).toHaveLength(ALLOWED.length + 1)
     for (const s of seen) {
@@ -96,8 +96,9 @@ describe('allowlist', () => {
     }
   })
 
-  it('the three access reads are the person reads, not console-key reads', () => {
-    expect([...PERSON_READS].sort()).toEqual(['/v1/access/checks', '/v1/access/decisions', '/v1/access/people'])
+  it('the three access reads and the review card are the person reads, not console-key reads', () => {
+    expect([...PERSON_READS].sort()).toEqual(['/v1/access/checks', '/v1/access/decisions', '/v1/access/people', '/v1/review/card'])
+    expect([...PERSON_READS_OFF]).toEqual(['/v1/review/card'])
     for (const path of PERSON_READS) {
       expect(ALLOWED_ACTIONS.has(path)).toBe(true)
       expect(CONSOLE_KEY_READS.has(path)).toBe(false)
@@ -108,7 +109,9 @@ describe('allowlist', () => {
     ['POST', '/v1/accept'], ['POST', '/v1/answer'], ['POST', '/v1/merge'], ['POST', '/v1/kill'],
     // whoami and run control only through the console server's own /_console/ routes.
     ['POST', '/v1/whoami'], ['POST', '/v1/retry'], ['POST', '/v1/close'], ['GET', '/v1/history'],
-    ['POST', '/v1/request'], ['POST', '/v1/pause'], ['POST', '/v1'], ['POST', '/v1/'],
+    ['POST', '/v1/request'], ['POST', '/v1/pause'],
+    // The two review actions only through /_console/review/submit, never from the browser.
+    ['POST', '/v1/review/approve'], ['POST', '/v1/review/request-changes'], ['POST', '/v1/review/'], ['GET', '/v1/review/card'], ['POST', '/v1'], ['POST', '/v1/'],
     ['POST', '/v1/status/'], ['POST', '/v1/status/../accept'], ['POST', '/v1/%73tatus'], ['POST', '/V1/status'],
     ['POST', '/v2/status'], ['POST', '/status'], ['POST', '/'], ['POST', '/index.html'],
     ['GET', '/v1/status'], ['PUT', '/v1/status'], ['DELETE', '/v1/status'], ['PATCH', '/v1/digest'],

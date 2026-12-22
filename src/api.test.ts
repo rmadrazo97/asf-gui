@@ -9,6 +9,7 @@ import { PIPELINE } from './fixtures/v1-pipeline.ts'
 import { SKILLS_ANSWER } from './fixtures/v1-skills.ts'
 import { MACHINES, MACHINES_64, MACHINES_NULLS, machinesWith } from './fixtures/v1-machines.ts'
 import { AGENTS_RESPONSE } from './fixtures/v1-agents.ts'
+import { APPROVE_INPUT, APPROVED, CHANGES_REQUESTED, CHANGES_REQUESTED_LAST, REQUEST_CHANGES_INPUT, REVIEW_CARD } from './fixtures/v1-review.ts'
 import type { AgentsResponse } from './agentsApi.ts'
 import { OPERATIONS_BUSY, OPERATIONS_CALM, SETTINGS_CONFIG } from './fixtures/v1-operations.ts'
 import type { ConfigBudget, OperationsResponse } from './settingsApi.ts'
@@ -141,7 +142,7 @@ function misfits(s: Json, value: unknown, at = '$'): string[] {
   return []
 }
 
-const part = (name: 'actions' | 'runControl', path: string) => (schemas as unknown as Record<string, Record<string, { input: Json; output: Json }>>)[name][path]
+const part = (name: 'actions' | 'runControl' | 'reviews', path: string) => (schemas as unknown as Record<string, Record<string, { input: Json; output: Json }>>)[name][path]
 const rowSchema = (kind: string) => (part('actions', '/v1/needs-you').output.properties!.rows.items!.oneOf!).find(r => r.properties!.kind.const === kind)!
 const sorted = (xs: Iterable<string>) => [...xs].sort()
 const enumOf = (s: Json) => (s as { enum?: string[]; items?: { enum?: string[] }; anyOf?: { enum?: string[] }[] })
@@ -166,7 +167,7 @@ const DEPLOY_STATES = { passed: 1, failed: 1, pending: 1, skipped: 1, none: 1, u
 
 describe('the Inbox types are the schema, field for field', () => {
   it('the generator wrote the run control as its own part, with the console door\'s inputs', () => {
-    expect(Object.keys(schemas)).toEqual(['$comment', 'actions', 'decisions', 'runControl', 'roles'])
+    expect(Object.keys(schemas)).toEqual(['$comment', 'actions', 'decisions', 'runControl', 'reviews', 'roles'])
     expect(Object.keys(schemas.runControl).sort()).toEqual(['/v1/close', '/v1/kill', '/v1/pause', '/v1/request', '/v1/resume', '/v1/retry'])
     for (const path of ['/v1/whoami', '/v1/history']) expect(Object.keys(schemas.actions)).toContain(path)
     expect(Object.keys(part('actions', '/v1/whoami').input.properties!)).toEqual(['signedInAt'])
@@ -689,6 +690,35 @@ describe('Security & access: the vendored schemas', () => {
     for (const row of Object.values(roles.actions).flatMap(r => 'byInput' in r ? Object.values(r.byInput) : [r])) {
       expect(roles.scopes).toContain(row.scope)
       for (const k of ['role', 'orFactory', 'rowsByApp', 'andApp', 'target'] as const) if (row[k]) expect(roles.order).toContain(row[k])
+    }
+  })
+})
+
+describe('reviews from the console: the console server\'s values fit the contract the factory serves', () => {
+  const cardOut = () => part('actions', '/v1/review/card').output
+
+  it('the generator wrote approve and requestChanges as their own part, with the card read among the actions', () => {
+    expect(Object.keys(schemas.reviews).sort()).toEqual(['/v1/review/approve', '/v1/review/request-changes'])
+    expect(part('actions', '/v1/review/card').input.required).toEqual(['key'])
+  })
+
+  it('the card fixture fits, and so does one where neither button is offered', () => {
+    expect(misfits(cardOut(), REVIEW_CARD)).toEqual([])
+    const refused = { ...REVIEW_CARD, reviewApp: null, can: { approve: 'self-review', requestChanges: 'role-too-low' }, mine: 'approved-on-head' }
+    expect(misfits(cardOut(), refused)).toEqual([])
+    expect(misfits(cardOut(), { ...REVIEW_CARD, can: { approve: 'merge-me', requestChanges: null } })).not.toEqual([])
+  })
+
+  it('what submit sends fits each action\'s input, and an approval with a note does not', () => {
+    expect(misfits(part('reviews', '/v1/review/approve').input, APPROVE_INPUT)).toEqual([])
+    expect(misfits(part('reviews', '/v1/review/request-changes').input, REQUEST_CHANGES_INPUT)).toEqual([])
+    expect(misfits(part('reviews', '/v1/review/approve').input, REQUEST_CHANGES_INPUT)).not.toEqual([])
+    expect(misfits(part('reviews', '/v1/review/request-changes').input, APPROVE_INPUT)).not.toEqual([])
+  })
+
+  it('the answers fit: an approval says what happens next, a request for changes the round or how the run ends', () => {
+    for (const path of ['/v1/review/approve', '/v1/review/request-changes']) {
+      for (const a of [APPROVED, CHANGES_REQUESTED, CHANGES_REQUESTED_LAST]) expect(misfits(part('reviews', path).output, a)).toEqual([])
     }
   })
 })
