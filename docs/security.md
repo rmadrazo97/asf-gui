@@ -204,8 +204,9 @@ below exists and the console behaves exactly as before, `.factory/console/remote
   another address finds no session). The device sign-in (`signin/start`, `signin/poll`) is not offered there (403).
 - **Limits.** Each listed URL takes at most 30 web sign-in starts and 30 finishes a minute, all callers together (429
   `too many sign-ins at this address; try again in a minute`): behind a tunnel or a proxy every caller has the same
-  address, so there is no budget per caller. It keeps at most 32 pending sign-ins and 32 sessions; a new one there ends
-  the oldest there. This computer has no such budget, and nothing on a listed URL counts against it or ends a pending
+  address, so there is no budget per caller. Only an answer that matches a pending sign-in counts as a finish; past
+  the budget that sign-in waits for the next minute. It keeps at most 32 pending sign-ins and 32 sessions; a new one
+  there ends the oldest there, the owner's sessions last. This computer has no such budget, and nothing on a listed URL counts against it or ends a pending
   sign-in or a session on this computer. A flood there can keep people from signing in there for a while; it cannot
   reach this computer's console.
 - **Host and Origin go together.** A POST on a listed URL needs that URL's own origin, and a POST with a listed URL's

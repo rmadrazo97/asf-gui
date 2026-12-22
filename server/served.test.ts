@@ -497,4 +497,71 @@ describe('the console on a listed URL', () => {
       expect((await go(p, 'POST', '/_console/signin/web', { body: {}, headers: { host: '127.0.0.1:5174' } })).status).toBe(200)
     } finally { await stop(p) }
   })
+
+  it('the owner\'s session there outlasts a flood of other sign-ins', async () => {
+    calls = []
+    whoami = person(true)
+    const realNow = Date.now.bind(Date)
+    let offset = 0
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + offset)
+    const p = await start()
+    try {
+      const owner = await signIn(p)
+      expect((await go(p, 'POST', '/v1/status', { body: {}, headers: { cookie: owner } })).status).toBe(200)
+      whoami = person(false)
+      offset += 61_000
+      const others: string[] = []
+      for (let i = 0; i <= SERVED_SESSIONS_MAX; i++) {
+        if (i > 0 && i % SERVED_SIGNIN_PER_MIN === 0) offset += 61_000
+        others.push(await signIn(p))
+      }
+      whoami = person(true)
+      const at = (cookie: string) => go(p, 'GET', '/_console/session', { headers: { cookie } })
+      expect(JSON.parse((await at(owner)).body)).toMatchObject({ decide: 'signed-in' })
+      expect((await go(p, 'POST', '/v1/status', { body: {}, headers: { cookie: owner } })).status).toBe(200)
+      // The others' two oldest went instead (the owner and 33 others, 32 kept).
+      expect(JSON.parse((await at(others[0])).body)).toMatchObject({ decide: 'signed-out' })
+      expect(JSON.parse((await at(others[1])).body)).toMatchObject({ decide: 'signed-out' })
+      expect(JSON.parse((await at(others[2])).body)).toMatchObject({ decide: 'signed-in' })
+    } finally {
+      clock.mockRestore()
+      await stop(p)
+    }
+  })
+
+  it('the finish budget counts only real answers, and a sign-in past it waits for the next minute', async () => {
+    calls = []
+    whoami = person(true)
+    const realNow = Date.now.bind(Date)
+    let offset = 0
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + offset)
+    const p = await start()
+    try {
+      const flows: { cookie: string; state: string }[] = []
+      const begin = async () => {
+        const r = await go(p, 'POST', '/_console/signin/web', { body: {} })
+        expect(r.status).toBe(200)
+        flows.push({ cookie: cookieOf(r), state: new URL(JSON.parse(r.body).authorizeUrl as string).searchParams.get('state') ?? '' })
+      }
+      for (let i = 0; i < SERVED_SIGNIN_PER_MIN; i++) await begin()
+      offset += 61_000
+      await begin()
+      // Answers with no sign-in behind them cost nothing and spend no budget.
+      for (let i = 0; i < SERVED_SIGNIN_PER_MIN + 5; i++) {
+        expect((await go(p, 'POST', '/_console/signin/finish', { body: { code: CODE, state: flows[0].state } })).status).toBe(400)
+      }
+      for (const f of flows.slice(0, SERVED_SIGNIN_PER_MIN)) {
+        expect((await go(p, 'POST', '/_console/signin/finish', { body: { code: CODE, state: f.state }, headers: { cookie: f.cookie } })).status).toBe(200)
+      }
+      const last = flows[SERVED_SIGNIN_PER_MIN]
+      const over = await go(p, 'POST', '/_console/signin/finish', { body: { code: CODE, state: last.state }, headers: { cookie: last.cookie } })
+      expect(over.status).toBe(429)
+      expect(JSON.parse(over.body)).toEqual({ error: SERVED_BUSY })
+      offset += 61_000
+      expect((await go(p, 'POST', '/_console/signin/finish', { body: { code: CODE, state: last.state }, headers: { cookie: last.cookie } })).status).toBe(200)
+    } finally {
+      clock.mockRestore()
+      await stop(p)
+    }
+  })
 })

@@ -102,7 +102,11 @@ interface WebPending { clientId: string; state: string; verifier: string; redire
 /** A web sign-in's tokens: the access token (githubToken) ends at tokenExpiresAt and is refreshed in memory before then. */
 interface WebTokens { clientId: string; refreshToken: string | null; tokenExpiresAt: number; refreshing: Promise<void> | null }
 /** `origin`: the listed URL the person signed in on, or null for this computer; a session answers only there. */
-interface Session { githubToken: string; signedInAt: number; expiresAt: number; web?: WebTokens; origin: string | null }
+interface Session {
+  githubToken: string; signedInAt: number; expiresAt: number; web?: WebTokens; origin: string | null
+  /** On a listed URL: the factory named this person its owner (servedRead). Kept past others when the cap is reached. */
+  owner?: true
+}
 type Gate = { ok: true; clientId: string; decisions: 'on' | 'off' } | { ok: false; code: OffCode; reason: string }
 
 /** Replaces every occurrence of each secret with [redacted]. Empty and null entries are skipped. */
@@ -581,6 +585,7 @@ export function createDecide(opts: DecideOptions): Decide {
       const own = liveSession(req)
       endOwnFlow(old, place)
       if (own) void dropSession(old)
+      else if (!served) forgetWhoami(old)
     }
     // The signed-out answer is this computer's only (a listed URL answers signed-out without asking).
     if (!served) whoamiCache.delete('')
@@ -612,7 +617,6 @@ export function createDecide(opts: DecideOptions): Decide {
   async function finish(req: IncomingMessage, res: ServerResponse, local: boolean, raw: Buffer | null): Promise<number> {
     const served = servedOf(req, local)
     if (!local && !served) return json(res, 403, { error: REMOTE_REFUSED })
-    if (served && !withinBudget('finish', served.origin)) return json(res, 429, { error: SERVED_BUSY })
     prune(Date.now())
     let body: unknown = null
     try { body = raw?.length ? JSON.parse(raw.toString('utf8')) : null } catch { body = null }
@@ -623,11 +627,13 @@ export function createDecide(opts: DecideOptions): Decide {
     const id = cookieId(req)
     const w = id ? webPending.get(id) : undefined
     if (!id || !w) return json(res, 400, { error: 'this sign-in has expired; sign in again' }, clearCookie(req))
+    const right = sameText(body.state, w.state) && w.origin === (served?.origin ?? null)
+    // A listed URL's budget counts only answers that would cost a config read and a code swap; past it, the sign-in
+    // waits (its state is not spent) and can finish in the next minute.
+    if (right && served && !withinBudget('finish', served.origin)) return json(res, 429, { error: SERVED_BUSY })
     // Single use: a state is spent on its first answer, right or wrong.
     webPending.delete(id)
-    if (!sameText(body.state, w.state) || w.origin !== (served?.origin ?? null)) {
-      return json(res, 400, { error: 'this sign-in did not start here; sign in again' }, clearCookie(req))
-    }
+    if (!right) return json(res, 400, { error: 'this sign-in did not start here; sign in again' }, clearCookie(req))
     const secret = signInSecret
     const g = await gate(local, true, served)
     if (!g.ok) return json(res, 403, { error: g.reason }, clearCookie(req))
@@ -643,9 +649,11 @@ export function createDecide(opts: DecideOptions): Decide {
     const expiresAt = t.refreshToken ? t.refreshExpiresAt : t.accessExpiresAt
     const sid = newId()
     if (w.origin !== null) {
-      // A listed URL keeps its newest SERVED_SESSIONS_MAX sessions; this computer's are never counted or ended here.
-      const there = [...sessions].filter(([, x]) => x.origin === w.origin).map(([k]) => k)
-      while (there.length >= SERVED_SESSIONS_MAX) void dropSession(there.shift() as string)
+      // A listed URL keeps SERVED_SESSIONS_MAX sessions: the oldest goes first, the owner's last; this computer's are
+      // never counted or ended here.
+      const there = [...sessions].filter(([, x]) => x.origin === w.origin)
+      const order = [...there.filter(([, x]) => !x.owner), ...there.filter(([, x]) => x.owner)].map(([k]) => k)
+      while (order.length >= SERVED_SESSIONS_MAX) void dropSession(order.shift() as string)
     }
     sessions.set(sid, {
       githubToken: t.accessToken, signedInAt: at, expiresAt,
@@ -893,7 +901,10 @@ export function createDecide(opts: DecideOptions): Decide {
     const a = await askWhoami(req, s)
     if (a.ended) return { ok: false, status: 401, error: SERVED_SIGN_IN }
     const w = a.body.viewer === 'signed-in' && isObj(a.body.whoami) ? a.body.whoami : null
-    if (w?.owner === true) return { ok: true }
+    if (w?.owner === true) {
+      s.owner = true
+      return { ok: true }
+    }
     if (a.body.viewer === 'unknown' || a.body.viewer === 'old-factory') return { ok: false, status: 503, error: 'the factory could not say who you are' }
     return { ok: false, status: 403, error: SERVED_NOT_YET }
   }
