@@ -115,8 +115,18 @@ approvedEmails:
 
 The console checks each remote request's Access token and email. Keep `approvedEmails` equal to
 the Access policy, and restart after a change. Remote viewers get 403 on decisions,
-run control, sync and sign-in. The factory API is never exposed. Planned: GitHub sign-in
-through the tunnel, replacing the email list.
+run control, sync and sign-in. The factory API is never exposed.
+
+### On your own URL, with GitHub sign-in
+
+When the factory lists the console's URLs in its host config (`signIn.urls`, https only), the console also answers on
+each of them, with GitHub's web sign-in as the gate (it needs the sign-in App's client secret file, and each URL's
+`/_console/signin/callback` on the App). SOURCE_README It is meant to sit behind a Cloudflare Tunnel, with or
+without Cloudflare Access in front. The proxy in front must keep the public host name in the Host header: one that
+sends `Host: 127.0.0.1` makes every visitor "this computer" (see the security page). Other proxies, `tailscale serve`
+among them, are not tested yet. Before a sign-in the page shows no factory data. For now only
+the factory's owner reads there, and nothing decides or acts there: decisions stay on this computer. Without a list,
+`remote.yaml` above works as before. See [docs/security.md](docs/security.md#the-console-on-a-listed-url).
 
 ## What it is not
 
