@@ -3,6 +3,34 @@
 How the console server (`server/`) keeps a website in the owner's browser from acting through it,
 which secrets it holds, and how decisions and run control are kept to this computer.
 
+## GitHub sign-in and roles, in short
+
+GitHub is the only list of who may do what. The console keeps no users, and it grants no right of its own: it
+forwards the signed-in person's GitHub token, and the factory decides every action from that token.
+
+- **The factory's switch.** `access.fromGitHub` is in the control repo's policy and is off by default.
+  - **Off:** only the configured owner decides (accept, adjust, cancel, answer). Run control and requests follow
+    the factory's level rules, and nothing reads a role from GitHub.
+  - **On:** the person's GitHub role decides. App actions use the role on the app's repo, and factory-wide ones
+    use the role on the control repo. Read, triage, write, maintain and admin roughly mean: see, ask for work,
+    decide, pause or stop an app, and stop or undo anything. The factory's own runbook has the table.
+- **Who signs in where.** On this computer only (a remote request never decides or acts). The one-click GitHub
+  sign-in shows only on `http://127.0.0.1:<port>`. A page opened at `localhost` keeps the device-code sign-in.
+- **What the owner sets up once:**
+  1. Run `factory setup signin`. It saves the sign-in App's client secret to `~/.config/asf/signin-client-secret`
+     (0600).
+  2. On the App's GitHub page, add the callback `http://127.0.0.1/_console/signin/callback`. Only `127.0.0.1` gets
+     GitHub's any-port loopback rule, so the console may use any port.
+  3. Make the App public. It holds no permission on any repo, and the console signs people in on this computer only.
+  4. Restart the console, which reads the secret once at start.
+  5. Last: merge `access.fromGitHub: true` in the control repo. That is not safe yet:
+     - the console's reads below still go without a person;
+     - the factory sends no roles to the console (`whoami` has none), so the roles shown here stay unavailable;
+     - `request`, `retry` and `close` still follow the control repo's level, for every app;
+     - merge still needs the configured owner's approval;
+     - a decision still needs a sign-in under 8 hours old.
+- **Merge** is never the console's: people approve and request changes on GitHub.
+
 ## POST routes
 
 Every POST, whatever its route, passes `server/guard.ts` before any handler runs:
@@ -132,11 +160,20 @@ working beside it. Who may decide or act is unchanged: the factory decides that 
   is 403; a closed sign-in gate, from a fresh `/v1/config`, is 403. Only then does the server post `/v1/<action>`
   with the console key, the input's fields only in the body and the person's GitHub token in the
   `x-asf-user-token` header (never the body), with a 10 s timeout and no redirects. The factory checks the person's
-  level; its status and redacted body come back (a refusal's `error.message` is shown unchanged). The factory
-  checks no proof age for these actions, so the 8-hour in-memory session is its only freshness bound.
-  The console grants no right of its own: all six are the factory's `CONSOLE_SIGNED_IN_ACTIONS`, run at the
-  signed-in person's level. With an applied config, `request` needs Propose level or above, and retry, kill,
-  close, pause and resume need Build level or above; with no applied config only the configured owner may act.
+  right to act; its status and redacted body come back (a refusal's `error.message` is shown unchanged). The factory
+  checks no proof age for these actions. For a device sign-in the 8-hour session is the only freshness bound. A web
+  session lasts until its refresh token ends, and GitHub's revoke ends it.
+  The console grants no right of its own: all six are the factory's `CONSOLE_SIGNED_IN_ACTIONS`.
+  - **With `access.fromGitHub` off** (the default), the factory's levels decide. With an applied config,
+    `request` needs Propose level or above, and retry, kill, close, pause and resume need Build level or above.
+    With no applied config only the configured owner may act.
+  - **With it on**, `kill {key}` needs write on the item's app repo, `pause` and `resume {}` need maintain on the
+    control repo, and `resume {app}` needs maintain on that app's repo (or on the control repo). `request`, `retry`
+    and `close` keep the level rule above until the factory moves them to roles. That level is read on the control
+    repo, so it covers every app, not only the apps whose repo the person can write to.
+  - With it on, the owner's own `kill` and `pause` from the console need GitHub too: if GitHub cannot be read, the
+    factory refuses them. The CLI's stop falls back to the door token (after at most 5 s), so keep `factory kill`
+    as the break-glass.
   `resume {}` lifts the pause and every app kill, and `resume {app}` lifts that app's kill only, even a kill
   issued from another door, although the console cannot issue an app kill itself.
   So any member signed in on this computer with that level can file a request; the console adds no owner check
@@ -283,6 +320,9 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
   Factory settings' `/v1/operations` goes too: pause and its reason, the run cap, restart-needed keys, drift
   reasons and the emergency stop and resume pull requests.
   This is on purpose until access follows GitHub repo permission; `server/inbox.test.ts` pins it.
+  With `access.fromGitHub` on, the factory cuts reads to the apps a named person may read. These reads name no
+  person, so they would still get the full view. The console has to send the signed-in person's token on reads
+  before the switch is turned on.
 - **Console key**: decisions, their nonce-carrying `/v1/status` read, whoami, run control, Sync and an item's visuals use only the key
   from `--console-token-file` or `ASF_API_CONSOLE_TOKEN_FILE` (default `~/.config/asf/api-token-console`),
   read once at start. A local request's `/v1/needs-you`, `/v1/history` and `/v1/status` reads go with it too when
