@@ -195,6 +195,40 @@ describe('approve', () => {
     await click(q(h.container, '[data-review-open="approve"]'))
     expect(q(h.container, '[data-review-panel="signin"]')).not.toBeNull()
   })
+
+  it('head-moved with no new head known and the card read again unchanged: the moved panel never names the head looked at', async () => {
+    sessionStorage.setItem(ASK_KEY, JSON.stringify({ key: REVIEW_KEY, act: 'approve', headSha: REVIEW_HEAD, at: Date.now() }))
+    resetBack(true)
+    const h = harness(CARD_READY, { answer: s => s.url === '/_console/review/submit' ? json({ error: { code: 'conflict', message: 'the pull request moved', rule: 'head-moved' } }, 409) : null })
+    await click(q(h.container, '[data-review-send="approve"]'))
+    h.rerenderWith(CARD_READY)
+    const moved = q(h.container, '[data-review-panel="moved"]')!.textContent!
+    expect(moved).toContain('GitHub has a newer head than the one you looked at. Nothing was sent.')
+    expect(moved).not.toContain(REVIEW_HEAD.slice(0, 7))
+    // Read again with the new head: it is named.
+    h.rerenderWith(CARD_MOVED)
+    expect(q(h.container, '[data-review-panel="moved"]')!.textContent).toContain(`GitHub has a newer head, ${REVIEW_NEW_HEAD.slice(0, 7)}, than the one you looked at.`)
+  })
+
+  it('back by the browser\'s Back button (the page from its cache): the buttons work again and the kept ask goes', async () => {
+    const authorizeUrl = 'https://github.com/login/oauth/authorize?client_id=Iv1.reviewexample&state=s'
+    const h = harness(CARD_READY, { answer: s => s.url === '/_console/review/start' ? json({ authorizeUrl }) : null })
+    await click(q(h.container, '[data-review-open="approve"]'))
+    await click(q(h.container, '[data-review-continue]'))
+    expect(q(h.container, '[data-review-continue]')).toHaveProperty('disabled', true)
+    expect(sessionStorage.getItem(ASK_KEY)).not.toBeNull()
+    await act(async () => { window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true })) })
+    expect(q(h.container, '[data-review-continue]')).toHaveProperty('disabled', false)
+    expect(q(h.container, '[data-review-open="requestChanges"]')).toHaveProperty('disabled', false)
+    expect(sessionStorage.getItem(ASK_KEY)).toBeNull()
+  })
+
+  it('the history sits above an open panel (the mock\'s order)', async () => {
+    const h = harness({ ...CARD_CODE_OWNER_MINE, mine: null })
+    await click(q(h.container, '[data-review-open="requestChanges"]'))
+    const hist = q(h.container, '[data-review-history]')!, panel = q(h.container, '[data-review-panel="note"]')!
+    expect(hist.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
 })
 
 describe('request changes', () => {
@@ -271,11 +305,12 @@ describe('in the Inbox pane', () => {
     expect(q(c, '[data-merge-command]')).toBeNull()
   })
 
-  it('no review App, or a conflict: the card as before, with the link and the merge command', async () => {
-    const { container: c } = pane(CARD_NO_APP)
+  it('no review App, or a conflict: the card as before, with the link and the merge command, and no history', async () => {
+    const { container: c } = pane({ ...CARD_NO_APP, reviews: CARD_CODE_OWNER_MINE.reviews })
     await act(async () => {})
     expect(q(c, '[data-card-review]')).toBeNull()
     expect(q(c, '[data-merge-command]')).not.toBeNull()
+    expect(q(c, '[data-review-history]')).toBeNull()
     cleanup()
     const conflict = toNeed({ ...RUN_PR_CONFLICT, key: REVIEW_KEY } as NeedsYouRow)
     const { container: d } = pane(CARD_READY, conflict)

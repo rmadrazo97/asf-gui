@@ -192,6 +192,16 @@ export function ReviewRunPr({ need, env, card, reload, nav = BROWSER_NAV }: {
     setStep(a === 'approve' ? 'signin' : 'note')
   }
   const cancel = () => { setStep(null); setPin(null); setError(null) }
+  // Back from GitHub by the browser's Back button restores this page from its cache, mid-trip: the buttons are usable
+  // again and the ask kept for the trip goes (the panel stays as it was, to continue or cancel).
+  useEffect(() => {
+    type Shown = (e: { persisted?: boolean }) => void
+    const w = globalThis as { addEventListener?: (t: string, f: Shown) => void; removeEventListener?: (t: string, f: Shown) => void }
+    if (!w.addEventListener) return
+    const shown: Shown = e => { if (e.persisted) { setBusy(false); dropAsk() } }
+    w.addEventListener('pageshow', shown)
+    return () => w.removeEventListener?.('pageshow', shown)
+  }, [])
   const toGitHub = async () => {
     setBusy(true)
     setError(null)
@@ -271,11 +281,15 @@ export function ReviewRunPr({ need, env, card, reload, nav = BROWSER_NAV }: {
       </Panel>
     )
   } else if (shown === 'moved') {
+    // The newer head when it is known: the refusal's, else the card's once read again (never the one looked at).
+    const looked = pin ?? ask?.headSha ?? null
+    const newer = [moved, card.headSha].find(h => h && h !== looked) ?? null
     panel = (
       <Panel tone="err" key="moved" data-review-panel="moved" title={<><CircleHelpIcon className="size-4" aria-hidden="true" /> Not sent: the pull request moved</>}
         actions={<Button size="sm" variant="outline" onClick={() => { setStep(null); setMoved(null); setPin(null); void reload(); void env.onReload() }} data-review-new-head>Show the new head</Button>}>
         <p className="m-0 leading-normal text-bad">
-          GitHub has a newer head, <span className="mono">{shortSha(moved ?? card.headSha)}</span>, than the one you looked at. Nothing was sent. Check the new head, then review again.
+          {newer ? <>GitHub has a newer head, <span className="mono">{shortSha(newer)}</span>, than the one you looked at.</> : 'GitHub has a newer head than the one you looked at.'}
+          {' '}Nothing was sent. Check the new head, then review again.
         </p>
       </Panel>
     )
@@ -317,8 +331,8 @@ export function ReviewRunPr({ need, env, card, reload, nav = BROWSER_NAV }: {
         </div>
       )}
       {error && <p className="m-0 text-[13px] text-bad [overflow-wrap:anywhere]" role="alert" data-review-error>{error}</p>}
-      {panel}
       <ReviewHistory rows={rows} now={env.now} />
+      {panel}
     </div>
   )
 }

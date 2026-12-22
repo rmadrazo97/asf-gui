@@ -201,12 +201,15 @@ export function failureOf(status: number, text: string): ReviewFailure {
   const e = isObj(o.error) ? o.error : null
   const pick = (...xs: unknown[]) => xs.find((x): x is string => str(x) && CODE.test(x)) ?? null
   const code = pick(o.rule, e?.rule, o.code, e?.code)
-  const message = str(o.error) && o.error ? o.error : e && str(e.message) && e.message ? e.message : text && !b ? text : `HTTP ${status}`
+  const message = str(o.error) && o.error ? o.error : e && str(e.message) && e.message ? e.message : `The console could not read the answer (HTTP ${status}). Try again.`
   const headSha = str(o.headSha) && HEAD.test(o.headSha) ? o.headSha : e && str(e.headSha) && HEAD.test(e.headSha) ? e.headSha : undefined
   return { ok: false, status, code, message, ...(headSha ? { headSha } : {}) }
 }
 
-/** A refusal's words: the console's for a code it knows, else the message as sent. */
+/**
+ * A refusal's words: the console's for a code it knows, a plain sentence for one it does not; the message as sent only
+ * without a code (the console's own sentences, or a refusal that names none).
+ */
 export function failureWords(f: ReviewFailure, repo: string | null): string {
   const c = f.code
   if (c && (RULES as readonly string[]).includes(c)) return ruleWords(c as ReviewRule, repo)
@@ -227,8 +230,12 @@ export function failureWords(f: ReviewFailure, repo: string | null): string {
     'note-secret': 'The note looks like it holds a secret, so it was not sent. Take it out, then send again.',
     door: 'Reviews are only taken from the console.',
     unavailable: 'The factory did not answer. Try again.',
+    'no-console-key': 'The console has no factory API key on this computer. Review on GitHub.',
+    address: 'Open the console on this computer, at its 127.0.0.1 address, to review from it.',
+    'not-allowed': 'The factory does not take this review from you.',
   }
-  return (c && Object.hasOwn(WORDS, c) ? WORDS[c] : null) ?? f.message
+  if (!c) return f.message
+  return Object.hasOwn(WORDS, c) ? WORDS[c] : 'The review was refused. Try again, or review on GitHub.'
 }
 
 /** True when the refusal says the pull request has a newer head than the one shown. */
@@ -308,13 +315,16 @@ export function reviewReturn(l: Loc | undefined = loc()): string {
 let back: boolean | null = null
 /**
  * True once when this page was opened by GitHub's redirect back (`?review=back`); the query is taken out of the address
- * bar the first time it is read, so a reload does not count again.
+ * bar the first time it is read, so a reload does not count again. That first read also clears out a kept ask nothing
+ * can go on with: any, when the page was not opened by GitHub (a trip abandoned, refused or failed), else a broken or
+ * expired one. It comes before any ask this page keeps (a card reads it when shown, before its buttons work).
  */
-export function backFromGitHub(): boolean {
+export function backFromGitHub(now = Date.now()): boolean {
   if (back !== null) return back
   const l = loc()
   const q = new URLSearchParams(l?.search ?? '')
   back = q.get(BACK_PARAM) === 'back'
+  if (!back || !keptAsk(now)) dropAsk()
   if (back && l) {
     q.delete(BACK_PARAM)
     const s = q.toString()
@@ -338,28 +348,24 @@ export function dropAsk(): void {
  * It only reads: `consumeAsk` takes it out once the card goes on with it.
  */
 export function peekAsk(key: string, now = Date.now()): ReviewAsk | null {
-  if (!backFromGitHub()) return null
+  if (!backFromGitHub(now)) return null
+  const a = keptAsk(now)
+  return a && a.key === key ? a : null
+}
+
+/** The kept ask when it is well formed and under 10 minutes old; null otherwise. */
+function keptAsk(now: number): ReviewAsk | null {
   let a: unknown = null
   try { a = JSON.parse(store()?.getItem(ASK_KEY) ?? 'null') } catch { a = null }
-  if (!isObj(a) || a.key !== key || !KEY.test(key) || (a.act !== 'approve' && a.act !== 'requestChanges') || !str(a.headSha) || !HEAD.test(a.headSha)
+  if (!isObj(a) || !str(a.key) || !KEY.test(a.key) || (a.act !== 'approve' && a.act !== 'requestChanges') || !str(a.headSha) || !HEAD.test(a.headSha)
     || typeof a.at !== 'number' || now - a.at > ASK_MS || now < a.at) return null
-  return { key, act: a.act, headSha: a.headSha, at: a.at, ...(str(a.note) ? { note: a.note } : {}) }
+  return { key: a.key, act: a.act, headSha: a.headSha, at: a.at, ...(str(a.note) ? { note: a.note } : {}) }
 }
 
 /** Takes the kept ask out, and the trip back with it: single use, so a reload or another card never goes on again. */
 export function consumeAsk(): void {
   dropAsk()
   back = false
-}
-
-/** peekAsk, then consumeAsk when there was one for `key`; an ask for another key stays for that key's card. */
-export function takeAsk(key: string, now = Date.now()): ReviewAsk | null {
-  const a = peekAsk(key, now)
-  let kept: unknown = null
-  try { kept = JSON.parse(store()?.getItem(ASK_KEY) ?? 'null') } catch { kept = null }
-  // A stale or broken ask for this key is dropped too.
-  if (a || (isObj(kept) && kept.key === key && backFromGitHub())) consumeAsk()
-  return a
 }
 
 /* ---------- reviews sent from this page ---------- */

@@ -173,8 +173,6 @@ function RunPrCard({ need, env }: { need: Need; env: CardEnv }) {
       )}
       <p className="m-0 text-[13px] text-muted-foreground">Merging is yours, on GitHub.</p>
       {merge && <div className="min-w-0" data-merge-command><Cmd text={merge} /></div>}
-      {/* Reviews already on the pull request, when the factory sends them without a review App. */}
-      {card && <ReviewHistory rows={historyRows(card, [])} now={env.now} />}
     </ApprovalCard>
   )
 }

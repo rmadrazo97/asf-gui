@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   afterApprove, afterChanges, afterSent, ASK_KEY, failureOf, failureWords, historyRows, readReviewCard, resetBack, reviewLine, reviewReturn,
-  ruleWords, saveAsk, startReview, submitReview, takeAsk, toReviewCard,
+  consumeAsk, peekAsk, ruleWords, saveAsk, startReview, submitReview, toReviewCard,
 } from './review.ts'
 import type { IfApprove, ReviewCard, ReviewRule } from './reviewApi.ts'
 import {
@@ -93,14 +93,16 @@ describe('the console server\'s answers', () => {
     expect(failureOf(403, JSON.stringify({ error: 'no', code: 'not-allowed', rule: 'self-review' })).code).toBe('self-review')
     expect(failureOf(422, JSON.stringify({ error: { code: 'refused', message: 'the note holds a secret', rule: 'note-secret' } })))
       .toMatchObject({ code: 'note-secret', message: 'the note holds a secret' })
-    expect(failureOf(500, 'boom')).toMatchObject({ code: null, message: 'boom' })
+    expect(failureOf(500, 'boom')).toMatchObject({ code: null, message: 'The console could not read the answer (HTTP 500). Try again.' })
   })
 
-  it('words for the codes it knows, the message as sent for any other', () => {
+  it('words for the codes it knows, a plain sentence for any other code, the message as sent only without a code', () => {
     expect(failureWords({ ok: false, status: 422, code: 'note-secret', message: 'x' }, null)).toMatch(/^The note looks like it holds a secret/)
     expect(failureWords({ ok: false, status: 403, code: 'role-too-low', message: 'x' }, 'o/r')).toBe('Needs write on o/r')
     expect(failureWords({ ok: false, status: 409, code: 'review-app-not-installed', message: 'x' }, null)).toMatch(/not installed on this repo/)
-    expect(failureWords({ ok: false, status: 400, code: 'something-new', message: 'what the factory said' }, null)).toBe('what the factory said')
+    expect(failureWords({ ok: false, status: 400, code: 'something-new', message: 'what the factory said' }, null)).toBe('The review was refused. Try again, or review on GitHub.')
+    expect(failureWords({ ok: false, status: 403, code: 'no-console-key', message: 'no console API key at /some/path' }, null)).not.toContain('/some/path')
+    expect(failureWords({ ok: false, status: 0, code: null, message: 'GitHub sent an unexpected address.' }, null)).toBe('GitHub sent an unexpected address.')
   })
 
   it('start goes only to GitHub\'s authorize page', async () => {
@@ -144,21 +146,36 @@ describe('across the trip to GitHub', () => {
   it('the ask is read once, only back from GitHub, for its own key, within 10 minutes, and the query leaves the address', () => {
     const replaced = set('?review=back')
     saveAsk({ key: REVIEW_KEY, act: 'requestChanges', headSha: REVIEW_HEAD, note: 'Rename it.' }, 1000)
-    expect(takeAsk('EX-8', 2000)).toBeNull()
+    expect(peekAsk('EX-8', 2000)).toBeNull()
     expect(replaced).toEqual(['/#app/shop/inbox/EX-7'])
-    expect(takeAsk(REVIEW_KEY, 2000)).toEqual({ key: REVIEW_KEY, act: 'requestChanges', headSha: REVIEW_HEAD, note: 'Rename it.', at: 1000 })
+    // An ask for another key stays for that key's card.
+    expect(mem.has(ASK_KEY)).toBe(true)
+    expect(peekAsk(REVIEW_KEY, 2000)).toEqual({ key: REVIEW_KEY, act: 'requestChanges', headSha: REVIEW_HEAD, note: 'Rename it.', at: 1000 })
+    consumeAsk()
     expect(mem.has(ASK_KEY)).toBe(false)
     saveAsk({ key: REVIEW_KEY, act: 'approve', headSha: REVIEW_HEAD }, 1000)
-    expect(takeAsk(REVIEW_KEY, 2000)).toBeNull()
+    expect(peekAsk(REVIEW_KEY, 2000)).toBeNull()
   })
 
-  it('not back from GitHub, or too old: nothing goes on', () => {
+  it('not back from GitHub: nothing goes on, and the kept ask is cleared out on the first read', () => {
     set('')
-    saveAsk({ key: REVIEW_KEY, act: 'approve', headSha: REVIEW_HEAD }, 1000)
-    expect(takeAsk(REVIEW_KEY, 2000)).toBeNull()
+    saveAsk({ key: REVIEW_KEY, act: 'approve', headSha: REVIEW_HEAD, note: 'kept' }, 1000)
+    expect(peekAsk(REVIEW_KEY, 2000)).toBeNull()
+    expect(mem.has(ASK_KEY)).toBe(false)
+    // One kept later on this page (the next trip) stays.
+    saveAsk({ key: REVIEW_KEY, act: 'approve', headSha: REVIEW_HEAD }, 3000)
+    expect(peekAsk(REVIEW_KEY, 4000)).toBeNull()
+    expect(mem.has(ASK_KEY)).toBe(true)
+  })
+
+  it('back from GitHub with a broken or expired ask: nothing goes on, and it is cleared out', () => {
     set('?review=back')
     saveAsk({ key: REVIEW_KEY, act: 'approve', headSha: REVIEW_HEAD }, 1000)
-    expect(takeAsk(REVIEW_KEY, 1000 + 11 * 60 * 1000)).toBeNull()
+    expect(peekAsk(REVIEW_KEY, 1000 + 11 * 60 * 1000)).toBeNull()
+    expect(mem.has(ASK_KEY)).toBe(false)
+    set('?review=back')
+    mem.set(ASK_KEY, '{"key":"EX-7","act":"merge"')
+    expect(peekAsk(REVIEW_KEY, 2000)).toBeNull()
     expect(mem.has(ASK_KEY)).toBe(false)
   })
 })
