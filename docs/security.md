@@ -357,7 +357,9 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
   - On: only for a local request with a live session and a console key, with the console key and the person's GitHub
     token in `x-asf-user-token` (refreshed first when a web sign-in is about to end), so the factory reads that
     person's roles. With no person (not signed in, no console key, or remote) the console refuses the read itself
-    (422, `{error: {code: "refused", rule: "sign-in-again"}}`) and sends nothing to the factory. There is no fallback:
+    (422, `{error: {code: "refused", rule: "sign-in-again"}}`) and sends nothing to the factory, once its cached
+    config (kept 15 s) shows the switch on. Before that the read goes with the read key alone and the factory refuses
+    it itself, with the same 422. There is no fallback:
     a 401 (an ended sign-in, GitHub down, a refused key) comes back as it is, never as a read with no person.
   - The config cannot be read: 503 `unavailable`, nothing forwarded.
 

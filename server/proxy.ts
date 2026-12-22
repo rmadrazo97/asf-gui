@@ -31,7 +31,8 @@ export const CONSOLE_INFO_PATH = '/_console.json'
  * learn/suggestions feed the Machines and Context screens, context/files and context/file the Context screen's
  * file browser, pipeline the Pipeline screen, skills the Skills & tools screen, machines the Machines screen, agents the
  * Agents screen, operations Factory settings, history the Inbox's Done group, access/* Security & access. All eighteen are on the
- * factory's console door, so the console's own key reads them. All eighteen go remote too, with the read key (docs/security.md).
+ * factory's console door, so the console's own key reads them. All eighteen go remote too, with the read key, except the
+ * access reads while access.fromGitHub is on, which need a signed-in person on this computer (docs/security.md).
  * `/v1/whoami` is never here: only the console server asks it, through POST /_console/whoami.
  */
 export const ALLOWED_ACTIONS: ReadonlySet<string> = new Set([
@@ -385,6 +386,8 @@ export function createProxyServer(opts: ProxyOptions): Server {
             return forward(res, pathname, opts, opts.token, decide.secrets(), 'POST', body, null, stripRaisedTitles)
           }
           if (PERSON_READS.has(pathname)) {
+            // No read key: the switch cannot be read, so say that as every other read does, not as a config failure.
+            if (!opts.token) return forward(res, pathname, opts, null, decide.secrets())
             const on = await decide.accessFromGitHub()
             // The switch unknown: fail closed, nothing is forwarded.
             if (on === null) {

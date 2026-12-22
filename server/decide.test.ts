@@ -99,10 +99,10 @@ const REMOTE: RemoteAccess = {
 } as unknown as RemoteAccess
 
 interface Proxy { sock: string; logs: string[]; replies: Reply[]; server: Server }
-async function start(opts: { consoleToken?: string | null; remote?: RemoteAccess | null } = {}): Promise<Proxy> {
+async function start(opts: { token?: string | null; consoleToken?: string | null; remote?: RemoteAccess | null } = {}): Promise<Proxy> {
   const logs: string[] = []
   const server = createProxyServer({
-    distDir: join(tmp, 'dist'), token: READ_KEY, consoleToken: opts.consoleToken === undefined ? CONSOLE_KEY : opts.consoleToken,
+    distDir: join(tmp, 'dist'), token: opts.token === undefined ? READ_KEY : opts.token, consoleToken: opts.consoleToken === undefined ? CONSOLE_KEY : opts.consoleToken,
     consoleTokenFile: '/home/owner/.config/asf/api-token-console', upstream: UPSTREAM, fetch: stub, log: l => logs.push(l), remote: opts.remote ?? null,
   })
   const sock = join(tmp, `d${n++}.sock`)
@@ -673,6 +673,17 @@ describe('the access reads (Security & access) follow access.fromGitHub; with it
       const r = await go(p, 'POST', '/v1/access/people', { body: {} })
       expect([r.status, refusal(r).code]).toEqual([503, 'unavailable'])
       expect(sent()).toEqual([])
+    } finally { await stop(p) }
+  })
+
+  it('no read key: the usual "no factory API token" 503, not a config failure, and nothing is asked', async () => {
+    fresh({ config: SWITCH_ON })
+    const p = await start({ token: null })
+    try {
+      const r = await go(p, 'POST', '/v1/access/people', { body: {} })
+      expect(r.status).toBe(503)
+      expect(JSON.parse(r.body)).toEqual({ error: 'no factory API token on this machine' })
+      expect(calls).toEqual([])
     } finally { await stop(p) }
   })
 
