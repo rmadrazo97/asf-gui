@@ -681,6 +681,10 @@ export interface ConfigResponse {
   sandbox?: SandboxConfig | null
   /** Whether the factory merges its own context-only pull requests with no person (`policy.spec.context.autoMerge`). Absent: no applied config, or an older factory. */
   context?: { autoMerge: boolean }
+  /** `x-asf.policy.access`: `fromGitHub` on makes GitHub roles decide (Security & access). Absent: an older factory, or no config applied. */
+  access?: { fromGitHub: boolean }
+  /** The local policy's `remoteMcp`: run text in the remote door's answers, and changes from chat. Absent: an older factory. */
+  remoteMcp?: { text: boolean; write: boolean }
 }
 
 /* ---------- /v1/status with {"key": "<KEY>"}: one item ---------- */

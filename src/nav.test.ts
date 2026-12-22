@@ -616,11 +616,14 @@ describe('app scope: #app/<name>/<section>', () => {
     expect(settings).toContain('data-st-row="repo"')
     const security = scopedPage('asf-gui', 'security', d)
     expect(security).toContain('<h1>Security &amp; access</h1>')
-    // The capture has no decisionDoors and no levels: both say "not reported".
-    expect(security.match(/data-not-reported/g)).toHaveLength(2)
-    const doors = scopedPage('asf-gui', 'security', live(STATUS, { ...CONFIG, decisionDoors: { doors: ['cli', 'console'], origin: 'policy' } }))
-    expect([...doors.matchAll(/data-door="([^"]+)"/g)].map(m => m[1])).toEqual(['cli', 'console'])
-    expect(doors).toContain('set by policy')
+    // Security & access reads on its own (the three access reads): a server render shows the switch from /v1/config
+    // (no `access` in the capture: off), the owner from it, and the reading lines, never sample people.
+    expect(security).toContain('data-switch="off"')
+    expect(security).toContain(`data-owner="${CONFIG.owner.login}"`)
+    expect(security.match(/data-read-why="loading"/g)).toHaveLength(3)
+    const on = scopedPage('asf-gui', 'security', live(STATUS, { ...CONFIG, access: { fromGitHub: true } }))
+    expect(on).toContain('data-switch="on"')
+    expect(on).not.toContain('data-owner=')
     for (const out of [inbox, pipeline, settings, security]) expect(out).not.toContain('Sample data')
   })
 
