@@ -8,6 +8,8 @@
 // in, ask whoami and act; the decision gate adds the console in the factory's decisionDoors.
 // With the sign-in App's client secret file present, the console also offers GitHub's web sign-in (signin-web.ts):
 // one click, a session that refreshes in memory, and a revoke at sign-out. Without the file nothing changes.
+// With the review App's client secret file present, a signed-in person can also approve or request changes on a run's
+// pull request as a real GitHub review (review-web.ts, the /_console/review/ routes).
 // See docs/security.md.
 import { createHash, randomBytes } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -16,6 +18,9 @@ import {
   authorizeUrl, CALLBACK_HEADERS, CALLBACK_HTML, CALLBACK_PATH, exchangeCode, newState, pkcePair, redirectUri, REFRESH_EARLY_MS,
   refreshToken, returnPath, revokeToken, sameText, tokenAnswer, WEB_FLOW_MS,
 } from './signin-web.ts'
+import { createReview, redactTokenFields, type Review, type ReviewAppSecret } from './review-web.ts'
+
+export { redactTokenFields, TOKEN_FIELDS } from './review-web.ts'
 
 export const SESSION_COOKIE = 'asf_console'
 /** A sign-in lasts 8 hours, or less when GitHub's token expires earlier. */
@@ -70,6 +75,13 @@ export interface DecideOptions {
   signInSecret?: string | null
   /** The port this console is bound to, for the web sign-in's redirect (http://127.0.0.1:<port>/_console/signin/callback). */
   port?: () => number | null
+  /**
+   * The review App's client secret (review-web.ts readReviewSecret), or null: no reviews from the console. Held in
+   * memory, on the redaction list, never logged or sent anywhere but GitHub's token and revoke endpoints.
+   */
+  reviewApp?: ReviewAppSecret | null
+  /** Log sink for codes only (review-web.ts says a failed revoke); never a token or a secret. */
+  log?: (line: string) => void
 }
 
 interface Pending { clientId: string; deviceCode: string; interval: number; nextPollAt: number; expiresAt: number }
@@ -80,11 +92,14 @@ interface WebTokens { clientId: string; refreshToken: string | null; tokenExpire
 interface Session { githubToken: string; signedInAt: number; expiresAt: number; web?: WebTokens }
 type Gate = { ok: true; clientId: string; decisions: 'on' | 'off' } | { ok: false; code: OffCode; reason: string }
 
-/** Replaces every occurrence of each secret with [redacted]. Empty and null entries are skipped. */
+/**
+ * Replaces every occurrence of each secret with [redacted], and the value of a `userToken` or `reviewToken` field in
+ * a JSON text whatever it holds. Empty and null entries are skipped.
+ */
 export function redactSecrets(text: string, secrets: readonly (string | null | undefined)[]): string {
   let out = text
   for (const s of secrets) if (s) out = out.split(s).join('[redacted]')
-  return out
+  return redactTokenFields(out)
 }
 
 /** Takes `decisionNonce` out of a /v1/status answer, and its value from anywhere else in it; other text passes unchanged. */
@@ -335,6 +350,7 @@ export function createDecide(opts: DecideOptions): Decide {
   const secrets = (): string[] => [
     opts.token, opts.consoleToken, signInSecret, ...[...sessions.values()].flatMap(s => [s.githubToken, s.web?.refreshToken]),
     ...[...pending.values()].map(p => p.deviceCode), ...[...webPending.values()].map(w => w.verifier), ...retired.keys(),
+    ...review.secrets(),
   ].filter((s): s is string => !!s)
 
   /**
@@ -345,12 +361,14 @@ export function createDecide(opts: DecideOptions): Decide {
     const s = id ? sessions.get(id) : undefined
     if (id) sessions.delete(id)
     forgetWhoami(id)
-    if (!s) return Promise.resolve()
+    // A review token of this session is revoked too, whatever kind of sign-in it was.
+    const reviewEnded = id ? review.endSession(id) : Promise.resolve()
+    if (!s) return reviewEnded
     const until = Date.now() + SESSION_MS
     retire(s.githubToken, until)
     if (s.web?.refreshToken) retire(s.web.refreshToken, until)
-    if (!signInSecret || !s.web) return Promise.resolve()
-    return revokeToken(opts.fetch, { clientId: s.web.clientId, secret: signInSecret, accessToken: s.githubToken }).then(() => {})
+    if (!signInSecret || !s.web) return reviewEnded
+    return Promise.all([reviewEnded, revokeToken(opts.fetch, { clientId: s.web.clientId, secret: signInSecret, accessToken: s.githubToken })]).then(() => {})
   }
 
   /**
@@ -472,6 +490,25 @@ export function createDecide(opts: DecideOptions): Decide {
     if (g.ok && g.decisions === 'off') return { ok: false, code: 'door-closed', reason: 'the factory takes no decisions from the console' }
     return g
   }
+
+  // Reviews from the console (review-web.ts): its sessions are these sessions, its gate the decision gate.
+  const review: Review = createReview({
+    secret: opts.reviewApp ?? null, log: opts.log, consoleToken: opts.consoleToken, consoleTokenFile: opts.consoleTokenFile,
+    upstream: opts.upstream, fetch: opts.fetch, tokenUrl: GITHUB_TOKEN_URL, port: () => opts.port?.() ?? null,
+    session: async req => {
+      const s = await freshSession(req)
+      const id = cookieId(req)
+      return s && id ? { id, githubToken: s.githubToken } : null
+    },
+    alive: id => sessions.has(id),
+    gate: async local => {
+      const g = await decisionGate(local, true)
+      return g.ok ? { ok: true } : { ok: false, reason: g.reason }
+    },
+    secrets: () => secrets(),
+    retire: (value, until) => retire(value, until),
+    dropWhoami: req => dropWhoami(req),
+  })
 
   const github = (url: string, params: Record<string, string>) => opts.fetch(url, {
     method: 'POST',
@@ -864,6 +901,7 @@ export function createDecide(opts: DecideOptions): Decide {
       if (pathname === '/_console/session' && method === 'GET') return session(req, res, local)
       // The web sign-in's routes exist only with the client secret; without it they are not there at all (as before).
       if (pathname === CALLBACK_PATH && method === 'GET' && signInSecret) return Promise.resolve(callback(res, local))
+      if (pathname.startsWith('/_console/review/') && method === 'GET') return review.handle(req, res, pathname, method, local, body)
       if (method !== 'POST') return null
       if (pathname === '/_console/signin/start') return start(req, res, local)
       if (pathname === '/_console/signin/poll') return poll(req, res, local)
@@ -874,6 +912,7 @@ export function createDecide(opts: DecideOptions): Decide {
       if (pathname === '/_console/whoami') return whoami(req, res, local, body)
       if (pathname === '/_console/act') return act(req, res, local, body)
       if (pathname === '/_console/sync') return sync(req, res, local)
+      if (pathname.startsWith('/_console/review/')) return review.handle(req, res, pathname, method, local, body)
       return null
     },
   }

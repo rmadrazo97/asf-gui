@@ -193,13 +193,81 @@ working beside it. Who may decide or act is unchanged: the factory decides that 
   returns the factory's status and body (a refusal is `{error: {code, message, rule}}`; the panel shows
   `error.message` unchanged). Unknown actions and malformed inputs get 400 first.
 
-### The review App's client secret (its state only, for now)
+## Reviews from the console (only with the review App's secret file)
 
-`--review-secret-file`, else `ASF_CONSOLE_REVIEW_SECRET_FILE`, else `~/.config/asf/review-client-secret` (written by
-`factory setup review`). It is checked at start with the same reader and rules as the sign-in secret
-(`readClientSecret` in `server/signin-web.ts`), and only its state is kept: `GET /_console.json` says
-`review: {secret: "ok" | "missing" | "problem"}` for Security & access. The secret itself is not kept and is sent
-nowhere yet. An unsafe file gives one start log line naming the path and the fix, never the value.
+Approve and Request changes on a run's pull request are real GitHub reviews by the signed-in person, sent with a
+one-use token of a third GitHub App, the **review App** (`pull_requests: write` and nothing else, device flow off,
+expiring user tokens on). It is neither the sign-in App nor the factory App. `server/review-web.ts` runs GitHub's web
+flow for it; the factory checks everything else (the person, the live role, the head, the nonce, self-review) and puts
+the review on GitHub. The console merges nothing and starts no fix: merging and fix rounds stay the factory's poller's.
+
+**The secret file.** On only when the review App's client secret file is there: `--review-secret-file`, else
+`ASF_CONSOLE_REVIEW_SECRET_FILE`, else `~/.config/asf/review-client-secret` (written by `factory setup review`). It is
+read with the sign-in secret's reader and checks (a regular file, not a link, owned by this user, no group or other
+bits, one line, opened once with `O_NOFOLLOW | O_NONBLOCK`). `<file>.client-id` beside it names the App the secret
+belongs to; when it is there, a review card naming another App is refused (`secret-app`). A missing file changes
+nothing: `start` answers 409 `review-off`, the callback page, `finish` and `submit` do not exist (404), and the card
+keeps its pull request link.
+An unsafe file is not used and the start log names the path (never the value). The secret is kept in memory, on the
+redaction list, and sent only to GitHub (the code swap and the revoke). It is never the sign-in App's secret.
+
+**Local only.** All four routes refuse a remote request (the Cloudflare address, or any `cf-*` header) with 403
+`reviews are only possible on this computer`, and start nothing. No served callback, tunnel or Access change is needed.
+
+- `POST /_console/review/start` `{key, act, headSha, returnTo?}`, `act` being `approve` or `requestChanges`, `headSha`
+  the head the card showed. Checks, in order: remote 403; no secret file 409 `review-off`; no live session 401
+  `sign-in-again`; any other field or value 400 (a repo or a pull request number is never taken: the factory finds them
+  from the item's own run); no console key 403; the decision gate (from a fresh `/v1/config`) 403 `door-off`; a page not
+  opened at `127.0.0.1:<port>` 409 `address` (only 127.0.0.1 gets GitHub's any-port loopback rule). Then it reads
+  `/v1/review/card {key}` with the console key and the person's GitHub token in `x-asf-user-token`: no review App named
+  409 `review-app-off`; another head 409 `head-moved` (with the new head); `can[act]` not null 403 `not-allowed` (with
+  the factory's rule); another App than the secret's 409 `secret-app`. Only then: a fresh 32-byte `state` and a PKCE
+  pair (S256, 43-character verifier), kept with what was asked (key, act, head) under this session's id for 10
+  minutes, one per session (a new start replaces the old one and revokes an unused token). Answers `{authorizeUrl}`:
+  GitHub's `login/oauth/authorize` with the review App's client id, `redirect_uri =
+  http://127.0.0.1:<port>/_console/review/callback` (built from the bound port, never the Host header), `state`,
+  `code_challenge`, no scope. No new cookie: the session cookie is the binding.
+- `GET /_console/review/callback`: a fixed page, as the sign-in callback (nothing read or echoed, the log line is the
+  path only, a CSP allowing only its own script and style by hash and `connect-src 'self'`, `referrer-policy:
+  same-origin`, `no-store`, `x-frame-options: DENY`). Its script takes `code` and `state` from the address, removes
+  them from the address bar and history, and posts them same origin to `finish`, so the `SameSite=Strict` cookie rides
+  along.
+- `POST /_console/review/finish` `{code, state}`: no live session 401. This session's pending flow is taken out before
+  anything else, so a state is spent on its first answer, right or wrong, and only the session that started it can
+  finish it (another session, or none, has no pending flow: 400 `expired`). The state is compared in constant time
+  (400 `state`). The code is swapped at `login/oauth/access_token` with the client secret, the exact verifier and the
+  same `redirect_uri`. GitHub's answer must carry `expires_in`: a token without it is refused (502 `no-expiry`) and
+  revoked at once. The refresh token is never kept (revoking the access token ends it too). The access token is kept
+  in memory for this session for at most 10 minutes, and a minute short of GitHub's own expiry when that is sooner;
+  then it is revoked. Answers `{state: "ready", key, act, headSha, expiresAt, returnTo}`. A sign-out or a new start
+  while GitHub answered revokes the new token.
+- `POST /_console/review/submit` `{key, act, headSha, note?}`: no live session 401; any other field 400; `note` is
+  required for `requestChanges` (1 to 4000 characters after trim, sent trimmed, never cut) and refused on `approve`.
+  The session's token is taken out (single use): none 409 `review-sign-in`. From here the token is **revoked at GitHub
+  whatever the answer, before the answer goes back**: a token allowed for another key, act or head 409
+  `review-sign-in`; no console key 403; the decision gate 403; then `/v1/status {key}` with the console key and the
+  person's token in `x-asf-user-token` for a fresh decision nonce (none 403 `no-nonce`); then `/v1/review/approve` or
+  `/v1/review/request-changes` with the console key and `{key, headSha, nonce, userToken, reviewToken, note?}` in the
+  body, given 60 seconds (the factory makes several GitHub calls for it). The factory's status and redacted body come
+  back. Past the 60 seconds the answer is 504 `review-timeout`: the review may have landed, so the UI reads the card
+  again rather than saying it failed.
+
+`/v1/review/approve` and `/v1/review/request-changes` are never in the proxy's allow-list: only `submit` sends them.
+`/v1/review/card` is a forwarded read, and one of the person reads (below): on this computer, for a signed-in
+session, it goes with the console key and the person's GitHub token in `x-asf-user-token`, so its `can` is that
+person's. While `access.fromGitHub` is off, signed out or remote it goes with no person (the read key alone), and if the
+factory refuses the console key the read falls back to the read key without the person. While it is on, a read with no
+person is refused by the console itself and there is no fallback.
+
+**Its state.** `GET /_console.json` says `review: {secret: "ok" | "missing" | "problem"}` for Security & access
+(`problem`: the file or its `.client-id` is unsafe or malformed). Never the secret itself.
+
+**Revoked**: right after each submit (sent, refused or failed), at sign-out (whatever kind of sign-in), when a new
+review starts in the same session, when a token answer has no `expires_in`, and when an unused token reaches its 10
+minutes or its session ends. Revoking is `DELETE https://api.github.com/applications/{client_id}/token` with the review
+App's Basic auth, never the grant. A revoke GitHub does not answer with 204 is tried once more; if that fails too
+the log says `review revoke failed` (no token, no error text) and GitHub ends the token at its own expiry. A console
+restart loses tokens unrevoked; GitHub ends them at their own expiry.
 
 ## Sync on this computer
 
@@ -324,6 +392,8 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
   reads them. The Pipeline screen's `/v1/pipeline` goes too: the blueprint's YAML and each app's step counts.
   The Skills & tools screen's `/v1/skills` goes too: every skill's text (masked by the factory) and the tools.
   The Machines screen's `/v1/machines` goes too: the factory's VM names, sizes, use and isolation settings.
+  The Inbox's `/v1/review/card` goes too: one item's pull request, head, checks, the review history (each
+  reviewer's login and note) and who may approve; never a token.
   The Agents screen's `/v1/agents` goes too: each agent's charter and stage prompt text (untrusted data, shown
   as text only), its tools, lanes, runner and each app's step counts and live step.
   Factory settings' `/v1/operations` goes too: pause and its reason, the run cap, restart-needed keys, drift
@@ -349,11 +419,14 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
   local decision fail with `bad-nonce` until the brief is shown again. Accepted for now; the factory follow-up for a
   strictly read-only door token (no nonce) removes it. The
   server never reads or uses the CLI API token or the Slack tokens.
-- **Person reads**: `/v1/access/people`, `/v1/access/checks` and `/v1/access/decisions` (`PERSON_READS` in
-  `server/proxy.ts`) answer for a person: the apps they hold a GitHub role on. They follow the factory's
+- **Person reads**: `/v1/access/people`, `/v1/access/checks`, `/v1/access/decisions` and `/v1/review/card`
+  (`PERSON_READS` in `server/proxy.ts`) answer for a person: the apps they hold a GitHub role on, or what they may do
+  on a run's pull request. They follow the factory's
   `access.fromGitHub`, read from `/v1/config` with the read key and no person (cached 15 seconds, as the sign-in checks):
   - Off: the read key alone, as every other read. No person's token is sent and GitHub is not called, so nothing
-    changes for the owner.
+    changes for the owner. The review card is the exception (`PERSON_READS_OFF`): on this computer, for a signed-in
+    session, it goes with the console key and the person's GitHub token, so the factory can tell the owner (its `can`);
+    otherwise with no person, and on a 401 it falls back to the read key without the person.
   - On: only for a local request with a live session and a console key, with the console key and the person's GitHub
     token in `x-asf-user-token` (refreshed first when a web sign-in is about to end), so the factory reads that
     person's roles. With no person (not signed in, no console key, or remote) the console refuses the read itself
@@ -366,6 +439,9 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
   The read key is a console-door key too, and by default the same file as the console key, so "the read key alone"
   means a read with no person, not a weaker key. The person's token is on the redaction list of the answer, as every
   key is.
+- **Review tokens**: a review App token, its verifier and the review App's client secret stay in server memory, one
+  token per session at most, for at most 10 minutes. A review token leaves the server only to the factory, in the
+  body of one `approve` or `requestChanges` (`reviewToken`), and to GitHub to be revoked.
 - **GitHub sign-in**: the GitHub token (and a web sign-in's refresh token, the PKCE verifier and the client
   secret) stays in server memory. It never appears in HTML, JS, local
   storage, a URL, a response or a log line; the browser holds only the session cookie's random id. It leaves the
@@ -373,6 +449,7 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
   header of whoami, run control, Sync and an item's visuals.
 - **Decision nonce**: read with the console key just before each decision and never sent to the
   browser; the `/v1/status` forward removes `decisionNonce` from what it returns.
-- Every body sent to the browser is redacted of both keys, every live GitHub token, every device code
-  and every used nonce. Log lines are `METHOD path status` only: no body, cookie or header value.
+- Every body sent to the browser is redacted of both keys, both client secrets, every live GitHub token and review
+  token (and those dropped in the last hour), every device code, PKCE verifier and used nonce; and the value of any
+  `userToken` or `reviewToken` field in a JSON body is replaced whatever it holds. Log lines are `METHOD path status` only: no body, cookie or header value.
 - No token value is ever sent to the browser, put in a response, logged, bundled or committed.

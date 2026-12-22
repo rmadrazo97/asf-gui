@@ -40,8 +40,9 @@ export interface Settings {
    */
   signInSecretFile: string
   /**
-   * The review App's client secret file (0600), written by `factory setup review`: --review-secret-file >
-   * ASF_CONSOLE_REVIEW_SECRET_FILE > ~/.config/asf/review-client-secret. Only its state is said (GET /_console.json).
+   * The review App's client secret file (0600), written by `factory setup review`, for approve and request changes as
+   * GitHub reviews: --review-secret-file > ASF_CONSOLE_REVIEW_SECRET_FILE > ~/.config/asf/review-client-secret. No file
+   * there: no reviews from the console. Its state is said in GET /_console.json.
    */
   reviewSecretFile: string
   /** Explicit --port, or null to pick the first free port in PORT_FIRST..PORT_LAST. */

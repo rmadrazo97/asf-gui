@@ -9,7 +9,8 @@ import { createProxyServer, HOST, readToken } from './proxy.ts'
 import { CONSOLE_KEY_REFUSED, createReadKeyCheck, gateKeys } from './read-key.ts'
 import { loadRemoteAccess } from './remote.ts'
 import { listenOnFreePort, resolveSettings, SettingsError, type Settings } from './settings.ts'
-import { readClientSecret, readSignInSecret } from './signin-web.ts'
+import { readReviewSecret } from './review-web.ts'
+import { readSignInSecret } from './signin-web.ts'
 
 const fail = (e: unknown): never => {
   if (e instanceof SettingsError) {
@@ -40,13 +41,13 @@ if (secretFile && 'problem' in secretFile) console.warn(`asf-gui: ${secretFile.p
 const signInSecret = secretFile && 'secret' in secretFile ? secretFile.secret : null
 const signInWeb = signInSecret ? 'on' : secretFile ? 'problem' : 'off'
 
-// The review App's client secret: only its state is kept here (ok, missing or problem) for Security & access; the
-// secret itself is not held. Unsafe: the log names the path, as for the sign-in secret.
-const reviewSecret = await (async () => {
-  const f = await readClientSecret(settings.reviewSecretFile, 'review')
-  if (f && 'problem' in f) console.warn(`asf-gui: ${f.problem}`)
-  return !f ? 'missing' : 'secret' in f ? 'ok' : 'problem'
-})()
+// Approve and request changes as GitHub reviews are on only when the review App's client secret file is there and safe.
+// Missing: no reviews from the console (the card keeps its pull request link), and nothing is said. Unsafe: the log names
+// the path. Its state (ok, missing or problem) is also said in /_console.json for Security & access, never the secret.
+const reviewFile = await readReviewSecret(settings.reviewSecretFile)
+if (reviewFile && 'problem' in reviewFile) console.warn(`asf-gui: ${reviewFile.problem}; reviews from the console are off`)
+const reviewApp = reviewFile && 'secret' in reviewFile ? reviewFile : null
+const reviewSecret = reviewApp ? 'ok' : reviewFile ? 'problem' : 'missing'
 
 // Remote access through Cloudflare Access is on only when .factory/console/remote.yaml exists and is valid.
 const remoteFile = fileURLToPath(new URL('../.factory/console/remote.yaml', import.meta.url))
@@ -71,7 +72,7 @@ const gatedFetch = gateKeys(fetch, [{ token, check: readKeyCheck }, { token: con
 
 const server = createProxyServer({
   distDir, token, readKeyCheck, consoleToken, consoleTokenFile: settings.consoleTokenFile, upstream: settings.apiUrl, apiPort: settings.apiPort, remote, fetch: gatedFetch, signInSecret,
-  signInWeb, reviewSecret,
+  signInWeb, reviewSecret, reviewApp,
   log: line => console.log(`asf-gui: ${line}`),
 })
 try {
@@ -79,6 +80,7 @@ try {
   console.log(`asf-gui: factory API ${settings.apiUrl}`)
   console.log(`asf-gui: serving http://${HOST}:${bound} ${consoleToken ? '(decisions on this computer)' : token ? '(read-only)' : '(no factory key: no data)'}`)
   if (signInSecret) console.log('asf-gui: GitHub web sign-in on (sign-in App client secret found)')
+  if (reviewApp) console.log('asf-gui: reviews from the console on (review App client secret found)')
   if (remote) console.log(`asf-gui: remote access on for ${remote.config.hostname} (Cloudflare Access)`)
 } catch (e) {
   fail(e)
