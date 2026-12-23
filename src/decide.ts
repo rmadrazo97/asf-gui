@@ -157,7 +157,7 @@ export const GITHUB_AUTHORIZE = 'https://github.com/login/oauth/authorize?'
 /** Where to come back after GitHub: this page's path and hash (the console server keeps a same-origin path only). */
 interface Here { pathname: string; search: string; hash: string }
 /** The browser's address; read through globalThis, as this file is also type-checked without the DOM. */
-const browser = () => (globalThis as { location?: Here & { assign: (url: string) => void } }).location
+const browser = () => (globalThis as { location?: Here & { assign: (url: string) => void; reload: () => void } }).location
 
 export const returnHere = (loc: Here | undefined = browser()): string => {
   if (!loc) return '/'
@@ -317,13 +317,15 @@ export interface SignInFlow {
   signOut: () => Promise<void>
 }
 
-/** How the browser goes to GitHub (a test replaces it). */
-export interface SignInNav { go: (url: string) => void; returnTo: () => string }
-const BROWSER_NAV: SignInNav = { go: url => { browser()?.assign(url) }, returnTo: () => returnHere() }
+/** How the browser goes to GitHub, and loads this page again when the person changed (a test replaces it). */
+export interface SignInNav { go: (url: string) => void; returnTo: () => string; reload: () => void }
+const BROWSER_NAV: SignInNav = { go: url => { browser()?.assign(url) }, returnTo: () => returnHere(), reload: () => { browser()?.reload() } }
 
 /**
  * Starts the sign-in; `onChange` reads the session again. `web` (the session offers it): one click, the browser goes to
  * GitHub and comes back signed in. Else the device sign-in: shows its code and polls until GitHub answers.
+ * Once a device sign-in or a sign-out went through, the page is loaded again: what it holds in memory (the weeks'
+ * digests, the last good reads) was read for the person before.
  */
 export function useSignInFlow(fetcher: Fetch, onChange: () => void | Promise<void>, web = false, nav: SignInNav = BROWSER_NAV): SignInFlow {
   const [code, setCode] = useState<DeviceCode | null>(null)
@@ -348,10 +350,10 @@ export function useSignInFlow(fetcher: Fetch, onChange: () => void | Promise<voi
       if (!r.ok) { setError(r.message); setCode(null); return }
       if (r.body.state === 'pending') { next(interval); return }
       setCode(null)
-      if (r.body.state === 'signed-in') { await onChange(); return }
+      if (r.body.state === 'signed-in') { nav.reload(); await onChange(); return }
       setError(r.body.state === 'denied' ? 'Sign-in was denied on GitHub.' : 'The code expired. Start again.')
     }, Math.max(1, interval) * 1000)
-  }, [fetcher, onChange])
+  }, [fetcher, onChange, nav])
 
   const start = useCallback(async () => {
     setError(null)
@@ -377,8 +379,11 @@ export function useSignInFlow(fetcher: Fetch, onChange: () => void | Promise<voi
     setError(null)
     const r = await signOut(fetcher)
     if (!r.ok) { setError(r.message); return }
+    // The next page must not say that the sign-in ended (SIGNED_IN_KEY).
+    markSignedIn(false)
+    nav.reload()
     await onChange()
-  }, [fetcher, onChange])
+  }, [fetcher, onChange, nav])
 
   return useMemo(() => ({ code, error, busy, start, signOut: out }), [code, error, busy, start, out])
 }

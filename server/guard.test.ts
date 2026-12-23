@@ -71,6 +71,8 @@ afterAll(async () => {
 })
 
 beforeEach(() => { seen = [] })
+/** What reached the factory without the console's own read of access.fromGitHub (/v1/config, body {}). */
+const forwarded = () => seen.filter(s => !(s.url.endsWith('/v1/config') && s.body === '{}'))
 
 describe('POST origin check', () => {
   it.each([
@@ -107,7 +109,7 @@ describe('POST origin check', () => {
       const r = await call(sock, 'POST', '/v1/status', { body: '{}', headers: { ...JSON_TYPE, referer: 'http://localhost:5174/#home' } })
       expect(r.status).toBe(200)
     })
-    expect(seen).toHaveLength(1)
+    expect(forwarded()).toHaveLength(1)
   })
 
   it('refuses a POST with neither Origin nor Referer with 403 (local scripts call the factory API directly)', async () => {
@@ -159,7 +161,7 @@ describe('POST host check', () => {
       })
       expect(foreign.status).toBe(403)
     }, REMOTE)
-    expect(seen).toHaveLength(1)
+    expect(forwarded()).toHaveLength(1)
   })
 })
 
@@ -217,10 +219,8 @@ describe('same-origin JSON POST', () => {
         expect(r.status).toBe(200)
       }
     })
-    // The console's own read of access.fromGitHub (/v1/config, body {}) is not a forwarded body: left out.
-    const forwarded = seen.filter(s => !(s.url.endsWith('/v1/config') && s.body === '{}'))
-    expect(seen.length - forwarded.length).toBe(1)
-    expect(forwarded.map(s => s.body)).toEqual([...ALLOWED_ACTIONS].map(() => '{"key":"GH-129"}'))
+    expect(seen.length - forwarded().length).toBe(1)
+    expect(forwarded().map(s => s.body)).toEqual([...ALLOWED_ACTIONS].map(() => '{"key":"GH-129"}'))
   })
 
   it('the guard runs on every POST route, not only the allowlist', async () => {
@@ -279,7 +279,7 @@ describe('console on a port other than 5174', () => {
       await close(proxy)
       await new Promise<void>(ok => bridge.close(() => ok()))
     }
-    expect(seen).toHaveLength(3)
+    expect(forwarded()).toHaveLength(3)
   })
 
   it('uses the port option when the server is not on TCP', async () => {

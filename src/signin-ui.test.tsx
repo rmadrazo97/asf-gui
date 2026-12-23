@@ -12,7 +12,7 @@ import { NeedsRole, WhyLine } from './components/inbox/RunControl.tsx'
 import { Banners } from './components/inbox/Banners.tsx'
 import { AccountMenu, NoAccess, YourAccess } from './components/shell/AccountMenu.tsx'
 import { SignIn } from './components/SignIn.tsx'
-import { DecideContext, fetchSession, GITHUB_AUTHORIZE, returnHere, startWebSignIn, useDecideApi, useSignInFlow, type DecideApi } from './decide.ts'
+import { DecideContext, fetchSession, GITHUB_AUTHORIZE, returnHere, startWebSignIn, SIGNED_IN_KEY, useDecideApi, useSignInFlow, type DecideApi } from './decide.ts'
 import { toConsoleData } from './live.ts'
 import { untilText } from './shell.ts'
 import type { Fetch } from './useItemDetail.ts'
@@ -20,6 +20,8 @@ import { toViewer, why, whyPause, whyRequest, type Viewer } from './viewer.ts'
 
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
+/** The browser stays where it is. */
+const NAV = { go: () => {}, returnTo: () => '/', reload: () => {} }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 const AUTH = `${GITHUB_AUTHORIZE}client_id=Iv1.example&state=s`
 const OWNER: WhoamiView = { login: 'octo-cat', level: 'ship', owner: true, canDecide: true, canAct: true, decisionDoors: ['console'] }
@@ -128,7 +130,7 @@ describe('the web sign-in', () => {
     const urls: string[] = []
     const go = vi.fn()
     const f: Fetch = async url => { urls.push(String(url)); return json(String(url).endsWith('/web') ? { authorizeUrl: AUTH } : { userCode: 'AB-CD', verificationUri: 'https://github.com/login/device', expiresAt: '2026-12-21T10:00:00Z', interval: 5 }) }
-    const nav = { go, returnTo: () => '/#apps' }
+    const nav = { go, returnTo: () => '/#apps', reload: () => {} }
     const web = renderHook(() => useSignInFlow(f, async () => {}, true, nav))
     await act(async () => { await web.result.current.start() })
     expect(urls).toEqual(['/_console/signin/web'])
@@ -146,10 +148,35 @@ describe('the web sign-in', () => {
     expect(go).toHaveBeenCalledOnce()
   })
 
+  it('the page is loaded again once a device sign-in or a sign-out went through, and not before', async () => {
+    vi.useFakeTimers()
+    const reload = vi.fn()
+    const polls = [{ state: 'pending' }, { state: 'signed-in' }]
+    let out = json({ error: 'The console server could not sign you out.' }, 502)
+    const f: Fetch = async url => url === '/_console/signin/start' ? json({ userCode: 'AB-CD', verificationUri: 'https://github.com/login/device', expiresAt: '2026-12-21T10:00:00Z', interval: 5 })
+      : url === '/_console/signin/poll' ? json(polls.shift()) : out
+    const nav = { go: () => {}, returnTo: () => '/', reload }
+    const h = renderHook(() => useSignInFlow(f, async () => {}, false, nav))
+    await act(async () => { await h.result.current.start() })
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+    expect(reload).not.toHaveBeenCalled()
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+    expect(reload).toHaveBeenCalledTimes(1)
+    await act(async () => { await h.result.current.signOut() })
+    expect(h.result.current.error).toContain('could not sign you out')
+    expect(reload).toHaveBeenCalledTimes(1)
+    out = json({ decide: 'signed-out' })
+    localStorage.setItem(SIGNED_IN_KEY, '1')
+    await act(async () => { await h.result.current.signOut() })
+    expect(reload).toHaveBeenCalledTimes(2)
+    // Dropped before the page goes, so the next one does not say that the sign-in ended.
+    expect(localStorage.getItem(SIGNED_IN_KEY)).toBeNull()
+  })
+
   it('a web sign-in that is refused says so and stays here', async () => {
     const go = vi.fn()
     const f: Fetch = async () => json({ authorizeUrl: 'https://example.com/' })
-    const h = renderHook(() => useSignInFlow(f, async () => {}, true, { go, returnTo: () => '/' }))
+    const h = renderHook(() => useSignInFlow(f, async () => {}, true, { go, returnTo: () => '/', reload: () => {} }))
     await act(async () => { await h.result.current.start() })
     expect(go).not.toHaveBeenCalled()
     expect(h.result.current.error).toBe('GitHub sent an unexpected address.')
@@ -194,7 +221,7 @@ describe('the sign-in-ended banner', () => {
     expect(h.result.current.ended).toBe(false)
 
     const g = sequence([{ decide: 'signed-in' }, { decide: 'signed-out' }])
-    const k = renderHook(() => useDecideApi(g))
+    const k = renderHook(() => useDecideApi(g, NAV))
     await vi.waitFor(() => expect(k.result.current.session?.decide).toBe('signed-in'))
     await act(async () => { await k.result.current.flow!.signOut() })
     expect(k.result.current.session?.decide).toBe('signed-out')

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { GH101 } from '../src/fixtures.ts'
 import { LIVE_CONFIG } from '../src/fixtures/v1-live.ts'
-import { decisionInput, GITHUB_DEVICE_CODE_URL, GITHUB_TOKEN_URL, DEVICE_GRANT, SESSION_MS, SYNC_REMOTE_REFUSED } from './decide.ts'
+import { decisionInput, GITHUB_DEVICE_CODE_URL, GITHUB_TOKEN_URL, DEVICE_GRANT, SESSION_MS, SWITCH_WAIT_MS, SYNC_REMOTE_REFUSED } from './decide.ts'
 import { ALLOWED_ACTIONS, CONSOLE_KEY_READS, createProxyServer, PERSON_READS } from './proxy.ts'
 import type { RemoteAccess } from './remote.ts'
 
@@ -28,6 +28,8 @@ interface World {
   config: unknown
   /** The HTTP status of the factory's /v1/config answer (200 unless a test sets it). */
   configStatus?: number
+  /** Holds the factory's /v1/config answers until it settles; what they say was fixed when they were asked. */
+  configHeld?: Promise<void>
   status: unknown
   /** GitHub's answers to the token polls, in order. */
   polls: unknown[]
@@ -50,7 +52,11 @@ const stub: typeof fetch = async (input, init) => {
     return reply({ device_code: DEVICE_CODE, user_code: 'WDJB-MJHT', verification_uri: 'https://github.com/login/device', expires_in: 900, interval: 5 })
   }
   if (url === GITHUB_TOKEN_URL) return reply(world.polls.shift() ?? { error: 'authorization_pending' })
-  if (url === `${UPSTREAM}/v1/config`) return reply(world.config, world.configStatus ?? 200)
+  if (url === `${UPSTREAM}/v1/config`) {
+    const answer = reply(world.config, world.configStatus ?? 200)
+    await world.configHeld
+    return answer
+  }
   if (url === `${UPSTREAM}/v1/status`) return reply(world.status)
   if (url === `${UPSTREAM}/v1/needs-you`) return reply({ items: [], echo: [READ_KEY, CONSOLE_KEY, GH_TOKEN, DEVICE_CODE] })
   return reply(world.decision.body, world.decision.status)
@@ -725,146 +731,258 @@ describe('the access reads (Security & access) follow access.fromGitHub; with it
   })
 })
 
-describe('every other read names the signed-in person while access.fromGitHub is on', () => {
+describe('with access.fromGitHub on, no other read leaves the console with no person', () => {
   const EXPLAIN = `/v1/items/${KEY}/explain.json`
+  const VISUALS = `/v1/items/${KEY}/visuals`
+  const SYNC = '/_console/sync'
   const OTHER = [...[...ALLOWED_ACTIONS].filter(a => !PERSON_READS.has(a)), EXPLAIN]
+  /** Every read that must name a person while the switch is on: all but /v1/config. */
+  const NAMED = [...OTHER.filter(p => p !== '/v1/config'), ...PERSON_READS, VISUALS, SYNC]
   const KEYS = [READ_KEY, CONSOLE_KEY, GH_TOKEN, DEVICE_CODE]
   const config = (access?: { fromGitHub: boolean }) => ({ ...CONFIG_ON, access })
   const ON = config({ fromGitHub: true })
+  const OFF = config({ fromGitHub: false })
   const BODY = '{"app":"shop"}'
+  const isGet = (path: string) => path === EXPLAIN || path === VISUALS
   const read = (p: Proxy, path: string, cookie: string | null, headers: Record<string, string> = {}) => {
     const h = { ...headers, ...(cookie ? { cookie } : {}) }
-    return path === EXPLAIN ? go(p, 'GET', path, { headers: h }) : go(p, 'POST', path, { body: { app: 'shop' }, headers: h })
+    return isGet(path) ? go(p, 'GET', path, { headers: h }) : go(p, 'POST', path, { body: { app: 'shop' }, headers: h })
   }
   /** What reached the factory for the browser's reads: the console's own switch read has the body {}. */
   const sent = () => calls.filter(c => c.body !== '{}').map(c => ({ path: c.url.replace(UPSTREAM, ''), auth: c.auth, user: c.user, body: c.body }))
   const switchReads = () => calls.filter(c => c.url === `${UPSTREAM}/v1/config` && c.body === '{}')
-  /** Each read as it went before the console named anyone: the console key for the local item reads, else the read key. */
+  /** Each read as it goes with the switch off: the console key for the local item reads, else the read key. */
   const asBefore = (local: boolean) => OTHER.map(path => ({
     path, auth: `Bearer ${local && CONSOLE_KEY_READS.has(path) ? CONSOLE_KEY : READ_KEY}`, user: undefined, body: path === EXPLAIN ? '' : BODY,
   }))
   const echo = { status: 200, body: { echo: KEYS } }
   const REMOTE_HEADERS = { host: 'console.example.com', origin: 'https://console.example.com', 'cf-access-jwt-assertion': 'x' }
-
-  it('on, signed in: the console key and the person, in the header only; one switch read for all of them', async () => {
+  const ruleOf = (r: Reply) => [r.status, (JSON.parse(r.body) as { error?: { code?: string; rule?: string } }).error?.code, (JSON.parse(r.body) as { error?: { rule?: string } }).error?.rule]
+  const REFUSED = [422, 'refused', 'sign-in-again']
+  const ENDED = [401, 'unauthorized', 'sign-in-again']
+  /** The cached config read is over. */
+  const later = () => { vi.setSystemTime(Date.now() + 15_000) }
+  const held = () => {
+    let release = () => {}
+    world.configHeld = new Promise<void>(ok => { release = ok })
+    return () => { world.configHeld = undefined; release() }
+  }
+  const run = async (over: Partial<World>, opts: Parameters<typeof start>[0], fn: (p: Proxy) => Promise<void>) => {
     vi.useFakeTimers({ toFake: ['Date'] })
-    fresh({ config: ON, decision: echo })
-    const p = await start()
-    try {
-      const cookie = await signIn(p)
-      vi.setSystemTime(Date.now() + 15_000)
+    fresh(over)
+    const p = await start(opts)
+    try { await fn(p) } finally { await stop(p) }
+  }
+
+  it('on, signed in: the console key and the person, in the header only; one switch read for all of them', () => run({ config: ON, decision: echo }, {}, async p => {
+    const cookie = await signIn(p)
+    later()
+    calls = []
+    await Promise.all(OTHER.map(async path => expect((await read(p, path, cookie)).status).toBe(200)))
+    const byPath = (a: { path: string }, b: { path: string }) => a.path.localeCompare(b.path)
+    expect(sent().sort(byPath)).toEqual(asBefore(true).map(c => ({ ...c, auth: `Bearer ${CONSOLE_KEY}`, user: GH_TOKEN })).sort(byPath))
+    // The switch itself is read with the read key and names nobody.
+    expect(switchReads().map(c => [c.auth, c.user])).toEqual([[`Bearer ${READ_KEY}`, undefined]])
+    for (const text of [...p.logs, ...p.replies.flatMap(r => [r.body, JSON.stringify(r.headers)]), ...calls.map(c => c.url)]) {
+      for (const v of KEYS) expect(text).not.toContain(v)
+    }
+  }))
+
+  it.each([['off', OFF], ['not reported', config()]])('%s: every read goes as before, with no person, signed in, signed out or remote', (_name, cfg) => run({ config: cfg }, { remote: REMOTE }, async p => {
+    const cookie = await signIn(p)
+    for (const [c, headers, local] of [[cookie, {}, true], [null, {}, true], [cookie, REMOTE_HEADERS, false], [null, REMOTE_HEADERS, false]] as const) {
       calls = []
-      await Promise.all(OTHER.map(async path => expect((await read(p, path, cookie)).status).toBe(200)))
-      const byPath = (a: { path: string }, b: { path: string }) => a.path.localeCompare(b.path)
-      expect(sent().sort(byPath)).toEqual(asBefore(true).map(c => ({ ...c, auth: `Bearer ${CONSOLE_KEY}`, user: GH_TOKEN })).sort(byPath))
-      // The switch itself is read with the read key and names nobody.
-      expect(switchReads().map(c => [c.auth, c.user])).toEqual([[`Bearer ${READ_KEY}`, undefined]])
-      for (const text of [...p.logs, ...p.replies.flatMap(r => [r.body, JSON.stringify(r.headers)]), ...calls.map(c => c.url)]) {
-        for (const v of KEYS) expect(text).not.toContain(v)
+      for (const path of OTHER) await read(p, path, c, headers)
+      expect(sent()).toEqual(asBefore(local))
+      expect(calls.every(x => x.user === undefined && x.url.startsWith(UPSTREAM))).toBe(true)
+    }
+    // Visuals and Sync go too: the person when there is one, else nobody.
+    for (const [c, user] of [[cookie, GH_TOKEN], [null, undefined]] as const) {
+      calls = []
+      await read(p, VISUALS, c)
+      expect(sent().map(x => [x.path, x.auth, x.user])).toEqual([[VISUALS, `Bearer ${CONSOLE_KEY}`, user]])
+      calls = []
+      expect((await read(p, SYNC, c)).status).toBe(200)
+      expect(calls.filter(x => x.body.includes('refresh')).map(x => [x.auth, x.user])).toEqual([[`Bearer ${CONSOLE_KEY}`, user]])
+    }
+  }))
+
+  it('on, nobody signed in: every read is refused here, visuals, explain and Sync too; only /v1/config goes', () => run({ config: ON }, {}, async p => {
+    for (const cookie of [null, 'asf_console=made-up']) {
+      later()
+      calls = []
+      for (const path of NAMED) expect([path, ...ruleOf(await read(p, path, cookie))]).toEqual([path, ...REFUSED])
+      expect(calls).toEqual(switchReads())
+      expect((await read(p, '/v1/config', cookie)).status).toBe(200)
+      expect(sent()).toEqual([{ path: '/v1/config', auth: `Bearer ${READ_KEY}`, user: undefined, body: BODY }])
+    }
+    // Signing in still works from here.
+    expect(JSON.parse((await go(p, 'GET', '/_console/session')).body).decide).toBe('signed-out')
+    const cookie = await signIn(p)
+    expect((await read(p, '/v1/digest', cookie)).status).toBe(200)
+  }))
+
+  it('on, no console key: nobody can sign in, so every read is refused', () => run({ config: ON }, { consoleToken: null }, async p => {
+    for (const path of NAMED.filter(x => x !== VISUALS && x !== SYNC)) expect(ruleOf(await read(p, path, null))).toEqual(REFUSED)
+    expect(calls).toEqual(switchReads())
+  }))
+
+  it("on, a remote viewer, with or without a local session's cookie: refused; visuals and Sync stay 403", () => run({ config: ON }, { remote: REMOTE }, async p => {
+    const cookie = await signIn(p)
+    for (const c of [cookie, null]) {
+      calls = []
+      for (const path of NAMED) {
+        const r = await read(p, path, c, REMOTE_HEADERS)
+        if (path === VISUALS || path === SYNC) expect(r.status).toBe(403)
+        else expect([path, ...ruleOf(r)]).toEqual([path, ...REFUSED])
       }
-    } finally { await stop(p) }
-  })
+      expect(sent()).toEqual([])
+      expect(calls.every(x => x.user === undefined)).toBe(true)
+    }
+  }))
 
-  it.each([['off', { fromGitHub: false }], ['not reported', undefined]])('%s, signed in: every read goes as before, with no person', async (_name, access) => {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    fresh({ config: config(access) })
-    const p = await start()
-    try {
+  it.each([['on', ON], ['off', OFF]])('switch %s, signed out while the switch is being read: 401, and nothing is sent', (_name, cfg) => run({ config: cfg }, {}, async p => {
+    for (const path of [...NAMED, '/v1/config']) {
       const cookie = await signIn(p)
+      later()
       calls = []
-      for (const path of OTHER) await read(p, path, cookie)
-      expect(sent()).toEqual(asBefore(true))
-      expect(calls.every(c => c.user === undefined && c.url.startsWith(UPSTREAM))).toBe(true)
-    } finally { await stop(p) }
-  })
+      const release = held()
+      const reading = read(p, path, cookie)
+      await vi.waitFor(() => expect(switchReads()).toHaveLength(1))
+      expect((await go(p, 'POST', '/_console/signout', { body: {}, headers: { cookie } })).status).toBe(200)
+      release()
+      expect([path, ...ruleOf(await reading)]).toEqual([path, ...ENDED])
+      expect(calls).toEqual(switchReads())
+      world.polls = [{ error: 'authorization_pending' }, { access_token: GH_TOKEN }]
+    }
+  }))
 
-  it('on, nobody signed in, or remote with a local session\'s cookie: as before, and the switch is not asked for', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    fresh({ config: ON })
-    const p = await start({ remote: REMOTE })
-    try {
-      const cookie = await signIn(p)
-      vi.setSystemTime(Date.now() + 15_000)
+  it('a read that arrived signed in and was signed out before its body ended: 401, and nothing is sent', () => run({ config: OFF }, {}, async p => {
+    const cookie = await signIn(p)
+    calls = []
+    const status = await new Promise<number | undefined>((ok, fail) => {
+      const req = request({ socketPath: p.sock, method: 'POST', path: '/v1/digest', headers: { ...LOCAL, origin: 'http://127.0.0.1:5174', 'content-type': 'application/json', cookie } }, res => { res.resume(); ok(res.statusCode) })
+      req.on('error', fail)
+      req.write('{')
+      // The sign-out answers on another connection only after the first request's headers were handled.
+      setTimeout(() => { void go(p, 'POST', '/_console/signout', { body: {}, headers: { cookie } }).then(() => req.end('}')) }, 50)
+    })
+    expect(status).toBe(401)
+    expect(calls).toEqual(switchReads())
+  }))
+
+  it("on, a 401 to the person's read comes back as it is, never asked again with no person; whoami then ends the sign-in", () => run({ config: ON, refuseUser: true }, {}, async p => {
+    const cookie = await signIn(p)
+    for (const path of ['/v1/status', '/v1/history', '/v1/digest', EXPLAIN, VISUALS]) {
       calls = []
-      for (const path of OTHER) await read(p, path, null)
-      expect(sent()).toEqual(asBefore(true))
-      calls = []
-      for (const path of OTHER) await read(p, path, cookie, REMOTE_HEADERS)
-      expect(sent()).toEqual(asBefore(false))
-      expect(switchReads()).toEqual([])
-    } finally { await stop(p) }
-  })
+      expect((await read(p, path, cookie)).status).toBe(401)
+      expect(sent().map(c => [c.path, c.user])).toEqual([[path, GH_TOKEN]])
+    }
+    const who = await go(p, 'POST', '/_console/whoami', { body: {}, headers: { cookie } })
+    expect(JSON.parse(who.body)).toEqual({ viewer: 'signed-out' })
+    calls = []
+    expect(ruleOf(await read(p, '/v1/digest', cookie))).toEqual(REFUSED)
+    expect(sent()).toEqual([])
+  }))
 
-  it('a read with no person the factory refuses: the refusal comes back as it is, after one request', async () => {
-    const refusal = { error: { code: 'refused', message: 'sign in on the console to read this', rule: 'sign-in-again' } }
-    fresh({ config: ON, decision: { status: 422, body: refusal } })
-    const p = await start()
-    try {
-      for (const path of ['/v1/history', '/v1/digest', EXPLAIN]) {
-        calls = []
-        const r = await read(p, path, null)
-        expect([r.status, JSON.parse(r.body)]).toEqual([422, refusal])
-        expect(calls).toHaveLength(1)
-      }
-      // Sign-in still works: the session and whoami need no person.
-      expect(JSON.parse((await go(p, 'GET', '/_console/session')).body).decide).toBe('signed-out')
-    } finally { await stop(p) }
-  })
+  it('the config cannot be read, last known on: named or refused, as on, until it says off', () => run({ config: ON }, {}, async p => {
+    const cookie = await signIn(p)
+    await read(p, '/v1/digest', cookie)
+    world.configStatus = 500
+    later()
+    calls = []
+    await read(p, '/v1/digest', cookie)
+    await read(p, '/v1/access/people', cookie)
+    expect(switchReads()).toHaveLength(1)
+    expect(sent().map(c => [c.path, c.user])).toEqual([['/v1/digest', GH_TOKEN], ['/v1/access/people', GH_TOKEN]])
+    calls = []
+    for (const path of NAMED) expect(ruleOf(await read(p, path, null))).toEqual(REFUSED)
+    expect(sent()).toEqual([])
+    // Readable again and off: as before.
+    world.configStatus = 200
+    world.config = OFF
+    later()
+    calls = []
+    await read(p, '/v1/digest', cookie)
+    expect(sent().map(c => [c.auth, c.user])).toEqual([[`Bearer ${READ_KEY}`, undefined]])
+  }))
 
-  it('on, a 401 to the person\'s read comes back as it is, never asked again with no person; whoami then ends the sign-in', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    fresh({ config: ON, refuseUser: true })
-    const p = await start()
-    try {
-      const cookie = await signIn(p)
-      for (const path of ['/v1/status', '/v1/history', '/v1/digest', EXPLAIN]) {
-        calls = []
-        expect((await read(p, path, cookie)).status).toBe(401)
-        expect(sent().map(c => [c.path, c.user])).toEqual([[path, GH_TOKEN]])
-      }
-      const who = await go(p, 'POST', '/_console/whoami', { body: {}, headers: { cookie } })
-      expect(JSON.parse(who.body)).toEqual({ viewer: 'signed-out' })
-      calls = []
-      expect((await read(p, '/v1/digest', cookie)).status).toBe(200)
-      expect(sent().map(c => c.user)).toEqual([undefined])
-    } finally { await stop(p) }
-  })
-
-  it('the config cannot be read: the person is still named when it last said on, and a person read still goes', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    fresh({ config: ON })
-    const p = await start()
-    try {
-      const cookie = await signIn(p)
-      await read(p, '/v1/digest', cookie)
+  it.each([['never read', null], ['last known off', OFF]])('the config cannot be read, %s: reads go as before, not refused (the access reads are 503)', (_name, before) => run({ config: before ?? ON, configStatus: before ? 200 : 500 }, {}, async p => {
+    if (before) {
+      await read(p, '/v1/digest', null)
+      world.config = ON
       world.configStatus = 500
-      vi.setSystemTime(Date.now() + 15_000)
-      calls = []
-      await read(p, '/v1/digest', cookie)
-      await read(p, '/v1/access/people', cookie)
-      expect(switchReads()).toHaveLength(1)
-      expect(sent().map(c => [c.path, c.user])).toEqual([['/v1/digest', GH_TOKEN], ['/v1/access/people', GH_TOKEN]])
-      // Readable again and off: as before.
-      world.configStatus = 200
-      world.config = config({ fromGitHub: false })
-      vi.setSystemTime(Date.now() + 15_000)
-      calls = []
-      await read(p, '/v1/digest', cookie)
-      expect(sent().map(c => [c.auth, c.user])).toEqual([[`Bearer ${READ_KEY}`, undefined]])
-    } finally { await stop(p) }
-  })
+      later()
+    }
+    calls = []
+    expect((await read(p, '/v1/digest', null)).status).toBe(200)
+    expect(sent().map(c => [c.auth, c.user])).toEqual([[`Bearer ${READ_KEY}`, undefined]])
+    expect((await read(p, '/v1/access/people', null)).status).toBe(503)
+  }))
 
-  it('the config cannot be read and never said on: the read goes as before, not refused', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    fresh()
-    const p = await start()
-    try {
+  it('a config read that does not answer holds a read for SWITCH_WAIT_MS at most: last known on, named or refused; never known, as before', async () => {
+    await run({ config: ON }, {}, async p => {
       const cookie = await signIn(p)
-      world.configStatus = 500
-      vi.setSystemTime(Date.now() + 15_000)
+      await read(p, '/v1/digest', cookie)
+      later()
       calls = []
-      expect((await read(p, '/v1/digest', cookie)).status).toBe(200)
-      expect(sent().map(c => [c.auth, c.user])).toEqual([[`Bearer ${READ_KEY}`, undefined]])
-    } finally { await stop(p) }
-  })
+      const release = held()
+      const from = performance.now()
+      const [named, refused] = await Promise.all([read(p, '/v1/digest', cookie), read(p, '/v1/status', null)])
+      expect(performance.now() - from).toBeLessThan(SWITCH_WAIT_MS + 1_500)
+      expect([named.status, ruleOf(refused)]).toEqual([200, REFUSED])
+      expect(sent().map(c => [c.path, c.user])).toEqual([['/v1/digest', GH_TOKEN]])
+      release()
+    })
+    await run({ config: OFF }, {}, async p => {
+      const release = held()
+      // An access read is not sent while the switch is unknown, so it waits for the answer itself.
+      const people = read(p, '/v1/access/people', null)
+      expect((await read(p, '/v1/digest', null)).status).toBe(200)
+      expect(sent().map(c => [c.path, c.user])).toEqual([['/v1/digest', undefined]])
+      release()
+      expect((await people).status).toBe(200)
+    })
+  }, 15_000)
+
+  it('an older config read that answers after a newer one does not replace what it said', () => run({ config: OFF }, {}, async p => {
+    const cookie = await signIn(p)
+    later()
+    calls = []
+    // The older read says off, and is held.
+    const release = held()
+    const waiting = read(p, '/v1/digest', cookie)
+    await vi.waitFor(() => expect(switchReads().length).toBe(1))
+    // A decision reads the config afresh meanwhile: on.
+    world.configHeld = undefined
+    world.config = ON
+    expect((await go(p, 'POST', '/_console/decide', { body: { action: 'cancel', input: { key: KEY }, seen: SEEN }, headers: { cookie } })).status).toBe(200)
+    calls = []
+    release()
+    expect((await waiting).status).toBe(200)
+    expect(sent().map(c => [c.path, c.user])).toEqual([['/v1/digest', GH_TOKEN]])
+    // What was last known is still on once the config cannot be read.
+    world.configStatus = 500
+    later()
+    expect(ruleOf(await read(p, '/v1/digest', null))).toEqual(REFUSED)
+  }))
+
+  it('a Sync that turns the switch on counts for the next read, not 15 s later', () => run({ config: OFF }, {}, async p => {
+    expect((await read(p, '/v1/digest', null)).status).toBe(200)
+    world.config = ON
+    expect((await read(p, SYNC, null)).status).toBe(200)
+    expect(ruleOf(await read(p, '/v1/digest', null))).toEqual(REFUSED)
+  }))
+
+  it('another person signing in with the same browser gets reads in their own name', () => run({ config: ON }, {}, async p => {
+    const first = await signIn(p)
+    await go(p, 'POST', '/_console/signout', { body: {}, headers: { cookie: first } })
+    const OTHER_TOKEN = ['github', 'token', 'second', '9d2e'].join('-')
+    world.polls = [{ error: 'authorization_pending' }, { access_token: OTHER_TOKEN }]
+    const second = await signIn(p)
+    calls = []
+    await read(p, '/v1/digest', second)
+    expect(ruleOf(await read(p, '/v1/digest', first))).toEqual(REFUSED)
+    expect(sent().map(c => c.user)).toEqual([OTHER_TOKEN])
+  }))
 })

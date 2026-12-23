@@ -5,7 +5,7 @@
 // key and the signed-in person's GitHub token, never the read key; remote requests get nothing.
 // See docs/security.md (Mocks).
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { redactSecrets, USER_TOKEN_HEADER } from './decide.ts'
+import { ENDED_ANSWER, redactSecrets, signInAnswer, USER_TOKEN_HEADER, type Reader } from './decide.ts'
 
 /** The factory's work item key (WORK_ITEM_KEY_RE in @asf/api). */
 export const VISUAL_KEY_RE = /^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$/
@@ -57,8 +57,8 @@ export interface VisualsOptions {
   consoleToken: string | null
   upstream: string
   fetch: typeof fetch
-  /** The signed-in person's GitHub token for this request, or null when nobody is signed in. */
-  personToken: (req: IncomingMessage) => string | null
+  /** Who this (local) request reads as: the signed-in person whatever the switch says, or nobody. */
+  reader: (req: IncomingMessage) => Promise<Reader>
   /** Every secret the server holds now, redacted from any body sent to the browser. */
   secrets: () => readonly string[]
 }
@@ -119,13 +119,17 @@ export interface Visuals {
 
 export function createVisuals(opts: VisualsOptions): Visuals {
   async function serve(req: IncomingMessage, res: ServerResponse, key: string, name: string | null, local: boolean): Promise<number> {
-    // Checks, in order: remote 403, key or name 400, console key 503; nothing is forwarded before all pass.
+    // Checks, in order: remote 403, key or name 400, console key 503, the person 401 or 422; nothing is forwarded before all pass.
     if (!local) return json(res, 403, { error: VISUALS_REMOTE_REFUSED })
     if (!VISUAL_KEY_RE.test(key)) return json(res, 400, { error: 'invalid key' })
     if (name !== null && (!VISUAL_NAME_RE.test(name) || RESERVED_VISUAL_NAMES.includes(name))) return json(res, 400, { error: 'invalid name' })
     const consoleToken = opts.consoleToken
     if (!consoleToken) return json(res, 503, { error: 'no console API key on this machine' })
-    const person = opts.personToken(req)
+    const who = await opts.reader(req)
+    if (who.ended) return json(res, 401, ENDED_ANSWER)
+    // access.fromGitHub on: nothing is read with no person.
+    if (who.on && !who.person) return json(res, 422, signInAnswer('sign in on this computer to see this mock'))
+    const person = who.person
     const path = `/v1/items/${key}/visuals${name === null ? '' : `/${name}`}`
 
     const gone = new AbortController()

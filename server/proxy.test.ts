@@ -67,6 +67,11 @@ afterAll(async () => {
 })
 
 beforeEach(() => { seen = [] })
+/** The first call is the console's own read of access.fromGitHub (/v1/config, body {}); the rest is what was forwarded. */
+const forwarded = () => {
+  expect([seen[0].url, seen[0].body]).toEqual([`${UPSTREAM}/v1/config`, '{}'])
+  return seen.slice(1)
+}
 
 async function withProxy(
   fn: (port: string, logs: string[]) => Promise<void>, token: string | null = TOKEN, fetchImpl: typeof fetch = echoFetch, readKeyCheck?: ReadKeyCheck,
@@ -87,7 +92,7 @@ describe('allowlist', () => {
         expect(r.status).toBe(200)
       }
     })
-    // The access reads and the review card first read /v1/config once (access.fromGitHub), so /v1/config is asked twice.
+    // The first read asks /v1/config for access.fromGitHub (then cached), so /v1/config is asked twice.
     expect([...new Set(seen.map(s => s.url))].sort()).toEqual(ALLOWED.map(p => UPSTREAM + p))
     expect(seen).toHaveLength(ALLOWED.length + 1)
     for (const s of seen) {
@@ -150,11 +155,12 @@ describe('allowlist', () => {
         expect(JSON.parse(r.body).echo).toBe('Bearer [redacted]')
         expect(r.headers['x-echo-auth']).toBeUndefined()
       }, TOKEN, notFound)
-      expect(spy.mock.calls).toEqual([[10_000]])
+      // The switch's config read, then the explain read.
+      expect(spy.mock.calls).toEqual([[10_000], [10_000]])
     } finally {
       spy.mockRestore()
     }
-    expect(seen).toEqual([{
+    expect(forwarded()).toEqual([{
       method: 'GET', url: `${UPSTREAM}/v1/items/GH-92/explain.json`,
       headers: { accept: 'application/json', authorization: `Bearer ${TOKEN}` }, body: '',
     }])
@@ -169,7 +175,7 @@ describe('allowlist', () => {
     await withProxy(async port => {
       expect((await call(port, 'POST', '/v1/status', { body: '{"key":"GH-92"}' })).status).toBe(200)
     })
-    expect(seen.map(s => [s.method, s.url, s.body])).toEqual([['POST', `${UPSTREAM}/v1/status`, '{"key":"GH-92"}']])
+    expect(forwarded().map(s => [s.method, s.url, s.body])).toEqual([['POST', `${UPSTREAM}/v1/status`, '{"key":"GH-92"}']])
   })
 
   it('the explain route matches only an item key path', () => {
@@ -198,9 +204,9 @@ describe('allowlist', () => {
     await withProxy(async port => {
       await call(port, 'POST', '/v1/status', { body: '{}', headers: { cookie: 'session=x', authorization: 'Bearer from-browser' } })
     })
-    expect(seen).toHaveLength(1)
-    expect(seen[0].headers.cookie).toBeUndefined()
-    expect(seen[0].headers.authorization).toBe(`Bearer ${TOKEN}`)
+    expect(forwarded()).toHaveLength(1)
+    for (const s of seen) expect(s.headers.cookie).toBeUndefined()
+    expect(forwarded()[0].headers.authorization).toBe(`Bearer ${TOKEN}`)
   })
 
   it('refuses a non-loopback Host header (DNS rebinding)', async () => {
@@ -226,6 +232,8 @@ describe('upstream timeout', () => {
     const spy = vi.spyOn(AbortSignal, 'timeout')
     try {
       await withProxy(async port => {
+        // The switch's own config read is cached from here on.
+        await call(port, 'POST', '/v1/status', { body: '{}' })
         for (const path of ['/v1/digest', '/v1/status', '/v1/needs-you', '/v1/config']) {
           spy.mockClear()
           expect((await call(port, 'POST', path, { body: '{}' })).status).toBe(200)
@@ -241,7 +249,7 @@ describe('upstream timeout', () => {
     let upstreamSignal: AbortSignal | undefined
     let asked!: () => void
     const reached = new Promise<void>(ok => { asked = ok })
-    const slow: typeof fetch = (_input, init) => new Promise((_ok, fail) => {
+    const slow: typeof fetch = (input, init) => String(input).endsWith('/v1/config') ? echoFetch(input, init) : new Promise((_ok, fail) => {
       upstreamSignal = init?.signal ?? undefined
       upstreamSignal?.addEventListener('abort', () => fail(upstreamSignal?.reason))
       asked()
@@ -322,7 +330,7 @@ describe('token stays private', () => {
       expect(logs.length).toBeGreaterThan(0)
       expect(logs.join('\n')).not.toContain(TOKEN)
     })
-    // One more: the access reads' /v1/config read of access.fromGitHub (cached).
+    // One more: the console's own /v1/config read of access.fromGitHub (cached).
     expect(seen).toHaveLength(ALLOWED_ACTIONS.size + 1)
   })
 
@@ -399,7 +407,7 @@ describe('the read key is the console\'s own', () => {
       expect((await call(port, 'POST', '/v1/status', { body: '{}' })).status).toBe(200)
       expect((await call(port, 'GET', '/v1/items/GH-1/explain.json')).status).toBe(200)
     }, TOKEN, echoFetch, async () => ({ ok: true }))
-    expect(seen.map(s => s.headers.authorization)).toEqual([`Bearer ${TOKEN}`, `Bearer ${TOKEN}`])
+    expect(forwarded().map(s => s.headers.authorization)).toEqual([`Bearer ${TOKEN}`, `Bearer ${TOKEN}`])
   })
 
   it('static files and /_console.json need no check', async () => {

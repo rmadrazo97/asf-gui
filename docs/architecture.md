@@ -65,10 +65,10 @@ flowchart TD
 
 | Route | Method | Key the server adds | Who may use it |
 | --- | --- | --- | --- |
-| `status`, `needs-you`, `history`, `config`, `digest`, `slots`, `vm/toolchains`, `learn/suggestions`, `context/files`, `context/file`, `pipeline`, `skills`, `machines`, `agents`, `operations` under `/v1/` | POST | read key; console key for local `status`, `needs-you` and `history`. `access.fromGitHub` on and signed in: console key and the person's GitHub token | local and remote |
+| `status`, `needs-you`, `history`, `config`, `digest`, `slots`, `vm/toolchains`, `learn/suggestions`, `context/files`, `context/file`, `pipeline`, `skills`, `machines`, `agents`, `operations` under `/v1/` | POST | read key; console key for local `status`, `needs-you` and `history`. `access.fromGitHub` on: console key and the person's GitHub token; with no person the console refuses all but `config` | off: local and remote; on: local, signed in (`config`: everyone) |
 | `access/people`, `access/checks`, `access/decisions` under `/v1/` | POST | `access.fromGitHub` off: read key. On: console key and the person's GitHub token; with no person the console refuses | off: local and remote; on: local, signed in |
-| `/v1/items/<KEY>/explain.json` | GET | read key. `access.fromGitHub` on and signed in: console key and the person's GitHub token | local and remote |
-| `/v1/items/<KEY>/visuals[/<name>]` | GET | console key and the person's GitHub token | local only |
+| `/v1/items/<KEY>/explain.json` | GET | read key. `access.fromGitHub` on: console key and the person's GitHub token; with no person the console refuses | off: local and remote; on: local, signed in |
+| `/v1/items/<KEY>/visuals[/<name>]` | GET | console key and the person's GitHub token when signed in | local only; `access.fromGitHub` on: signed in |
 | any other `/v1` path | any | none | nobody: 404 |
 
 The server sends upstream only a content type and its own bearer key, never a browser header. It removes keys and the
@@ -108,7 +108,7 @@ key and a factory config that names a sign-in client.
 | --- | --- | --- | --- |
 | `/_console/decide` | accept, adjust, cancel, answer | local, signed in, sign-in set up, and the factory's config lets the console decide | decision nonce, GitHub token and sign-in time, in the body |
 | `/_console/act` | retry, kill, close, request, pause, resume | local, signed in, sign-in set up | GitHub token in a header |
-| `/_console/sync` | re-read the control repo now | local | GitHub token when signed in |
+| `/_console/sync` | re-read the control repo now | local; signed in while `access.fromGitHub` is on | GitHub token when signed in |
 
 ```mermaid
 sequenceDiagram
@@ -144,7 +144,8 @@ Every remote request must carry an Access token signed with RS256 by the team's 
 match, it must be unexpired, and its email must be on the list. A request with any `cf-` header counts as remote,
 whatever its Host says.
 
-Remote viewers read the same allowlist with the read key. Needs-you loses the titles of rows an agent raised. Sign-in,
+Remote viewers read the same allowlist with the read key while `access.fromGitHub` is off. On, they get only `config`, as
+they cannot sign in. Needs-you loses the titles of rows an agent raised. Sign-in,
 decisions, run control, Sync and visuals answer 403. Remote decisions are planned. The email list lives in two places,
 the Access policy and `remote.yaml`, and a change needs a console restart.
 

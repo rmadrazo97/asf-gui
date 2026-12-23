@@ -148,9 +148,11 @@ describe('RunControl and CancelControl check the item\'s own repo', () => {
 })
 
 describe('the ended line after the tab was closed through the end', () => {
+  /** The browser stays where it is. */
+  const NAV = { go: () => {}, returnTo: () => '/', reload: () => {} }
   const sessions = (answers: unknown[]): Fetch => async url => json(url === '/_console/session' ? (answers.length > 1 ? answers.shift() : answers[0]) : { decide: 'signed-out' })
   /** One page: its own fetcher, made once, answering the session reads in turn. */
-  const hook = (answers: unknown[]) => { const f = sessions(answers); return renderHook(() => useDecideApi(f)) }
+  const hook = (answers: unknown[]) => { const f = sessions(answers); return renderHook(() => useDecideApi(f, NAV)) }
 
   it('a page that opens signed out after a sign-in here, with no Sign out, says it ended', async () => {
     const a = hook([{ decide: 'signed-in', signIn: 'web' }])

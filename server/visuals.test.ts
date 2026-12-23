@@ -3,6 +3,7 @@ import { createServer, request, type IncomingHttpHeaders, type IncomingMessage, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import type { Reader } from './decide.ts'
 import { createProxyServer } from './proxy.ts'
 import {
   createVisuals, FACTORY_VISUAL_CSP, LIST_MAX_BYTES, RAW_MAX_BYTES, VISUAL_CSP, VISUALS_REMOTE_REFUSED, visualsList,
@@ -75,10 +76,10 @@ afterAll(async () => { await rm(tmp, { recursive: true, force: true }) })
 beforeEach(() => { seen = [] })
 
 /** The visuals routes alone, behind a plain server; `local` and the person's token are set per test. */
-async function withVisuals(fn: (sock: string) => Promise<void>, o: { fetch?: typeof fetch; local?: boolean; person?: string | null; consoleToken?: string | null } = {}) {
+async function withVisuals(fn: (sock: string) => Promise<void>, o: { fetch?: typeof fetch; local?: boolean; person?: string | null; reader?: Reader; consoleToken?: string | null } = {}) {
   const v = createVisuals({
     consoleToken: o.consoleToken === undefined ? CONSOLE_KEY : o.consoleToken, upstream: UPSTREAM, fetch: o.fetch ?? factory,
-    personToken: (_req: IncomingMessage) => (o.person === undefined ? PERSON : o.person), secrets: () => [READ_KEY],
+    reader: async (_req: IncomingMessage) => o.reader ?? { ended: false, person: o.person === undefined ? PERSON : o.person, on: false }, secrets: () => [READ_KEY],
   })
   const s = createServer((req, res) => {
     const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname
@@ -254,7 +255,9 @@ describe('in the console server', () => {
       const raw = await call(sock, 'GET', '/v1/items/ASF-12/visuals/mock')
       expect(raw.status).toBe(200)
       expect(raw.headers['content-security-policy']).toBe(VISUAL_CSP)
-      expect(seen.map(s => s.headers.authorization)).toEqual([`Bearer ${CONSOLE_KEY}`, `Bearer ${CONSOLE_KEY}`])
+      // The first call is the console's own read of access.fromGitHub.
+      expect(seen[0].url).toBe(`${UPSTREAM}/v1/config`)
+      expect(seen.slice(1).map(s => s.headers.authorization)).toEqual([`Bearer ${CONSOLE_KEY}`, `Bearer ${CONSOLE_KEY}`])
       // No session cookie: no person token.
       expect(seen.every(s => s.headers['x-asf-user-token'] === undefined)).toBe(true)
     })
