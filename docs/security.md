@@ -440,8 +440,9 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
   strictly read-only door token (no nonce) removes it. The
   server never reads or uses the CLI API token or the Slack tokens.
 - **Reads and people** (`readerOf` in `server/decide.ts`). With `access.fromGitHub` on, the factory cuts a read to what
-  the named person may see, and gives a read with no person the full view. So while the switch is on, or was when the
-  console last could read it, **no read leaves the console with no person**:
+  the named person may see, and gives a read with no person the full view. So once the
+  config the console last could read says on, **no read leaves the console with no person** (until then, see
+  **What this does not cover** below):
   - **Named**: a local request with a live session goes with the console key and the person's GitHub token in
     `x-asf-user-token` (refreshed first when a web sign-in is about to end). There is no fallback: a 401 or a refusal
     from the factory comes back as it is, and the read is not asked again with no person. A person GitHub no longer
@@ -483,7 +484,8 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
 
   **In the page.** After a sign-out and after a device sign-in the page is loaded again (the web sign-in always did, as
   it goes through GitHub), so what it held for one person is not shown to the next in that tab. Text typed and not sent is
-  lost. Another tab that was already open keeps what it last read until its reads answer again or it is reloaded.
+  lost. Another tab that was already open keeps what it last read until its reads answer again or it is reloaded. So does
+  this tab when a sign-in ends by itself, until the next sign-in.
 - **Review tokens**: a review App token, its verifier and the review App's client secret stay in server memory, one
   token per session at most, for at most 10 minutes. A review token leaves the server only to the factory, in the
   body of one `approve` or `requestChanges` (`reviewToken`), and to GitHub to be revoked.
