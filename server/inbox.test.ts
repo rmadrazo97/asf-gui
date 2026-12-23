@@ -164,6 +164,12 @@ const expectNoSecret = (p: Proxy, ...replies: Reply[]) => {
 }
 
 describe('reads', () => {
+  /** What was forwarded: the first call is the console's own read of access.fromGitHub, with the read key and no person. */
+  const forwarded = () => {
+    expect(calls[0]).toEqual({ url: `${UPSTREAM}/v1/config`, auth: `Bearer ${READ_KEY}`, user: undefined, body: '{}' })
+    return calls.slice(1)
+  }
+
   it('forwards POST /v1/history with its body', async () => {
     fresh()
     const p = await start()
@@ -172,10 +178,10 @@ describe('reads', () => {
       const r = await go(p, 'POST', '/v1/history', { body: input })
       expect(r.status).toBe(200)
       expect(JSON.parse(r.body)).toEqual(HISTORY)
-      expect(calls).toHaveLength(1)
-      expect(calls[0].url).toBe(`${UPSTREAM}/v1/history`)
-      expect(JSON.parse(calls[0].body)).toEqual(input)
-      expect(calls[0].user).toBeUndefined()
+      expect(forwarded()).toHaveLength(1)
+      expect(forwarded()[0].url).toBe(`${UPSTREAM}/v1/history`)
+      expect(JSON.parse(forwarded()[0].body)).toEqual(input)
+      expect(forwarded()[0].user).toBeUndefined()
       expect(p.logs).toEqual(['POST /v1/history 200'])
     } finally { await stop(p) }
   })
@@ -187,7 +193,7 @@ describe('reads', () => {
       for (const path of ['/v1/needs-you', '/v1/history', '/v1/status', '/v1/config', '/v1/digest']) {
         expect((await go(p, 'POST', path, { body: {} })).status).toBe(200)
       }
-      expect(calls.map(c => [c.url.replace(UPSTREAM, ''), c.auth])).toEqual([
+      expect(forwarded().map(c => [c.url.replace(UPSTREAM, ''), c.auth])).toEqual([
         ['/v1/needs-you', `Bearer ${CONSOLE_KEY}`],
         ['/v1/history', `Bearer ${CONSOLE_KEY}`],
         ['/v1/status', `Bearer ${CONSOLE_KEY}`],
@@ -218,7 +224,7 @@ describe('reads', () => {
         for (const path of ['/v1/needs-you', '/v1/history', '/v1/status']) {
           expect((await go(p, 'POST', path, { body: {}, headers })).status).toBe(200)
         }
-        expect(calls.map(c => c.auth)).toEqual([`Bearer ${READ_KEY}`, `Bearer ${READ_KEY}`, `Bearer ${READ_KEY}`])
+        expect(forwarded().map(c => c.auth)).toEqual([`Bearer ${READ_KEY}`, `Bearer ${READ_KEY}`, `Bearer ${READ_KEY}`])
       } finally { await stop(p) }
     })
 
@@ -247,7 +253,7 @@ describe('reads', () => {
         expect((await go(p, 'POST', '/v1/machines', { body: {}, headers })).status).toBe(200)
         expect((await go(p, 'POST', '/v1/agents', { body: { app: 'shop' }, headers })).status).toBe(200)
         expect((await go(p, 'POST', '/v1/operations', { body: {}, headers })).status).toBe(200)
-        expect(calls.map(c => [c.url.replace(UPSTREAM, ''), c.auth])).toEqual([
+        expect(forwarded().map(c => [c.url.replace(UPSTREAM, ''), c.auth])).toEqual([
           ['/v1/context/files', `Bearer ${READ_KEY}`], ['/v1/context/file', `Bearer ${READ_KEY}`], ['/v1/pipeline', `Bearer ${READ_KEY}`], ['/v1/skills', `Bearer ${READ_KEY}`],
           ['/v1/machines', `Bearer ${READ_KEY}`], ['/v1/agents', `Bearer ${READ_KEY}`], ['/v1/operations', `Bearer ${READ_KEY}`],
         ])
@@ -261,7 +267,7 @@ describe('reads', () => {
       for (const path of ['/v1/needs-you', '/v1/history', '/v1/status']) {
         expect((await go(p, 'POST', path, { body: {} })).status).toBe(200)
       }
-      expect(calls.map(c => [c.url.replace(UPSTREAM, ''), c.auth])).toEqual([
+      expect(forwarded().map(c => [c.url.replace(UPSTREAM, ''), c.auth])).toEqual([
         ['/v1/needs-you', `Bearer ${CONSOLE_KEY}`], ['/v1/needs-you', `Bearer ${READ_KEY}`],
         ['/v1/history', `Bearer ${CONSOLE_KEY}`], ['/v1/history', `Bearer ${READ_KEY}`],
         ['/v1/status', `Bearer ${CONSOLE_KEY}`], ['/v1/status', `Bearer ${READ_KEY}`],
@@ -275,7 +281,7 @@ describe('reads', () => {
     const p = await start({ consoleToken: null })
     try {
       for (const path of ['/v1/needs-you', '/v1/history', '/v1/status']) await go(p, 'POST', path, { body: {} })
-      expect(calls.map(c => c.auth)).toEqual([`Bearer ${READ_KEY}`, `Bearer ${READ_KEY}`, `Bearer ${READ_KEY}`])
+      expect(forwarded().map(c => c.auth)).toEqual([`Bearer ${READ_KEY}`, `Bearer ${READ_KEY}`, `Bearer ${READ_KEY}`])
     } finally { await stop(p) }
   })
 
@@ -348,6 +354,21 @@ describe('POST /_console/whoami', () => {
       expect(JSON.parse(calls[0].body)).toEqual({ signedInAt: '2026-12-14T09:00:05.000Z' })
       expectNoSecret(p, r)
     } finally { await stop(p) }
+  })
+
+  it('passes the roles through field by field while the factory sends them; malformed ones make the answer unknown', async () => {
+    const roles = { factory: 'write', apps: [{ app: 'shop', role: 'admin' }], unreadable: true }
+    const answer = async (sent: unknown) => {
+      fresh({ whoami: { status: 200, body: { ...WHOAMI_BUILD, roles: sent } } })
+      const p = await start()
+      try { return JSON.parse((await whoami(p)).body) as { viewer: string; whoami?: { roles?: unknown } } } finally { await stop(p) }
+    }
+    expect((await answer({ ...roles, extra: 1, apps: [{ app: 'shop', role: 'admin', repo: 'example/shop' }] })).whoami?.roles).toEqual(roles)
+    expect((await answer({ factory: null, apps: [] })).whoami?.roles).toEqual({ factory: null, apps: [] })
+    expect((await answer(undefined)).whoami).not.toHaveProperty('roles')
+    for (const bad of [null, {}, { factory: 'owner', apps: [] }, { factory: null, apps: [{ app: 'shop', role: null }] }, { factory: null, apps: [], unreadable: false }]) {
+      expect(await answer(bad)).toEqual({ viewer: 'unknown' })
+    }
   })
 
   it('reuses the answer for 15 s per session, and drops it after an act, a sign-out and a new sign-in', async () => {

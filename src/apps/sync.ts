@@ -18,6 +18,9 @@ export async function syncFactory(f: Fetch): Promise<{ ok: boolean; text: string
     if (j && typeof j === 'object' && !Array.isArray(j)) b = j as Record<string, unknown>
   } catch { /* not JSON */ }
   if (res.status === 403) return { ok: false, text: 'Sync works only on this computer; run factory config --refresh' }
+  if (res.status === 401) return { ok: false, text: 'Your sign-in ended; sign in again' }
+  // Not sent (useDecideApi): the page does not know who is signed in now.
+  if (res.status === 409) return { ok: false, text: typeof b.error === 'string' ? b.error : 'Sync failed; try again' }
   if (res.status === 502) return { ok: false, text: "Sync failed: the factory can't be reached" }
   // A console server without the route (404), or a factory whose door refuses the refresh (403 or 404), is older than Sync.
   if (!res.ok) return { ok: false, text: res.status === 404 ? SYNC_REFUSED : `Sync failed (status ${res.status}); run factory config --refresh` }

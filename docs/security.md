@@ -24,8 +24,12 @@ forwards the signed-in person's GitHub token, and the factory decides every acti
   3. Make the App public. It holds no permission on any repo, and the console signs people in on this computer only.
   4. Restart the console, which reads the secret once at start.
   5. Last: merge `access.fromGitHub: true` in the control repo. That is not safe yet:
-     - the console's reads below still go without a person;
-     - the factory sends no roles to the console (`whoami` has none), so the roles shown here stay unavailable;
+     - the factory must run a version whose `/v1/config` reports the switch (`access`). Until it does, the console takes the
+       switch as off, whatever the policy says, and its reads go with no person;
+     - the console refuses reads with no person, but the factory does not yet: another holder of a console-door key
+       still gets the full view, and so does the console in the cases listed under **What this does not cover** below;
+     - remote viewers see no factory data, as they cannot sign in;
+     - the console passes on whoami's `roles` when the factory sends them, but its buttons do not read them yet;
      - `request`, `retry` and `close` still follow the control repo's level, for every app;
      - merge still needs the configured owner's approval;
      - a decision still needs a sign-in under 8 hours old.
@@ -183,7 +187,8 @@ working beside it. Who may decide or act is unchanged: the factory decides that 
 - `POST /_console/decide` `{action, input, seen}`: needs a live session (else 401 `sign in again`).
   Before every decision it checks again, from a fresh `/v1/config` (no 15 s reuse), that the decision gate is
   open; otherwise 403 with the reason and nothing is read or forwarded.
-  The server reads `/v1/status {key}` with the console key for `decisionNonce` and the live `brief`;
+  The server reads `/v1/status {key}` with the console key and the person's token in `x-asf-user-token` (whatever
+  `access.fromGitHub` says: the factory binds the nonce to that person) for `decisionNonce` and the live `brief`;
   no nonce is 403; a `seen` version or sha256 that differs from the live brief is 409
   `{error: "plan changed", brief}` and nothing is forwarded. For `answer`, `seen` may also carry
   `{runId, questionsSha256}` (sha256 of the JSON array of the question texts the person read, in order); when the
@@ -257,7 +262,8 @@ redaction list, and sent only to GitHub (the code swap and the revoke). It is ne
 session, it goes with the console key and the person's GitHub token in `x-asf-user-token`, so its `can` is that
 person's. While `access.fromGitHub` is off, signed out or remote it goes with no person (the read key alone), and if the
 factory refuses the console key the read falls back to the read key without the person. While it is on, a read with no
-person is refused by the console itself and there is no fallback.
+person is refused by the console itself and there is no fallback. In both states a sign-in that ends while the read is
+being prepared is a 401 (**Reads and people** below).
 
 **Its state.** `GET /_console.json` says `review: {secret: "ok" | "missing" | "problem"}` for Security & access
 (`problem`: the file or its `.client-id` is unsafe or malformed). Never the secret itself.
@@ -286,7 +292,9 @@ text only, and "View review" links go through `githubHref` (GitHub addresses onl
 
 - `POST /_console/sync` (body `{}`): the All apps page's Sync button. The console server posts
   `/v1/config {"refresh": true}` with the console key, and with the signed-in person's GitHub token in
-  the `x-asf-user-token` header when there is a live session (none is needed). It answers
+  the `x-asf-user-token` header when there is a live session. None is needed while `access.fromGitHub` is off; on,
+  Sync with nobody signed in is refused (422 `sign-in-again`), and a sign-in that ends meanwhile is a 401
+  (**Reads and people** below). After a sync the console reads the switch again at once. It answers
   `{synced: true, appliedCommit, apps}` (the commit and the number of apps only, never the config), or
   `{synced: false, refused: true, status?}` when the console key is missing or the factory refuses (a
   factory whose console door does not hold `config` yet); the page then shows the command
@@ -313,7 +321,9 @@ apart from the JSON forward in `server/proxy.ts`, which drops upstream headers a
 - **Checked before forwarding**: the key against the factory's work item key pattern and the name against its
   visual name pattern (`explain` refused); anything else gets 400 and is not forwarded.
 - **Keys**: the console key, and the signed-in person's GitHub token in `x-asf-user-token` when there is a session.
-  Never the read key: without a console key the routes answer 503.
+  Never the read key: without a console key the routes answer 503. With no session they go with no person while
+  `access.fromGitHub` is off and are refused (422 `sign-in-again`) while it is on; a sign-in that ends meanwhile is a
+  401 (**Reads and people** below).
 - **Response headers**: set by the console from a fixed list, never copied from the factory: the factory's visual
   CSP plus `frame-ancestors 'self'`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`,
   `Referrer-Policy: no-referrer` and `Cross-Origin-Resource-Policy: same-origin`. The type is `text/html` for an
@@ -399,6 +409,9 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
   waits for that key's check (`gateKeys` wraps the server's fetch in `server/main.ts`). So an owner key reaches the
   factory under no file name, as either key. Remote requests get the CLI door's needs-you shape:
   the server drops the brief title of agent-raised rows, which only the console door adds.
+  With `access.fromGitHub` on, remote viewers get nothing but `/v1/config`: a remote read names no person and sign-in is
+  local only, so the console refuses every other one (**Reads and people** below). The rest of this item is for the
+  switch off.
   Every forwarded read goes to remote viewers too, the Context screen's `/v1/context/files` and
   `/v1/context/file` included: a person let in through Cloudflare Access reads the context files of
   every app and of the control repo, and the build and fix step reports (short memory), as the read key
@@ -412,12 +425,8 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
   Factory settings' `/v1/operations` goes too: pause and its reason, the run cap, restart-needed keys, drift
   reasons and the emergency stop and resume pull requests.
   Security & access's three reads (`/v1/access/people`, `/v1/access/checks`, `/v1/access/decisions`) go remote too
-  while `access.fromGitHub` is off, with the read key alone. With it on, the console refuses them remote itself.
-  See **Person reads** below.
+  while `access.fromGitHub` is off, with the read key alone.
   This is on purpose until access follows GitHub repo permission; `server/inbox.test.ts` pins it.
-  With `access.fromGitHub` on, the factory cuts reads to the apps a named person may read. These reads name no
-  person, so they would still get the full view. The console has to send the signed-in person's token on reads
-  before the switch is turned on.
 - **Console key**: decisions, their nonce-carrying `/v1/status` read, whoami, run control, Sync and an item's visuals use only the key
   from `--console-token-file` or `ASF_API_CONSOLE_TOKEN_FILE` (default `~/.config/asf/api-token-console`),
   read once at start. A local request's `/v1/needs-you`, `/v1/history` and `/v1/status` reads go with it too when
@@ -432,27 +441,71 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
   local decision fail with `bad-nonce` until the brief is shown again. Accepted for now; the factory follow-up for a
   strictly read-only door token (no nonce) removes it. The
   server never reads or uses the CLI API token or the Slack tokens.
-- **Person reads**: `/v1/access/people`, `/v1/access/checks`, `/v1/access/decisions` and `/v1/review/card`
-  (`PERSON_READS` in `server/proxy.ts`) answer for a person: the apps they hold a GitHub role on, or what they may do
-  on a run's pull request. They follow the factory's
-  `access.fromGitHub`, read from `/v1/config` with the read key and no person (cached 15 seconds, as the sign-in checks):
-  - Off: the read key alone, as every other read. No person's token is sent and GitHub is not called, so nothing
-    changes for the owner. The review card is the exception (`PERSON_READS_OFF`): on this computer, for a signed-in
-    session, it goes with the console key and the person's GitHub token, so the factory can tell the owner (its `can`);
-    otherwise with no person, and on a 401 it falls back to the read key without the person.
-  - On: only for a local request with a live session and a console key, with the console key and the person's GitHub
-    token in `x-asf-user-token` (refreshed first when a web sign-in is about to end), so the factory reads that
-    person's roles. With no person (not signed in, no console key, or remote) the console refuses the read itself
-    (422, `{error: {code: "refused", rule: "sign-in-again"}}`) and sends nothing to the factory, once its cached
-    config (kept 15 s) shows the switch on. Before that the read goes as while the switch was off: for the access
-    reads the factory refuses it itself, with the same 422; the review card is still served with no person (its `can`
-    says `sign-in-again`) for up to those 15 seconds. There is no fallback:
-    a 401 (an ended sign-in, GitHub down, a refused key) comes back as it is, never as a read with no person.
-  - The config cannot be read: 503 `unavailable`, nothing forwarded.
+- **Reads and people** (`readerOf` in `server/decide.ts`). With `access.fromGitHub` on, the factory cuts a read to what
+  the named person may see, and gives a read with no person the full view. So once the
+  config the console last could read says on, **no read leaves the console with no person** (until then, see
+  **What this does not cover** below):
+  - **Named**: a local request with a live session goes with the console key and the person's GitHub token in
+    `x-asf-user-token` (refreshed first when a web sign-in is about to end). There is no fallback: a 401 or a refusal
+    from the factory comes back as it is, and the read is not asked again with no person. A person GitHub no longer
+    knows gets 401s until the next whoami (every 60 s) ends the sign-in.
+  - **Refused**: with no person (nobody signed in, no console key, or remote) the console answers 422
+    `{error: {code: "refused", rule: "sign-in-again"}}` and sends nothing. This holds for every `/v1` read,
+    `explain.json`, visuals and Sync (those two stay 403 when remote).
+  - **Open**: only `/v1/config`, which says what sign-in needs, and the server's own `/v1/whoami`. Neither needs a
+    person, so sign-in works before anyone is signed in, and the factory has to keep answering both to the key alone.
+    A signed-in person is named on `/v1/config` too.
+  - **Ended meanwhile**: a request that arrived with a session and lost it before its read was sent (a sign-out in
+    another tab, GitHub refusing the refresh) gets 401 `sign-in-again`, whatever the switch says, `/v1/config` included.
+    It never goes on with no person.
+
+  **The switch** is read from `/v1/config` with the read key and no person, for signed-out and remote reads too, and
+  cached 15 seconds. A newer answer is never replaced by an older one that arrives late. A read waits for it 2 seconds at
+  most (`SWITCH_WAIT_MS`, counted from when the config read began). Past that, or while the config cannot be read: last
+  known on, the read is named or refused as above; last known off or never known, it goes as with the switch off.
+  The same holds when the factory answers but has no config applied (`runner: null`, after a restart until it has read its
+  control repo): it leaves the switch out then, which is not taken as off when it was last known on.
+
+  **Off, or not reported by the factory**: reads go with no person, as they always did, except visuals, Sync and the
+  review card, which name the signed-in person when there is one. The review card (`PERSON_READS_OFF`) then falls back
+  to the read key without the person when the factory answers 401.
+
+  **Stricter for `PERSON_READS`** (`/v1/access/people`, `/v1/access/checks`, `/v1/access/decisions` and
+  `/v1/review/card`), which answer for a person: while the switch is not known they are not sent at all (503
+  `unavailable`), and they wait for the config read as long as it takes (10 seconds at most).
+
+  **What this does not cover.** In these cases a read with no person still goes, and only the factory can refuse it:
+  - for up to 15 seconds after the switch is turned on, until the cached config read is renewed (a Sync renews it at once);
+  - the factory does not report the switch (a version before it was added);
+  - the config has not been readable, or the factory has had none applied, since the console started (the last known state is
+    not kept over a console restart);
+  - the config said off when last read, and the switch was turned on while it could not be read, or while its answer took
+    longer than 2 seconds;
+  - a console key but no usable read key, when `--token-file` names another file: the switch can never be read. The local
+    needs-you, history and status reads, visuals and Sync still go with the console key.
 
   The read key is a console-door key too, and by default the same file as the console key, so "the read key alone"
   means a read with no person, not a weaker key. The person's token is on the redaction list of the answer, as every
   key is.
+
+  **In the page** (`useDecideApi` in `src/decide.ts`), with the switch on or off. The page remembers the login it was read
+  for, from whoami, in memory only:
+  - **Another person**: when whoami names a different login, in this tab or any other, the page is loaded again, so nothing
+    read for the first person stays. So it is after a device sign-in on a page that knew no login, after a new sign-in that
+    whoami answers with no login (`no-access`), and after every Sign out in the tab it was pressed in.
+  - **The same person**: signing in again does not load the page again, so what they typed stays. The web sign-in leaves the
+    page for GitHub, so there it does not.
+  - **When it looks**: at every whoami (60 s), and at once after a device sign-in, when another tab signs in or out (the
+    `asf-console.signed-in` mark in local storage changes; it holds no name), and when the browser's Back button brings the
+    page back from its page cache. That page stays hidden until the console server has answered. If
+    somebody signed in since it was left (`asf-console.last-sign-in` in local storage, a time and no name), it is shown
+    only when whoami names the same person, else loaded again. If nobody did, it shows as it was left.
+  - **Nothing is sent meanwhile**: from a possible new sign-in until whoami has named the same person, and from a change of
+    person until the page is gone, decisions, run control, requests, reviews and Sync are held in the page with a message.
+
+  What this leaves: with local storage off, another tab learns of a new person only at its next whoami, up to 60 seconds
+  later, and until then shows their rows under the first name. After a sign-in that ended, or a Sign out in another tab, a
+  page keeps what it last read until somebody signs in.
 - **Review tokens**: a review App token, its verifier and the review App's client secret stay in server memory, one
   token per session at most, for at most 10 minutes. A review token leaves the server only to the factory, in the
   body of one `approve` or `requestChanges` (`reviewToken`), and to GitHub to be revoked.
@@ -460,8 +513,9 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
   secret) stays in server memory. It never appears in HTML, JS, local
   storage, a URL, a response or a log line; the browser holds only the session cookie's random id. It leaves the
   server only to the factory: in the body of a decision (the schema's `userToken`), and in the `x-asf-user-token`
-  header of whoami, run control, Sync and an item's visuals.
-- **Decision nonce**: read with the console key just before each decision and never sent to the
+  header of whoami, run control, Sync, an item's visuals, a decision's and a review's `/v1/status` read, the review card,
+  and every read while `access.fromGitHub` is on.
+- **Decision nonce**: read with the console key and the person's GitHub token just before each decision and never sent to the
   browser; the `/v1/status` forward removes `decisionNonce` from what it returns.
 - Every body sent to the browser is redacted of both keys, both client secrets, every live GitHub token and review
   token (and those dropped in the last hour), every device code, PKCE verifier and used nonce; and the value of any

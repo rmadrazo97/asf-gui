@@ -37,6 +37,8 @@ interface World {
   revoke: number | 'down'
   /** Held open until released, to make two refreshes overlap. */
   gate: Promise<void> | null
+  /** The factory's access.fromGitHub is on (absent: not reported). */
+  rolesOn?: boolean
 }
 let calls: Call[] = []
 let world: World
@@ -59,7 +61,7 @@ const stub: typeof fetch = async (input, init) => {
     if (world.revoke === 'down') throw new TypeError('fetch failed')
     return new Response(null, { status: world.revoke })
   }
-  if (url === `${UPSTREAM}/v1/config`) return reply(CONFIG_ON)
+  if (url === `${UPSTREAM}/v1/config`) return reply(world.rolesOn ? { ...CONFIG_ON, access: { fromGitHub: true } } : CONFIG_ON)
   if (url === `${UPSTREAM}/v1/whoami`) {
     return reply({ login: 'someone', level: null, owner: true, canDecide: true, canAct: true, decisionDoors: ['cli', 'console'] })
   }
@@ -418,6 +420,45 @@ describe('web sign-in', () => {
       expect(calls.find(c => c.url === `${UPSTREAM}/v1/pause`)?.user).toBe(ACCESS_2)
       expectNoLeak(p)
     } finally { await stop(p) }
+  })
+
+  it('with access.fromGitHub on, a read about to go with an ending token refreshes it first, once for reads at once', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.parse('2026-12-21T09:00:00Z'))
+    fresh({ tokens: [TOKENS_1, TOKENS_2], rolesOn: true })
+    const p = await start()
+    try {
+      const cookie = await signInWeb(p)
+      vi.setSystemTime(Date.parse('2026-12-21T09:00:00Z') + 28800_000 - 60_000)
+      calls = []
+      await Promise.all(['/v1/status', '/v1/needs-you', '/v1/digest'].map(path => go(p, 'POST', path, { body: {}, headers: { cookie } })))
+      expect(tokenCalls()).toHaveLength(1)
+      const reads = calls.filter(c => ['/v1/status', '/v1/needs-you', '/v1/digest'].includes(c.url.replace(UPSTREAM, '')))
+      expect(reads.map(c => c.user)).toEqual([ACCESS_2, ACCESS_2, ACCESS_2])
+      expectNoLeak(p)
+    } finally { await stop(p) }
+  })
+
+  it.each([['on', true], ['off', false]])('switch %s: GitHub refusing the refresh during a read answers 401, and the read is not sent with no person', async (_name, rolesOn) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    // With the switch off only these name the person, so only these refresh.
+    const always = [['POST', '/v1/review/card'], ['GET', '/v1/items/GH-1/visuals'], ['POST', '/_console/sync']] as const
+    const whenOn = [['POST', '/v1/status'], ['POST', '/v1/digest'], ['GET', '/v1/items/GH-1/explain.json'], ['POST', '/v1/access/people']] as const
+    for (const [method, path] of rolesOn ? [...always, ...whenOn] : always) {
+      vi.setSystemTime(Date.parse('2026-12-21T09:00:00Z'))
+      fresh({ tokens: [TOKENS_1, { error: 'bad_refresh_token' }], rolesOn })
+      const p = await start()
+      try {
+        const cookie = await signInWeb(p)
+        vi.setSystemTime(Date.parse('2026-12-21T09:00:00Z') + 28800_000 - 60_000)
+        calls = []
+        const r = await go(p, method, path, { ...(method === 'POST' ? { body: {} } : {}), headers: { cookie } })
+        expect([path, r.status, JSON.parse(r.body).error.rule]).toEqual([path, 401, 'sign-in-again'])
+        expect(tokenCalls()).toHaveLength(1)
+        // Only the console's own config read reached the factory.
+        expect(calls.filter(c => c.url.startsWith(UPSTREAM)).map(c => [c.url, c.body])).toEqual([[`${UPSTREAM}/v1/config`, '{}']])
+      } finally { await stop(p) }
+    }
   })
 
   it('GitHub refusing the refresh token ends the session; GitHub unreachable keeps it for the next try', async () => {

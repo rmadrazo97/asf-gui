@@ -22,6 +22,8 @@ export function useWhoami(session: ConsoleSession | null | undefined, remote: bo
   const key = remote ? null : sessionKey(session)
   const [read, setRead] = useState<{ key: string; v: ConsoleWhoami } | null>(null)
   const latest = useRef<(() => Promise<void>) | null>(null)
+  const api = useContext(DecideContext)
+  const compared = api?.whoami
   useEffect(() => {
     if (!key) return
     const go = f ?? ((i: string, init?: RequestInit) => fetch(i, init))
@@ -29,8 +31,9 @@ export function useWhoami(session: ConsoleSession | null | undefined, remote: bo
     let retry: ReturnType<typeof setTimeout> | null = null
     let tries = 0
     const load = async () => {
-      const v = await fetchWhoami(go)
-      if (!live) return
+      const v = await (compared ? compared() : fetchWhoami(go))
+      // Null: someone else is signed in now, and the page is being loaded again (useDecideApi).
+      if (!live || !v) return
       setRead({ key, v })
       if (retry) clearTimeout(retry)
       retry = null
@@ -44,12 +47,12 @@ export function useWhoami(session: ConsoleSession | null | undefined, remote: bo
     void load()
     const t = setInterval(() => { void load() }, WHOAMI_MS)
     return () => { live = false; clearInterval(t); if (retry) clearTimeout(retry); latest.current = null }
-  }, [key, f])
+  }, [key, f, compared])
   const refresh = useCallback(() => latest.current?.() ?? Promise.resolve(), [])
   const whoami = key && read?.key === key ? read.v : null
   // whoami found the sign-in gone (GitHub no longer takes the token, the grant was revoked): read the session again, so
   // every page that reads whoami (the sidebar on each one, the Inbox, the header's controls) stops showing Signed in.
-  const reloadSession = useContext(DecideContext)?.reload
+  const reloadSession = api?.reload
   const gone = session?.decide === 'signed-in' && whoami?.viewer === 'signed-out'
   useEffect(() => { if (gone) void reloadSession?.() }, [gone, reloadSession])
   return { whoami, refresh }

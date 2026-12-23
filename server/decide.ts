@@ -35,6 +35,13 @@ export const SYNC_REMOTE_REFUSED = 'sync is only possible on this computer'
 export const ACT_REMOTE_REFUSED = 'run control is only possible on this computer'
 /** How long a whoami answer is reused for the same session. */
 export const WHOAMI_CACHE_MS = 15_000
+/**
+ * How long a read waits for the config read that says whether `access.fromGitHub` is on, counted from when that read
+ * began, so reads waiting on the same one wait at most this long together. Past it the last known state holds: on, the
+ * read is named or refused; off or never known, it goes as with the switch off. The config read itself runs on, and its
+ * answer counts for the next read.
+ */
+export const SWITCH_WAIT_MS = 2_000
 /** The header that carries the signed-in person's GitHub token to the factory (USER_TOKEN_HEADER in @asf/api). */
 export const USER_TOKEN_HEADER = 'x-asf-user-token'
 export const DECIDE_ACTIONS: readonly string[] = ['answer', 'accept', 'adjust', 'cancel']
@@ -125,6 +132,10 @@ const CODE = /^[A-Za-z0-9_-]{1,256}$/
 const CANCEL_REASONS = new Set(['wrong', 'not-worth-it', 'duplicate', 'later'])
 const RUN_ID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
 const LEVELS = new Set(['ship', 'build', 'propose'])
+/** GITHUB_ROLES in @asf/api. */
+const GITHUB_ROLES = new Set(['read', 'triage', 'write', 'maintain', 'admin'])
+/** The most apps whoami's `roles` lists (WhoamiRolesSchema in @asf/api). */
+const ROLES_APPS_MAX = 200
 const DOORS = new Set(['cli', 'console', 'mcp', 'chat'])
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/
 
@@ -253,6 +264,19 @@ export function seenInput(action: string, seen: unknown): Seen | null | undefine
   }
 }
 
+/** whoami's `roles` (WhoamiRolesSchema in @asf/api), copied one by one; null when one is malformed. */
+function whoamiRoles(x: unknown): Record<string, unknown> | null {
+  const isRole = (r: unknown): r is string => typeof r === 'string' && GITHUB_ROLES.has(r)
+  if (!isObj(x) || !(x.factory === null || isRole(x.factory)) || !Array.isArray(x.apps) || x.apps.length > ROLES_APPS_MAX) return null
+  if (x.unreadable !== undefined && x.unreadable !== true) return null
+  const apps: { app: string; role: string }[] = []
+  for (const a of x.apps as unknown[]) {
+    if (!isObj(a) || !isApp(a.app) || !isRole(a.role)) return null
+    apps.push({ app: a.app, role: a.role })
+  }
+  return { factory: x.factory, apps, ...(x.unreadable ? { unreadable: true } : {}) }
+}
+
 /** The WhoamiView fields (docs/api/v1-schemas.json, whoami output), copied one by one; null when one is malformed. */
 export function whoamiView(b: unknown): Record<string, unknown> | null {
   if (!isObj(b)) return null
@@ -262,12 +286,24 @@ export function whoamiView(b: unknown): Record<string, unknown> | null {
   if (typeof b.owner !== 'boolean' || typeof b.canDecide !== 'boolean' || typeof b.canAct !== 'boolean') return null
   if (!Array.isArray(b.decisionDoors) || !b.decisionDoors.every(d => typeof d === 'string' && DOORS.has(d))) return null
   if (b.signInFreshUntil !== undefined && !(typeof b.signInFreshUntil === 'string' && DATE_TIME.test(b.signInFreshUntil))) return null
+  // Present exactly while access.fromGitHub is on.
+  const roles = b.roles === undefined ? undefined : whoamiRoles(b.roles)
+  if (roles === null) return null
   return {
     login, level, owner: b.owner, canDecide: b.canDecide, canAct: b.canAct,
     ...(b.signInFreshUntil !== undefined ? { signInFreshUntil: b.signInFreshUntil } : {}),
     decisionDoors: [...b.decisionDoors],
+    ...(roles ? { roles } : {}),
   }
 }
+
+/** Whether a /v1/config answer says `access.fromGitHub` is on; not reported (an older factory) is off. */
+const switchOn = (cfg: Record<string, unknown>): boolean => isObj(cfg.access) && cfg.access.fromGitHub === true
+/**
+ * Whether the factory answered with no config applied: `runner` is null then and only then (its buildConfigView). It is
+ * so after a factory restart until the control repo was read, and says nothing about the switch.
+ */
+const nothingApplied = (cfg: Record<string, unknown>): boolean => cfg.runner === null
 
 function json(res: ServerResponse, status: number, body: unknown, cookie?: string): number {
   const headers: Record<string, string> = { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }
@@ -293,18 +329,35 @@ async function readJson(r: Response): Promise<unknown> {
   try { return JSON.parse(await r.text()) } catch { return null }
 }
 
+/**
+ * Who a read goes to the factory as.
+ * - `ended`: the request began with a session and lost it before the read was sent (a sign-out, or GitHub refusing the
+ *   refresh). It is answered with ENDED_ANSWER and never goes on with no person, whatever the switch says.
+ * - Else `person`, the GitHub token to name (server side only), and `on`, the factory's `access.fromGitHub`: false when
+ *   off or not reported, null when not known. With `on` true and no `person`, the read must be refused (signInAnswer).
+ */
+export type Reader = { ended: true } | { ended: false; person: string | null; on: boolean | null }
+export interface ReaderHow {
+  /** Name the signed-in person with the switch off too. */
+  always?: boolean
+  /** Wait for the config read as long as it takes, not SWITCH_WAIT_MS (the reads that are not sent while it is unknown). */
+  patient?: boolean
+}
+
+/** The 401 of a read whose sign-in ended while it was being prepared. */
+export const ENDED_ANSWER = { error: { code: 'unauthorized', message: 'your sign-in ended; sign in again', rule: 'sign-in-again' } } as const
+/** The 422 of a read with no person while access.fromGitHub is on, as the factory's own. */
+export const signInAnswer = (message = 'sign in on this computer to see this') => ({ error: { code: 'refused', message, rule: 'sign-in-again' } })
+
 export interface Decide {
   /** Every secret the server holds now, for redacting any body sent to the browser. */
   secrets(): string[]
-  /** The signed-in person's GitHub token for this request's live session, or null (server side only: visuals.ts). */
-  personToken(req: IncomingMessage): string | null
-  /** Refreshes this request's web sign-in when its access token is about to end (before a server-side use of personToken). */
-  freshen(req: IncomingMessage): Promise<void>
-  /**
-   * The factory's `access.fromGitHub` switch, from its /v1/config (read with the read key, no person; cached as the
-   * sign-in checks are): true when on, false when off, null when the config cannot be read.
-   */
-  accessFromGitHub(): Promise<boolean | null>
+  /** Notes, when a request arrives, whether it has a live session (Reader's `ended`). */
+  arrived(req: IncomingMessage): void
+  /** Whether this request has a live session, or arrived with one. */
+  signedIn(req: IncomingMessage): boolean
+  /** Who a read goes to the factory as; asked just before it is sent (see Reader). */
+  readerOf(req: IncomingMessage, local: boolean, how: ReaderHow): Promise<Reader>
   /** Answers a /_console/... route; null when the path is not one of them. */
   handle(req: IncomingMessage, res: ServerResponse, pathname: string, method: string, local: boolean, body: Buffer | null): Promise<number> | null
 }
@@ -321,6 +374,10 @@ export function createDecide(opts: DecideOptions): Decide {
   const retired = new Map<string, number>()
   const retire = (value: string, until: number) => retired.set(value, Math.max(until, retired.get(value) ?? 0))
   let config: { at: number; value: Promise<unknown> } | null = null
+  // What the newest config that could be read said of access.fromGitHub, and which read that was: an older read that
+  // answers late never replaces it. Kept while the config cannot be read; on is kept while the factory has none applied.
+  let configReads = 0
+  let known: { read: number; on: boolean } | null = null
   // whoami answers by session id ('' with no session), each reused for WHOAMI_CACHE_MS.
   const whoamiCache = new Map<string, { at: number; body: unknown }>()
   // Bumped on every drop, so a whoami call in flight across one does not write its older answer back.
@@ -459,7 +516,37 @@ export function createDecide(opts: DecideOptions): Decide {
       ? checked.then(ok => (ok ? factory('/v1/config', token, {}).then(r => (r.ok ? readJson(r) : null), () => null) : null))
       : Promise.resolve(null)
     config = { at: now, value }
+    const read = ++configReads
+    void value.then(cfg => { if (isObj(cfg) && read > (known?.read ?? 0)) known = { read, on: switchOn(cfg) || (nothingApplied(cfg) && known?.on === true) } })
     return value
+  }
+
+  /** The switch, from the cached config read (see SWITCH_WAIT_MS): true or false, or null when it is not known. */
+  const switchNow = async (patient: boolean): Promise<boolean | null> => {
+    const value = readConfig()
+    const left = (config?.at ?? 0) + SWITCH_WAIT_MS - Date.now()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const cfg = patient ? await value : await Promise.race([
+      value, new Promise<null>(done => { timer = setTimeout(() => done(null), Math.max(0, left)) }),
+    ]).finally(() => clearTimeout(timer))
+    if (isObj(cfg) && known) return known.on
+    return known?.on ? true : null
+  }
+
+  // Requests that arrived with a live session (`arrived`).
+  const cameSignedIn = new WeakSet<IncomingMessage>()
+  const signedIn = (req: IncomingMessage): boolean => cameSignedIn.has(req) || liveSession(req) !== null
+
+  const readerOf = async (req: IncomingMessage, local: boolean, how: ReaderHow): Promise<Reader> => {
+    // Sessions are this computer's only: a remote request names nobody, whatever cookie it carries.
+    const began = local && signedIn(req)
+    const on = await switchNow(how.patient === true)
+    if (!began) return { ended: false, person: null, on }
+    const named = on === true || how.always === true
+    // A web sign-in's token is refreshed first when it is about to end, as it goes with the read.
+    const s = named ? await freshSession(req) : liveSession(req)
+    if (!s) return { ended: true }
+    return { ended: false, person: named ? s.githubToken : null, on }
   }
 
   /**
@@ -713,10 +800,12 @@ export function createDecide(opts: DecideOptions): Decide {
     const key = input.key as string
     dropWhoami(req)
 
-    // The nonce and the live plan, read with the console key just before the decision.
+    // The nonce and the live plan, read with the console key just before the decision. The read names the person,
+    // whatever access.fromGitHub says: the factory binds the nonce to them, and with the switch on it takes no decision
+    // on a nonce bound to nobody.
     let status: Response
     try {
-      status = await factory('/v1/status', consoleToken, { key })
+      status = await factory('/v1/status', consoleToken, { key }, { [USER_TOKEN_HEADER]: s.githubToken })
     } catch {
       return json(res, 502, { error: 'factory unreachable' })
     }
@@ -857,7 +946,8 @@ export function createDecide(opts: DecideOptions): Decide {
 
   /**
    * Sync: asks the factory to read the control repo now (POST /v1/config {"refresh": true}), on this computer only,
-   * with the console key and the signed-in person's GitHub token when there is one. A factory that refuses (its
+   * with the console key and the signed-in person's GitHub token when there is one. With access.fromGitHub on it needs
+   * one (422 sign-in-again), and a sign-in that ends meanwhile is a 401. A factory that refuses (its
    * console door does not hold it yet) gives `{synced: false, refused: true}`; the answer carries only the applied
    * commit and the number of apps, never the config itself.
    */
@@ -865,14 +955,16 @@ export function createDecide(opts: DecideOptions): Decide {
     if (!local) return json(res, 403, { error: SYNC_REMOTE_REFUSED })
     const consoleToken = opts.consoleToken
     if (!consoleToken) return json(res, 200, { synced: false, refused: true, reason: `no console API key at ${opts.consoleTokenFile ?? 'the console token file'}` })
-    const s = await freshSession(req)
+    const who = await readerOf(req, local, { always: true })
+    if (who.ended) return json(res, 401, ENDED_ANSWER)
+    if (who.on && !who.person) return json(res, 422, signInAnswer('sign in on this computer to sync'))
     let r: Response
     try {
       r = await opts.fetch(`${opts.upstream}/v1/config`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${consoleToken}`,
-          ...(s ? { [USER_TOKEN_HEADER]: s.githubToken } : {}),
+          ...(who.person ? { [USER_TOKEN_HEADER]: who.person } : {}),
         },
         body: JSON.stringify({ refresh: true }),
         signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
@@ -882,6 +974,8 @@ export function createDecide(opts: DecideOptions): Decide {
       return json(res, 502, { error: 'factory unreachable' })
     }
     const b = await readJson(r)
+    // A sync may have applied a new config, the switch included: the next read asks for it again.
+    config = null
     if (!r.ok) return json(res, 200, { synced: false, refused: true, status: r.status })
     const apps = isObj(b) && Array.isArray(b.apps) ? b.apps.length : null
     const applied = isObj(b) && typeof b.appliedCommit === 'string' && /^[0-9a-f]{7,64}$/.test(b.appliedCommit) ? b.appliedCommit : null
@@ -890,13 +984,9 @@ export function createDecide(opts: DecideOptions): Decide {
 
   return {
     secrets,
-    personToken: req => liveSession(req)?.githubToken ?? null,
-    freshen: async req => { await freshSession(req) },
-    accessFromGitHub: async () => {
-      const cfg = await readConfig()
-      if (!isObj(cfg)) return null
-      return isObj(cfg.access) && cfg.access.fromGitHub === true
-    },
+    arrived: req => { if (liveSession(req)) cameSignedIn.add(req) },
+    signedIn,
+    readerOf,
     handle(req, res, pathname, method, local, body) {
       if (pathname === '/_console/session' && method === 'GET') return session(req, res, local)
       // The web sign-in's routes exist only with the client secret; without it they are not there at all (as before).

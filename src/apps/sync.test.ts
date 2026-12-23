@@ -25,6 +25,12 @@ describe('syncFactory', () => {
     expect((await syncFactory(answer({ error: 'bad' }, 500))).text).toBe('Sync failed (status 500); run factory config --refresh')
   })
 
+  it('a sign-in that ended says to sign in again; a sync the page held back says why', async () => {
+    expect(await syncFactory(answer({ error: { code: 'unauthorized', message: 'your sign-in ended; sign in again', rule: 'sign-in-again' } }, 401)))
+      .toEqual({ ok: false, text: 'Your sign-in ended; sign in again' })
+    expect(await syncFactory(answer({ error: 'held' }, 409))).toEqual({ ok: false, text: 'held' })
+  })
+
   it('remote, unreachable and no answer each say so; it never throws', async () => {
     expect((await syncFactory(answer({ error: 'sync is only possible on this computer' }, 403))).text).toBe('Sync works only on this computer; run factory config --refresh')
     expect((await syncFactory(answer({ error: 'factory unreachable' }, 502))).text).toBe("Sync failed: the factory can't be reached")
