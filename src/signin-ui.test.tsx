@@ -13,7 +13,7 @@ import { NeedsRole, WhyLine } from './components/inbox/RunControl.tsx'
 import { Banners } from './components/inbox/Banners.tsx'
 import { AccountMenu, NoAccess, YourAccess } from './components/shell/AccountMenu.tsx'
 import { SignIn } from './components/SignIn.tsx'
-import { DecideContext, fetchSession, GITHUB_AUTHORIZE, PERSON_CHANGED, PERSON_UNSURE, returnHere, sendAct, SIGNED_IN_KEY, startWebSignIn, useDecideApi, useSignInFlow, type DecideApi } from './decide.ts'
+import { DecideContext, fetchSession, GITHUB_AUTHORIZE, LAST_SIGN_IN_KEY, PERSON_CHANGED, PERSON_UNSURE, returnHere, sendAct, SIGNED_IN_KEY, startWebSignIn, useDecideApi, useSignInFlow, type DecideApi } from './decide.ts'
 import { toConsoleData } from './live.ts'
 import { untilText } from './shell.ts'
 import type { Fetch } from './useItemDetail.ts'
@@ -332,6 +332,23 @@ describe('when the person changes', () => {
     expect(p.w.reload).toHaveBeenCalledTimes(1)
     expect(root.style.visibility).toBe('hidden')
     root.style.visibility = ''
+  })
+
+  it('back from the page cache with nobody signed in, or no answer: kept when nobody signed in since, else loaded again', async () => {
+    for (const session of [{ decide: 'signed-out' }, { decide: 'off', code: 'unavailable' }]) {
+      const p = await page()
+      p.w.session = session
+      // Gone to GitHub and back without signing in.
+      await p.back()
+      expect(p.w.reload).not.toHaveBeenCalled()
+      expect(document.documentElement.style.visibility).toBe('')
+      // Somebody signed in on another page, and out again.
+      localStorage.setItem(LAST_SIGN_IN_KEY, '2099-03-03T00:00:00Z')
+      await p.back()
+      expect(p.w.reload).toHaveBeenCalledTimes(1)
+      document.documentElement.style.visibility = ''
+      p.h.unmount()
+    }
   })
 })
 

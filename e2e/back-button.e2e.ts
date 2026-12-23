@@ -9,7 +9,9 @@ import { button, mark, marked, start } from './switch-on-console.ts'
 test.use({ channel: 'chromium', launchOptions: { ignoreDefaultArgs: ['--disable-back-forward-cache'] } })
 test.skip(!existsSync(chromium.executablePath()), 'needs the full Chromium: pnpm exec playwright install chromium')
 
-for (const [who, next] of [['someone else', 'lee-example'], ['the same person', 'ana-example']] as const) {
+for (const [who, next, then] of [
+  ['someone else', 'lee-example', 'stays'], ['someone else, who signed out', 'lee-example', 'signs out'], ['the same person', 'ana-example', 'stays'],
+] as const) {
   test(`Back after a web sign-in by ${who}`, async ({ page, context }) => {
     const c = await start(['ana-example', next], { web: true })
     try {
@@ -54,15 +56,21 @@ for (const [who, next] of [['someone else', 'lee-example'], ['the same person', 
       await signIn()
       await expect(page.locator('[data-account-trigger="side"]')).toContainText(next)
       expect(await marked(page)).toBe(false)
+      if (then === 'signs out') {
+        await page.locator('[data-account-trigger="side"]').click()
+        await page.locator('[data-account-sign-out]').click()
+        await expect(page.locator('[data-sign-in-button]').first()).toBeVisible()
+      }
       // Back past GitHub's page (the callback leaves no entry of its own), to the page of before.
       await page.evaluate(() => { (globalThis as { mark?: boolean }).mark = undefined })
       await page.goBack({ waitUntil: 'commit' })
       expect(page.url()).toContain('https://github.com/')
       await page.goBack({ waitUntil: 'commit' })
       await expect(page.locator('html')).not.toHaveCSS('visibility', 'hidden')
-      await expect(page.locator('[data-account-trigger="side"]')).toContainText(next)
+      if (then === 'stays') await expect(page.locator('[data-account-trigger="side"]')).toContainText(next)
+      else await expect(page.locator('[data-sign-in-button]').first()).toBeVisible()
       // The browser did restore the page: the same person gets it back as it was; for someone else it was loaded again.
-      expect(await marked(page)).toBe(next === 'ana-example')
+      await expect.poll(() => marked(page)).toBe(next === 'ana-example')
       expect(restored).toEqual([true])
       if (next !== 'ana-example') {
         await expect(page.getByText('ana-example')).toHaveCount(0)
@@ -72,3 +80,18 @@ for (const [who, next] of [['someone else', 'lee-example'], ['the same person', 
     } finally { await c.close() }
   })
 }
+
+test('Back from GitHub without signing in: the page is as it was left', async ({ page, context }) => {
+  const c = await start(['ana-example'], { web: true })
+  try {
+    await context.route('https://github.com/**', route => route.fulfill({ contentType: 'text/html', body: 'Authorize?' }))
+    await page.goto(`${c.url}/#app/shop/inbox`)
+    await expect(page.locator('[data-sign-in-button]').first()).toBeVisible()
+    await mark(page)
+    await (await button(page)).click()
+    await page.waitForURL('https://github.com/**')
+    await page.goBack({ waitUntil: 'commit' })
+    await expect(await button(page)).toBeEnabled()
+    expect(await marked(page)).toBe(true)
+  } finally { await c.close() }
+})

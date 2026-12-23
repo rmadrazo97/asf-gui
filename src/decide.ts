@@ -328,7 +328,7 @@ const BROWSER_NAV: SignInNav = { go: url => { browser()?.assign(url) }, returnTo
  * reads) was read for that person. After a device sign-in `onSignedIn` decides (useDecideApi compares the person);
  * without it the page is loaded again too, as nobody knows who it was read for.
  */
-export function useSignInFlow(fetcher: Fetch, onChange: () => void | Promise<void>, web = false, nav: SignInNav = BROWSER_NAV, onSignedIn?: () => Promise<void>): SignInFlow {
+export function useSignInFlow(fetcher: Fetch, onChange: () => void | Promise<void>, web = false, nav: SignInNav = BROWSER_NAV, onSignedIn?: () => Promise<unknown>): SignInFlow {
   const [code, setCode] = useState<DeviceCode | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -431,6 +431,13 @@ const markSignedIn = (on: boolean): void => {
   } catch { /* storage off: only an end seen by an open page is said */ }
 }
 
+/**
+ * localStorage key: the end time of the last sign-in any page here read, so a page the browser kept knows whether somebody
+ * signed in since. No name, no secret.
+ */
+export const LAST_SIGN_IN_KEY = 'asf-console.last-sign-in'
+const lastSignIn = (): string | null => { try { return globalThis.localStorage?.getItem(LAST_SIGN_IN_KEY) ?? null } catch { return null } }
+
 /** What a person sends from the page. Held back while the page does not know that it still shows the person signed in. */
 const PERSON_ACTS = /^\/_console\/(decide|act|sync|review\/(start|submit))$/
 export const PERSON_CHANGED = 'Someone else signed in on this computer. Nothing was sent; the page is loading again.'
@@ -466,6 +473,8 @@ export function useDecideApi(fetcher: Fetch, nav: SignInNav = BROWSER_NAV): Deci
   const login = useRef<string | null>(null)
   const signIns = useRef(0)
   const confirmed = useRef(0)
+  // LAST_SIGN_IN_KEY as this page found it, then as it last wrote it.
+  const lastRead = useRef(useState(lastSignIn)[0])
   // Someone else is signed in: the page is being loaded again.
   const moved = useRef(false)
   const leave = useCallback(() => { moved.current = true; nav.reload() }, [nav])
@@ -499,21 +508,28 @@ export function useDecideApi(fetcher: Fetch, nav: SignInNav = BROWSER_NAV): Deci
     // nothing about the sign-in: the mark stays until a read says which.
     if (leaving.current) markSignedIn(false)
     else if (next.decide !== 'off') markSignedIn(next.decide === 'signed-in')
+    if (next.decide === 'signed-in' && next.expiresAt) {
+      lastRead.current = next.expiresAt
+      try { globalThis.localStorage?.setItem(LAST_SIGN_IN_KEY, next.expiresAt) } catch { /* storage off: nothing to compare */ }
+    }
     setSession(next)
   }, [fetcher])
-  /** There may be a new sign-in: reads the session and who it is, and loads the page again unless it is the same person. */
-  const recheck = useCallback(async () => {
+  /**
+   * There may be a new sign-in: reads the session and who it is, and loads the page again when it is another person. True
+   * when whoami named the same one.
+   */
+  const recheck = useCallback(async (): Promise<boolean> => {
     // Nothing was read yet: the first reads are for whoever is signed in now.
-    if (was.current === null) return
+    if (was.current === null) return false
     signIns.current++
     await reload()
     // Read afresh: `reload` set it.
     const now = was.current as ConsoleSession['decide']
     // Signed out, nothing can be sent as somebody else; the server answers 401.
     if (now === 'signed-out') confirmed.current = signIns.current
-    if (now !== 'signed-in') return
-    if (login.current === null) leave()
-    else await whoami()
+    if (now !== 'signed-in') return false
+    if (login.current === null) { leave(); return false }
+    return (await whoami())?.viewer === 'signed-in'
   }, [reload, whoami, leave])
   useEffect(() => {
     const w = page()
@@ -521,16 +537,18 @@ export function useDecideApi(fetcher: Fetch, nav: SignInNav = BROWSER_NAV): Deci
     // Another tab signed out or in (a web sign-in too): it wrote SIGNED_IN_KEY.
     const stored: Shown = e => { if (e.key === SIGNED_IN_KEY) void recheck() }
     // Back to this page from the browser's page cache, as it was left: hidden until the server answered who it is.
+    // When somebody signed in since, it is shown only if whoami names the same person now.
     const shown: Shown = e => {
       if (!e.persisted) return
       const root = w.document?.documentElement
       if (root) root.style.visibility = 'hidden'
-      void recheck().finally(() => { if (root && !moved.current) root.style.visibility = '' })
+      const since = lastSignIn() !== lastRead.current
+      void recheck().then(same => { if (since && !same && !moved.current) leave() }).finally(() => { if (root && !moved.current) root.style.visibility = '' })
     }
     w.addEventListener('storage', stored)
     w.addEventListener('pageshow', shown)
     return () => { w.removeEventListener?.('storage', stored); w.removeEventListener?.('pageshow', shown) }
-  }, [recheck])
+  }, [recheck, leave])
   const load = useCallback(() => {
     if (started.current) return
     started.current = true

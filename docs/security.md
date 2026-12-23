@@ -497,8 +497,9 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
     page for GitHub, so there it does not.
   - **When it looks**: at every whoami (60 s), and at once after a device sign-in, when another tab signs in or out (the
     `asf-console.signed-in` mark in local storage changes; it holds no name), and when the browser's Back button brings the
-    page back from its page cache. That page stays hidden until the console server has answered; if it cannot say who is
-    signed in, the page shows as it was and sends nothing.
+    page back from its page cache. That page stays hidden until the console server has answered. If
+    somebody signed in since it was left (`asf-console.last-sign-in` in local storage, a time and no name), it is shown
+    only when whoami names the same person, else loaded again. If nobody did, it shows as it was left.
   - **Nothing is sent meanwhile**: from a possible new sign-in until whoami has named the same person, and from a change of
     person until the page is gone, decisions, run control, requests, reviews and Sync are held in the page with a message.
 
