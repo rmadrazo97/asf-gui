@@ -907,6 +907,39 @@ describe('with access.fromGitHub on, no other read leaves the console with no pe
     expect(sent().map(c => [c.auth, c.user])).toEqual([[`Bearer ${READ_KEY}`, undefined]])
   }))
 
+  it('the factory answers with no config applied (a restart): last known on stays on; off or never known, it is off', async () => {
+    // What it says then: no runner, no lanes, no access.
+    const NONE = { ...CONFIG_ON, runner: null, lanes: null, access: undefined }
+    await run({ config: ON }, {}, async p => {
+      const cookie = await signIn(p)
+      await read(p, '/v1/digest', cookie)
+      world.config = NONE
+      // Twice: what is kept from the first such answer still counts for the second.
+      for (let i = 0; i < 2; i++) {
+        later()
+        calls = []
+        expect((await read(p, '/v1/digest', cookie)).status).toBe(200)
+        for (const path of NAMED) expect(ruleOf(await read(p, path, null))).toEqual(REFUSED)
+        expect(switchReads()).toHaveLength(1)
+        expect(sent().map(c => [c.path, c.user])).toEqual([['/v1/digest', GH_TOKEN]])
+      }
+      // Applied again, and off: off.
+      world.config = OFF
+      later()
+      calls = []
+      await read(p, '/v1/digest', cookie)
+      expect(sent().map(c => c.user)).toEqual([undefined])
+    })
+    for (const before of [OFF, NONE]) {
+      await run({ config: before }, {}, async p => {
+        await read(p, '/v1/digest', null)
+        world.config = NONE
+        later()
+        expect((await read(p, '/v1/digest', null)).status).toBe(200)
+      })
+    }
+  })
+
   it.each([['never read', null], ['last known off', OFF]])('the config cannot be read, %s: reads go as before, not refused (the access reads are 503)', (_name, before) => run({ config: before ?? ON, configStatus: before ? 200 : 500 }, {}, async p => {
     if (before) {
       await read(p, '/v1/digest', null)

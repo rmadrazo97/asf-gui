@@ -1,57 +1,9 @@
-// GitHub roles on (access.fromGitHub), through a console server of its own (server/proxy.ts with a console key, in this
-// process) whose factory and GitHub are stand-ins: nothing leaves this machine. A signed-out page names nobody, so the
-// console refuses its reads; the page still shows a way to sign in and asks no more often than it polls. One tab, two
-// people: a sign-out and a device sign-in load the page again, so nothing of the first person stays.
-import { once } from 'node:events'
-import type { AddressInfo } from 'node:net'
-import { fileURLToPath } from 'node:url'
-import { expect, test, type Page } from '@playwright/test'
-import { createProxyServer } from '../server/proxy.ts'
-import { CONFIG, NEEDS, STATUS } from './fixtures.ts'
-import { answer } from './stub-factory.ts'
-
-const KEY = 'e2e-stub-console-key'
-const OPEN = ['/v1/config', '/v1/whoami']
-interface Sent { path: string; user: string | null }
-
-/** A console with the switch on. `people`: who signs in, in turn; each sees their own login in every item's title. */
-async function start(people: string[]) {
-  const sent: Sent[] = []
-  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
-  const stub: typeof fetch = async (input, init) => {
-    const url = new URL(String(input))
-    if (url.pathname === '/login/device/code') {
-      return json({ device_code: 'e2e-device', user_code: 'ABCD-EFGH', verification_uri: 'https://github.com/login/device', expires_in: 900, interval: 1 })
-    }
-    if (url.pathname === '/login/oauth/access_token') return json({ access_token: `e2e-token-${people.shift()}`, token_type: 'bearer' })
-    if (url.hostname !== '127.0.0.1') throw new Error('not stood in for')
-    const user = new Headers(init?.headers).get('x-asf-user-token')?.replace('e2e-token-', '') ?? null
-    sent.push({ path: url.pathname, user })
-    const titled = <T extends object>(rows: readonly T[]) => rows.map(r => ('title' in r ? { ...r, title: `seen by ${user}` } : r))
-    if (url.pathname === '/v1/config') {
-      return json({ ...CONFIG, access: { fromGitHub: true }, consoleSignIn: { clientId: 'Iv1.example', kind: 'github-app' }, decisionDoors: { doors: ['cli', 'console'], origin: 'policy' } })
-    }
-    if (url.pathname === '/v1/whoami') return json({ login: user, level: null, owner: false, canDecide: false, canAct: false, decisionDoors: ['console'], roles: { factory: user && 'read', apps: [] } })
-    if (url.pathname === '/v1/status' && String(init?.body) === '{}') return json({ ...STATUS, items: titled(STATUS.items) })
-    if (url.pathname === '/v1/needs-you') return json({ ...NEEDS, rows: titled(NEEDS.rows) })
-    const value = answer(url.pathname, JSON.parse(String(init?.body || '{}')) as Record<string, unknown>)
-    return value === null ? json({ error: 'not-found' }, 404) : json(value)
-  }
-  const server = createProxyServer({ distDir: fileURLToPath(new URL('../dist', import.meta.url)), token: KEY, consoleToken: KEY, fetch: stub })
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  const close = () => new Promise<void>(ok => { server.close(() => ok()); server.closeAllConnections() })
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, sent, close }
-}
-
-/** A sign-in button a person can use now. On a phone it may be in the closed sidebar (inert): then it is opened first. */
-async function button(page: Page) {
-  const usable = page.locator('[data-sign-in-button]:visible:not([inert] *)').first()
-  const menu = page.getByRole('button', { name: 'Open navigation' })
-  await expect(page.locator('[data-sign-in-button]').first()).toBeAttached()
-  if (!await usable.isVisible() && await menu.isVisible()) await menu.click()
-  return usable
-}
+// GitHub roles on (access.fromGitHub), against the console of switch-on-console.ts. A signed-out page names nobody, so the
+// console refuses its reads; the page still shows a way to sign in and asks no more often than it polls. When the person
+// changes, in this tab or another, the page is loaded again and nothing of the first person stays; when the same person
+// signs in again it is not, and what they typed stays.
+import { expect, test } from '@playwright/test'
+import { button, mark, marked, OPEN, start } from './switch-on-console.ts'
 
 for (const width of [1280, 390] as const) {
   test.describe(`GitHub roles on at ${width} px`, () => {
@@ -82,23 +34,21 @@ for (const width of [1280, 390] as const) {
 
     test('one tab, two people: a device sign-in and a sign-out load the page again', async ({ page }) => {
       const c = await start(['ana-example', 'lee-example'])
-      const mark = () => page.evaluate(() => { (globalThis as { mark?: boolean }).mark = true })
-      const marked = () => page.evaluate(() => (globalThis as { mark?: boolean }).mark === true)
       const signIn = async (login: string) => {
-        await mark()
+        await mark(page)
         await (await button(page)).click()
         await expect(page.getByText(`seen by ${login}`).first()).toBeVisible()
-        expect(await marked()).toBe(false)
+        expect(await marked(page)).toBe(false)
       }
       try {
         await page.goto(`${c.url}/#app/shop/inbox`)
         await signIn('ana-example')
-        await mark()
+        await mark(page)
         await page.locator(width < 1024 ? '[data-account-trigger="top"]' : '[data-account-trigger="side"]').click()
         await page.locator('[data-account-sign-out]').click()
         await expect(page.locator('[data-sign-in-button]').first()).toBeAttached()
         await expect(page.getByText('seen by ana-example')).toHaveCount(0)
-        expect(await marked()).toBe(false)
+        expect(await marked(page)).toBe(false)
         // The person signed out themselves: the page does not say that the sign-in ended.
         await expect(page.locator('[data-sign-in-ended]')).toHaveCount(0)
         await signIn('lee-example')
@@ -106,5 +56,73 @@ for (const width of [1280, 390] as const) {
         expect(c.sent.filter(s => !OPEN.includes(s.path) && s.user === null)).toEqual([])
       } finally { await c.close() }
     })
+  })
+}
+
+for (const on of [true, false]) {
+  test.describe(`roles ${on ? 'on' : 'off'}, a sign-in that ended`, () => {
+    test('the same person signs in again: the page stays, and so does what they typed', async ({ page, context }) => {
+      const c = await start(['ana-example', 'ana-example'], { on })
+      try {
+        await page.clock.install()
+        await page.goto(`${c.url}/#app/shop/inbox/SHOP-60`)
+        await (await button(page)).click()
+        await page.clock.runFor(1_500)
+        await expect(page.locator('[data-account-trigger="side"]')).toContainText('ana-example')
+        const note = page.locator('[data-send-back] textarea')
+        await note.fill('Keep the old totals')
+        await mark(page)
+        // The sign-in is over without a Sign out: whoami, read every 60 s, says so.
+        await context.clearCookies()
+        await page.clock.runFor(61_000)
+        await expect(page.locator('[data-sign-in-ended]').first()).toBeVisible()
+        await (await button(page)).click()
+        await expect(page.locator('[data-device-code]').first()).toBeVisible()
+        await page.clock.runFor(1_500)
+        await expect(page.locator('[data-account-trigger="side"]')).toContainText('ana-example')
+        await expect(note).toBeEnabled()
+        await expect(note).toHaveValue('Keep the old totals')
+        expect(await marked(page)).toBe(true)
+      } finally { await c.close() }
+    })
+  })
+
+  test(`roles ${on ? 'on' : 'off'}, two tabs, two people: the second tab is loaded again, and never shows one under the other's name`, async ({ context }) => {
+    const c = await start(['ana-example', 'lee-example'], { on })
+    // Every state of the second tab that names one person beside the other's rows.
+    const mixed: string[] = []
+    try {
+      const one = await context.newPage()
+      const two = await context.newPage()
+      await two.exposeFunction('sawMixed', (t: string) => { mixed.push(t) })
+      await two.addInitScript(() => {
+        const w = globalThis as unknown as { sawMixed: (t: string) => void }
+        new MutationObserver(() => {
+          const name = document.querySelector('[data-account-trigger="side"]')?.textContent ?? ''
+          const rows = document.body?.innerText ?? ''
+          for (const [a, b] of [['ana-example', 'lee-example'], ['lee-example', 'ana-example']]) {
+            if (name.includes(a) && rows.includes(`seen by ${b}`)) w.sawMixed(`${b}'s rows under ${a}`)
+          }
+        }).observe(document, { childList: true, subtree: true, characterData: true })
+      })
+      await one.goto(`${c.url}/#app/shop/inbox`)
+      await (await button(one)).click()
+      await expect(one.locator('[data-account-trigger="side"]')).toContainText('ana-example')
+      await two.goto(`${c.url}/#app/shop/inbox`)
+      await expect(two.locator('[data-account-trigger="side"]')).toContainText('ana-example')
+      await mark(two)
+      await one.locator('[data-account-trigger="side"]').click()
+      await one.locator('[data-account-sign-out]').click()
+      // The second tab hears of it at once, and stays as it is: the same person may come back.
+      await expect(two.locator('[data-sign-in-ended]').first()).toBeVisible()
+      expect(await marked(two)).toBe(true)
+      await (await button(one)).click()
+      await expect(one.locator('[data-account-trigger="side"]')).toContainText('lee-example')
+      await expect(two.locator('[data-account-trigger="side"]')).toContainText('lee-example')
+      expect(await marked(two)).toBe(false)
+      await expect(two.getByText('ana-example')).toHaveCount(0)
+      if (on) await expect(two.getByText('seen by lee-example').first()).toBeVisible()
+      expect(mixed).toEqual([])
+    } finally { await c.close() }
   })
 }

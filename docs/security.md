@@ -24,6 +24,8 @@ forwards the signed-in person's GitHub token, and the factory decides every acti
   3. Make the App public. It holds no permission on any repo, and the console signs people in on this computer only.
   4. Restart the console, which reads the secret once at start.
   5. Last: merge `access.fromGitHub: true` in the control repo. That is not safe yet:
+     - the factory must run a version whose `/v1/config` reports the switch (`access`). Until it does, the console takes the
+       switch as off, whatever the policy says, and its reads go with no person;
      - the console refuses reads with no person, but the factory does not yet: another holder of a console-door key
        still gets the full view, and so does the console in the cases listed under **What this does not cover** below;
      - remote viewers see no factory data, as they cannot sign in;
@@ -461,6 +463,8 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
   cached 15 seconds. A newer answer is never replaced by an older one that arrives late. A read waits for it 2 seconds at
   most (`SWITCH_WAIT_MS`, counted from when the config read began). Past that, or while the config cannot be read: last
   known on, the read is named or refused as above; last known off or never known, it goes as with the switch off.
+  The same holds when the factory answers but has no config applied (`runner: null`, after a restart until it has read its
+  control repo): it leaves the switch out then, which is not taken as off when it was last known on.
 
   **Off, or not reported by the factory**: reads go with no person, as they always did, except visuals, Sync and the
   review card, which name the signed-in person when there is one. The review card (`PERSON_READS_OFF`) then falls back
@@ -472,7 +476,9 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
 
   **What this does not cover.** In these cases a read with no person still goes, and only the factory can refuse it:
   - for up to 15 seconds after the switch is turned on, until the cached config read is renewed (a Sync renews it at once);
-  - the config has not been readable since the console started (the last known state is not kept over a restart);
+  - the factory does not report the switch (a version before it was added);
+  - the config has not been readable, or the factory has had none applied, since the console started (the last known state is
+    not kept over a console restart);
   - the config said off when last read, and the switch was turned on while it could not be read, or while its answer took
     longer than 2 seconds;
   - a console key but no usable read key, when `--token-file` names another file: the switch can never be read. The local
@@ -482,10 +488,23 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
   means a read with no person, not a weaker key. The person's token is on the redaction list of the answer, as every
   key is.
 
-  **In the page.** After a sign-out and after a device sign-in the page is loaded again (the web sign-in always did, as
-  it goes through GitHub), so what it held for one person is not shown to the next in that tab. Text typed and not sent is
-  lost. Another tab that was already open keeps what it last read until its reads answer again or it is reloaded. So does
-  this tab when a sign-in ends by itself, until the next sign-in.
+  **In the page** (`useDecideApi` in `src/decide.ts`), with the switch on or off. The page remembers the login it was read
+  for, from whoami, in memory only:
+  - **Another person**: when whoami names a different login, in this tab or any other, the page is loaded again, so nothing
+    read for the first person stays. So it is after a device sign-in on a page that knew no login, after a new sign-in that
+    whoami answers with no login (`no-access`), and after every Sign out in the tab it was pressed in.
+  - **The same person**: signing in again does not load the page again, so what they typed stays. The web sign-in leaves the
+    page for GitHub, so there it does not.
+  - **When it looks**: at every whoami (60 s), and at once after a device sign-in, when another tab signs in or out (the
+    `asf-console.signed-in` mark in local storage changes; it holds no name), and when the browser's Back button brings the
+    page back from its page cache. That page stays hidden until the console server has answered; if it cannot say who is
+    signed in, the page shows as it was and sends nothing.
+  - **Nothing is sent meanwhile**: from a possible new sign-in until whoami has named the same person, and from a change of
+    person until the page is gone, decisions, run control, requests, reviews and Sync are held in the page with a message.
+
+  What this leaves: with local storage off, another tab learns of a new person only at its next whoami, up to 60 seconds
+  later, and until then shows their rows under the first name. After a sign-in that ended, or a Sign out in another tab, a
+  page keeps what it last read until somebody signs in.
 - **Review tokens**: a review App token, its verifier and the review App's client secret stay in server memory, one
   token per session at most, for at most 10 minutes. A review token leaves the server only to the factory, in the
   body of one `approve` or `requestChanges` (`reviewToken`), and to GitHub to be revoked.

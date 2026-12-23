@@ -2,17 +2,18 @@
 // Plan item 17: the console's GitHub sign-in UI (the v23 mock). The web button, the account menu with Your access and
 // Sign out, the no-access page, a role's disabled action ("Needs write on owner/name") and the sign-in-ended banner.
 import { act, cleanup, fireEvent, render, renderHook } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ACT_NEEDS, lacks, needText, roleAtLeast, roleOn, type Access } from './access.ts'
 import type { WhoamiView } from './api.ts'
 import { Console } from './App.tsx'
 import type { AppCard } from './apps/model.ts'
 import { CONFIG, NEEDS, NOW, STATUS } from './apps/fixtures.ts'
+import { syncFactory } from './apps/sync.ts'
 import { NeedsRole, WhyLine } from './components/inbox/RunControl.tsx'
 import { Banners } from './components/inbox/Banners.tsx'
 import { AccountMenu, NoAccess, YourAccess } from './components/shell/AccountMenu.tsx'
 import { SignIn } from './components/SignIn.tsx'
-import { DecideContext, fetchSession, GITHUB_AUTHORIZE, returnHere, startWebSignIn, SIGNED_IN_KEY, useDecideApi, useSignInFlow, type DecideApi } from './decide.ts'
+import { DecideContext, fetchSession, GITHUB_AUTHORIZE, PERSON_CHANGED, PERSON_UNSURE, returnHere, sendAct, SIGNED_IN_KEY, startWebSignIn, useDecideApi, useSignInFlow, type DecideApi } from './decide.ts'
 import { toConsoleData } from './live.ts'
 import { untilText } from './shell.ts'
 import type { Fetch } from './useItemDetail.ts'
@@ -201,6 +202,136 @@ describe('the web sign-in', () => {
     expect(untilText('2026-12-21T18:00:00Z', now)).toMatch(/^\d\d:\d\d$/)
     expect(untilText('2027-06-19T10:00:00Z', now)).toMatch(/^\d{1,2} (Jun|Jul) 2027$/)
     expect(untilText('not a date', now)).toBeNull()
+  })
+})
+
+describe('when the person changes', () => {
+  const who = (login: string | null) => ({ viewer: 'signed-in', whoami: { login, level: 'ship', owner: true, canDecide: true, canAct: true, decisionDoors: ['console'] } })
+  /** A page on a console server whose session and whoami answers a test sets; `sent` is what else it was asked. */
+  const page = async (opts: { login?: string | null } = {}) => {
+    const w = {
+      session: { decide: 'signed-in', expiresAt: '2099-01-01T00:00:00Z' } as Record<string, unknown>,
+      whoami: who(opts.login === undefined ? 'ana-example' : opts.login) as unknown, held: null as Promise<void> | null, sent: [] as string[], reload: vi.fn(),
+    }
+    const f: Fetch = async url => {
+      if (url === '/_console/session') return json(w.session)
+      if (url === '/_console/whoami') { const answer = json(w.whoami); await w.held; return answer }
+      if (url === '/_console/signin/start') return json({ userCode: 'AB-CD', verificationUri: 'https://github.com/login/device', expiresAt: '2099-01-01T00:00:00Z', interval: 5 })
+      if (url === '/_console/signin/poll') { w.session = { decide: 'signed-in', expiresAt: '2099-02-02T00:00:00Z' }; return json({ state: 'signed-in' }) }
+      w.sent.push(url)
+      return json({})
+    }
+    const nav = { ...NAV, reload: w.reload }
+    const h = renderHook(() => ({ api: useDecideApi(f, nav) }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); await h.result.current.api.whoami!() })
+    const settle = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+    return {
+      w, h,
+      act: () => sendAct(h.result.current.api.fetcher, 'retry', { key: 'GH-1' }),
+      /** The sign-in ends by itself, then a device sign-in goes through. */
+      signInAgain: async () => {
+        w.session = { decide: 'signed-out' }
+        await act(async () => { await h.result.current.api.reload() })
+        await act(async () => { await h.result.current.api.flow!.start() })
+        await settle(5_000)
+      },
+      /** Another tab signed out or in. */
+      otherTab: () => act(async () => { window.dispatchEvent(new StorageEvent('storage', { key: SIGNED_IN_KEY })); await vi.advanceTimersByTimeAsync(0) }),
+      back: () => act(async () => { window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); await vi.advanceTimersByTimeAsync(0) }),
+    }
+  }
+  beforeEach(() => { vi.useFakeTimers(); localStorage.clear() })
+
+  it('the same person after a device sign-in: no reload, and acts go again', async () => {
+    const p = await page()
+    await p.signInAgain()
+    expect(p.w.reload).not.toHaveBeenCalled()
+    expect((await p.act()).ok).toBe(true)
+    expect(p.w.sent).toEqual(['/_console/act'])
+  })
+
+  it('another person after a device sign-in: a reload, and nothing is sent before it', async () => {
+    const p = await page()
+    p.w.whoami = who('lee-example')
+    await p.signInAgain()
+    expect(p.w.reload).toHaveBeenCalledTimes(1)
+    // No answer to show either, so their name is never beside the first person's rows.
+    expect(await p.h.result.current.api.whoami!()).toBeNull()
+    expect(await p.act()).toEqual({ ok: false, status: 409, message: PERSON_CHANGED })
+    expect((await syncFactory(p.h.result.current.api.fetcher)).text).toBe(PERSON_CHANGED)
+    expect(p.w.sent).toEqual([])
+  })
+
+  it('a device sign-in on a page that knew nobody: a reload', async () => {
+    const p = await page({ login: null })
+    await p.signInAgain()
+    expect(p.w.reload).toHaveBeenCalled()
+  })
+
+  it('a new sign-in with no access carries no login, so it may be anyone: a reload; without a new sign-in it is not', async () => {
+    const p = await page()
+    p.w.whoami = { viewer: 'no-access', message: 'not a member' }
+    await act(async () => { await p.h.result.current.api.whoami!() })
+    expect(p.w.reload).not.toHaveBeenCalled()
+    await p.signInAgain()
+    expect(p.w.reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('another tab: the same person, no reload; another person, a reload; a sign-out leaves the page as it is', async () => {
+    const p = await page()
+    await p.otherTab()
+    p.w.session = { decide: 'signed-out' }
+    await p.otherTab()
+    expect(p.h.result.current.api.ended).toBe(true)
+    p.w.session = { decide: 'signed-in', expiresAt: '2099-02-02T00:00:00Z' }
+    await p.otherTab()
+    expect(p.w.reload).not.toHaveBeenCalled()
+    p.w.whoami = who('lee-example')
+    await p.otherTab()
+    expect(p.w.reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('a change that only the 60 s whoami sees: a reload', async () => {
+    const p = await page()
+    p.w.whoami = who('lee-example')
+    await act(async () => { expect(await p.h.result.current.api.whoami!()).toBeNull() })
+    expect(p.w.reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('nothing is sent until whoami says who it is: not while it is asked, not on an unreadable answer, not on one asked for before', async () => {
+    const p = await page()
+    let release = () => {}
+    p.w.held = new Promise<void>(ok => { release = ok })
+    // Asked before the change, answered after it.
+    const old = p.h.result.current.api.whoami!()
+    p.w.held = null
+    p.w.whoami = { viewer: 'unknown' }
+    await p.otherTab()
+    await act(async () => { release(); await old })
+    expect(await p.act()).toEqual({ ok: false, status: 409, message: PERSON_UNSURE })
+    expect(p.w.sent).toEqual([])
+    p.w.whoami = who('ana-example')
+    await act(async () => { await p.h.result.current.api.whoami!() })
+    expect((await p.act()).ok).toBe(true)
+    expect(p.w.reload).not.toHaveBeenCalled()
+  })
+
+  it('back from the page cache: hidden until it is known whose it is, then shown to the same person or loaded again for another', async () => {
+    const p = await page()
+    const root = document.documentElement
+    let release = () => {}
+    p.w.held = new Promise<void>(ok => { release = ok })
+    await p.back()
+    expect(root.style.visibility).toBe('hidden')
+    await act(async () => { release(); await vi.advanceTimersByTimeAsync(0) })
+    expect(root.style.visibility).toBe('')
+    expect(p.w.reload).not.toHaveBeenCalled()
+    p.w.held = null
+    p.w.whoami = who('lee-example')
+    await p.back()
+    expect(p.w.reload).toHaveBeenCalledTimes(1)
+    expect(root.style.visibility).toBe('hidden')
+    root.style.visibility = ''
   })
 })
 

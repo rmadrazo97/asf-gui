@@ -248,7 +248,7 @@ export default function App() {
   const items = useMemo(() => scope ? [] : live.d.items, [live.d.items, scope])
   const screens = useScreenReads(view, live.link, items)
   const decide = useDecideApi(globalFetch)
-  const sync = useSync(globalFetch)
+  const sync = useSync(decide.fetcher)
   // `#apps/add`: read from the hash on each render, as `link` rewrites it without a hashchange.
   const apps = appsRoute(location.hash.slice(1))
   const onAdd = useCallback((open: boolean) => {

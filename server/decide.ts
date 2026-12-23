@@ -297,8 +297,13 @@ export function whoamiView(b: unknown): Record<string, unknown> | null {
   }
 }
 
-/** Whether a /v1/config answer says `access.fromGitHub` is on; not reported (an older factory, no applied config) is off. */
+/** Whether a /v1/config answer says `access.fromGitHub` is on; not reported (an older factory) is off. */
 const switchOn = (cfg: Record<string, unknown>): boolean => isObj(cfg.access) && cfg.access.fromGitHub === true
+/**
+ * Whether the factory answered with no config applied: `runner` is null then and only then (its buildConfigView). It is
+ * so after a factory restart until the control repo was read, and says nothing about the switch.
+ */
+const nothingApplied = (cfg: Record<string, unknown>): boolean => cfg.runner === null
 
 function json(res: ServerResponse, status: number, body: unknown, cookie?: string): number {
   const headers: Record<string, string> = { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }
@@ -370,7 +375,7 @@ export function createDecide(opts: DecideOptions): Decide {
   const retire = (value: string, until: number) => retired.set(value, Math.max(until, retired.get(value) ?? 0))
   let config: { at: number; value: Promise<unknown> } | null = null
   // What the newest config that could be read said of access.fromGitHub, and which read that was: an older read that
-  // answers late never replaces it. Kept while the config cannot be read.
+  // answers late never replaces it. Kept while the config cannot be read; on is kept while the factory has none applied.
   let configReads = 0
   let known: { read: number; on: boolean } | null = null
   // whoami answers by session id ('' with no session), each reused for WHOAMI_CACHE_MS.
@@ -512,7 +517,7 @@ export function createDecide(opts: DecideOptions): Decide {
       : Promise.resolve(null)
     config = { at: now, value }
     const read = ++configReads
-    void value.then(cfg => { if (isObj(cfg) && read > (known?.read ?? 0)) known = { read, on: switchOn(cfg) } })
+    void value.then(cfg => { if (isObj(cfg) && read > (known?.read ?? 0)) known = { read, on: switchOn(cfg) || (nothingApplied(cfg) && known?.on === true) } })
     return value
   }
 

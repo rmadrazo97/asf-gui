@@ -324,10 +324,11 @@ const BROWSER_NAV: SignInNav = { go: url => { browser()?.assign(url) }, returnTo
 /**
  * Starts the sign-in; `onChange` reads the session again. `web` (the session offers it): one click, the browser goes to
  * GitHub and comes back signed in. Else the device sign-in: shows its code and polls until GitHub answers.
- * Once a device sign-in or a sign-out went through, the page is loaded again: what it holds in memory (the weeks'
- * digests, the last good reads) was read for the person before.
+ * Once a sign-out went through, the page is loaded again: what it holds in memory (the weeks' digests, the last good
+ * reads) was read for that person. After a device sign-in `onSignedIn` decides (useDecideApi compares the person);
+ * without it the page is loaded again too, as nobody knows who it was read for.
  */
-export function useSignInFlow(fetcher: Fetch, onChange: () => void | Promise<void>, web = false, nav: SignInNav = BROWSER_NAV): SignInFlow {
+export function useSignInFlow(fetcher: Fetch, onChange: () => void | Promise<void>, web = false, nav: SignInNav = BROWSER_NAV, onSignedIn?: () => Promise<void>): SignInFlow {
   const [code, setCode] = useState<DeviceCode | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -335,8 +336,7 @@ export function useSignInFlow(fetcher: Fetch, onChange: () => void | Promise<voi
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])
   // Back from GitHub restores this page from the browser's cache: the button is usable again.
   useEffect(() => {
-    type Shown = (e: { persisted?: boolean }) => void
-    const w = globalThis as { addEventListener?: (t: string, f: Shown) => void; removeEventListener?: (t: string, f: Shown) => void }
+    const w = page()
     if (!w.addEventListener) return
     const shown: Shown = e => { if (e.persisted) setBusy(false) }
     w.addEventListener('pageshow', shown)
@@ -350,10 +350,15 @@ export function useSignInFlow(fetcher: Fetch, onChange: () => void | Promise<voi
       if (!r.ok) { setError(r.message); setCode(null); return }
       if (r.body.state === 'pending') { next(interval); return }
       setCode(null)
-      if (r.body.state === 'signed-in') { nav.reload(); await onChange(); return }
+      if (r.body.state === 'signed-in') {
+        if (onSignedIn) { await onSignedIn(); return }
+        nav.reload()
+        await onChange()
+        return
+      }
       setError(r.body.state === 'denied' ? 'Sign-in was denied on GitHub.' : 'The code expired. Start again.')
     }, Math.max(1, interval) * 1000)
-  }, [fetcher, onChange, nav])
+  }, [fetcher, onChange, nav, onSignedIn])
 
   const start = useCallback(async () => {
     setError(null)
@@ -395,6 +400,11 @@ const MAX_TIMER_MS = 2 ** 31 - 1
 export interface DecideApi {
   session: ConsoleSession | null
   fetcher: Fetch
+  /**
+   * Reads whoami and compares its login with the person this page was read for. Null: someone else is signed in, and the
+   * page is being loaded again, so the answer must not be shown. Absent (no provider): nothing is compared.
+   */
+  whoami?: () => Promise<ConsoleWhoami | null>
   /** Reads the session once; later calls do nothing until `reload`. */
   load: () => void
   reload: () => Promise<void>
@@ -421,19 +431,62 @@ const markSignedIn = (on: boolean): void => {
   } catch { /* storage off: only an end seen by an open page is said */ }
 }
 
+/** What a person sends from the page. Held back while the page does not know that it still shows the person signed in. */
+const PERSON_ACTS = /^\/_console\/(decide|act|sync|review\/(start|submit))$/
+export const PERSON_CHANGED = 'Someone else signed in on this computer. Nothing was sent; the page is loading again.'
+export const PERSON_UNSURE = 'Checking who is signed in. Nothing was sent; try again in a moment.'
+
+type Shown = (e: { persisted?: boolean; key?: string | null; newValue?: string | null }) => void
+/** The browser's events and page, through globalThis, as this file is also type-checked without the DOM. */
+const page = () => globalThis as {
+  addEventListener?: (t: string, f: Shown) => void; removeEventListener?: (t: string, f: Shown) => void
+  document?: { documentElement: { style: { visibility: string } } }
+}
+
 /**
  * The session state for the whole console, read when it starts, and read again when a signed-in session
  * reaches its end time, so the panel offers sign-in again. `ended` is set when a read finds signed out after signed in
  * without Sign out, on this page or, through SIGNED_IN_KEY, on one closed before the end. While the console server or the factory's
  * config can't be read, it is read again every 15 s.
+ *
+ * It also keeps one person's data from the next one. The page remembers the login it was read for (from whoami, every
+ * read of it). When that login changes, in this tab or another, the page is loaded again; when the same person signs in
+ * again it is not, so what they typed stays. A sign-in may be new here (a device sign-in), in another tab
+ * (SIGNED_IN_KEY changes) or behind the Back button (`pageshow` from the page cache): then it asks at once who it is, and
+ * until whoami says so nothing a person does is sent (PERSON_ACTS).
  */
-export function useDecideApi(fetcher: Fetch, nav?: SignInNav): DecideApi {
+export function useDecideApi(fetcher: Fetch, nav: SignInNav = BROWSER_NAV): DecideApi {
   const [session, setSession] = useState<ConsoleSession | null>(null)
   const [ended, setEnded] = useState(false)
   const started = useRef(false)
   const was = useRef<ConsoleSession['decide'] | null>(null)
   // Set while Sign out runs, so a sign-out is never taken for a sign-in that ended.
   const leaving = useRef(false)
+  // The login this page was read for; how many new sign-ins it heard of, and up to which one whoami confirmed the login.
+  const login = useRef<string | null>(null)
+  const signIns = useRef(0)
+  const confirmed = useRef(0)
+  // Someone else is signed in: the page is being loaded again.
+  const moved = useRef(false)
+  const leave = useCallback(() => { moved.current = true; nav.reload() }, [nav])
+  const guarded = useCallback<Fetch>((url, init) => {
+    if (!PERSON_ACTS.test(url) || (!moved.current && confirmed.current === signIns.current)) return fetcher(url, init)
+    return Promise.resolve(new Response(JSON.stringify({ error: moved.current ? PERSON_CHANGED : PERSON_UNSURE }), { status: 409 }))
+  }, [fetcher])
+  const whoami = useCallback(async () => {
+    const asked = signIns.current
+    const w = await fetchWhoami(fetcher)
+    if (moved.current) return null
+    const now = w.viewer === 'signed-in' ? w.whoami.login : null
+    const other = now !== null && login.current !== null && now !== login.current
+    // A new sign-in that whoami answers without a login (no access) cannot be shown to be the same person.
+    const nameless = now === null && confirmed.current !== asked && (w.viewer === 'no-access' || w.viewer === 'signed-in')
+    if (other || nameless) { leave(); return null }
+    if (now !== null) login.current = now
+    // An answer asked for before the last sign-in confirms nothing about it.
+    if (w.viewer !== 'unknown') confirmed.current = Math.max(confirmed.current, asked)
+    return w
+  }, [fetcher, leave])
   const reload = useCallback(async () => {
     const next = await fetchSession(fetcher)
     // Signed in before: on this page, or (the first read after the tab was closed) on an earlier one in this browser.
@@ -448,6 +501,36 @@ export function useDecideApi(fetcher: Fetch, nav?: SignInNav): DecideApi {
     else if (next.decide !== 'off') markSignedIn(next.decide === 'signed-in')
     setSession(next)
   }, [fetcher])
+  /** There may be a new sign-in: reads the session and who it is, and loads the page again unless it is the same person. */
+  const recheck = useCallback(async () => {
+    // Nothing was read yet: the first reads are for whoever is signed in now.
+    if (was.current === null) return
+    signIns.current++
+    await reload()
+    // Read afresh: `reload` set it.
+    const now = was.current as ConsoleSession['decide']
+    // Signed out, nothing can be sent as somebody else; the server answers 401.
+    if (now === 'signed-out') confirmed.current = signIns.current
+    if (now !== 'signed-in') return
+    if (login.current === null) leave()
+    else await whoami()
+  }, [reload, whoami, leave])
+  useEffect(() => {
+    const w = page()
+    if (!w.addEventListener) return
+    // Another tab signed out or in (a web sign-in too): it wrote SIGNED_IN_KEY.
+    const stored: Shown = e => { if (e.key === SIGNED_IN_KEY) void recheck() }
+    // Back to this page from the browser's page cache, as it was left: hidden until the server answered who it is.
+    const shown: Shown = e => {
+      if (!e.persisted) return
+      const root = w.document?.documentElement
+      if (root) root.style.visibility = 'hidden'
+      void recheck().finally(() => { if (root && !moved.current) root.style.visibility = '' })
+    }
+    w.addEventListener('storage', stored)
+    w.addEventListener('pageshow', shown)
+    return () => { w.removeEventListener?.('storage', stored); w.removeEventListener?.('pageshow', shown) }
+  }, [recheck])
   const load = useCallback(() => {
     if (started.current) return
     started.current = true
@@ -460,7 +543,7 @@ export function useDecideApi(fetcher: Fetch, nav?: SignInNav): DecideApi {
     const t = setInterval(() => { void reload() }, REFRESH_MS)
     return () => clearInterval(t)
   }, [unread, reload])
-  const inner = useSignInFlow(fetcher, reload, session?.signIn === 'web', nav)
+  const inner = useSignInFlow(fetcher, reload, session?.signIn === 'web', nav, recheck)
   const innerOut = inner.signOut
   const out = useCallback(async () => {
     leaving.current = true
@@ -474,5 +557,5 @@ export function useDecideApi(fetcher: Fetch, nav?: SignInNav): DecideApi {
     const t = setTimeout(() => { void reload() }, Math.min(MAX_TIMER_MS, Math.max(0, endsAt - Date.now()) + 1000))
     return () => clearTimeout(t)
   }, [endsAt, reload])
-  return useMemo(() => ({ session, fetcher, load, reload, flow, ended }), [session, fetcher, load, reload, flow, ended])
+  return useMemo(() => ({ session, fetcher: guarded, whoami, load, reload, flow, ended }), [session, guarded, whoami, load, reload, flow, ended])
 }
