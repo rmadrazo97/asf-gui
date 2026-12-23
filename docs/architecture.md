@@ -65,9 +65,9 @@ flowchart TD
 
 | Route | Method | Key the server adds | Who may use it |
 | --- | --- | --- | --- |
-| `status`, `needs-you`, `history`, `config`, `digest`, `slots`, `vm/toolchains`, `learn/suggestions`, `context/files`, `context/file`, `pipeline`, `skills`, `machines`, `agents`, `operations` under `/v1/` | POST | read key; console key for local `status`, `needs-you` and `history` | local and remote |
+| `status`, `needs-you`, `history`, `config`, `digest`, `slots`, `vm/toolchains`, `learn/suggestions`, `context/files`, `context/file`, `pipeline`, `skills`, `machines`, `agents`, `operations` under `/v1/` | POST | read key; console key for local `status`, `needs-you` and `history`. `access.fromGitHub` on and signed in: console key and the person's GitHub token | local and remote |
 | `access/people`, `access/checks`, `access/decisions` under `/v1/` | POST | `access.fromGitHub` off: read key. On: console key and the person's GitHub token; with no person the console refuses | off: local and remote; on: local, signed in |
-| `/v1/items/<KEY>/explain.json` | GET | read key | local and remote |
+| `/v1/items/<KEY>/explain.json` | GET | read key. `access.fromGitHub` on and signed in: console key and the person's GitHub token | local and remote |
 | `/v1/items/<KEY>/visuals[/<name>]` | GET | console key and the person's GitHub token | local only |
 | any other `/v1` path | any | none | nobody: 404 |
 
@@ -82,7 +82,7 @@ signed in and what they may do from `/_console/session` and `/_console/whoami`.
 | Console key (`api-token-console`) | a file, read once at start | the server; sent only to the factory API |
 | Read key | the console key, unless `--token-file` names another key the factory issued for the console | the server |
 | The CLI's owner token (`api-token`) | refused | nobody |
-| A person's GitHub token | server memory | the server; sent to the factory with each decision or action |
+| A person's GitHub token | server memory | the server; sent to the factory with each decision or action, and with reads while `access.fromGitHub` is on |
 | Session cookie `asf_console` | the browser | a random id, HttpOnly |
 | Sign-in client secret | an optional 0600 file | the server; sent only to GitHub |
 | Review App client secret | an optional 0600 file | checked at start, only its state kept (`/_console.json`) |

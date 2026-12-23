@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { GH101 } from '../src/fixtures.ts'
 import { LIVE_CONFIG } from '../src/fixtures/v1-live.ts'
 import { decisionInput, GITHUB_DEVICE_CODE_URL, GITHUB_TOKEN_URL, DEVICE_GRANT, SESSION_MS, SYNC_REMOTE_REFUSED } from './decide.ts'
-import { createProxyServer } from './proxy.ts'
+import { ALLOWED_ACTIONS, CONSOLE_KEY_READS, createProxyServer, PERSON_READS } from './proxy.ts'
 import type { RemoteAccess } from './remote.ts'
 
 // Planted values, put together at run time so no file holds a whole secret-looking value.
@@ -330,6 +330,8 @@ describe('decisions', () => {
         ['/v1/accept', `Bearer ${CONSOLE_KEY}`],
       ])
       expect(JSON.parse(calls[3].body)).toEqual({ key: KEY })
+      // The decision's own status read names the person, so the nonce is theirs; the panel's reads name nobody (switch off).
+      expect(calls.map(c => c.user)).toEqual([undefined, undefined, undefined, GH_TOKEN, undefined])
       expect(JSON.parse(calls[4].body)).toEqual({
         key: KEY, confirmKey: KEY, version: SEEN.version, sha256: SEEN.sha256, userToken: GH_TOKEN, nonce: NONCE, signedInAt: '2026-12-14T09:00:05.000Z',
       })
@@ -409,6 +411,41 @@ describe('decisions', () => {
       const r = await decide(p, cookie, { action: 'cancel', input: { key: KEY }, seen: SEEN })
       expect(r.status).toBe(403)
       expect(JSON.parse(r.body).error).toContain(KEY)
+      expect(calls.map(c => c.url)).toEqual([`${UPSTREAM}/v1/config`, `${UPSTREAM}/v1/status`])
+    } finally { await stop(p) }
+  })
+
+  it.each([['on', { fromGitHub: true }], ['off', { fromGitHub: false }], ['not reported', undefined]])(
+    'the status read names the person with access.fromGitHub %s, for every decision', async (_name, access) => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      fresh({ config: { ...CONFIG_ON, access } })
+      const p = await start()
+      try {
+        const cookie = await signIn(p)
+        for (const [action, input] of [
+          ['answer', { answers: [{ n: 1, text: 'yes' }] }], ['accept', { confirmKey: KEY, ...SEEN }],
+          ['adjust', { mode: 'triage', version: SEEN.version, note: 'smaller' }], ['cancel', {}],
+        ] as const) {
+          calls = []
+          const r = await decide(p, cookie, { action, input: { key: KEY, ...input }, seen: SEEN })
+          expect(r.status).toBe(200)
+          const status = calls.filter(c => c.url === `${UPSTREAM}/v1/status`)
+          expect(status.map(c => [c.auth, c.user, c.body])).toEqual([[`Bearer ${CONSOLE_KEY}`, GH_TOKEN, JSON.stringify({ key: KEY })]])
+          expect(calls.at(-1)?.url).toBe(`${UPSTREAM}/v1/${action}`)
+        }
+        for (const text of [...p.logs, ...p.replies.map(x => x.body), ...calls.map(c => c.url)]) expect(text).not.toContain(GH_TOKEN)
+      } finally { await stop(p) }
+    })
+
+  it('a person token the factory refuses on the status read: its 401 comes back and no decision is sent', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    fresh({ refuseUser: true })
+    const p = await start()
+    try {
+      const cookie = await signIn(p)
+      calls = []
+      const r = await decide(p, cookie, { action: 'cancel', input: { key: KEY }, seen: SEEN })
+      expect(r.status).toBe(401)
       expect(calls.map(c => c.url)).toEqual([`${UPSTREAM}/v1/config`, `${UPSTREAM}/v1/status`])
     } finally { await stop(p) }
   })
@@ -686,16 +723,148 @@ describe('the access reads (Security & access) follow access.fromGitHub; with it
       expect(calls).toEqual([])
     } finally { await stop(p) }
   })
+})
 
-  it('the other reads do not carry the person', async () => {
+describe('every other read names the signed-in person while access.fromGitHub is on', () => {
+  const EXPLAIN = `/v1/items/${KEY}/explain.json`
+  const OTHER = [...[...ALLOWED_ACTIONS].filter(a => !PERSON_READS.has(a)), EXPLAIN]
+  const KEYS = [READ_KEY, CONSOLE_KEY, GH_TOKEN, DEVICE_CODE]
+  const config = (access?: { fromGitHub: boolean }) => ({ ...CONFIG_ON, access })
+  const ON = config({ fromGitHub: true })
+  const BODY = '{"app":"shop"}'
+  const read = (p: Proxy, path: string, cookie: string | null, headers: Record<string, string> = {}) => {
+    const h = { ...headers, ...(cookie ? { cookie } : {}) }
+    return path === EXPLAIN ? go(p, 'GET', path, { headers: h }) : go(p, 'POST', path, { body: { app: 'shop' }, headers: h })
+  }
+  /** What reached the factory for the browser's reads: the console's own switch read has the body {}. */
+  const sent = () => calls.filter(c => c.body !== '{}').map(c => ({ path: c.url.replace(UPSTREAM, ''), auth: c.auth, user: c.user, body: c.body }))
+  const switchReads = () => calls.filter(c => c.url === `${UPSTREAM}/v1/config` && c.body === '{}')
+  /** Each read as it went before the console named anyone: the console key for the local item reads, else the read key. */
+  const asBefore = (local: boolean) => OTHER.map(path => ({
+    path, auth: `Bearer ${local && CONSOLE_KEY_READS.has(path) ? CONSOLE_KEY : READ_KEY}`, user: undefined, body: path === EXPLAIN ? '' : BODY,
+  }))
+  const echo = { status: 200, body: { echo: KEYS } }
+  const REMOTE_HEADERS = { host: 'console.example.com', origin: 'https://console.example.com', 'cf-access-jwt-assertion': 'x' }
+
+  it('on, signed in: the console key and the person, in the header only; one switch read for all of them', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    fresh({ config: ON, decision: echo })
+    const p = await start()
+    try {
+      const cookie = await signIn(p)
+      vi.setSystemTime(Date.now() + 15_000)
+      calls = []
+      await Promise.all(OTHER.map(async path => expect((await read(p, path, cookie)).status).toBe(200)))
+      const byPath = (a: { path: string }, b: { path: string }) => a.path.localeCompare(b.path)
+      expect(sent().sort(byPath)).toEqual(asBefore(true).map(c => ({ ...c, auth: `Bearer ${CONSOLE_KEY}`, user: GH_TOKEN })).sort(byPath))
+      // The switch itself is read with the read key and names nobody.
+      expect(switchReads().map(c => [c.auth, c.user])).toEqual([[`Bearer ${READ_KEY}`, undefined]])
+      for (const text of [...p.logs, ...p.replies.flatMap(r => [r.body, JSON.stringify(r.headers)]), ...calls.map(c => c.url)]) {
+        for (const v of KEYS) expect(text).not.toContain(v)
+      }
+    } finally { await stop(p) }
+  })
+
+  it.each([['off', { fromGitHub: false }], ['not reported', undefined]])('%s, signed in: every read goes as before, with no person', async (_name, access) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    fresh({ config: config(access) })
+    const p = await start()
+    try {
+      const cookie = await signIn(p)
+      calls = []
+      for (const path of OTHER) await read(p, path, cookie)
+      expect(sent()).toEqual(asBefore(true))
+      expect(calls.every(c => c.user === undefined && c.url.startsWith(UPSTREAM))).toBe(true)
+    } finally { await stop(p) }
+  })
+
+  it('on, nobody signed in, or remote with a local session\'s cookie: as before, and the switch is not asked for', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    fresh({ config: ON })
+    const p = await start({ remote: REMOTE })
+    try {
+      const cookie = await signIn(p)
+      vi.setSystemTime(Date.now() + 15_000)
+      calls = []
+      for (const path of OTHER) await read(p, path, null)
+      expect(sent()).toEqual(asBefore(true))
+      calls = []
+      for (const path of OTHER) await read(p, path, cookie, REMOTE_HEADERS)
+      expect(sent()).toEqual(asBefore(false))
+      expect(switchReads()).toEqual([])
+    } finally { await stop(p) }
+  })
+
+  it('a read with no person the factory refuses: the refusal comes back as it is, after one request', async () => {
+    const refusal = { error: { code: 'refused', message: 'sign in on the console to read this', rule: 'sign-in-again' } }
+    fresh({ config: ON, decision: { status: 422, body: refusal } })
+    const p = await start()
+    try {
+      for (const path of ['/v1/history', '/v1/digest', EXPLAIN]) {
+        calls = []
+        const r = await read(p, path, null)
+        expect([r.status, JSON.parse(r.body)]).toEqual([422, refusal])
+        expect(calls).toHaveLength(1)
+      }
+      // Sign-in still works: the session and whoami need no person.
+      expect(JSON.parse((await go(p, 'GET', '/_console/session')).body).decide).toBe('signed-out')
+    } finally { await stop(p) }
+  })
+
+  it('on, a 401 to the person\'s read comes back as it is, never asked again with no person; whoami then ends the sign-in', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    fresh({ config: ON, refuseUser: true })
+    const p = await start()
+    try {
+      const cookie = await signIn(p)
+      for (const path of ['/v1/status', '/v1/history', '/v1/digest', EXPLAIN]) {
+        calls = []
+        expect((await read(p, path, cookie)).status).toBe(401)
+        expect(sent().map(c => [c.path, c.user])).toEqual([[path, GH_TOKEN]])
+      }
+      const who = await go(p, 'POST', '/_console/whoami', { body: {}, headers: { cookie } })
+      expect(JSON.parse(who.body)).toEqual({ viewer: 'signed-out' })
+      calls = []
+      expect((await read(p, '/v1/digest', cookie)).status).toBe(200)
+      expect(sent().map(c => c.user)).toEqual([undefined])
+    } finally { await stop(p) }
+  })
+
+  it('the config cannot be read: the person is still named when it last said on, and a person read still goes', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    fresh({ config: ON })
+    const p = await start()
+    try {
+      const cookie = await signIn(p)
+      await read(p, '/v1/digest', cookie)
+      world.configStatus = 500
+      vi.setSystemTime(Date.now() + 15_000)
+      calls = []
+      await read(p, '/v1/digest', cookie)
+      await read(p, '/v1/access/people', cookie)
+      expect(switchReads()).toHaveLength(1)
+      expect(sent().map(c => [c.path, c.user])).toEqual([['/v1/digest', GH_TOKEN], ['/v1/access/people', GH_TOKEN]])
+      // Readable again and off: as before.
+      world.configStatus = 200
+      world.config = config({ fromGitHub: false })
+      vi.setSystemTime(Date.now() + 15_000)
+      calls = []
+      await read(p, '/v1/digest', cookie)
+      expect(sent().map(c => [c.auth, c.user])).toEqual([[`Bearer ${READ_KEY}`, undefined]])
+    } finally { await stop(p) }
+  })
+
+  it('the config cannot be read and never said on: the read goes as before, not refused', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     fresh()
     const p = await start()
     try {
       const cookie = await signIn(p)
+      world.configStatus = 500
+      vi.setSystemTime(Date.now() + 15_000)
       calls = []
-      for (const path of ['/v1/status', '/v1/needs-you', '/v1/config', '/v1/digest']) await go(p, 'POST', path, { body: {}, headers: { cookie } })
-      expect(calls.filter(c => c.url.startsWith(`${UPSTREAM}/v1/`)).every(c => c.user === undefined)).toBe(true)
+      expect((await read(p, '/v1/digest', cookie)).status).toBe(200)
+      expect(sent().map(c => [c.auth, c.user])).toEqual([[`Bearer ${READ_KEY}`, undefined]])
     } finally { await stop(p) }
   })
 })

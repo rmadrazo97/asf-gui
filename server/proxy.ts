@@ -9,7 +9,9 @@
 // person (PERSON_READS: the three access reads of Security & access and the review card) follow the factory's
 // access.fromGitHub: off, the read key alone, as every read, except the review card, which goes with the signed-in
 // person on this computer when there is one; on, only with the console key and the signed-in person's GitHub token on
-// this computer, and the console itself refuses them with no person.
+// this computer, and the console itself refuses them with no person. Every other read, explain.json included, names the
+// signed-in person on this computer too while the switch is on; with no person it goes as while it is off, and the
+// factory's answer to it, a refusal included, is passed on.
 // Keys are read once at startup and never reach the browser, a response or a log line.
 // Every POST first passes the guard in guard.ts (Host, Origin or Referer, JSON only); see docs/security.md.
 import { readFile } from 'node:fs/promises'
@@ -79,7 +81,9 @@ export const ALLOWED_ACTIONS: ReadonlySet<string> = new Set([
  * - On: they go only for a signed-in session on this computer, with the console key and the person's GitHub token, and
  *   with no fallback; with no person (signed out, no console key, or remote) the console refuses them itself (422
  *   sign-in-again) and nothing reaches the factory.
- * The switch unreadable: 503, not forwarded.
+ * The switch unreadable: 503, not forwarded, unless it was on when last read: then as on.
+ * Every other read asks for the switch only when a person is signed in on this computer, and names them while it is on
+ * (`personWhenOn`).
  */
 export const PERSON_READS: ReadonlySet<string> = new Set(['/v1/access/people', '/v1/access/checks', '/v1/access/decisions', '/v1/review/card'])
 
@@ -279,7 +283,10 @@ async function forward(
         }
         : {
           method: 'GET',
-          headers: { accept: 'application/json', authorization: `Bearer ${token}` },
+          headers: {
+            accept: 'application/json', authorization: `Bearer ${token}`,
+            ...(person ? { [USER_TOKEN_HEADER]: person } : {}),
+          },
           signal,
           redirect: 'error',
         })
@@ -390,6 +397,18 @@ export function createProxyServer(opts: ProxyOptions): Server {
       }
       // Local only: a loopback Host with no Cloudflare header (hostOk gave no email) and not the remote hostname.
       const local = access.email === null && !isRemoteRequest(req, opts.remote)
+      /**
+       * The person a read outside PERSON_READS names: the one signed in on this computer, while access.fromGitHub is
+       * on. Null (nobody signed in, remote, no console key, the switch off, not reported or never readable): the read
+       * goes as before, and the switch is not even asked for when there is no person.
+       */
+      const personWhenOn = async (): Promise<string | null> => {
+        if (!local || !opts.consoleToken || !decide.personToken(req)) return null
+        if (await decide.accessFromGitHub() !== true) return null
+        // A web sign-in's token is refreshed first when it is about to end, as it goes with the read.
+        await decide.freshen(req)
+        return decide.personToken(req)
+      }
       if (pathname === '/v1' || pathname.startsWith('/v1/')) {
         // A read never asks the factory to apply its config: that is Sync, local only (/_console/sync).
         if (pathname === '/v1/config' && method === 'POST' && asksRefresh(body)) {
@@ -439,6 +458,9 @@ export function createProxyServer(opts: ProxyOptions): Server {
             // No fallback: a 401 (an ended sign-in, GitHub down, or a refused key) comes back as it is, never as a read with no person.
             return forward(res, pathname, opts, opts.consoleToken ?? null, decide.secrets(), 'POST', body, null, undefined, person)
           }
+          const person = await personWhenOn()
+          // No fallback, as for the PERSON_READS: a 401 comes back as it is, never as a read with no person.
+          if (person) return forward(res, pathname, opts, opts.consoleToken ?? null, decide.secrets(), 'POST', body, null, undefined, person)
           const withConsoleKey = local && CONSOLE_KEY_READS.has(pathname) && !!opts.consoleToken
           // A console key the factory refuses must not take the local reads down: they fall back to the read key.
           return withConsoleKey
@@ -449,7 +471,12 @@ export function createProxyServer(opts: ProxyOptions): Server {
         if (local && method === 'GET' && VISUALS_PATH.test(pathname)) await decide.freshen(req)
         const visual = visuals.handle(req, res, pathname, method, local)
         if (visual) return visual
-        if (method === 'GET' && EXPLAIN_PATH.test(pathname)) return forward(res, pathname, opts, opts.token, decide.secrets(), 'GET')
+        if (method === 'GET' && EXPLAIN_PATH.test(pathname)) {
+          const person = await personWhenOn()
+          return person
+            ? forward(res, pathname, opts, opts.consoleToken ?? null, decide.secrets(), 'GET', null, null, undefined, person)
+            : forward(res, pathname, opts, opts.token, decide.secrets(), 'GET')
+        }
         notFound(res)
         return 404
       }

@@ -37,6 +37,8 @@ interface World {
   revoke: number | 'down'
   /** Held open until released, to make two refreshes overlap. */
   gate: Promise<void> | null
+  /** The factory's access.fromGitHub is on (absent: not reported). */
+  rolesOn?: boolean
 }
 let calls: Call[] = []
 let world: World
@@ -59,7 +61,7 @@ const stub: typeof fetch = async (input, init) => {
     if (world.revoke === 'down') throw new TypeError('fetch failed')
     return new Response(null, { status: world.revoke })
   }
-  if (url === `${UPSTREAM}/v1/config`) return reply(CONFIG_ON)
+  if (url === `${UPSTREAM}/v1/config`) return reply(world.rolesOn ? { ...CONFIG_ON, access: { fromGitHub: true } } : CONFIG_ON)
   if (url === `${UPSTREAM}/v1/whoami`) {
     return reply({ login: 'someone', level: null, owner: true, canDecide: true, canAct: true, decisionDoors: ['cli', 'console'] })
   }
@@ -416,6 +418,23 @@ describe('web sign-in', () => {
       expect(whoami.user).toBe(ACCESS_2)
       expect(JSON.parse(whoami.body)).toEqual({ signedInAt: '2026-12-21T09:00:00.000Z' })
       expect(calls.find(c => c.url === `${UPSTREAM}/v1/pause`)?.user).toBe(ACCESS_2)
+      expectNoLeak(p)
+    } finally { await stop(p) }
+  })
+
+  it('with access.fromGitHub on, a read about to go with an ending token refreshes it first, once for reads at once', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.parse('2026-12-21T09:00:00Z'))
+    fresh({ tokens: [TOKENS_1, TOKENS_2], rolesOn: true })
+    const p = await start()
+    try {
+      const cookie = await signInWeb(p)
+      vi.setSystemTime(Date.parse('2026-12-21T09:00:00Z') + 28800_000 - 60_000)
+      calls = []
+      await Promise.all(['/v1/status', '/v1/needs-you', '/v1/digest'].map(path => go(p, 'POST', path, { body: {}, headers: { cookie } })))
+      expect(tokenCalls()).toHaveLength(1)
+      const reads = calls.filter(c => ['/v1/status', '/v1/needs-you', '/v1/digest'].includes(c.url.replace(UPSTREAM, '')))
+      expect(reads.map(c => c.user)).toEqual([ACCESS_2, ACCESS_2, ACCESS_2])
       expectNoLeak(p)
     } finally { await stop(p) }
   })

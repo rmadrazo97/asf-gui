@@ -350,6 +350,21 @@ describe('POST /_console/whoami', () => {
     } finally { await stop(p) }
   })
 
+  it('passes the roles through field by field while the factory sends them; malformed ones make the answer unknown', async () => {
+    const roles = { factory: 'write', apps: [{ app: 'shop', role: 'admin' }], unreadable: true }
+    const answer = async (sent: unknown) => {
+      fresh({ whoami: { status: 200, body: { ...WHOAMI_BUILD, roles: sent } } })
+      const p = await start()
+      try { return JSON.parse((await whoami(p)).body) as { viewer: string; whoami?: { roles?: unknown } } } finally { await stop(p) }
+    }
+    expect((await answer({ ...roles, extra: 1, apps: [{ app: 'shop', role: 'admin', repo: 'example/shop' }] })).whoami?.roles).toEqual(roles)
+    expect((await answer({ factory: null, apps: [] })).whoami?.roles).toEqual({ factory: null, apps: [] })
+    expect((await answer(undefined)).whoami).not.toHaveProperty('roles')
+    for (const bad of [null, {}, { factory: 'owner', apps: [] }, { factory: null, apps: [{ app: 'shop', role: null }] }, { factory: null, apps: [], unreadable: false }]) {
+      expect(await answer(bad)).toEqual({ viewer: 'unknown' })
+    }
+  })
+
   it('reuses the answer for 15 s per session, and drops it after an act, a sign-out and a new sign-in', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     fresh()

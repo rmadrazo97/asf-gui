@@ -125,6 +125,10 @@ const CODE = /^[A-Za-z0-9_-]{1,256}$/
 const CANCEL_REASONS = new Set(['wrong', 'not-worth-it', 'duplicate', 'later'])
 const RUN_ID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
 const LEVELS = new Set(['ship', 'build', 'propose'])
+/** GITHUB_ROLES in @asf/api. */
+const GITHUB_ROLES = new Set(['read', 'triage', 'write', 'maintain', 'admin'])
+/** The most apps whoami's `roles` lists (WhoamiRolesSchema in @asf/api). */
+const ROLES_APPS_MAX = 200
 const DOORS = new Set(['cli', 'console', 'mcp', 'chat'])
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/
 
@@ -253,6 +257,19 @@ export function seenInput(action: string, seen: unknown): Seen | null | undefine
   }
 }
 
+/** whoami's `roles` (WhoamiRolesSchema in @asf/api), copied one by one; null when one is malformed. */
+function whoamiRoles(x: unknown): Record<string, unknown> | null {
+  const isRole = (r: unknown): r is string => typeof r === 'string' && GITHUB_ROLES.has(r)
+  if (!isObj(x) || !(x.factory === null || isRole(x.factory)) || !Array.isArray(x.apps) || x.apps.length > ROLES_APPS_MAX) return null
+  if (x.unreadable !== undefined && x.unreadable !== true) return null
+  const apps: { app: string; role: string }[] = []
+  for (const a of x.apps as unknown[]) {
+    if (!isObj(a) || !isApp(a.app) || !isRole(a.role)) return null
+    apps.push({ app: a.app, role: a.role })
+  }
+  return { factory: x.factory, apps, ...(x.unreadable ? { unreadable: true } : {}) }
+}
+
 /** The WhoamiView fields (docs/api/v1-schemas.json, whoami output), copied one by one; null when one is malformed. */
 export function whoamiView(b: unknown): Record<string, unknown> | null {
   if (!isObj(b)) return null
@@ -262,12 +279,19 @@ export function whoamiView(b: unknown): Record<string, unknown> | null {
   if (typeof b.owner !== 'boolean' || typeof b.canDecide !== 'boolean' || typeof b.canAct !== 'boolean') return null
   if (!Array.isArray(b.decisionDoors) || !b.decisionDoors.every(d => typeof d === 'string' && DOORS.has(d))) return null
   if (b.signInFreshUntil !== undefined && !(typeof b.signInFreshUntil === 'string' && DATE_TIME.test(b.signInFreshUntil))) return null
+  // Present exactly while access.fromGitHub is on.
+  const roles = b.roles === undefined ? undefined : whoamiRoles(b.roles)
+  if (roles === null) return null
   return {
     login, level, owner: b.owner, canDecide: b.canDecide, canAct: b.canAct,
     ...(b.signInFreshUntil !== undefined ? { signInFreshUntil: b.signInFreshUntil } : {}),
     decisionDoors: [...b.decisionDoors],
+    ...(roles ? { roles } : {}),
   }
 }
+
+/** Whether a /v1/config answer says `access.fromGitHub` is on; not reported (an older factory, no applied config) is off. */
+const switchOn = (cfg: Record<string, unknown>): boolean => isObj(cfg.access) && cfg.access.fromGitHub === true
 
 function json(res: ServerResponse, status: number, body: unknown, cookie?: string): number {
   const headers: Record<string, string> = { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }
@@ -296,13 +320,14 @@ async function readJson(r: Response): Promise<unknown> {
 export interface Decide {
   /** Every secret the server holds now, for redacting any body sent to the browser. */
   secrets(): string[]
-  /** The signed-in person's GitHub token for this request's live session, or null (server side only: visuals.ts). */
+  /** The signed-in person's GitHub token for this request's live session, or null (server side only: proxy.ts and visuals.ts). */
   personToken(req: IncomingMessage): string | null
   /** Refreshes this request's web sign-in when its access token is about to end (before a server-side use of personToken). */
   freshen(req: IncomingMessage): Promise<void>
   /**
    * The factory's `access.fromGitHub` switch, from its /v1/config (read with the read key, no person; cached as the
-   * sign-in checks are): true when on, false when off, null when the config cannot be read.
+   * sign-in checks are): true when on, false when off or not reported. While the config cannot be read: true when the
+   * last config read said on (so a read still names its person), else null.
    */
   accessFromGitHub(): Promise<boolean | null>
   /** Answers a /_console/... route; null when the path is not one of them. */
@@ -321,6 +346,8 @@ export function createDecide(opts: DecideOptions): Decide {
   const retired = new Map<string, number>()
   const retire = (value: string, until: number) => retired.set(value, Math.max(until, retired.get(value) ?? 0))
   let config: { at: number; value: Promise<unknown> } | null = null
+  // What the last config that could be read said of access.fromGitHub (accessFromGitHub).
+  let switchWasOn = false
   // whoami answers by session id ('' with no session), each reused for WHOAMI_CACHE_MS.
   const whoamiCache = new Map<string, { at: number; body: unknown }>()
   // Bumped on every drop, so a whoami call in flight across one does not write its older answer back.
@@ -458,7 +485,9 @@ export function createDecide(opts: DecideOptions): Decide {
     const value = token
       ? checked.then(ok => (ok ? factory('/v1/config', token, {}).then(r => (r.ok ? readJson(r) : null), () => null) : null))
       : Promise.resolve(null)
-    config = { at: now, value }
+    const read = { at: now, value }
+    config = read
+    void value.then(cfg => { if (config === read && isObj(cfg)) switchWasOn = switchOn(cfg) })
     return value
   }
 
@@ -713,10 +742,12 @@ export function createDecide(opts: DecideOptions): Decide {
     const key = input.key as string
     dropWhoami(req)
 
-    // The nonce and the live plan, read with the console key just before the decision.
+    // The nonce and the live plan, read with the console key just before the decision. The read names the person,
+    // whatever access.fromGitHub says: the factory binds the nonce to them, and with the switch on it takes no decision
+    // on a nonce bound to nobody.
     let status: Response
     try {
-      status = await factory('/v1/status', consoleToken, { key })
+      status = await factory('/v1/status', consoleToken, { key }, { [USER_TOKEN_HEADER]: s.githubToken })
     } catch {
       return json(res, 502, { error: 'factory unreachable' })
     }
@@ -894,8 +925,7 @@ export function createDecide(opts: DecideOptions): Decide {
     freshen: async req => { await freshSession(req) },
     accessFromGitHub: async () => {
       const cfg = await readConfig()
-      if (!isObj(cfg)) return null
-      return isObj(cfg.access) && cfg.access.fromGitHub === true
+      return isObj(cfg) ? switchOn(cfg) : switchWasOn ? true : null
     },
     handle(req, res, pathname, method, local, body) {
       if (pathname === '/_console/session' && method === 'GET') return session(req, res, local)
