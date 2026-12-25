@@ -563,8 +563,8 @@ on('B. each condition dropped alone', () => {
 on('C. local and remote never cross', () => {
   it('local sign-in, decisions and answers are the same with the setting on', async () => {
     const main = JSON.parse(await readFile(BASELINE, 'utf8')) as Record<string, string>
-    // The remote origin at a local Host is refused once the setting is on (rule C below), so it is not compared here.
-    const contexts = LOCAL_CONTEXTS.filter(([name]) => !name.includes('remote origin'))
+    // Only a local request with the remote origin or a proxy's headers changes with the setting: refused (below).
+    const contexts = LOCAL_CONTEXTS.filter(([name]) => !name.includes('remote origin') && !name.includes('forwarding'))
     const now = await probe(SETTING_ON, contexts)
     const was = Object.fromEntries(Object.entries(main).filter(([k]) => contexts.some(([name]) => k.startsWith(`${name} | `))))
     expect(now).toEqual(sinceMain(was, now))
@@ -981,7 +981,8 @@ on('D. someone who is not the owner', () => {
     const code = async (who: Browser) => json(await who.get('/_console/session', { headers: { cookie } })).code
     const local = new Browser(c, 'local')
     expect(await code(b)).toBe('not-owner')
-    expect(await code(new Browser(c, 'remote', BOB))).toBeUndefined()
+    // Another email is told only that the remote address is view only.
+    expect(await code(new Browser(c, 'remote', BOB))).toBe('remote')
     expect(await code(local)).toBeUndefined()
     await local.leave()
     const forged = underEveryName(idOf(b), b, local)
