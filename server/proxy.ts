@@ -391,6 +391,7 @@ export function createProxyServer(opts: ProxyOptions): Server {
     upstream: opts.upstream ?? FACTORY_API, fetch: opts.fetch ?? fetch,
     cookie: (req, name, value, maxAgeS) => sessionCookieFor(req, opts.remote, name, value, maxAgeS),
     signInSecret: opts.signInSecret ?? null, port: () => boundPort(), reviewApp: opts.reviewApp ?? null, log,
+    remoteDecisions: !!opts.remote?.config.decider,
   })
   // An item's visuals (mocks), local only, with the console key and the person's token: see visuals.ts.
   const visuals = createVisuals({

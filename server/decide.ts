@@ -34,6 +34,8 @@ const cookieName = (at: Place): string | null => (at === 'local' ? SESSION_COOKI
 export const SESSION_MS = 8 * 60 * 60 * 1000
 /** How long the factory's /v1/config is reused for the sign-in checks. */
 export const CONFIG_CACHE_MS = 15_000
+/** After a config read for the remote address failed, how long it waits before it asks again. */
+export const AWAY_CONFIG_RETRY_MS = 3_000
 export const GITHUB_DEVICE_CODE_URL = 'https://github.com/login/device/code'
 export const GITHUB_TOKEN_URL = 'https://github.com/login/oauth/access_token'
 export const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
@@ -122,6 +124,8 @@ export interface DecideOptions {
    * memory, on the redaction list, never logged or sent anywhere but GitHub's token and revoke endpoints.
    */
   reviewApp?: ReviewAppSecret | null
+  /** Whether remote.yaml lets the owner decide at the remote address (its `decisions` block). */
+  remoteDecisions?: boolean
   /** Log sink for codes only (review-web.ts says a failed revoke); never a token or a secret. */
   log?: (line: string) => void
 }
@@ -421,8 +425,11 @@ export function createDecide(opts: DecideOptions): Decide {
   // Device codes after their flow ended and nonces already used, kept on the redaction list until they expire.
   const retired = new Map<string, number>()
   const retire = (value: string, until: number) => retired.set(value, Math.max(until, retired.get(value) ?? 0))
-  /** `failed`: the read gave no config. */
-  let config: { at: number; value: Promise<unknown>; failed?: true } | null = null
+  // The last config read, kept apart for the remote address while the owner may decide there: whatever is asked from there,
+  // and however it fails, this computer neither reuses it nor waits for it. `failedAt`: the read gave no config.
+  type Side = 'here' | 'away'
+  const configs: Record<Side, { at: number; value: Promise<unknown>; failedAt?: number } | null> = { here: null, away: null }
+  const sideOf = (at: Place): Side => (at !== 'local' && opts.remoteDecisions ? 'away' : 'here')
   // What the newest config that could be read said of access.fromGitHub, and which read that was: an older read that
   // answers late never replaces it. Kept while the config cannot be read; on is kept while the factory has none applied.
   let configReads = 0
@@ -587,27 +594,29 @@ export function createDecide(opts: DecideOptions): Decide {
   })
 
   /** `fresh` skips the cache: a decision reads the factory's config again just before it is sent. */
-  const readConfig = (fresh = false): Promise<unknown> => {
+  const readConfig = (side: Side, fresh = false): Promise<unknown> => {
     const now = Date.now()
-    if (!fresh && config && now - config.at < CONFIG_CACHE_MS) return config.value
+    const last = configs[side]
+    const again = side === 'away' && last?.failedAt !== undefined && now - last.failedAt >= AWAY_CONFIG_RETRY_MS
+    if (!fresh && !again && last && now - last.at < CONFIG_CACHE_MS) return last.value
     const token = opts.token
     // The read key goes only once read-key.ts has found it names no person (as every forwarded read).
     const checked = opts.readKeyCheck ? opts.readKeyCheck().then(k => k.ok) : Promise.resolve(true)
     const value = token
       ? checked.then(ok => (ok ? factory('/v1/config', token, {}).then(r => (r.ok ? readJson(r) : null), () => null) : null))
       : Promise.resolve(null)
-    const asked: typeof config = { at: now, value }
-    config = asked
-    void value.then(cfg => { if (!isObj(cfg)) asked.failed = true })
+    const asked: { at: number; value: Promise<unknown>; failedAt?: number } = { at: now, value }
+    configs[side] = asked
+    void value.then(cfg => { if (!isObj(cfg)) asked.failedAt = Date.now() })
     const read = ++configReads
     void value.then(cfg => { if (isObj(cfg) && read > (known?.read ?? 0)) known = { read, on: switchOn(cfg) || (nothingApplied(cfg) && known?.on === true) } })
     return value
   }
 
   /** The switch, from the cached config read (see SWITCH_WAIT_MS): true or false, or null when it is not known. */
-  const switchNow = async (patient: boolean): Promise<boolean | null> => {
-    const value = readConfig()
-    const left = (config?.at ?? 0) + SWITCH_WAIT_MS - Date.now()
+  const switchNow = async (side: Side, patient: boolean): Promise<boolean | null> => {
+    const value = readConfig(side)
+    const left = (configs[side]?.at ?? 0) + SWITCH_WAIT_MS - Date.now()
     let timer: ReturnType<typeof setTimeout> | undefined
     const cfg = patient ? await value : await Promise.race([
       value, new Promise<null>(done => { timer = setTimeout(() => done(null), Math.max(0, left)) }),
@@ -623,7 +632,7 @@ export function createDecide(opts: DecideOptions): Decide {
   const readerOf = async (req: IncomingMessage, at: Place, how: ReaderHow): Promise<Reader> => {
     // A session names its person only where it was made: a view-only remote request names nobody, whatever cookie it carries.
     const began = signedIn(req, at)
-    const on = await switchNow(how.patient === true)
+    const on = await switchNow(sideOf(at), how.patient === true)
     if (!began) return { ended: false, person: null, on }
     const named = on === true || how.always === true
     // A web sign-in's token is refreshed first when it is about to end, as it goes with the read.
@@ -641,18 +650,20 @@ export function createDecide(opts: DecideOptions): Decide {
   const gate = async (at: Place, fresh = false): Promise<Gate> => {
     if (at === 'remote') return { ok: false, code: 'remote', reason: REMOTE_REFUSED }
     if (at !== 'local') {
-      // A config read that failed is not reused here: the next request asks again.
-      const g = signInSecret ? await gate('local', fresh || config?.failed === true) : null
+      const g = signInSecret ? await signInGate('away', fresh) : null
       if (g?.ok) return g
       return g?.code === 'unavailable' ? { ok: false, code: 'unavailable', reason: AWAY_UNAVAILABLE } : { ok: false, code: 'remote', reason: REMOTE_REFUSED }
     }
+    return signInGate('here', fresh)
+  }
+  const signInGate = async (side: Side, fresh: boolean): Promise<Gate> => {
     if (!opts.consoleToken) {
       return {
         ok: false, code: 'no-console-key',
         reason: `no console API key at ${opts.consoleTokenFile ?? 'the console token file'}; set --console-token-file or ASF_API_CONSOLE_TOKEN_FILE`,
       }
     }
-    const cfg = await readConfig(fresh)
+    const cfg = await readConfig(side, fresh)
     if (!isObj(cfg)) return { ok: false, code: 'unavailable', reason: 'the factory config could not be read' }
     const signIn = cfg.consoleSignIn
     if (!isObj(signIn) || typeof signIn.clientId !== 'string' || !CLIENT_ID.test(signIn.clientId) || (signIn.kind !== 'github-app' && signIn.kind !== 'oauth-app')) {
@@ -696,8 +707,16 @@ export function createDecide(opts: DecideOptions): Decide {
     redirect: 'error',
   })
 
-  const setCookie = (req: IncomingMessage, at: Place, value: string, maxAgeS: number) => opts.cookie(req, cookieName(at) ?? SESSION_COOKIE, value, maxAgeS)
+  // How many cookies each place was given: a finish that fails late must not take away one given meanwhile.
+  const given = { local: 0, away: 0 }
+  const givenAt = (at: Place): number => given[at === 'local' ? 'local' : 'away']
+  const setCookie = (req: IncomingMessage, at: Place, value: string, maxAgeS: number) => {
+    if (value) given[at === 'local' ? 'local' : 'away']++
+    return opts.cookie(req, cookieName(at) ?? SESSION_COOKIE, value, maxAgeS)
+  }
   const clearCookie = (req: IncomingMessage, at: Place) => setCookie(req, at, '', 0)
+  /** Clears the cookie of a finish that failed, unless a newer sign-in got one since the finish began (`since`). */
+  const clearOwn = (req: IncomingMessage, at: Place, since: number) => (givenAt(at) === since ? clearCookie(req, at) : undefined)
 
   /** What a whoami answer says of a person at the remote address: only a clear yes is `owner`, only a clear no is `other`. */
   const ownerIn = (r: Response, b: unknown): 'owner' | 'other' | 'ended' | 'unknown' => {
@@ -825,33 +844,34 @@ export function createDecide(opts: DecideOptions): Decide {
     // Single use: a state is spent on its first answer, right or wrong.
     webPending.delete(id)
     if (!sameText(body.state, w.state)) return json(res, 400, { error: 'this sign-in did not start here; sign in again' }, clearCookie(req, at))
-    if (!who) return exchange(req, res, at, w, body.code)
+    const since = givenAt(at)
+    if (!who) return exchange(req, res, at, w, body.code, since)
     const mine = { ended: false }
     for (const f of finishing) if (finishing.size >= AWAY_MAX) { f.ended = true; finishing.delete(f) }
     finishing.add(mine)
     try {
-      return await exchange(req, res, at, w, body.code, mine)
+      return await exchange(req, res, at, w, body.code, since, mine)
     } finally {
       finishing.delete(mine)
     }
   }
 
   /** The rest of `finish`, once the flow is taken out: the swap, then the session. `running`: this finish, at the remote address. */
-  async function exchange(req: IncomingMessage, res: ServerResponse, at: Place, w: WebPending, code: string, running?: { ended: boolean }): Promise<number> {
+  async function exchange(req: IncomingMessage, res: ServerResponse, at: Place, w: WebPending, code: string, since: number, running?: { ended: boolean }): Promise<number> {
     const secret = signInSecret
     const g = await gate(at, true)
-    if (!g.ok) return json(res, 403, { error: g.reason }, clearCookie(req, at))
-    if (!secret || g.clientId !== w.clientId) return json(res, 409, { error: 'the sign-in setup changed; sign in again' }, clearCookie(req, at))
+    if (!g.ok) return json(res, 403, { error: g.reason }, clearOwn(req, at, since))
+    if (!secret || g.clientId !== w.clientId) return json(res, 409, { error: 'the sign-in setup changed; sign in again' }, clearOwn(req, at, since))
     const r = await exchangeCode(opts.fetch, GITHUB_TOKEN_URL, { clientId: w.clientId, secret, code, redirect: w.redirect, verifier: w.verifier })
     const now = Date.now()
     const t = await tokenAnswer(r, now)
     if (!t.ok) {
       return t.refused
-        ? json(res, 400, { error: 'GitHub refused the sign-in; sign in again' }, clearCookie(req, at))
-        : json(res, 502, { error: 'GitHub unreachable' }, clearCookie(req, at))
+        ? json(res, 400, { error: 'GitHub refused the sign-in; sign in again' }, clearOwn(req, at, since))
+        : json(res, 502, { error: 'GitHub unreachable' }, clearOwn(req, at, since))
     }
     const who = awayAt(at)
-    if (who) return finishAway(req, res, who, w, secret, t, now, running)
+    if (who) return finishAway(req, res, who, w, secret, t, now, since, running)
     const expiresAt = t.refreshToken ? t.refreshExpiresAt : t.accessExpiresAt
     const sid = newId()
     sessions.set(sid, {
@@ -868,13 +888,13 @@ export function createDecide(opts: DecideOptions): Decide {
    * The end of a web sign-in at the remote address. The session lasts 8 hours at most, or less when GitHub's access token
    * ends sooner, and is never refreshed: the refresh token is dropped here, and revoking the access token ends it too.
    */
-  async function finishAway(req: IncomingMessage, res: ServerResponse, who: Away, w: WebPending, secret: string, t: TokenAnswer & { ok: true }, now: number, running?: { ended: boolean }): Promise<number> {
+  async function finishAway(req: IncomingMessage, res: ServerResponse, who: Away, w: WebPending, secret: string, t: TokenAnswer & { ok: true }, now: number, since: number, running?: { ended: boolean }): Promise<number> {
     if (t.refreshToken) retire(t.refreshToken, now + SESSION_MS)
     if (!t.dated) {
       retire(t.accessToken, now + SESSION_MS)
       if (!await revokeToken(opts.fetch, { clientId: w.clientId, secret, accessToken: t.accessToken })) opts.log?.('sign-in revoke failed')
       opts.log?.(`remote sign-in ${NO_EXPIRY}`)
-      return json(res, 502, { state: NO_EXPIRY, code: NO_EXPIRY, error: AWAY_NO_EXPIRY }, clearCookie(req, who))
+      return json(res, 502, { state: NO_EXPIRY, code: NO_EXPIRY, error: AWAY_NO_EXPIRY }, clearOwn(req, who, since))
     }
     const o = running?.ended ? 'unknown' : await askOwner(t.accessToken, now)
     if (o !== 'owner' || running?.ended) {
@@ -882,8 +902,8 @@ export function createDecide(opts: DecideOptions): Decide {
       if (!await revokeToken(opts.fetch, { clientId: w.clientId, secret, accessToken: t.accessToken })) opts.log?.('sign-in revoke failed')
       opts.log?.(`remote sign-in ${o === 'other' ? NOT_OWNER : COULD_NOT_CHECK}`)
       return o === 'other'
-        ? json(res, 200, { state: NOT_OWNER, code: NOT_OWNER, returnTo: w.returnTo }, notOwnerCookie(req, who))
-        : json(res, 503, { state: COULD_NOT_CHECK, code: COULD_NOT_CHECK, error: AWAY_UNKNOWN }, clearCookie(req, who))
+        ? json(res, 200, { state: NOT_OWNER, code: NOT_OWNER, returnTo: w.returnTo }, givenAt(who) === since ? notOwnerCookie(req, who) : undefined)
+        : json(res, 503, { state: COULD_NOT_CHECK, code: COULD_NOT_CHECK, error: AWAY_UNKNOWN }, clearOwn(req, who, since))
     }
     opts.log?.('remote sign-in signed-in')
     const mine = idsOf(sessions, who.email)
@@ -1224,7 +1244,7 @@ export function createDecide(opts: DecideOptions): Decide {
     }
     const b = await readJson(r)
     // A sync may have applied a new config, the switch included: the next read asks for it again.
-    config = null
+    configs.here = configs.away = null
     if (!r.ok) return json(res, 200, { synced: false, refused: true, status: r.status })
     const apps = isObj(b) && Array.isArray(b.apps) ? b.apps.length : null
     const applied = isObj(b) && typeof b.appliedCommit === 'string' && /^[0-9a-f]{7,64}$/.test(b.appliedCommit) ? b.appliedCommit : null

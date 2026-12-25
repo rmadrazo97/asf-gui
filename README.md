@@ -126,7 +126,8 @@ retry, close, kill, pause, resume and file requests there. It takes two locks: C
 email, checked on every request, and the owner's GitHub sign-in made at that same address. Everyone else stays view only.
 
 1. On the sign-in App's GitHub page, add the callback URL `https://<hostname>/_console/signin/callback`, with the
-   `hostname` of `remote.yaml`. Keep the `http://127.0.0.1/_console/signin/callback` one.
+   `hostname` of `remote.yaml`. Keep the `http://127.0.0.1/_console/signin/callback` one. Keep expiring user tokens on for
+   that App (GitHub's default): the console refuses a sign-in there that does not expire.
 2. Run `factory setup signin` if you have not: it writes the sign-in client secret file. With `--url https://<hostname>` it
    also prints the callback of step 1.
 3. Add this block to `.factory/console/remote.yaml`, with your own Access email, which must be in `approvedEmails` too:
@@ -144,7 +145,8 @@ email, checked on every request, and the owner's GitHub sign-in made at that sam
 This is the server's part. The page's part is [#129](https://github.com/rmadrazo97/asf-gui/pull/129).
 
 Do not add an Access bypass for the callback, or for any other path: the console refuses a request with no Access token.
-If GitHub sends you back to an Access login, the Access app's cookie is set to `SameSite=Strict`: set it to `Lax`.
+If GitHub sends you back to an Access login, the Access app's cookie is probably set to `SameSite=Strict`: set it to `Lax`.
+An Access session that has ended looks the same: log in and sign in once more.
 The tunnel must keep the hostname as the `Host` header. With the block there, the console also stops taking a request
 that came through any other proxy or tunnel as one from this computer.
 
@@ -154,13 +156,15 @@ Sync, an item's mocks and pull request reviews (approve, request changes) stay o
 **If you lose a phone that is signed in,** whoever holds it can decide until the sign-in ends. Do this, in this order:
 
 1. Remove the `decisions` block from `remote.yaml`, stop the console and start it again. Nobody can decide from there any more.
-2. Sign the phone out of the mail or login account that Access uses, or take your email off the Access policy.
-3. End the phone's Access session at Cloudflare.
-4. End its GitHub web session (GitHub, Settings, Sessions).
-5. Revoke the sign-in App on GitHub (Settings, Applications, Authorized GitHub Apps).
+2. Take your email off the Access policy, and end the phone's Access session at Cloudflare.
+3. End its GitHub web session (GitHub, Settings, Sessions), then revoke the sign-in App there (Settings, Applications,
+   Authorized GitHub Apps).
+4. Sign the phone out of the mail or login account that Access uses.
 
-Put the block back only after steps 2 to 5. A restart with the block still there is not enough: a phone still signed in
-to Access and GitHub can sign in again. Cloudflare sees the traffic, the session cookie included. See
+Not at the computer? Start with step 2. Put things back only after all of this. Restarting the console with the block
+still there, or revoking the App alone, is not enough: a phone still signed in to Access and GitHub can sign in again.
+
+Cloudflare sees the traffic, the session cookie included. See
 [docs/security.md](docs/security.md#deciding-from-the-remote-address).
 
 ## What it is not

@@ -148,7 +148,7 @@ export async function loadRemoteConfig(path: string, warn: (line: string) => voi
     throw new RemoteConfigError(`cannot read ${path}`)
   }
   // Whoever wrote a `decisions` line meant it: a mistake anywhere in that file stops the start, not only in the block.
-  const meant = /^\s*["']?decisions\b/m.test(text)
+  const meant = /^\s*["']?decisions["']?\s*:/m.test(text)
   try {
     const config = parseRemoteConfig(text)
     if (meant && !config.decider) throw new RemoteConfigError('decisions must be a top-level key, at the start of its line')

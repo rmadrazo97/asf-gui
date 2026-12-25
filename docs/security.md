@@ -349,6 +349,7 @@ names a mark that holds no token and allows nothing, and a new sign-in works at 
 token ends; its refresh token is dropped at sign-in, so it is never extended, and the 8 hours are also counted on a clock that setting this
 computer's time back does not move. At its end the token is revoked. A GitHub token with no `expires_in` (an OAuth App, or an App without expiring user
 tokens) is revoked and `finish` is 502 `no-expiry`. There is no idle limit. Signing out there also ends a finish still running.
+A finish that fails clears its cookie only when no newer sign-in got one meanwhile.
 
 **Its cookie** has its own name, `__Host-asf_console_remote`, so browsers take it only `Secure`, for this host and with `Path=/`.
 
@@ -362,6 +363,8 @@ finishes, sessions and `not-owner` marks. A new one ends the oldest remote one, 
 - takes no request with a `forwarded`, `via`, `x-real-ip` or `x-forwarded-*` header as local, so another tunnel to the port is not this computer;
 - sends the page at the remote address with a CSP (its own scripts, the inline theme script by hash, requests to this
   server only, images of its own or `data:`, Google's two font hosts, and nothing else: no plugin, `<base>`, form target or framing), and `frame-ancestors 'none'` on every other answer there;
+- reads the factory's config for the remote address apart from this computer's, so what is asked from there never makes a local request
+  wait or fail; after a failed read it asks again after 3 seconds at the earliest;
 - logs one line for each remote sign-in, decision and act (`remote accept <key> <status>`): never an email, a token or a code;
 - answers 502 `outcome-unknown` when a decision or an act was sent and the factory's answer did not arrive whole: it may have been taken.
   Only a connection that was never made is `factory unreachable`.
@@ -374,9 +377,10 @@ signed-in owner (needs-you with the titles of agent-raised rows too), and a requ
 **What remains:**
 
 - A stolen phone that is signed in, with a live Access session, can decide until the session ends: 8 hours at most, however long it lies
-  unused. In this order: remove the `decisions` block, stop the console and start it again; sign the phone out of the mail or login account Access
-  uses, or take the email off the Access policy; end the phone's Access session at Cloudflare; end its GitHub web session; revoke the
-  sign-in App under GitHub's Authorized GitHub Apps. A restart ends every session, but with the block still there it does not stop a new sign-in.
+  unused. In this order: remove the `decisions` block, stop the console and start it again; take the email off the Access policy and
+  end the phone's Access session at Cloudflare; end its GitHub web session, then revoke the sign-in App under GitHub's Authorized GitHub Apps;
+  sign the phone out of the mail or login account Access uses. Not at the computer: start with the Access policy. Put things back only after
+  all of this. A restart ends every session, but with the block still there it does not stop a new sign-in, nor does revoking the App alone.
 - Cloudflare ends the TLS connection, so it sees the traffic, the session cookie and the sign-in code included, and could act with a live
   session. The GitHub token never passes there.
 - Without such a phone, an attacker needs both `ownerEmail`'s Access login and the owner's GitHub account; another approved email is not
