@@ -14,7 +14,7 @@ import { RunControl } from './components/inbox/RunControl.tsx'
 import { BulkBar } from './components/inbox/BulkBar.tsx'
 import { NewRequestDialog } from './components/shell/NewRequestDialog.tsx'
 import { PauseControl } from './components/shell/PauseControl.tsx'
-import { toInboxGroups } from './inbox.ts'
+import { toInboxGroups, type BulkResult } from './inbox.ts'
 import { toNeed } from './live.ts'
 
 afterEach(cleanup)
@@ -152,7 +152,7 @@ describe('what the page does', () => {
     const f = vi.fn(drop)
     const api: DecideApi = { session: { decide: 'signed-in', decisions: 'on' }, fetcher: f, load: () => {}, reload: async () => {} }
     const rows = toInboxGroups({ items: [], merged: null, needs: ['SHOP-1', 'SHOP-2'].map(key => toNeed({ ...FAILED_RUN_NO_CHANGE, key, id: `failed-run:${key}` } as never)) }, null).failed.map(l => [l])
-    const onFinished = vi.fn()
+    const onFinished = vi.fn(async (_: BulkResult) => {})
     const { container: c } = render(<DecideContext value={api}><BulkBar rows={rows} viewer={OWNER} now={Date.now()} note={null} onClear={() => {}} onFinished={onFinished} onBusy={() => {}} /></DecideContext>)
     fireEvent.click(c.querySelector('[data-bulk-open="retry"]')!)
     await act(async () => { fireEvent.click(document.querySelector('[data-bulk-send="retry"]')!) })
