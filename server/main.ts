@@ -51,15 +51,15 @@ const reviewSecret = reviewApp ? 'ok' : reviewFile ? 'problem' : 'missing'
 
 // Remote access through Cloudflare Access is on only when .factory/console/remote.yaml exists and is valid.
 const remoteFile = fileURLToPath(new URL('../.factory/console/remote.yaml', import.meta.url))
-// Its `decisions: github-sign-in` lets the factory's owner sign in, decide and act there; any other value but `off` stops
-// the console here. It needs the web sign-in, so without the client secret the remote address stays view only.
+// Its `decisions` block lets the factory's owner, at its `ownerEmail`, sign in, decide and act there; a block it does not
+// know stops the console here. It needs the web sign-in, so without the client secret the remote address stays view only.
 let remote: RemoteAccess | null
 try {
   remote = await loadRemoteAccess(remoteFile, line => console.warn(line))
 } catch (e) {
   remote = fail(e)
 }
-const remoteDecides = !!remote?.config.decisions
+const remoteDecides = !!remote?.config.decider
 if (remoteDecides && !signInSecret) console.warn('asf-gui: decisions from the remote address need the web sign-in (factory setup signin); it stays view only')
 if (remoteDecides && !consoleToken) console.warn('asf-gui: decisions from the remote address need the console API key; it stays view only')
 

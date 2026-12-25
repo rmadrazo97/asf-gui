@@ -28,17 +28,15 @@ export interface RemoteConfig {
   /** Emails allowed in, lower-cased. Must match the Access policy's allow list. */
   approvedEmails: string[]
   /**
-   * `github-sign-in`: the factory's owner may sign in with GitHub, decide and act at the remote address (docs/security.md,
-   * "Deciding from the remote address"). Absent (or `off` in the file): the remote address is view only.
+   * The one Access email, of `approvedEmails`, that may sign in with GitHub, decide and act at the remote address as the
+   * factory's owner (docs/security.md, "Deciding from the remote address"): `decisions.ownerEmail` in the file, with
+   * `decisions.signIn: github`. Absent (no `decisions` block): the remote address is view only for everyone.
    */
-  decisions?: typeof REMOTE_DECISIONS
+  decider?: string
 }
 
-/** The one value of `decisions` that turns remote decisions on. */
-export const REMOTE_DECISIONS = 'github-sign-in'
-
 export class RemoteConfigError extends Error {}
-/** `decisions` is set to something the console does not know, or cannot hold with this hostname: the console stops at start. */
+/** The `decisions` block is not one the console knows, or cannot hold with this hostname or email: the console stops at start. */
 export class RemoteDecisionsError extends RemoteConfigError {}
 
 type Yaml = string | string[] | { [k: string]: Yaml }
@@ -94,22 +92,33 @@ const str = (v: Yaml | undefined): string | null => typeof v === 'string' && v ?
 const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/
 const DNS_NAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/
 
-/** `decisions`: absent or `off` is off, `github-sign-in` is on (a public DNS name only), anything else, empty included, is an error. */
-function decisionsOf(y: { [k: string]: Yaml }, hostname: string | undefined): typeof REMOTE_DECISIONS | null {
-  if (!('decisions' in y) || y.decisions === 'off') return null
-  if (y.decisions !== REMOTE_DECISIONS) throw new RemoteDecisionsError(`decisions must be ${REMOTE_DECISIONS} or off`)
+/**
+ * `decisions`: null without the block, else the owner's Access email. The block holds exactly `signIn: github` and
+ * `ownerEmail`, one of approvedEmails, with a hostname that is a public DNS name; anything else is an error.
+ */
+function deciderOf(y: { [k: string]: Yaml }, hostname: string | undefined): string | null {
+  if (!('decisions' in y)) return null
+  const d = y.decisions
+  if (typeof d !== 'object' || Array.isArray(d)) throw new RemoteDecisionsError('decisions must be a block with signIn: github and ownerEmail; leave it out to turn it off')
+  const unknown = Object.keys(d).find(k => k !== 'signIn' && k !== 'ownerEmail')
+  if (unknown !== undefined) throw new RemoteDecisionsError(`decisions holds signIn and ownerEmail only, not ${unknown}`)
+  if (d.signIn !== 'github') throw new RemoteDecisionsError('decisions.signIn must be github')
+  const email = str(d.ownerEmail)?.toLowerCase()
+  if (!email || !Array.isArray(y.approvedEmails) || !y.approvedEmails.some(e => e.toLowerCase() === email)) {
+    throw new RemoteDecisionsError('decisions.ownerEmail must be one of approvedEmails')
+  }
   // The sign-in callback and the Origin check are built from this name, so it is never this computer's own.
   if (hostname && (!DNS_NAME.test(hostname) || IPV4.test(hostname) || hostname.endsWith('.localhost'))) {
-    throw new RemoteDecisionsError(`decisions: ${REMOTE_DECISIONS} needs a public host name in hostname`)
+    throw new RemoteDecisionsError('decisions needs a public host name in hostname')
   }
-  return REMOTE_DECISIONS
+  return email
 }
 
-/** Checks remote.yaml's content: hostname, access.teamDomain, access.aud and approvedEmails are all required; decisions is not. */
+/** Checks remote.yaml's content: hostname, access.teamDomain, access.aud and approvedEmails are all required; the decisions block is not. */
 export function parseRemoteConfig(text: string): RemoteConfig {
   const y = parseSimpleYaml(text)
   const hostname = str(y.hostname)?.toLowerCase()
-  const decisions = decisionsOf(y, hostname)
+  const decider = deciderOf(y, hostname)
   const access: { [k: string]: Yaml } = y.access && typeof y.access === 'object' && !Array.isArray(y.access) ? y.access : Object.create(null)
   const teamDomain = str(access.teamDomain)?.toLowerCase().replace(/^https:\/\//, '').replace(/\/+$/, '')
   const aud = str(access.aud)
@@ -121,7 +130,7 @@ export function parseRemoteConfig(text: string): RemoteConfig {
   }
   if (!aud) throw new RemoteConfigError('access.aud is missing')
   if (!emails.length) throw new RemoteConfigError('approvedEmails is missing or empty')
-  return { hostname, access: { teamDomain, aud }, approvedEmails: emails, ...(decisions ? { decisions } : {}) }
+  return { hostname, access: { teamDomain, aud }, approvedEmails: emails, ...(decider ? { decider } : {}) }
 }
 
 /** Reads remote.yaml; null when the file is absent (remote access off). Throws RemoteConfigError when it is invalid. */
@@ -143,7 +152,7 @@ export async function loadRemoteConfig(path: string): Promise<RemoteConfig | nul
 
 /**
  * Remote access for the console at startup: on when the file exists and is valid, off (null) when it
- * is absent. An invalid file is warned about and also leaves remote access off, except a `decisions` the console does
+ * is absent. An invalid file is warned about and also leaves remote access off, except a `decisions` block the console does
  * not know: that is thrown (RemoteDecisionsError), so the console stops rather than guess.
  */
 export async function loadRemoteAccess(path: string, warn: (line: string) => void, opts: RemoteAccessOptions = {}): Promise<RemoteAccess | null> {

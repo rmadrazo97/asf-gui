@@ -91,8 +91,8 @@ The factory, not the console, checks what that person may do.
   `factory setup signin` writes. With it, on a page opened at `http://127.0.0.1:<port>` (not
   `localhost`), a "Sign in with GitHub" button replaces the code.
 
-Both need console sign-in set up in the factory. The factory accepts a decision only from a
-sign-in made in the last 8 hours, and a console restart ends every sign-in.
+Both need console sign-in set up in the factory. A device sign-in lasts 8 hours at most; a web one made on this
+computer lasts until GitHub ends it (about 6 months). A console restart ends every sign-in.
 
 ## Remote access
 
@@ -122,22 +122,36 @@ run control, sync and sign-in. The factory API is never exposed.
 ### Deciding from the remote address
 
 Off by default. Switched on, the factory's owner can sign in with GitHub at the remote address, then decide, answer,
-retry, close, kill, pause, resume and file requests there. It takes two locks: the Cloudflare Access email check on
-every request, and a GitHub sign-in made at that same address. Everyone else stays view only.
+retry, close, kill, pause, resume and file requests there. It takes two locks: Cloudflare Access as the owner's own
+email, checked on every request, and the owner's GitHub sign-in made at that same address. Everyone else stays view only.
 
 1. On the sign-in App's GitHub page, add the callback URL `https://<hostname>/_console/signin/callback`, with the
    `hostname` of `remote.yaml`. Keep the `http://127.0.0.1/_console/signin/callback` one.
 2. Run `factory setup signin` if you have not: it writes the sign-in client secret file.
-3. Add `decisions: github-sign-in` to `.factory/console/remote.yaml`.
-4. Restart the console. The start line says that the owner may decide there. A value it does not know stops it.
+3. Add this block to `.factory/console/remote.yaml`, with your own Access email, which must be in `approvedEmails` too:
+
+   ```yaml
+   decisions:
+     signIn: github
+     ownerEmail: first.person@example.com
+   ```
+
+4. Restart the console. The start line says that the owner may decide there. A mistake in the block stops it.
 
 Do not add an Access bypass for the callback, or for any other path: the console refuses a request with no Access token.
+The tunnel must keep the hostname as the `Host` header. With the block there, the console also stops taking a request
+that came through any other proxy or tunnel as one from this computer.
 
 A remote sign-in lasts 8 hours at most, and works only at that address; one made on this computer works only here.
 Sync, an item's mocks and pull request reviews (approve, request changes) stay on this computer.
 
-What this risks: whoever holds a phone that is signed in can decide until the sign-in ends, so sign out, or restart the
-console, if you lose it. Cloudflare sees the traffic, the session cookie included. See
+**If you lose a phone that is signed in,** whoever holds it can decide until the sign-in ends. Do this, in this order:
+
+1. End the phone's Access session at Cloudflare.
+2. End its GitHub web session (GitHub, Settings, Sessions).
+3. Revoke the sign-in App on GitHub (Settings, Applications, Authorized GitHub Apps), or restart the console.
+
+A restart alone is not enough: a phone still signed in to Access and GitHub can sign in again. Cloudflare sees the traffic, the session cookie included. See
 [docs/security.md](docs/security.md#deciding-from-the-remote-address).
 
 ## What it is not

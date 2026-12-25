@@ -5,7 +5,7 @@
 // origins are built from the port it is bound to (5174 to 5199, or --port) plus 5174, where the Vite
 // dev server and `vite preview` serve the page. See docs/security.md.
 import type { IncomingMessage } from 'node:http'
-import { REMOTE_DECISIONS, type RemoteAccess } from './remote.ts'
+import { JWT_HEADER, type RemoteAccess } from './remote.ts'
 import { awayRedirectUri } from './signin-web.ts'
 
 /** The port the Vite dev server and `vite preview` serve on; their pages POST through it, so it is always allowed. */
@@ -105,10 +105,33 @@ export function jsonBodyOk(body: Buffer): boolean {
   }
 }
 
+// The headers this server takes one value of. Node keeps the first Host line and drops the rest, without a word.
+const SINGLE = ['host', 'origin', 'referer', 'content-type', JWT_HEADER]
+// Headers any other tunnel or proxy adds; cf-* is always checked (proxy.ts viaCloudflare).
+const PROXIED = /^(?:forwarded|via|x-real-ip|x-forwarded-.+)$/
+
+/** With remote decisions on: true when a header this server relies on came more than once. Such a request is refused before anything else. */
+export const repeatsHeader = (req: IncomingMessage, remote: RemoteAccess | null | undefined): boolean =>
+  !!remote?.config.decider && SINGLE.some(name => (req.headersDistinct[name]?.length ?? 0) > 1)
+
+/** With remote decisions on: true when some proxy or tunnel passed this request on, so its loopback Host does not make it local. */
+export const viaProxy = (req: IncomingMessage, remote: RemoteAccess | null | undefined): boolean =>
+  !!remote?.config.decider && Object.keys(req.headers).some(name => PROXIED.test(name))
+
+/**
+ * With remote decisions on, a POST's Origin (or Referer) must be its own Host's: the remote hostname's https origin with
+ * the remote Host, a local one with a local Host. Off, any allowed origin goes with any allowed Host, as before.
+ */
+function paired(req: IncomingMessage, remote: RemoteAccess | null | undefined): boolean {
+  if (!remote?.config.decider) return true
+  const from = req.headers.origin?.toLowerCase() ?? originOf(req.headers.referer ?? '')
+  return (from === `https://${remoteName(remote)}`) === isRemoteRequest(req, remote)
+}
+
 /** The header checks every POST must pass before its body is read: Host, Origin or Referer, Content-Type. */
 export function checkPostHeaders(req: IncomingMessage, remote: RemoteAccess | null | undefined, port?: number | null): PostCheck {
   if (!postHostOk(req.headers.host, remote, port)) return { ok: false, status: 403, error: 'forbidden' }
-  if (!originOk(req, remote, port)) return { ok: false, status: 403, error: 'forbidden' }
+  if (!originOk(req, remote, port) || !paired(req, remote)) return { ok: false, status: 403, error: 'forbidden' }
   if (!contentTypeOk(req.headers['content-type'])) return { ok: false, status: 415, error: 'content type must be application/json' }
   return { ok: true }
 }
@@ -121,27 +144,27 @@ export function isRemoteRequest(req: IncomingMessage, remote: RemoteAccess | nul
   return remote.isRemoteHost(name.toLowerCase())
 }
 
-/** A person at the remote address who may sign in with GitHub there: their verified Access email, and the sign-in's callback. */
+/** The owner's Access email at the remote address, who may sign in with GitHub there, and the sign-in's callback. */
 export interface Away { email: string; redirect: string }
 /** Where a request comes from: this computer, the remote address with sign-in (`Away`), or `remote`, which is view only. */
 export type Place = 'local' | 'remote' | Away
 
 /**
  * The remote person who may sign in, decide and act on this request, or null: view only, as every remote request was.
- * All of these hold: `decisions: github-sign-in` in remote.yaml; `email`, from the Access token verified on this very
- * request (proxy.ts hostOk); a Host that is exactly the configured hostname, with no port, so a loopback Host with a
+ * All of these hold: a `decisions` block in remote.yaml; `email`, from the Access token verified on this very
+ * request (proxy.ts hostOk), is the `ownerEmail` it names; a Host that is exactly the configured hostname, with no port, so a loopback Host with a
  * cf-* header is never one; and on a POST, that hostname's own https Origin header (checkPostHeaders alone also takes
  * the local origins, and a Referer).
  */
 export function awayOf(req: IncomingMessage, remote: RemoteAccess | null | undefined, email: string | null): Away | null {
-  if (!remote || !email || remote.config.decisions !== REMOTE_DECISIONS) return null
+  if (!remote || !email || email !== remote.config.decider) return null
   const name = remote.config.hostname.toLowerCase()
   if (req.headers.host?.toLowerCase() !== name) return null
   if (req.method !== 'GET' && req.method !== 'HEAD' && req.headers.origin?.toLowerCase() !== `https://${name}`) return null
   return { email, redirect: awayRedirectUri(name) }
 }
 
-/** Counts uses per key and clock minute: false once `max` are used. Callers use verified emails as keys, so it stays small. */
+/** Counts uses per key and clock minute: false once `max` are used. Callers use fixed names or verified emails as keys, so it stays small. */
 export function createBudget(): (key: string, max: number) => boolean {
   const used = new Map<string, { minute: number; n: number }>()
   return (key, max) => {

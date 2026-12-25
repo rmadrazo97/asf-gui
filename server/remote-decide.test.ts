@@ -1,4 +1,4 @@
-import { generateKeyPairSync, sign } from 'node:crypto'
+import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { request, type IncomingHttpHeaders, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -6,12 +6,12 @@ import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GH101 } from '../src/fixtures.ts'
 import { LIVE_CONFIG } from '../src/fixtures/v1-live.ts'
-import { AWAY_MAX, AWAY_NOT_OWNER, AWAY_SIGNINS_PER_MIN, GITHUB_TOKEN_URL, NOT_OWNER_MS, SESSION_MS } from './decide.ts'
+import { AWAY_COOKIE, AWAY_MAX, AWAY_NOT_OWNER, AWAY_SIGNINS_PER_MIN, AWAY_UNKNOWN, GITHUB_TOKEN_URL, NOT_OWNER_MS, SESSION_MS } from './decide.ts'
 import { awayItemReads, createProxyServer } from './proxy.ts'
-import { createRemoteAccess, loadRemoteAccess, parseRemoteConfig, REMOTE_DECISIONS, RemoteDecisionsError, type RemoteConfig } from './remote.ts'
+import { createRemoteAccess, loadRemoteAccess, parseRemoteConfig, RemoteDecisionsError, type RemoteConfig } from './remote.ts'
 import { GITHUB_API } from './signin-web.ts'
 
-// Decisions from the remote address (`decisions: github-sign-in`). Access tokens are signed with a key made here and
+// Decisions from the remote address (the `decisions` block of remote.yaml). Access tokens are signed with a key made here and
 // checked by the real verifier; GitHub and the factory are a stub fetch. Every secret is made up and joined at run time.
 const secret = (...w: string[]) => [...w, 'made', 'up'].join('-')
 const SECRET = secret('client', 'secret')
@@ -39,7 +39,7 @@ const keys = generateKeyPairSync('rsa', { modulusLength: 2048 })
 const stranger = generateKeyPairSync('rsa', { modulusLength: 2048 })
 const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url')
 const TEAM = 'team.cloudflareaccess.com'
-const CONFIG: RemoteConfig = { hostname: HOST, access: { teamDomain: TEAM, aud: 'aud-1' }, approvedEmails: [OWNER, VIEWER], decisions: REMOTE_DECISIONS }
+const CONFIG: RemoteConfig = { hostname: HOST, access: { teamDomain: TEAM, aud: 'aud-1' }, approvedEmails: [OWNER, VIEWER], decider: OWNER }
 /** An Access token for `email`, good for ten minutes from now. */
 function jwt(email: string, key = keys.privateKey, exp = 600): string {
   const now = Math.floor(Date.now() / 1000)
@@ -51,7 +51,7 @@ const accessFor = (config: RemoteConfig) => createRemoteAccess(config, {
 })
 
 interface Call { url: string; user: string | undefined; body: string }
-type Whoami = 'owner' | 'other' | 'no-login' | 'no-access' | 'ended' | 'malformed' | 'error' | 'down'
+type Whoami = 'owner' | 'other' | 'no-login' | 'stranger' | 'refused' | 'ended' | 'malformed' | 'error' | 'down'
 interface World {
   whoami: Whoami
   rolesOn: boolean
@@ -88,7 +88,8 @@ const stub: typeof fetch = async (input, init) => {
       case 'owner': return reply(view)
       case 'other': return reply({ ...view, owner: false })
       case 'no-login': return reply({ ...view, login: null })
-      case 'no-access': return reply({ error: { code: 'refused', message: 'no access' } }, 422)
+      case 'stranger': return reply({ error: { code: 'refused', message: 'you hold no level in this factory', rule: 'not-a-member' } }, 422)
+      case 'refused': return reply({ error: { code: 'refused', message: 'try later', rule: 'level-unreadable' } }, 422)
       case 'ended': return reply({ error: { code: 'unauthorized', message: 'no', rule: 'user-token' } }, 401)
       case 'malformed': return reply({ owner: 'true' })
       case 'error': return reply({ error: { code: 'unavailable', message: 'no' } }, 503)
@@ -142,11 +143,13 @@ async function start(over: { config?: RemoteConfig | null; signInSecret?: string
   return p
 }
 
-type Headers = Record<string, string | undefined>
+type Headers = Record<string, string | string[] | undefined>
 async function send(p: Proxy, method: string, path: string, headers: Headers, body?: unknown): Promise<Reply> {
   const r = await new Promise<Reply>((ok, fail) => {
-    const clean = Object.fromEntries(Object.entries(headers).filter((e): e is [string, string] => e[1] !== undefined))
-    const req = request({ socketPath: p.sock, method, path, headers: clean }, res => {
+    const clean = Object.fromEntries(Object.entries(headers).filter((e): e is [string, string | string[]] => e[1] !== undefined))
+    // Raw name and value pairs, so a repeated header is sent as that many lines.
+    const lines = Object.entries(clean).flatMap(([k, v]) => [v].flat().flatMap(x => [k, x]))
+    const req = request({ socketPath: p.sock, method, path, headers: lines as unknown as Record<string, string>, setHost: false }, res => {
       const chunks: Buffer[] = []
       res.on('data', c => chunks.push(c))
       res.on('end', () => {
@@ -190,33 +193,43 @@ const revoked = () => calls.filter(c => c.url.includes('/applications/'))
 const asked = () => calls.filter(c => c.url.startsWith(UPSTREAM) && !c.url.endsWith('/v1/config'))
 
 describe('the setting', () => {
-  const yaml = (line: string, host = HOST) => `hostname: ${host}\naccess:\n  teamDomain: ${TEAM}\n  aud: aud-1\napprovedEmails:\n  - ${OWNER}\n${line}`
+  const yaml = (lines: string, host = HOST) => `hostname: ${host}\naccess:\n  teamDomain: ${TEAM}\n  aud: aud-1\napprovedEmails:\n  - ${OWNER}\n${lines}`
+  const ON = `decisions:\n  signIn: github\n  ownerEmail: ${OWNER}\n`
 
-  it('absent or off is off; github-sign-in is on', () => {
-    expect(parseRemoteConfig(yaml(''))).not.toHaveProperty('decisions')
-    expect(parseRemoteConfig(yaml('decisions: off\n'))).not.toHaveProperty('decisions')
-    expect(parseRemoteConfig(yaml('decisions: github-sign-in\n')).decisions).toBe('github-sign-in')
+  it('no block is off; the block names the one email, in any case', () => {
+    expect(parseRemoteConfig(yaml(''))).not.toHaveProperty('decider')
+    expect(parseRemoteConfig(yaml(ON)).decider).toBe(OWNER)
+    expect(parseRemoteConfig(yaml(ON.replace(OWNER, 'Owner@Example.com'))).decider).toBe(OWNER)
   })
 
-  it.each(['decisions:', 'decisions: on', 'decisions: true', 'decisions: GitHub-Sign-In', 'decisions: github', 'decisions:\n  - github-sign-in'])('%j stops the start, not a warning', async line => {
-    expect(() => parseRemoteConfig(yaml(`${line}\n`))).toThrow(RemoteDecisionsError)
+  it.each([
+    ['decisions:', 'must be a block'], ['decisions: off', 'must be a block'], ['decisions: false', 'must be a block'], ['decisions: github', 'must be a block'],
+    ['decisions:\n  - github', 'must be a block'],
+    [`decisions:\n  ownerEmail: ${OWNER}`, 'signIn must be github'], [`decisions:\n  signIn: GitHub\n  ownerEmail: ${OWNER}`, 'signIn must be github'],
+    [`decisions:\n  signin: github\n  ownerEmail: ${OWNER}`, 'not signin'], [`${ON}  extra: 1`, 'not extra'],
+    ['decisions:\n  signIn: github', 'ownerEmail must be one of approvedEmails'], ['decisions:\n  signIn: github\n  ownerEmail:', 'ownerEmail must be one of approvedEmails'],
+    ['decisions:\n  signIn: github\n  ownerEmail: other@example.com', 'ownerEmail must be one of approvedEmails'],
+  ])('%j stops the start, not a warning', async (lines, why) => {
     const file = join(tmp, `bad-${n++}.yaml`)
-    await writeFile(file, yaml(`${line}\n`))
+    await writeFile(file, yaml(`${lines}\n`))
     const warned: string[] = []
-    await expect(loadRemoteAccess(file, l => warned.push(l))).rejects.toThrow(`${file}: decisions must be github-sign-in or off`)
+    const got = await loadRemoteAccess(file, l => warned.push(l)).catch((e: unknown) => e)
+    expect(got).toBeInstanceOf(RemoteDecisionsError)
+    expect((got as Error).message).toContain(file)
+    expect((got as Error).message).toContain(why)
     expect(warned).toEqual([])
   })
 
   it.each(['localhost', 'console.localhost', '127.0.0.1', '10.0.0.7', 'console', '-a.example.com'])('needs a public host name, not %s', host => {
-    expect(() => parseRemoteConfig(yaml('decisions: github-sign-in\n', host))).toThrow(RemoteDecisionsError)
+    expect(() => parseRemoteConfig(yaml(ON, host))).toThrow(RemoteDecisionsError)
   })
 })
 
-describe('the setting off: the remote address is view only, as before', () => {
-  const { decisions: _on, ...OFF } = CONFIG
+describe('view only, as before: the setting off, or on for anyone but its one email', () => {
+  const { decider: _on, ...OFF } = CONFIG
 
-  it('answers word for word as before, and asks nobody', async () => {
-    const p = await start({ config: OFF })
+  it.each([['off', OFF, OWNER], ['on, another approved email', CONFIG, VIEWER]])('%s: answers word for word as before, and asks nobody', async (_, config, email) => {
+    const p = await start({ config })
     const off = { decide: 'off', decisions: 'off', code: 'remote', reason: DECIDE_REFUSED.error }
     const table: [string, string, unknown, number, unknown][] = [
       ['GET', '/_console/session', undefined, 200, off],
@@ -229,15 +242,24 @@ describe('the setting off: the remote address is view only, as before', () => {
       ['POST', '/_console/decide', ACCEPT, 403, DECIDE_REFUSED],
       ['POST', '/_console/act', RETRY, 403, ACT_REFUSED],
       ['POST', '/_console/sync', {}, 403, { error: 'sync is only possible on this computer' }],
-      ['GET', '/_console.json', undefined, 200, { apiPort: 7461, email: OWNER, signIn: { web: 'on' }, review: { secret: 'missing' } }],
+      ['GET', '/_console.json', undefined, 200, { apiPort: 7461, email, signIn: { web: 'on' }, review: { secret: 'missing' } }],
     ]
     for (const [method, path, body, status, answer] of table) {
-      const r = await away(p, method, path, body)
+      const r = await away(p, method, path, body, {}, email)
       expect([path, r.status, r.json]).toEqual([path, status, answer])
       expect(r.headers['set-cookie']).toBeUndefined()
     }
     expect(calls).toEqual([])
-    expect((await away(p, 'GET', '/_console/signin/callback')).status).toBe(403)
+    expect((await away(p, 'GET', '/_console/signin/callback', undefined, {}, email)).status).toBe(403)
+  })
+
+  it('off: no new header, any allowed Origin with any allowed Host, repeated and proxy headers as before', async () => {
+    const p = await start({ config: OFF })
+    const page = await away(p, 'GET', '/')
+    expect([page.status, page.headers['content-security-policy']]).toEqual([200, undefined])
+    expect((await local(p, 'POST', '/v1/status', {}, { origin: ORIGIN })).status).toBe(200)
+    expect((await local(p, 'POST', '/v1/status', {}, { 'x-forwarded-for': '10.0.0.7' })).status).toBe(200)
+    expect((await local(p, 'GET', '/_console.json', undefined, { host: [LOCAL, 'evil.example'] })).status).toBe(200)
   })
 
   it('does not count item reads', async () => {
@@ -260,6 +282,10 @@ describe('signing in at the remote address', () => {
     const done = await away(p, 'POST', '/_console/signin/finish', { code: CODE, state: q.get('state') }, { cookie })
     expect(done.json).toMatchObject({ state: 'signed-in', returnTo: '/#home' })
     expect(Date.parse(done.json.expiresAt as string) - Date.now()).toBeLessThanOrEqual(SESSION_MS)
+    expect(cookieOf(done).split('=')[0]).toBe(AWAY_COOKIE)
+    expect(AWAY_COOKIE).toMatch(/^__Host-/)
+    expect(setCookie(done)).toContain('; Path=/;')
+    expect(Number(/Max-Age=(\d+)/.exec(setCookie(done))?.[1])).toBeLessThanOrEqual(SESSION_MS / 1000)
     expect(setCookie(done)).toMatch(/; ?HttpOnly/)
     expect(setCookie(done)).toMatch(/; ?Secure/)
     expect(setCookie(done)).toMatch(/; ?SameSite=Strict/)
@@ -339,9 +365,9 @@ describe('signing in at the remote address', () => {
     const a = await startWeb(p)
     const l = await startWeb(p, local)
     const body = (f: typeof a) => ({ code: CODE, state: f.q.get('state') })
-    expect((await local(p, 'POST', '/_console/signin/finish', body(a), { cookie: a.cookie })).status).toBe(400)
-    expect((await away(p, 'POST', '/_console/signin/finish', body(a), { cookie: a.cookie }, VIEWER)).status).toBe(400)
-    expect((await away(p, 'POST', '/_console/signin/finish', body(l), { cookie: l.cookie })).status).toBe(400)
+    expect((await local(p, 'POST', '/_console/signin/finish', body(a), { cookie: `asf_console=${a.cookie.split('=')[1]}` })).status).toBe(400)
+    expect((await away(p, 'POST', '/_console/signin/finish', body(a), { cookie: a.cookie }, VIEWER)).status).toBe(403)
+    expect((await away(p, 'POST', '/_console/signin/finish', body(l), { cookie: `${AWAY_COOKIE}=${l.cookie.split('=')[1]}` })).status).toBe(400)
     expect(calls.filter(c => c.url === GITHUB_TOKEN_URL)).toEqual([])
     // Neither attempt ended the flow it did not own.
     expect((await away(p, 'POST', '/_console/signin/finish', body(a), { cookie: a.cookie })).status).toBe(200)
@@ -358,24 +384,23 @@ describe('signing in at the remote address', () => {
 })
 
 describe('someone who is not the owner', () => {
-  it.each<Whoami>(['other', 'no-login', 'no-access'])('%s: no session, the token revoked at once, back to the page as not-owner', async who => {
+  it.each<Whoami>(['other', 'stranger'])('%s: no session, the token revoked at once, back to the page as not-owner', async who => {
     world.whoami = who
     const p = await start()
-    const { cookie, q } = await startWeb(p, away, VIEWER)
-    const r = await away(p, 'POST', '/_console/signin/finish', { code: CODE, state: q.get('state') }, { cookie }, VIEWER)
+    const { cookie, q } = await startWeb(p)
+    const r = await away(p, 'POST', '/_console/signin/finish', { code: CODE, state: q.get('state') }, { cookie })
     expect([r.status, r.json]).toEqual([200, { state: 'not-owner', code: 'not-owner', returnTo: '/#home' }])
     expect(revoked()).toHaveLength(1)
     const mark = cookieOf(r)
-    expect(await session(p, mark, away, VIEWER)).toEqual({ decide: 'signed-out', decisions: 'on', signIn: 'web', code: 'not-owner' })
+    expect(await session(p, mark)).toEqual({ decide: 'signed-out', decisions: 'on', signIn: 'web', code: 'not-owner' })
     calls = []
-    expect((await away(p, 'POST', '/_console/whoami', {}, { cookie: mark }, VIEWER)).json).toEqual({ viewer: 'remote' })
-    expect((await away(p, 'POST', '/_console/decide', ACCEPT, { cookie: mark }, VIEWER)).status).toBe(401)
-    expect((await away(p, 'POST', '/_console/act', RETRY, { cookie: mark }, VIEWER)).status).toBe(401)
+    expect((await away(p, 'POST', '/_console/whoami', {}, { cookie: mark })).json).toEqual({ viewer: 'remote' })
+    expect((await away(p, 'POST', '/_console/decide', ACCEPT, { cookie: mark })).status).toBe(401)
+    expect((await away(p, 'POST', '/_console/act', RETRY, { cookie: mark })).status).toBe(401)
     expect(calls).toEqual([])
-    // The mark is this email's, and it ends by itself.
-    expect(await session(p, mark)).not.toHaveProperty('code')
+    // It ends by itself.
     vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + NOT_OWNER_MS + 1000 })
-    expect(await session(p, mark, away, VIEWER)).not.toHaveProperty('code')
+    expect(await session(p, mark)).not.toHaveProperty('code')
   })
 
   it('may sign in again at once', async () => {
@@ -390,12 +415,13 @@ describe('someone who is not the owner', () => {
     expect(await session(p, mark)).not.toHaveProperty('code')
   })
 
-  it.each<Whoami>(['ended', 'malformed', 'error', 'down'])('%s: the factory cannot say, so no session and the token is revoked', async who => {
+  it.each<Whoami>(['ended', 'malformed', 'no-login', 'refused', 'error', 'down'])('%s: the factory cannot say, so no session and the token is revoked', async who => {
     world.whoami = who
     const p = await start()
     const { cookie, q } = await startWeb(p)
     const r = await away(p, 'POST', '/_console/signin/finish', { code: CODE, state: q.get('state') }, { cookie })
-    expect(r.status).toBe(503)
+    expect([r.status, r.json]).toEqual([503, { state: 'could-not-check', code: 'could-not-check', error: AWAY_UNKNOWN }])
+    expect(setCookie(r)).toMatch(/^__Host-asf_console_remote=; .*Max-Age=0/)
     expect(revoked()).toHaveLength(1)
     expect(await session(p, cookie)).toMatchObject({ decide: 'signed-out' })
   })
@@ -403,7 +429,7 @@ describe('someone who is not the owner', () => {
   it.each([['/_console/decide', ACCEPT], ['/_console/act', RETRY]] as const)('%s: a session no longer the owner\'s is refused, ended and revoked', async (path, body) => {
     const p = await start()
     const cookie = await signIn(p)
-    for (const who of ['error', 'down', 'malformed'] as const) {
+    for (const who of ['error', 'down', 'malformed', 'no-login', 'refused'] as const) {
       world.whoami = who
       expect((await away(p, 'POST', path, body, { cookie })).status).toBe(503)
     }
@@ -417,7 +443,7 @@ describe('someone who is not the owner', () => {
     expect([...sent('/v1/accept'), ...sent('/v1/retry'), ...sent('/v1/status')]).toEqual([])
   })
 
-  it.each([['other', 'not-owner'], ['no-access', 'not-owner'], ['ended', undefined]] as const)('whoami %s ends the session', async (who, code) => {
+  it.each([['other', 'not-owner'], ['stranger', 'not-owner'], ['ended', undefined]] as const)('whoami %s ends the session', async (who, code) => {
     const p = await start()
     const cookie = await signIn(p)
     world.whoami = who
@@ -436,7 +462,12 @@ describe('each lock on its own: with one missing, nothing is decided or done', (
     ['an email not approved', () => ({}), 'nobody@example.com'],
     ['another approved email', () => ({}), VIEWER],
     ['no session', () => ({ cookie: undefined })],
-    ['an unknown session', () => ({ cookie: `asf_console=${'A'.repeat(43)}` })],
+    ['an unknown session', () => ({ cookie: `${AWAY_COOKIE}=${'A'.repeat(43)}` })],
+    ['the remote name, then a loopback Host line', () => ({ host: [HOST, LOCAL] })],
+    ['a loopback Host line, then the remote name', () => ({ host: [LOCAL, HOST] })],
+    ['the remote Host line twice', () => ({ host: [HOST, HOST] })],
+    ['the Origin line twice', () => ({ origin: [ORIGIN, ORIGIN] })],
+    ['the Access token line twice', () => ({ 'cf-access-jwt-assertion': [jwt(OWNER), jwt(OWNER)] })],
     ['the hostname with a port', () => ({ host: `${HOST}:443` })],
     ['another port', () => ({ host: `${HOST}:8443` })],
     ['a trailing dot', () => ({ host: `${HOST}.` })],
@@ -486,6 +517,24 @@ describe('each lock on its own: with one missing, nothing is decided or done', (
     expect(calls).toEqual([])
   })
 
+  it('a sign-out while whoami is read stops an act', async () => {
+    const p = await start()
+    const cookie = await signIn(p)
+    world.during.whoami = async () => { world.during = {}; await away(p, 'POST', '/_console/signout', {}, { cookie }) }
+    expect((await away(p, 'POST', '/_console/act', RETRY, { cookie })).status).toBe(401)
+    expect(sent('/v1/retry')).toEqual([])
+  })
+
+  it.each([['/_console/decide', ACCEPT], ['/_console/act', RETRY]] as const)('%s: a token revoked at GitHub is refused and ends the session', async (path, body) => {
+    const p = await start()
+    const cookie = await signIn(p)
+    world.whoami = 'ended'
+    expect((await away(p, 'POST', path, body, { cookie })).status).toBe(401)
+    world.whoami = 'owner'
+    expect((await away(p, 'POST', path, body, { cookie })).status).toBe(401)
+    expect([...sent('/v1/accept'), ...sent('/v1/retry')]).toEqual([])
+  })
+
   it.each(['whoami', 'plan'] as const)('a sign-out while the %s is read stops the decision', async at => {
     const p = await start()
     const cookie = await signIn(p)
@@ -500,8 +549,14 @@ describe('local and remote never mix', () => {
     const p = await start()
     const mine = await signIn(p, local)
     const far = await signIn(p)
+    // The two cookies have their own names; the ids are swapped too, so the place itself is checked.
+    const mineAway = `${AWAY_COOKIE}=${mine.split('=')[1]}`
+    const farHere = `asf_console=${far.split('=')[1]}`
     calls = []
-    expect(await session(p, mine)).toMatchObject({ decide: 'signed-out' })
+    for (const c of [mine, mineAway]) expect(await session(p, c)).toMatchObject({ decide: 'signed-out' })
+    expect(await session(p, farHere, local)).toMatchObject({ decide: 'signed-out' })
+    expect((await away(p, 'POST', '/_console/decide', ACCEPT, { cookie: mineAway })).status).toBe(401)
+    expect((await local(p, 'POST', '/_console/decide', ACCEPT, { cookie: farHere })).status).toBe(401)
     expect(await session(p, far, local)).toMatchObject({ decide: 'signed-out' })
     expect((await away(p, 'POST', '/_console/decide', ACCEPT, { cookie: mine })).status).toBe(401)
     expect((await away(p, 'POST', '/_console/act', RETRY, { cookie: mine })).status).toBe(401)
@@ -512,16 +567,20 @@ describe('local and remote never mix', () => {
     expect(await session(p, far)).toMatchObject({ decide: 'signed-in' })
   })
 
-  it('a remote start or sign-out with a local cookie, or another email\'s, ends nothing of theirs', async () => {
+  it('a start or a sign-out with the other place\'s id ends nothing there', async () => {
     const p = await start()
     const mine = await signIn(p, local)
     const flow = await startWeb(p, local)
     const far = await signIn(p)
     calls = []
-    for (const cookie of [mine, flow.cookie, far]) {
-      await startWeb(p, away, VIEWER, cookie)
-      await away(p, 'POST', '/_console/signout', {}, { cookie }, VIEWER)
+    const id = (c: string) => c.split('=')[1]
+    for (const c of [mine, flow.cookie]) {
+      await startWeb(p, away, OWNER, `${AWAY_COOKIE}=${id(c)}`)
+      await away(p, 'POST', '/_console/signout', {}, { cookie: `${AWAY_COOKIE}=${id(c)}` })
     }
+    await away(p, 'POST', '/_console/signout', {}, { cookie: far }, VIEWER)
+    await startWeb(p, local, OWNER, `asf_console=${id(far)}`)
+    await local(p, 'POST', '/_console/signout', {}, { cookie: `asf_console=${id(far)}` })
     expect(revoked()).toEqual([])
     expect(await session(p, mine, local)).toMatchObject({ decide: 'signed-in' })
     expect(await session(p, far)).toMatchObject({ decide: 'signed-in' })
@@ -552,39 +611,53 @@ describe('still on this computer only', () => {
 })
 
 describe('limits', () => {
-  it('starts and finishes a minute, for each Access email on its own; this computer is not counted', async () => {
+  it('starts and finishes a minute at the remote address; other emails and this computer are not counted', async () => {
     const p = await start()
     vi.useFakeTimers({ toFake: ['Date'], now: Math.ceil(Date.now() / 60_000) * 60_000 })
     const from = Date.now()
     const burst = async (path: string, body: unknown) => {
-      for (let i = 0; i < AWAY_SIGNINS_PER_MIN; i++) expect((await away(p, 'POST', path, body, {}, VIEWER)).status).not.toBe(429)
-      expect((await away(p, 'POST', path, body, {}, VIEWER)).status).toBe(429)
+      for (let i = 0; i < AWAY_SIGNINS_PER_MIN + 2; i++) expect((await away(p, 'POST', path, body, {}, VIEWER)).status).toBe(403)
+      for (let i = 0; i < AWAY_SIGNINS_PER_MIN; i++) expect((await away(p, 'POST', path, body)).status).not.toBe(429)
+      expect((await away(p, 'POST', path, body)).status).toBe(429)
     }
     await burst('/_console/signin/web', {})
     await burst('/_console/signin/finish', {})
-    await signIn(p)
     await signIn(p, local)
     vi.setSystemTime(from + 60_000)
-    expect((await away(p, 'POST', '/_console/signin/web', {}, {}, VIEWER)).status).toBe(200)
+    await signIn(p)
   })
 
-  it('one email\'s pending sign-ins push out only its own oldest', async () => {
+  it('remote pending sign-ins push out only the oldest remote one', async () => {
     const p = await start()
     const mine = await startWeb(p, local)
-    const owner = await startWeb(p)
     const flows = []
-    for (let i = 0; i <= AWAY_MAX; i++) flows.push(await startWeb(p, away, VIEWER))
-    const finish = (f: typeof mine, via: Send | typeof local, email = OWNER) => (via as Send)(p, 'POST', '/_console/signin/finish', { code: CODE, state: f.q.get('state') }, { cookie: f.cookie }, email)
-    expect((await finish(flows[0], away, VIEWER)).status).toBe(400)
-    expect((await finish(flows[1], away, VIEWER)).status).toBe(200)
-    expect((await finish(owner, away)).status).toBe(200)
+    for (let i = 0; i <= AWAY_MAX; i++) flows.push(await startWeb(p))
+    const finish = (f: typeof mine, via: Send | typeof local) => (via as Send)(p, 'POST', '/_console/signin/finish', { code: CODE, state: f.q.get('state') }, { cookie: f.cookie })
+    expect((await finish(flows[0], away)).status).toBe(400)
+    expect((await finish(flows[1], away)).status).toBe(200)
     expect((await finish(mine, local)).status).toBe(200)
   })
 
-  it('one email\'s sessions push out only its own oldest, revoked', async () => {
+  it('running finishes: a new one past the cap ends the oldest, whose token is revoked', async () => {
     const p = await start()
+    vi.useFakeTimers({ toFake: ['Date'], now: Math.ceil(Date.now() / 60_000) * 60_000 })
+    const waiting: (() => void)[] = []
+    world.during.whoami = () => new Promise(ok => { waiting.push(ok) })
+    const runs: Promise<Reply>[] = []
+    for (let i = 0; i <= AWAY_MAX; i++) {
+      const f = await startWeb(p)
+      runs.push(away(p, 'POST', '/_console/signin/finish', { code: CODE, state: f.q.get('state') }, { cookie: f.cookie }))
+      await vi.waitFor(() => expect(waiting).toHaveLength(i + 1))
+    }
+    for (const ok of waiting) ok()
+    expect((await Promise.all(runs)).map(r => r.status)).toEqual([503, ...Array.from({ length: AWAY_MAX }, () => 200)])
+    expect(revoked()).toHaveLength(1)
+  })
+
+  it('remote sessions push out only the oldest remote one, revoked', async () => {
+    const p = await start()
+    vi.useFakeTimers({ toFake: ['Date'], now: Math.ceil(Date.now() / 60_000) * 60_000 })
     const mine = await signIn(p, local)
-    const other = await signIn(p, away, VIEWER)
     const first = await signIn(p)
     for (let i = 0; i < AWAY_MAX - 1; i++) await signIn(p)
     expect(await session(p, first)).toMatchObject({ decide: 'signed-in' })
@@ -592,7 +665,7 @@ describe('limits', () => {
     const last = await signIn(p)
     expect(await session(p, first)).toMatchObject({ decide: 'signed-out' })
     expect(revoked()).toHaveLength(1)
-    for (const [c, via, email] of [[last, away, OWNER], [other, away, VIEWER], [mine, local, OWNER]] as const) expect(await session(p, c, via, email)).toMatchObject({ decide: 'signed-in' })
+    for (const [c, via] of [[last, away], [mine, local]] as const) expect(await session(p, c, via)).toMatchObject({ decide: 'signed-in' })
   })
 
   it('a viewer\'s item reads are counted, so nobody can push out a pending decision nonce; the owner\'s are not', async () => {
@@ -639,5 +712,65 @@ describe('reads at the remote address', () => {
     expect((await away(p, 'POST', '/v1/needs-you', {})).status).toBe(422)
     expect((await away(p, 'POST', '/v1/needs-you', {}, { cookie }, VIEWER)).status).toBe(422)
     expect(asked()).toEqual([])
+  })
+})
+
+describe('the rest, with the setting on', () => {
+  it('Host and Origin must be the same place\'s', async () => {
+    const p = await start()
+    expect((await local(p, 'POST', '/v1/status', {}, { origin: ORIGIN })).status).toBe(403)
+    expect((await local(p, 'POST', '/v1/status', {}, { origin: undefined, referer: `${ORIGIN}/` })).status).toBe(403)
+    expect((await away(p, 'POST', '/v1/status', {}, { origin: `http://${LOCAL}` })).status).toBe(403)
+    expect((await away(p, 'POST', '/v1/status', {}, { origin: undefined, referer: `http://${LOCAL}/` })).status).toBe(403)
+    expect((await local(p, 'POST', '/v1/status', {})).status).toBe(200)
+    expect((await away(p, 'POST', '/v1/status', {})).status).toBe(200)
+  })
+
+  it.each(['forwarded', 'via', 'x-real-ip', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto'])('a loopback Host with %s is not local', async name => {
+    const p = await start()
+    const cookie = await signIn(p, local)
+    expect((await local(p, 'POST', '/_console/act', RETRY, { cookie, [name]: 'x' })).status).toBe(403)
+    expect((await local(p, 'GET', '/', undefined, { [name]: 'x' })).status).toBe(403)
+    expect(sent('/v1/retry')).toEqual([])
+  })
+
+  it('a GET with two Host lines is refused too', async () => {
+    const p = await start()
+    for (const host of [[HOST, LOCAL], [LOCAL, HOST], [LOCAL, LOCAL]]) expect((await away(p, 'GET', '/_console/session', undefined, { host })).status).toBe(403)
+  })
+
+  it('the page and every answer at the remote address may not be framed; the page runs its own scripts only', async () => {
+    const p = await start()
+    const page = `<!doctype html><script>var a = 1</script><script type="module" src="/a.js"></script>`
+    await writeFile(join(tmp, 'dist', 'page.html'), page)
+    const csp = (await away(p, 'GET', '/page.html')).headers['content-security-policy']
+    expect(csp).toBe(`script-src 'self' 'sha256-${createHash('sha256').update('var a = 1').digest('base64')}'; connect-src 'self'; `
+      + "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+    for (const r of [await away(p, 'GET', '/_console/session'), await away(p, 'POST', '/v1/status', {}), await away(p, 'GET', '/nothing'), await away(p, 'GET', '/', undefined, { 'cf-access-jwt-assertion': undefined })]) {
+      expect(r.headers['content-security-policy']).toBe("frame-ancestors 'none'")
+    }
+    expect((await local(p, 'GET', '/page.html')).headers).not.toHaveProperty('content-security-policy')
+  })
+
+  it('logs one line for a remote sign-in, decision and act, with no email', async () => {
+    const p = await start()
+    const cookie = await signIn(p)
+    await away(p, 'POST', '/_console/decide', ACCEPT, { cookie })
+    await away(p, 'POST', '/_console/act', RETRY, { cookie })
+    await away(p, 'POST', '/_console/act', { action: 'retry\nx', input: { key: 'no key' } }, { cookie })
+    world.whoami = 'other'
+    await away(p, 'POST', '/_console/act', RETRY, { cookie })
+    expect(p.logs.filter(l => l.startsWith('remote '))).toEqual(['remote sign-in signed-in', `remote accept ${KEY} 200`, `remote retry ${KEY} 200`, 'remote unknown - 400', `remote retry ${KEY} 403`])
+    expect(p.logs.join()).not.toContain('@')
+  })
+})
+
+describe('the shared code: a finish with no flow of its own', () => {
+  it.each([null, { ...CONFIG, decider: undefined }, CONFIG])('leaves a live local session signed in', async config => {
+    const p = await start({ config })
+    const cookie = await signIn(p, local)
+    const r = await local(p, 'POST', '/_console/signin/finish', { code: CODE, state: 'S'.repeat(43) }, { cookie })
+    expect([r.status, r.headers['set-cookie']]).toEqual([400, undefined])
+    expect(await session(p, cookie, local)).toMatchObject({ decide: 'signed-in' })
   })
 })
