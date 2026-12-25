@@ -611,6 +611,8 @@ test.describe('long unbroken text at 360 px', () => {
   const LONG = '`core/packages/service/src/intake/decision-role-with-a-very-long-name.integration.test.ts`'
   const URL_ = `https://docs.example.com/${'a-very-long-path-segment/'.repeat(5)}end`
   const brief = { title: `Fix ${LONG}`, intent: `See ${URL_}`, acceptance: [`Edit ${LONG} so it passes`, URL_], questions: [`Keep ${LONG}? [${URL_}]`], assumptions: [`It reads ${URL_}`] }
+  // A wide font on every machine, as a phone may have one: the test does not pass only because the font here is narrow.
+  test.beforeEach(({ page }) => page.addInitScript(() => addEventListener('DOMContentLoaded', () => document.documentElement.style.setProperty('--font-ui', 'Verdana, "DejaVu Sans", sans-serif'))))
   /** What reaches past the right edge of the screen, inside `scope`. */
   const past = (page: Page, scope: string) => page.locator(scope).first().evaluate(root => [root, ...root.querySelectorAll<HTMLElement>('*')]
     .filter(e => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > innerWidth + 0.5).map(e => `${e.tagName} ${(e.textContent ?? '').slice(0, 30)}`))
@@ -624,10 +626,28 @@ test.describe('long unbroken text at 360 px', () => {
     expect(w.errors).toEqual([])
   })
 
-  test('the item pane, view only', async ({ page }) => {
+  test('the item pane, signed out', async ({ page }) => {
     const w = await open(page, `#inbox/${KEY}`, { brief })
     await expect(page.locator('[data-panel]')).toContainText(URL_)
     expect(await past(page, '[data-panel]')).toEqual([])
+    expect(w.errors).toEqual([])
+  })
+
+  test('the item header: Close is on the screen for every kind of row', async ({ page }) => {
+    const w = await open(page, '#inbox', { session: IN })
+    await expect(page.locator('[data-need][data-row]').first()).toBeVisible()
+    // Wider still than the font: a badge is the one part that cannot shrink.
+    await page.evaluate(() => { document.body.style.letterSpacing = '0.4px' })
+    const kinds = await page.locator('[data-need][data-row]').evaluateAll(rows => [...new Set(rows.map(r => r.getAttribute('data-need')!))])
+    expect(kinds.length).toBeGreaterThan(5)
+    for (const kind of kinds) {
+      await page.locator(`[data-need="${kind}"] [data-title]`).first().click()
+      const close = page.locator('[data-pane-head] [aria-label="Close"]')
+      await expect(close).toBeVisible()
+      expect(await past(page, '[data-pane-head]'), kind).toEqual([])
+      if (kind === 'run-pr') await shot(page, 'pane-head', '[data-pane-head]')
+      await close.click()
+    }
     expect(w.errors).toEqual([])
   })
 
