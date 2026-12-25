@@ -485,7 +485,9 @@ on('B. each condition dropped alone', () => {
   })
 
   it.each<[string, () => Response]>([
-    ['answers 422', () => new Response('{"error":{"code":"refused","message":"no access","rule":"level"}}', { status: 422 })],
+    ['answers a 422 that is not about the owner', () => new Response('{"error":{"code":"refused","message":"not now","rule":"some-other-rule"}}', { status: 422 })],
+    ['answers a 422 with no code', () => new Response('{}', { status: 422 })],
+    ['times out', () => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError') }],
     ['is down', () => { throw new TypeError('fetch failed') }],
     ['answers 500', () => new Response('{}', { status: 500 })],
     ['answers 401', () => new Response('{"error":{"code":"unauthorized","message":"no","rule":"user-token"}}', { status: 401 })],
@@ -498,8 +500,11 @@ on('B. each condition dropped alone', () => {
     c.world.whoami = answer
     await bothRefused(b, `whoami ${what}`)
     const fresh = new Browser(c, 'remote')
-    await fresh.signIn()
+    const r = await refused(c, `finish while whoami ${what}`, async () => fresh.finish(await fresh.leave()))
+    expect(json(r).code, 'not said to be a stranger').not.toBe('not-owner')
+    expect(String(json(r).error), 'it says to try again').toMatch(/again/i)
     c.world.whoami = null
+    expect(json(await fresh.get('/_console/session')).code).toBeUndefined()
     expect(fresh.jar.size, 'no cookie is left').toBe(0)
     const issued = [...c.world.tokens.keys()].filter(t => t.startsWith('ghu')).slice(1)
     expect(c.world.revoked, 'the new token is revoked').toEqual(expect.arrayContaining(issued))
