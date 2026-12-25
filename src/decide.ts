@@ -17,6 +17,7 @@ import type { Fetch } from './useItemDetail.ts'
 export interface ConsoleSession {
   decide: 'off' | 'signed-out' | 'signed-in'
   decisions?: 'on' | 'off'
+  /** Why it is off; or, signed out, `not-owner`: the last sign-in in this browser was not the factory's owner (remote address). */
   code?: string
   reason?: string
   expiresAt?: string
@@ -45,8 +46,15 @@ export type CancelReason = (typeof CANCEL_REASONS)[number]
 
 export type AnswerPart = { n: number; text: string } | { n: number; recommended: true }
 
-const post = (f: Fetch, url: string, body: unknown) =>
-  f(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' })
+/** How long an action waits for its answer: longer than the console server's own reads and send together. */
+export const ACT_TIMEOUT_MS = 60_000
+
+/**
+ * A redirect is never followed: the console server sends none, so one is Cloudflare's, to its sign-in page, sent in place of
+ * passing the request on (`outcome` reads it as `unsent`).
+ */
+const post = (f: Fetch, url: string, body: unknown, limitMs?: number) =>
+  f(url, { redirect: 'manual', ...(limitMs ? { signal: AbortSignal.timeout(limitMs) } : {}), method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' })
 
 /** Reads the session; anything unreadable counts as off, so the panel stays as it is. */
 export async function fetchSession(f: Fetch): Promise<ConsoleSession> {
@@ -99,6 +107,35 @@ export type Outcome<T> = { ok: true; body: T } | {
   ok: false; status: number; message: string; brief?: ItemBrief | null; runId?: string | null; questions?: RunQuestion[]
   /** The factory refusal's `error.rule`, a code (`design-html-script`), when it sent one. */
   rule?: string
+  /** The server ended the sign-in with this refusal (a 401, or a 403 `not-owner`): read the session again. */
+  ended?: true
+  /** Cloudflare's own sign-in ended, so this answer is its sign-in page: the action was probably not sent. */
+  unsent?: true
+  /** The answer was lost (a dropped connection, a timeout, one nobody can read), so the action may have been taken. */
+  maybe?: true
+}
+
+/** The words of a 403 `not-owner`: the factory no longer names this person its owner, so the remote sign-in ended. */
+export const NOT_OWNER_ENDED = "Nothing was done: only the factory's owner can decide here, so your sign-in ended."
+/** The words of a success nobody can read (a login page in between, a cut answer): never shown as done. */
+export const UNREADABLE = 'The answer could not be read, so check where this stands before you try again.'
+/** The words when Cloudflare answered with its sign-in page. Probably: a browser can send a request again by itself, and this can be the answer to the second one. */
+export const ACCESS_ENDED = 'This was probably not sent: your sign-in to this address ended. Reload the page to sign in again, then check before you send it again.'
+
+/** Whether a refusal is the console server's own `not-owner` (its top-level `code`, never the factory's rule). */
+function notOwner(status: number, text: string): boolean {
+  if (status !== 403) return false
+  try { return (JSON.parse(text) as { code?: unknown } | null)?.code === 'not-owner' } catch { return false }
+}
+
+/**
+ * Whether an error says the answer was lost on the way: a gateway's own page or time-out, or the console server's 502 with
+ * a code of its own (it sent the action, and no answer came back). Its 502 with no code, and any 503, are as they were.
+ */
+function answerLost(status: number, text: string): boolean {
+  if (status < 500 || status === 503) return false
+  if (status === 504 || status >= 520) return true
+  try { return status === 502 && typeof (JSON.parse(text) as { code?: unknown } | null)?.code === 'string' } catch { return true }
 }
 
 /** A refusal's `error.rule` when it is a plain code; null otherwise. */
@@ -117,22 +154,27 @@ export function failureRule(text: string): string | null {
  * console server's 502, a timeout, no answer at all): the message is shown with the CLI command, which may work from
  * the terminal.
  */
-export const unavailable = (r: { status: number }): boolean => r.status === 0 || r.status === 502 || r.status === 503 || r.status === 504
+export const unavailable = (r: { status: number; unsent?: true }): boolean => (r.status === 0 && !r.unsent) || r.status === 502 || r.status === 503 || r.status === 504
 
 async function outcome<T>(r: Promise<Response>): Promise<Outcome<T>> {
   let res: Response
   try {
     res = await r
   } catch {
-    return { ok: false, status: 0, message: 'the console server did not answer' }
+    return { ok: false, status: 0, message: 'the console server did not answer', maybe: true }
   }
+  if (res.type === 'opaqueredirect') return { ok: false, status: 0, message: ACCESS_ENDED, unsent: true }
+  // A body cut on the way reads as empty, so as an answer nobody can read.
   const text = await res.text().catch(() => '')
   if (res.ok) {
-    try { return { ok: true, body: JSON.parse(text) as T } } catch { return { ok: true, body: {} as T } }
+    try { return { ok: true, body: JSON.parse(text) as T } } catch { return { ok: false, status: 0, message: UNREADABLE, maybe: true } }
   }
   const out: Outcome<T> = { ok: false, status: res.status, message: failureMessage(text, res.status) }
   const rule = failureRule(text)
   if (rule) out.rule = rule
+  if (answerLost(res.status, text)) out.maybe = true
+  if (res.status === 401) out.ended = true
+  if (notOwner(res.status, text)) { out.ended = true; out.message = NOT_OWNER_ENDED }
   if (res.status === 409) {
     try {
       const b = JSON.parse(text) as { brief?: unknown; runId?: unknown; questions?: unknown }
@@ -179,7 +221,7 @@ export async function startWebSignIn(f: Fetch, returnTo: string): Promise<Outcom
 
 /** Sends one decision with the plan (and, for `answer`, the questions) it was made on. The server adds the sign-in proof. */
 export const sendDecision = (f: Fetch, action: DecideAction, input: Record<string, unknown>, seen: Seen | null) =>
-  outcome<Record<string, unknown>>(post(f, '/_console/decide', { action, input, seen }))
+  outcome<Record<string, unknown>>(post(f, '/_console/decide', { action, input, seen }, ACT_TIMEOUT_MS))
 
 /** Run control the console sends, one item at a time: `kill` is `{key}` only, `close` needs a reason. */
 export interface ActInputs { retry: RetryInput; kill: KillInput; close: CloseInput }
@@ -188,7 +230,7 @@ export type ActAction = keyof ActInputs
 
 /** Sends one run control action. The server adds the person's GitHub token; the factory checks their level. */
 export const sendAct = <A extends ActAction>(f: Fetch, action: A, input: ActInputs[A]) =>
-  outcome<ActOutputs[A]>(post(f, '/_console/act', { action, input }))
+  outcome<ActOutputs[A]>(post(f, '/_console/act', { action, input }, ACT_TIMEOUT_MS))
 
 /** What the console sends through `act` for the whole factory or a new item (not run control on one item). */
 export interface FactoryActInputs { request: RequestInput; pause: PauseInput; resume: ResumeInput }
@@ -200,7 +242,7 @@ export type FactoryAction = keyof FactoryActInputs
  * request is not idempotent: it is sent once and never retried here.
  */
 export const sendFactoryAct = <A extends FactoryAction>(f: Fetch, action: A, input: FactoryActInputs[A]) =>
-  outcome<FactoryActOutputs[A]>(post(f, '/_console/act', { action, input }))
+  outcome<FactoryActOutputs[A]>(post(f, '/_console/act', { action, input }, ACT_TIMEOUT_MS))
 
 /** The longest request text the factory takes (STEP_LIMITS.requestText in @asf/api; REQUEST_TEXT_MAX in server/decide.ts). */
 export const REQUEST_TEXT_MAX = 8000
@@ -440,7 +482,7 @@ const lastSignIn = (): string | null => { try { return globalThis.localStorage?.
 
 /** What a person sends from the page. Held back while the page does not know that it still shows the person signed in. */
 const PERSON_ACTS = /^\/_console\/(decide|act|sync|review\/(start|submit))$/
-export const PERSON_CHANGED = 'Someone else signed in on this computer. Nothing was sent; the page is loading again.'
+export const PERSON_CHANGED = 'Someone else signed in here. Nothing was sent; the page is loading again.'
 export const PERSON_UNSURE = 'Checking who is signed in. Nothing was sent; try again in a moment.'
 
 type Shown = (e: { persisted?: boolean; key?: string | null; newValue?: string | null }) => void
@@ -502,6 +544,8 @@ export function useDecideApi(fetcher: Fetch, nav: SignInNav = BROWSER_NAV): Deci
     const before = was.current === 'signed-in' || wasSignedIn()
     was.current = next.decide
     if (next.decide === 'signed-in') setEnded(false)
+    // Someone who is not the owner has no sign-in to renew: the page says that instead.
+    else if (next.code === 'not-owner') setEnded(false)
     else if (before && next.decide === 'signed-out' && !leaving.current) setEnded(true)
     else if (leaving.current) setEnded(false)
     // A Sign out that went through drops the mark whatever this read says. Else an unreadable session ('off') says

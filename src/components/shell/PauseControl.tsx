@@ -5,6 +5,7 @@
 import { LoaderCircleIcon, PauseIcon, PlayIcon, XIcon } from 'lucide-react'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { DecideContext, sendFactoryAct, unavailable } from '../../decide.ts'
+import { LOST, useLostAnswer } from '../../useLostAnswer.ts'
 import { whyPause, type Viewer } from '../../viewer.ts'
 import { Cmd } from '../CopyCommand.tsx'
 import { WhyLine } from '../inbox/RunControl.tsx'
@@ -50,7 +51,7 @@ function handOff(el: HTMLElement | null) {
 
 /**
  * The header's Pause (or, while paused, Resume) button and its confirm. Nothing before status has answered (`paused`
- * undefined) and nothing on the remote address, which is view only. `only="resume"` is the paused banner's button.
+ * undefined) and nothing on a view-only remote page (an open confirm stays, to say why it was refused). `only="resume"` is the paused banner's button.
  */
 export function PauseControl({ paused, viewer, onSent, only, now }: {
   /** `status.paused`; undefined while status has not answered. */
@@ -68,6 +69,7 @@ export function PauseControl({ paused, viewer, onSent, only, now }: {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<{ text: string; command: boolean } | null>(null)
   const [toast, setToast] = useState<string | null>(null)
+  const lost = useLostAnswer('pause', 'pause')
   const button = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!toast) return
@@ -76,7 +78,7 @@ export function PauseControl({ paused, viewer, onSent, only, now }: {
   }, [toast])
 
   const done = toast && <div className="toast" role="status" data-factory-run-done>{toast}</div>
-  if (paused === undefined || viewer.kind === 'remote') return done || null
+  if (paused === undefined || (viewer.kind === 'remote' && !open)) return done || null
   const action: FactoryRun = paused ? 'resume' : 'pause'
   if (only && only !== action) return done || null
   const words = WORDS[action]
@@ -85,8 +87,9 @@ export function PauseControl({ paused, viewer, onSent, only, now }: {
   const banner = only === 'resume'
 
   const send = async () => {
-    if (!decide || busy || w) return
+    if (!decide || busy || lost.held || w) return
     setBusy(true)
+    lost.clear()
     setFailed(null)
     const r = await sendFactoryAct(decide.fetcher, action, {})
     if (r.ok) {
@@ -99,9 +102,19 @@ export function PauseControl({ paused, viewer, onSent, only, now }: {
       if (banner) handOff(button.current)
       return
     }
+    if (r.maybe) {
+      // The dialog closes, as the button behind it may now say the other thing.
+      setOpen(false)
+      const text = `${LOST} The header shows what the factory says now.`
+      if (notice) notice(text)
+      else setToast(text)
+      setBusy(false)
+      await lost.lose(onSent)
+      return
+    }
     setBusy(false)
     setFailed({ text: r.message, command: unavailable(r) })
-    if (r.status === 401) void decide.reload()
+    if (r.ended) void decide.reload()
   }
 
   return <>
@@ -133,6 +146,7 @@ export function PauseControl({ paused, viewer, onSent, only, now }: {
             {words.points.map(p => <li key={p}>{p}</li>)}
           </ul>
         </DialogDescription>
+        {lost.held && <p role="status" className="m-0 mt-3.5 text-[13px] text-muted-foreground" data-factory-run-held>{`${LOST} It can be sent again once the factory has been read again.`}</p>}
         {failed && (
           <div role="alert" className="mt-3.5 grid gap-1.5" data-factory-run-error>
             <p className="m-0 text-[13px] text-bad">{failed.text}</p>
@@ -147,7 +161,7 @@ export function PauseControl({ paused, viewer, onSent, only, now }: {
                 <code className="rounded-md bg-muted px-1.5 py-0.5">{FACTORY_RUN_COMMAND[action]}</code>same in the CLI
               </span>
               <DialogClose asChild><Button size="sm" variant="outline" disabled={busy}>Cancel</Button></DialogClose>
-              <Button size="sm" className="text-primary-foreground!" onClick={() => void send()} disabled={busy} data-factory-run-send={action}>
+              <Button size="sm" className="text-primary-foreground!" onClick={() => void send()} disabled={busy || lost.held} data-factory-run-send={action}>
                 {busy && <LoaderCircleIcon className="bui-spin" aria-hidden="true" />}{words.yes}
               </Button>
             </div>}

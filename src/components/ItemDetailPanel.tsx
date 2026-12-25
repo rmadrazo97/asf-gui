@@ -11,6 +11,7 @@ import { DecisionPanel } from './DecisionPanel.tsx'
 import { DiagramView } from './DiagramView.tsx'
 import { EventTimeline } from './inbox/EventTimeline.tsx'
 import { DeployLine } from './inbox/DeployLine.tsx'
+import { readAt } from '../useLostAnswer.ts'
 import { ItemMocks } from './inbox/ItemMocks.tsx'
 import { markOf } from './inbox/look.ts'
 import { BriefQuestionCard, QuestionCard } from './QuestionCard.tsx'
@@ -65,6 +66,9 @@ export interface ItemDetailPanelProps {
    */
   inbox?: { cards: ReactNode; runHref: string | null; deciding: boolean; done?: { label: string; tone: string } | null }
 }
+
+/** The pane's badge once nothing waits for a person. */
+const GOING: Record<string, string> = { queued: 'Queued', running: 'Running' }
 
 /** The right-hand panel for one item: description, details, diagram, step timeline, questions and the accept command. */
 export function ItemDetailPanel({ item, need = null, detail, explain, paused, now, onClose, expanded = false, onExpand, inbox }: ItemDetailPanelProps) {
@@ -133,6 +137,10 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
   // In the Inbox, a card that decides here replaces the read-only questions and accept sections; the command stays.
   const readOnly = !inbox?.deciding
   const commandShown = readOnly && (acceptShown || answerShown)
+  // An agent-raised item whose title and plan are not on this page; a card that decides here shows the plan, or that there is none.
+  const hidden = need?.kind === 'raised' && !need.title && !brief && readOnly
+  // The item's own read can land before needs-you drops the row: an accepted brief no longer says "Brief to accept".
+  const moved = need?.kind === 'brief' && !!data && !!state && state !== 'triaged' && wait !== 'accept'
   const runState = s(run?.state) ?? item.run
 
   const header = (
@@ -170,7 +178,7 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
   )
 
   return (
-    <aside ref={ref} id={id} tabIndex={-1} className="inbox-panel outline-none grid grid-cols-1 content-start gap-4 rounded-[var(--r)] border border-border bg-card p-4" aria-label={`${item.key} details`} data-panel={item.key} data-panel-need={need?.kind} data-expanded={onExpand ? String(expanded) : undefined}>
+    <aside ref={ref} id={id} tabIndex={-1} className="inbox-panel wrap-anywhere outline-none grid grid-cols-1 content-start gap-4 rounded-[var(--r)] border border-border bg-card p-4" aria-label={`${item.key} details`} data-panel={item.key} data-panel-need={need?.kind} data-expanded={onExpand ? String(expanded) : undefined}>
       {inbox ? (
         // The Inbox's pane (the mock): a bar with the title, what it is, Run details and close; then the key, app and state.
         <header className="ix-ph grid gap-1.5" data-pane-head>
@@ -180,8 +188,9 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
             </Button>
             <span className="ix-sq" aria-hidden="true" />
             <h2 className="min-w-0 truncate text-[15px] font-semibold leading-snug" title={title}>{title}</h2>
-            {need ? <span className="ix-kd shrink-0" data-tone={markOf({ need, item: null, history: null }, 'needs').tone} data-pane-kind>{needLabel(need.kind)}</span>
-              : inbox.done && <span className="ix-kd shrink-0" data-tone={inbox.done.tone} data-pane-kind>{inbox.done.label}</span>}
+            {need && !moved ? <span className="ix-kd shrink-0" data-tone={markOf({ need, item: null, history: null }, 'needs').tone} data-pane-kind>{needLabel(need.kind)}</span>
+              : inbox.done ? <span className="ix-kd shrink-0" data-tone={inbox.done.tone} data-pane-kind>{inbox.done.label}</span>
+                : state && GOING[state] && <span className="ix-kd shrink-0" data-tone="q" data-pane-kind>{GOING[state]}</span>}
             <span className="flex-1" />
             {inbox.runHref && (
               <a href={inbox.runHref} className="ix-btn ix-btn-sm" data-run-details>Run details<ArrowUpRightIcon aria-hidden="true" /></a>
@@ -254,7 +263,7 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
             <span className="text-muted-foreground"><span className="tag">{need.key}</span> {needLabel(need.kind)}{need.tier ? ` · tier ${need.tier}` : ''}</span>
             {!!need.facts?.length && <span className="text-muted-foreground" data-need-facts>{need.facts.map(f => readableFact(f, now)).join(' · ')}</span>}
           </div>
-          {need.kind === 'raised' && <p className="note">Agent-raised items show no title here by design. Read the brief in your terminal (or on the accept page, if you switch it on) before accepting.</p>}
+          {hidden && <p className="note">Agent-raised items show no title here by design. Read the brief in your terminal (or on the accept page, if you switch it on) before accepting.</p>}
         </Section>
       )}
 
@@ -271,7 +280,7 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
           ) : <StepTimeline phases={phases} />}
       </Section>
       {inbox?.cards && <Section title="Act">{inbox.cards}</Section>}
-      {inbox && need?.kind === 'raised' && <p className="note">Agent-raised items show no title here by design. Read the brief in your terminal (or on the accept page, if you switch it on) before accepting.</p>}
+      {inbox && hidden && <p className="note">Agent-raised items show no title here by design. Read the brief in your terminal (or on the accept page, if you switch it on) before accepting.</p>}
       {inbox && readOnly && acceptance.length > 0 && (
         <Section title="Done when">
           <ul className="m-0 grid list-disc gap-1 pl-5 text-[13px]" data-acceptance>
@@ -346,7 +355,7 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
           <SignIn session={session} fetcher={decide.fetcher} onChange={decide.reload} flow={decide.flow} />
           {(signedIn || ended) && data && (
             <DecisionPanel key={item.key} itemKey={item.key} title={title} state={state} wait={wait} brief={brief} asked={asked}
-              adjustShown={adjustShown} fetcher={decide.fetcher} locked={ended} onSignedOut={decide.reload} run={run} />
+              adjustShown={adjustShown} fetcher={decide.fetcher} locked={ended} onSignedOut={decide.reload} run={run} readAt={readAt(detail)} />
           )}
         </Section>
       )}

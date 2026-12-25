@@ -13,10 +13,12 @@ import { Button } from './ui/button.tsx'
  * `buttonOnly` (an item card's Sign in): the code and the GitHub link show only in the page's sign-in banner, never
  * inside a card, so while a sign-in waits for GitHub the card shows nothing here.
  */
-export function SignIn({ session, fetcher, onChange, flow, buttonOnly = false, again = false }: {
+export function SignIn({ session, fetcher, onChange, flow, buttonOnly = false, again = false, other = false }: {
   session: ConsoleSession; fetcher: Fetch; onChange: () => void | Promise<void>; flow?: SignInFlow; buttonOnly?: boolean
   /** The sign-in here ended: the web button says "Sign in again". */
   again?: boolean
+  /** The last sign-in was not the owner: a quiet button to use another GitHub account. */
+  other?: boolean
 }) {
   const own = useSignInFlow(fetcher, onChange, session.signIn === 'web')
   const web = session.signIn === 'web'
@@ -42,7 +44,9 @@ export function SignIn({ session, fetcher, onChange, flow, buttonOnly = false, a
         </p>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
-          {web
+          {other
+            ? <Button variant="outline" size="sm" onClick={start} disabled={busy} data-sign-in-other>Use another GitHub account</Button>
+            : web
             ? <Button size="sm" className="si-gh" onClick={start} disabled={busy} data-sign-in-button data-sign-in="web">
               <GitHubMark />{again ? 'Sign in again' : 'Sign in with GitHub'}
             </Button>

@@ -717,7 +717,7 @@ describe('loading, deep links and banners', () => {
   it('shows each banner for its state, the paused one with the factory\'s reason and the resume command', async () => {
     const decide = (session: DecideApi['session']): DecideApi => ({ session, fetcher: never, load: () => {}, reload: async () => {} })
     const banners = (dd: ConsoleData, api: DecideApi | null = null, remote = false) => {
-      const { container } = render(<DecideContext value={api}><Home d={dd} now={NOW} fetcher={never} remote={remote} /></DecideContext>)
+      const { container } = render(<DecideContext value={api}><Home d={dd} now={NOW} fetcher={never} viewOnly={remote} /></DecideContext>)
       const out = [...container.querySelectorAll('[data-banner]')].map(b => b.getAttribute('data-banner'))
       const paused = container.querySelector('[data-banner="paused"]')
       const signIn = !!container.querySelector('[data-banner="signed-out"] [data-sign-in-button]')

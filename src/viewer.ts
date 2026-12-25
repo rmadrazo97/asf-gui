@@ -1,5 +1,5 @@
 // Who is looking, and what they may do here (PRD §4.6). Built from the console server's session, its whoami answer and
-// the remote flag; `why` says why an action is not offered. The factory enforces every level itself: the console hides a
+// whether this page is view only (src/remote.ts); `why` says why an action is not offered. The factory enforces every level itself: the console hides a
 // button only so that nobody presses one that will be refused, and always says why, with the command to copy instead.
 import { lacks, needText, type Access, type RoleNeed } from './access.ts'
 import type { Level, WhoamiRoles } from './api.ts'
@@ -16,8 +16,11 @@ export const DECIDE_ACTS: readonly DecideAct[] = ['accept', 'adjust', 'cancel', 
 export const isDecideAct = (a: Action): a is DecideAct => (DECIDE_ACTS as readonly string[]).includes(a)
 
 export type Viewer =
-  /** The remote (Cloudflare) address: read-only for everyone. */
-  | { kind: 'remote' }
+  /**
+   * View only on the remote (Cloudflare) address: deciding there is off, or (`notOwner`) the last GitHub sign-in in this
+   * browser was not the factory's owner. A person at the remote address who may sign in there is any other kind.
+   */
+  | { kind: 'remote'; notOwner?: true }
   /** The session or whoami has not answered yet. */
   | { kind: 'checking' }
   /** The console server says acting here is off; `reason` is the line shown. */
@@ -56,20 +59,22 @@ const OFF: Record<string, string> = {
 }
 
 /**
- * The viewer, top to bottom: remote → read-only; session off → the reason from its OffCode; signed out → sign in
- * (whoami's level is ignored); signed in → whoami's flags.
+ * The viewer, top to bottom: `viewOnly` (the remote address with deciding off) → read-only; session off → the reason from
+ * its OffCode; signed out → sign in (whoami's level is ignored), or view only when the last sign-in was not the owner;
+ * signed in → whoami's flags.
  */
-export function toViewer(session: ConsoleSession | null | undefined, whoami: ConsoleWhoami | null | undefined, remote: boolean): Viewer {
-  if (remote) return { kind: 'remote' }
+export function toViewer(session: ConsoleSession | null | undefined, whoami: ConsoleWhoami | null | undefined, viewOnly: boolean): Viewer {
+  if (viewOnly) return { kind: 'remote' }
   if (!session) return { kind: 'checking' }
   if (session.decide === 'off') {
     if (session.code === 'remote') return { kind: 'remote' }
     return { kind: 'off', reason: (session.code && OFF[session.code]) ?? (session.reason ? `Acting here is off: ${session.reason}` : 'Acting here is off') }
   }
-  if (session.decide === 'signed-out') return { kind: 'signed-out' }
+  if (session.decide === 'signed-out') return session.code === 'not-owner' ? { kind: 'remote', notOwner: true } : { kind: 'signed-out' }
   if (!whoami) return { kind: 'checking' }
   switch (whoami.viewer) {
-    case 'remote': return { kind: 'remote' }
+    // Signed out at the remote address: the sign-in this session named is gone.
+    case 'remote': return { kind: 'signed-out' }
     case 'unknown': return { kind: 'unknown' }
     case 'old-factory': return { kind: 'old-factory', decisions: session.decisions === 'off' ? 'off' : 'on' }
     case 'no-access': return { kind: 'no-access', message: whoami.message }
@@ -98,17 +103,20 @@ function roleWhy(act: Parameters<typeof lacks>[0], v: Viewer, repo: string | nul
   return need ? { text: needText(need), need } : null
 }
 
+/** Why a person who is not the owner stays view only on the remote address. */
+export const OWNER_ONLY = "only the factory's owner can decide"
+
 /** The level that lets a person retry, close and kill, in words. */
 const LEVEL_WORDS: Record<Level, string> = { ship: 'Ship', build: 'Build', propose: 'Propose' }
 
 /**
  * Null when the viewer may do `action` here; else why not. Gates on the sign-in, `canDecide`, `canAct`, the session and
- * remote only; `level` and `owner` only choose the words.
+ * view only; `level` and `owner` only choose the words.
  */
 export function why(action: Action, v: Viewer, now: number = Date.now(), repo?: string | null): Why | null {
   const decide = isDecideAct(action)
   switch (v.kind) {
-    case 'remote': return { text: 'View only on the remote address' }
+    case 'remote': return { text: v.notOwner ? `View only on the remote address: ${OWNER_ONLY}` : 'View only on the remote address' }
     case 'checking': return { text: 'Checking your access…' }
     case 'off': return { text: v.reason }
     case 'signed-out': return { text: 'Sign in to act', signIn: true }

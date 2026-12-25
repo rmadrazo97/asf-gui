@@ -9,6 +9,7 @@ const LINK_TITLE: Record<Link, string> = {
   stale: `A read from the factory failed; this is the last data it sent. Offline after ${OFFLINE_FAILS} failed status reads in a row or ${OFFLINE_MS / 1000} s without an answer.`,
   offline: "The factory can't be reached.",
   connecting: 'No read from the factory has answered yet.',
+  'signed-out': 'The factory answers, but shows its data only to people signed in with GitHub.',
 }
 const COUNTS_TITLE = 'Need you: decisions, answers and blocked work waiting on you. Failed: runs and triage that failed.'
 
@@ -18,7 +19,7 @@ const COUNTS_TITLE = 'Need you: decisions, answers and blocked work waiting on y
  * console's address and API port, and the versions. The detail stays in the DOM while closed (hidden, so out of the
  * accessibility tree until opened). It closes on Escape, a press outside, focus moving out of it, or navigation.
  */
-export function HealthPill({ link, ageMs, loaded, health, paused = false, counts, running, signedIn, until = null, owner, controlRepo, settings, settingsWhy, host, apiPort, versions }: {
+export function HealthPill({ link, ageMs, loaded, health, paused = false, counts, running, signedIn, until = null, away = false, owner, controlRepo, settings, settingsWhy, host, apiPort, versions }: {
   link: Link; ageMs: number | null; loaded: boolean
   health: readonly HealthLine[]
   /** The factory is paused (status.paused): the pill never says Healthy then. */
@@ -27,8 +28,10 @@ export function HealthPill({ link, ageMs, loaded, health, paused = false, counts
   counts: { need: number; failed: number } | null
   running: number
   signedIn: boolean
-  /** When the sign-in on this computer ends (HH:MM); null when not known or not signed in. */
+  /** When the sign-in here ends (HH:MM); null when not known or not signed in. */
   until?: string | null
+  /** The remote address with deciding on: the words name it, and what is not available there. */
+  away?: boolean
   owner: string; controlRepo: string
   /** What to say in place of the owner and control repo when /v1/config has not answered; null when it has. */
   settings: string | null; settingsWhy?: 'loading' | 'failed'
@@ -57,6 +60,7 @@ export function HealthPill({ link, ageMs, loaded, health, paused = false, counts
     }
   }, [open])
 
+  const place = away ? 'the remote address' : 'this computer'
   const word = healthWord(link, health, ageMs, loaded, paused)
   const tone = link === 'live' ? (word === 'Needs attention' ? 'bad' : word === 'Paused' ? 'warn' : 'ok') : link === 'stale' ? 'warn' : link === 'offline' ? 'bad' : 'mute'
   const linkText = link === 'live' ? (ageMs === null ? 'Live' : `Live · ${ageText(ageMs)}`) : word
@@ -70,8 +74,9 @@ export function HealthPill({ link, ageMs, loaded, health, paused = false, counts
         <div className="hp-rows">
           <span className="hp-k">Link</span><div className="hp-v"><span className="hp-link" data-tone={tone} title={LINK_TITLE[link]}>{linkText}</span></div>
           <span className="hp-k">Access</span><div className="hp-v">{signedIn
-            ? <><span className="ro" title="Signed in on this computer: the item panel can answer, accept, adjust and cancel. Kill, merge and everything else stay in your terminal." data-strip-signed-in>signed in</span>{until && <small className="hp-until" data-signed-in-until>On this computer · until {until}</small>}</>
-            : <span className="ro" title="Read-only until you sign in on this computer. Kill, merge and everything else stay in your terminal.">read-only</span>}</div>
+            ? <><span className="ro" title={`Signed in on ${place}: you can answer, accept, adjust, cancel, request, retry, close, stop, pause and resume here, as far as your role allows. Undo, replay and takeover stay in your terminal.`} data-strip-signed-in>signed in</span>{until && <small className="hp-until" data-signed-in-until>{away ? 'On the remote address' : 'On this computer'} · until {until}</small>}</>
+            : <span className="ro" title={`Read-only until you sign in on ${place}. Undo, replay and takeover stay in your terminal.`}>read-only</span>}
+            {away && <small data-remote-limits>Pull request review, Sync and mocks are not available on the remote address.</small>}</div>
           <span className="hp-k">Mode</span><div className="hp-v"><span className="mode" title="Seat route, your own repos only.">LOCAL MODE</span>
             <small>No microVM (every run shares one Lima VM, poc-vm), open egress (no run proxy), the claude login sits in the same VM as agent commands.</small></div>
           <span className="hp-k">Factory</span><div className="hp-v"><span className="factory" title="The factory this console is connected to: its owner and control repo (from /v1/config), the address this console is served on and the factory API port. Run one console per factory.">

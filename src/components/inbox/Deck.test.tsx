@@ -59,7 +59,7 @@ const key = async (el: Element, k: string) => { await act(async () => { fireEven
 const deckOf = (c: HTMLElement) => c.querySelector<HTMLElement>('[data-deck]')!
 const currentId = (c: HTMLElement) => c.querySelector('[data-deck-card]')?.getAttribute('data-deck-card') ?? null
 
-async function mount(d: ConsoleData, w = world(), props: { remote?: boolean } = {}) {
+async function mount(d: ConsoleData, w = world(), props: { viewOnly?: boolean } = {}) {
   const view = render(<DecideContext value={w.api}><Home d={d} now={NOW} fetcher={w.fetcher} {...props} /></DecideContext>)
   await act(async () => {})
   return view
@@ -76,7 +76,7 @@ describe('the Catch up deck (PRD §4.4, AC 7)', () => {
     // The header strip's Catch up carries the count.
     expect(container.querySelector('[data-deck-head]')?.textContent).toBe('Catch up3')
     unmount()
-    const remote = await mount(data(), world(), { remote: true })
+    const remote = await mount(data(), world(), { viewOnly: true })
     expect(remote.container.querySelector('[data-deck-start], [data-deck-head]')).toBeNull()
   })
 

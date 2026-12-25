@@ -37,7 +37,9 @@ export function ruleWords(rule: ReviewRule, repo: string | null): string {
   return WORDS[rule]
 }
 
-/** The line in front of whatever the factory says, on the remote address. */
+/** In place of the two buttons on the remote address, where the console takes no review. */
+export const REMOTE_REVIEW = 'Reviews are not available on the remote address. Review on GitHub.'
+/** The line in front of whatever the factory says, on a view-only remote page. */
 export const REMOTE_WORDS = 'View only on the remote console'
 
 /** How a run ends when changes are requested with no fix round left (the confirm's words). */

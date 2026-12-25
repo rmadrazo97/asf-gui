@@ -8,8 +8,10 @@ import {
 } from '../decide.ts'
 import { briefAssumptions, briefQuestions, runQuestions, type RunQuestionView } from '../inbox.ts'
 import { ChatComposer } from './bui/chat-composer.tsx'
+import { MocksNotShown } from './inbox/ItemMocks.tsx'
 import { Cmd } from './CopyCommand.tsx'
 import type { Fetch } from '../useItemDetail.ts'
+import { useLostAnswer } from '../useLostAnswer.ts'
 import { Button } from './ui/button.tsx'
 import { Input } from './ui/input.tsx'
 
@@ -37,6 +39,11 @@ const Failure = ({ id, failed }: { id: string; failed: Failed | null | undefined
 /** The button's spinner while its decision is sent and the page reads the factory again. */
 const Spin = ({ on }: { on: boolean }) => (on ? <LoaderCircleIcon className="bui-spin" aria-hidden="true" /> : null)
 
+/** What to say once each control went through; never more than the factory's answer says (it may be paused, or busy). */
+const DONE_WORDS: Record<string, string> = {
+  accept: 'Accepted. The factory takes it from here.', adjust: 'Accepted with your answers. The factory takes it from here.',
+  answer: 'Answers sent. The factory goes on with them.', note: 'Sent back. Triage writes the plan again with your note.', cancel: 'Cancelled.',
+}
 const Done = ({ id, text }: { id: string; text: string | null }) =>
   text ? <p role="status" className="m-0 text-[13px] text-ok" data-done={id}>{text}</p> : null
 
@@ -74,7 +81,7 @@ export interface DecisionPanelProps {
   fetcher: Fetch
   /** The sign-in ended: what was typed stays on screen, but nothing can be changed or sent until the next one. */
   locked?: boolean
-  /** Called when the console server says the sign-in is gone (401), to read the session again. */
+  /** Called when the console server says the sign-in is gone (`ended`), to read the session again. */
   onSignedOut?: () => void | Promise<void>
   /**
    * The run the questions are on, and its questions as the factory sent them: an answer carries their digest, so a
@@ -83,6 +90,10 @@ export interface DecisionPanelProps {
   run?: Pick<ItemRun, 'id' | 'questions'> | null
   /** After a decision went through: reads the factory again; the button stays pending until it resolves. */
   onSent?: () => Promise<void>
+  /** An action went through, in words that stay when this panel goes. */
+  onDone?: (text: string | null) => void
+  /** When the item was last read well (`readAt` in src/useLostAnswer.ts): after a lost answer nothing can be sent before the next one. */
+  readAt?: number | null
   /** Reads the item again (the Reload of "This changed while you looked"). */
   onReload?: () => void | Promise<void>
   /** Offer Cancel (an agent-raised item is closed with a reason instead). */
@@ -124,7 +135,8 @@ const planKey = (p: { version: number; sha256: string } | null) => (p ? `${p.ver
  * so, and every confirmation is asked again; the note stays, and so do the answers to questions whose
  * text is the same. Any other failed decision keeps what was typed.
  */
-export function DecisionPanel({ itemKey, title, state, wait, brief, asked: read, adjustShown, fetcher, locked = false, onSignedOut, run = null, onSent, onReload, cancelShown = true }: DecisionPanelProps) {
+export function DecisionPanel({ itemKey, title, state, wait, brief, asked: read, adjustShown, fetcher, locked = false, onSignedOut, run = null, onSent, onReload, cancelShown = true, onDone, readAt }: DecisionPanelProps) {
+  const lost = useLostAnswer(itemKey, 'decide', readAt)
   // A plan sent back with a 409 replaces the one read before, until the next read brings a plan.
   const [fresh, setFresh] = useState<ItemBrief | null>(null)
   const shown = fresh ?? brief
@@ -242,8 +254,11 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked: read,
     }
   }
 
+  const off = busy !== null || lost.held
   const send = async (id: string, action: DecideAction, input: Record<string, unknown>) => {
     setBusy(id)
+    lost.clear()
+    onDone?.(null)
     setChanged(null)
     setErrors(e => ({ ...e, [id]: null }))
     setDone(d => ({ ...d, [id]: null }))
@@ -256,12 +271,19 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked: read,
     const r: Outcome<Record<string, unknown>> = await sendDecision(fetcher, action, input, made)
     if (r.ok) {
       setDone(d => ({ ...d, [id]: `Sent. ${itemKey} is ${typeof r.body.state === 'string' ? r.body.state : 'updated'}.` }))
+      onDone?.(DONE_WORDS[id] ?? 'Sent.')
       // Pending until the page has read the factory again.
       if (onSent) await onSent().catch(() => {})
       setBusy(null)
       return
     }
     setBusy(null)
+    if (r.maybe) {
+      // It may have been taken: every confirmation is asked again, once the item has been read again.
+      dropConfirmations()
+      void lost.lose(onSent)
+      return
+    }
     if (r.status === 409 && r.brief) {
       setChanged('refused')
       setRefusedKey(planKey(seenOf(r.brief)))
@@ -276,7 +298,7 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked: read,
     }
     setErrors(e => ({ ...e, [id]: { text: r.message, command: unavailable(r) ? commandOf(id) : null } }))
     // The sign-in ended on the server: read the session again, so the panel offers sign-in.
-    if (r.status === 401) void onSignedOut?.()
+    if (r.ended) void onSignedOut?.()
   }
 
   const sendAnswers = () => {
@@ -288,13 +310,13 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked: read,
   }
 
   const acceptable = shown?.acceptable !== false
-  const acceptReady = acceptKey === itemKey && acceptable && !!seen && busy === null
+  const acceptReady = acceptKey === itemKey && acceptable && !!seen && !off
   const accept = () => {
     if (!seen) return
     void send('accept', 'accept', { key: itemKey, confirmKey: acceptKey, version: seen.version, sha256: seen.sha256 })
   }
 
-  const adjustReady = adjustKey === itemKey && !!seen && busy === null && inBrief.length > 0
+  const adjustReady = adjustKey === itemKey && !!seen && !off && inBrief.length > 0
   const adjustAccept = () => {
     if (!seen) return
     const errs = adjusted.map(answerProblem)
@@ -316,7 +338,8 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked: read,
   const showPlan = wait === 'accept' && !!shown
 
   return (
-    <fieldset disabled={locked} className="m-0 grid min-w-0 gap-3 border-0 p-0 disabled:opacity-70" data-decision-panel data-locked={locked ? '' : undefined}>
+    <fieldset disabled={locked} className="wrap-anywhere m-0 grid min-w-0 gap-3 border-0 p-0 disabled:opacity-70" data-decision-panel data-locked={locked ? '' : undefined}>
+      {lost.text && <p role="alert" className="m-0 rounded-md border border-solid border-warn bg-warn-soft p-3 text-[13px] text-warn" data-answer-lost={lost.held ? 'reading' : 'read'}>{lost.text}</p>}
       {changed && (
         <div role="alert" className="grid gap-2 rounded-md border border-solid border-warn bg-warn-soft p-3 text-[13px]" data-plan-changed={changed}>
           <p className="m-0 font-medium text-warn">This changed while you looked</p>
@@ -340,7 +363,7 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked: read,
           {reread && <p className="m-0 text-[13px] text-warn" data-questions-changed>The questions changed. Read them again before you send.</p>}
           <div className="flex flex-wrap gap-2">
             {reread && <Button variant="outline" size="sm" onClick={() => setReread(false)} data-questions-read>I read them</Button>}
-            <Button size="sm" onClick={sendAnswers} disabled={busy !== null || reread} data-send="answer"><Spin on={busy === 'answer'} />Send answers</Button>
+            <Button size="sm" onClick={sendAnswers} disabled={off || reread} data-send="answer"><Spin on={busy === 'answer'} />Send answers</Button>
           </div>
           <Failure id="answer" failed={errors.answer} />
           <Done id="answer" text={done.answer ?? null} />
@@ -373,6 +396,7 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked: read,
           </div>
           {!acceptable && <p className="m-0 text-[13px] text-muted-foreground" data-not-acceptable>The factory cannot accept this plan yet.</p>}
           <KeyCheck id="accept" itemKey={itemKey} value={acceptKey} onChange={setAcceptKey} />
+          <MocksNotShown at="accept" />
           <div><Button size="sm" onClick={accept} disabled={!acceptReady} data-send="accept"><Spin on={busy === 'accept'} />Accept</Button></div>
           <Failure id="accept" failed={errors.accept} />
           <Done id="accept" text={done.accept ?? null} />
@@ -389,6 +413,7 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked: read,
                   error={adjustErrs[i] ?? null} onChange={v => setAdjusted(i, v)} />
               ))}
               <KeyCheck id="adjust" itemKey={itemKey} value={adjustKey} onChange={setAdjustKey} />
+              <MocksNotShown at="adjust" />
               <div><Button size="sm" onClick={adjustAccept} disabled={!adjustReady} data-send="adjust"><Spin on={busy === 'adjust'} />Accept with these answers</Button></div>
               <Failure id="adjust" failed={errors.adjust} />
               <Done id="adjust" text={done.adjust ?? null} />
@@ -398,7 +423,7 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked: read,
             <div className="grid gap-2" data-send-back>
               <p className="m-0 text-[13px]" id={noteLabel}>Something wrong? Send the plan back with a note:</p>
               <ChatComposer labelledBy={noteLabel} value={note} onChange={setNote} onSend={sendBack} placeholder="Send it back to triage with a note…" hint="Triage writes the brief again with your note"
-                sendLabel="Send back with a note" max={2000} disabled={!seen} busy={busy !== null} invalid={!!noteErr} boxData={{ 'data-note': '' }} sendData={{ 'data-send': 'note' }} />
+                sendLabel="Send back with a note" max={2000} disabled={!seen} busy={off} invalid={!!noteErr} boxData={{ 'data-note': '' }} sendData={{ 'data-send': 'note' }} />
               {noteErr && <span role="alert" className="text-[13px] text-bad" data-error="box-note">{noteErr}</span>}
               <Failure id="note" failed={errors.note} />
               <Done id="note" text={done.note ?? null} />
@@ -423,7 +448,7 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked: read,
                 </select>
               </label>
               <div className="flex flex-wrap gap-2">
-                <Button variant="destructive" size="sm" onClick={cancel} disabled={busy !== null || !reason} data-send="cancel"><Spin on={busy === 'cancel'} />Yes, cancel {itemKey}</Button>
+                <Button variant="destructive" size="sm" onClick={cancel} disabled={off || !reason} data-send="cancel"><Spin on={busy === 'cancel'} />Yes, cancel {itemKey}</Button>
                 <Button variant="ghost" size="sm" onClick={closeCancel} data-cancel-keep>Keep it</Button>
               </div>
             </div>

@@ -4,6 +4,7 @@ import { cancelCommand, closeCommand, killCommand, retryCommand, CLOSE_REASONS, 
 import { useItemRepo } from '../../access.ts'
 import { DecideContext, seenOf, sendAct, sendDecision, unavailable, type ActAction } from '../../decide.ts'
 import type { ItemDetail } from '../../live.ts'
+import { readAt, useLostAnswer, type LostAnswer } from '../../useLostAnswer.ts'
 import { why, type Action, type Viewer, type Why } from '../../viewer.ts'
 import { ShimmerBar } from '../bui/shimmer.tsx'
 import { Cmd } from '../CopyCommand.tsx'
@@ -76,7 +77,7 @@ const REASON_WORDS: Record<PersonReason, string> = { wrong: 'Wrong', 'not-worth-
  * Text colour for a filled button: the page's unlayered button reset (`color: inherit`, src/styles.css) beats the
  * Button variants' layered `text-*` utility, so a filled button names its colour with `!` (as chat-composer.tsx does).
  */
-const FILLED_INK = { default: 'text-primary-foreground!', destructive: 'text-white!' } as const
+const FILLED_INK = { default: 'text-primary-foreground!', destructive: 'text-primary-foreground!' } as const
 
 /**
  * The four reasons a person closes or cancels for, as a radio group: one tab stop (the picked reason, else the first),
@@ -108,6 +109,10 @@ export function ReasonPicker({ value, onChange, label }: { value: PersonReason |
   )
 }
 
+/** That an answer was lost, and whether the item has been read again since. */
+const Lost = ({ lost }: { lost: LostAnswer }) => lost.text
+  ? <p role="alert" className="m-0 text-[13px] text-warn" data-answer-lost={lost.held ? 'reading' : 'read'}>{lost.text}</p> : null
+
 /**
  * One run control action on one item (retry, close or kill), for the person signed in here: the button opens a confirm
  * (close: a reason picker), which sends it through the console server. The button then shows a spinner and stays
@@ -115,10 +120,14 @@ export function ReasonPicker({ value, onChange, label }: { value: PersonReason |
  * unavailable answer shows it with the command. Not allowed here: the reason and the command to copy instead.
  * Kill's command stays on screen whatever happens.
  */
-export function RunControl({ action, itemKey, viewer, now, onSent, primary = false, link = false, label }: {
+export function RunControl({ action, itemKey, viewer, now, detail, onSent, onDone, primary = false, link = false, label }: {
   action: ActAction; itemKey: string; viewer: Viewer; now: number
+  /** The item's own read, where there is one: after a lost answer the button waits for it. */
+  detail?: ItemDetail
   /** After it went through: reads the factory again; resolves when the reads land. */
   onSent: () => Promise<void>
+  /** Says it went through where this control may be gone already. */
+  onDone?: (text: string | null) => void
   primary?: boolean
   /** Shown as a link beside another card's primary button. */
   link?: boolean
@@ -133,6 +142,7 @@ export function RunControl({ action, itemKey, viewer, now, onSent, primary = fal
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<{ text: string; command: string | null } | null>(null)
   const [done, setDone] = useState<string | null>(null)
+  const lost = useLostAnswer(itemKey, action, detail && readAt(detail))
   const openRef = useRef<HTMLButtonElement>(null)
   const boxRef = useRef<HTMLDivElement>(null)
   const focus = useRef<'box' | 'button' | null>(null)
@@ -154,10 +164,19 @@ export function RunControl({ action, itemKey, viewer, now, onSent, primary = fal
     hide()
   }
   const command = commandFor(action, itemKey, reason)
+  const failure = failed && (
+    <div role="alert" className="grid gap-1.5" data-act-error={action}>
+      <p className="m-0 text-[13px] text-bad">{failed.text}</p>
+      {failed.command && <Cmd text={failed.command} />}
+    </div>
+  )
 
   if (w) {
     return (
       <div className="grid gap-2" data-act={action} data-act-gated>
+        {/* The refusal that ended the sign-in stays, so it is clear that nothing was done. */}
+        {failure}
+        <Lost lost={lost} />
         {action === 'close' && <ReasonPicker value={reason} onChange={setReason} label={`Reason to close ${itemKey}`} />}
         <WhyLine why={w} command={command} label={label ?? words.button} />
         {action === 'close' && !command && <p className="m-0 text-xs text-faint">Pick a reason to get the command.</p>}
@@ -170,10 +189,13 @@ export function RunControl({ action, itemKey, viewer, now, onSent, primary = fal
     if (action === 'close' && !reason) return
     setBusy(true)
     setFailed(null)
+    lost.clear()
+    onDone?.(null)
     const r = action === 'close' ? await sendAct(decide.fetcher, 'close', { key: itemKey, reason: reason! })
       : await sendAct(decide.fetcher, action, { key: itemKey })
     if (r.ok) {
       setDone(words.sent)
+      onDone?.(words.sent)
       focus.current = 'button'
       setOpen(false)
       await onSent().catch(() => {})
@@ -181,16 +203,21 @@ export function RunControl({ action, itemKey, viewer, now, onSent, primary = fal
       return
     }
     setBusy(false)
+    if (r.maybe) {
+      setOpen(false)
+      void lost.lose(onSent)
+      return
+    }
     setFailed({ text: r.message, command: unavailable(r) ? commandFor(action, itemKey, reason) : null })
     // The sign-in ended on the server: read the session again, so the page offers sign-in.
-    if (r.status === 401) void decide.reload()
+    if (r.ended) void decide.reload()
   }
 
   let body: ReactNode
   if (!open) {
     body = (
       <div>
-        <Button ref={openRef} size="sm" variant={link ? 'link' : primary ? (action === 'kill' ? 'destructive' : 'default') : 'outline'} onClick={show} disabled={busy}
+        <Button ref={openRef} size="sm" variant={link ? 'link' : primary ? (action === 'kill' ? 'destructive' : 'default') : 'outline'} onClick={show} disabled={busy || lost.held}
           className={link ? LINK : primary ? FILLED_INK[action === 'kill' ? 'destructive' : 'default'] : undefined} data-act-open={action}>
           {busy && <LoaderCircleIcon className="bui-spin" aria-hidden="true" />}{label ?? words.button}
         </Button>
@@ -214,12 +241,8 @@ export function RunControl({ action, itemKey, viewer, now, onSent, primary = fal
   return (
     <div className="grid gap-2" data-act={action}>
       {body}
-      {failed && (
-        <div role="alert" className="grid gap-1.5" data-act-error={action}>
-          <p className="m-0 text-[13px] text-bad">{failed.text}</p>
-          {failed.command && <Cmd text={failed.command} />}
-        </div>
-      )}
+      {failure}
+      <Lost lost={lost} />
       {done && <p role="status" className="m-0 text-[13px] text-ok" data-act-done={action}>{done}</p>}
       {action === 'kill' && <div data-kill-command><Cmd text={killCommand(itemKey)} /></div>}
     </div>
@@ -237,13 +260,15 @@ const LINK = 'px-1 text-muted-foreground! underline underline-offset-4 hover:tex
  * not cancel failed items yet answers `already-decided`); a changed plan reads the item again. Not allowed here: why,
  * and the command.
  */
-export function CancelControl({ itemKey, viewer, now, detail, onSent, onReload, primary = false, link = false }: {
+export function CancelControl({ itemKey, viewer, now, detail, onSent, onReload, onDone, primary = false, link = false }: {
   itemKey: string; viewer: Viewer; now: number
   /** The item's own read: the plan the cancel is made on. */
   detail: ItemDetail
   onSent: () => Promise<void>
   /** Reads the item again, after the factory said its plan changed. */
   onReload: () => Promise<void>
+  /** Says it went through where this control may be gone already. */
+  onDone?: (text: string | null) => void
   primary?: boolean
   link?: boolean
 }) {
@@ -254,6 +279,7 @@ export function CancelControl({ itemKey, viewer, now, detail, onSent, onReload, 
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<{ text: string; command: string | null } | null>(null)
   const [done, setDone] = useState<string | null>(null)
+  const lost = useLostAnswer(itemKey, 'cancel', readAt(detail))
   const openRef = useRef<HTMLButtonElement>(null)
   const boxRef = useRef<HTMLDivElement>(null)
   const focus = useRef<'box' | 'button' | null>(null)
@@ -273,7 +299,14 @@ export function CancelControl({ itemKey, viewer, now, detail, onSent, onReload, 
     hide()
   }
 
-  if (w) return <div className="grid gap-2" data-act="cancel" data-act-gated><WhyLine why={w} command={cancelCommand(itemKey)} label="Cancel" /></div>
+  const failure = failed && (
+    <div role="alert" className="grid gap-1.5" data-act-error="cancel">
+      <p className="m-0 text-[13px] text-bad">{failed.text}</p>
+      {failed.command && <Cmd text={failed.command} />}
+    </div>
+  )
+
+  if (w) return <div className="grid gap-2" data-act="cancel" data-act-gated>{failure}<Lost lost={lost} /><WhyLine why={w} command={cancelCommand(itemKey)} label="Cancel" /></div>
   if (detail.state === 'loading') {
     return <div className="grid gap-2" data-act="cancel" data-decide-loading aria-label="Loading"><ShimmerBar className="h-8 w-20 rounded-md" /></div>
   }
@@ -286,9 +319,12 @@ export function CancelControl({ itemKey, viewer, now, detail, onSent, onReload, 
     if (busy || !reason) return
     setBusy(true)
     setFailed(null)
+    lost.clear()
+    onDone?.(null)
     const r = await sendDecision(decide.fetcher, 'cancel', { key: itemKey, reason }, seen)
     if (r.ok) {
       setDone('Cancel sent.')
+      onDone?.('Cancelled.')
       focus.current = 'button'
       setOpen(false)
       await onSent().catch(() => {})
@@ -296,15 +332,20 @@ export function CancelControl({ itemKey, viewer, now, detail, onSent, onReload, 
       return
     }
     setBusy(false)
+    if (r.maybe) {
+      setOpen(false)
+      void lost.lose(onSent)
+      return
+    }
     setFailed({ text: r.message, command: unavailable(r) ? cancelCommand(itemKey, reason) : null })
     // The plan changed while the person looked: read the item again, so the next cancel is made on the live plan.
     if (r.status === 409 && r.brief) void onReload()
-    if (r.status === 401) void decide.reload()
+    if (r.ended) void decide.reload()
   }
 
   const body = !open ? (
     <div>
-      <Button ref={openRef} size="sm" variant={link ? 'link' : primary ? 'default' : 'outline'} onClick={show} disabled={busy}
+      <Button ref={openRef} size="sm" variant={link ? 'link' : primary ? 'default' : 'outline'} onClick={show} disabled={busy || lost.held}
         className={link ? LINK : primary ? FILLED_INK.default : undefined} data-act-open="cancel">
         {busy && <LoaderCircleIcon className="bui-spin" aria-hidden="true" />}Cancel
       </Button>
@@ -324,12 +365,8 @@ export function CancelControl({ itemKey, viewer, now, detail, onSent, onReload, 
   return (
     <div className="grid gap-2" data-act="cancel">
       {body}
-      {failed && (
-        <div role="alert" className="grid gap-1.5" data-act-error="cancel">
-          <p className="m-0 text-[13px] text-bad">{failed.text}</p>
-          {failed.command && <Cmd text={failed.command} />}
-        </div>
-      )}
+      {failure}
+      <Lost lost={lost} />
       {done && <p role="status" className="m-0 text-[13px] text-ok" data-act-done="cancel">{done}</p>}
     </div>
   )

@@ -474,8 +474,9 @@ describe('bulkActions (PRD §4.2, AC 9)', () => {
     expect(bulkActions([], OWNER)).toEqual({ actions: [], why: null })
   })
   it('says how it ended: "4 done, 1 refused", or "5 done"', () => {
-    expect(bulkNote({ done: ['A-1', 'A-2', 'A-3', 'A-4'], refused: { 'A-5': 'no' } })).toBe('4 done, 1 refused')
-    expect(bulkNote({ done: ['A-1', 'A-2', 'A-3', 'A-4', 'A-5'], refused: {} })).toBe('5 done')
+    expect(bulkNote({ done: ['A-1', 'A-2', 'A-3', 'A-4'], refused: { 'A-5': 'no' }, unknown: {}, left: [] })).toBe('4 done, 1 refused')
+    expect(bulkNote({ done: ['A-1'], refused: {}, unknown: { 'A-2': 'lost' }, left: ['A-3', 'A-4', 'A-5'] })).toBe('1 done, 1 unknown, 3 not sent')
+    expect(bulkNote({ done: ['A-1', 'A-2', 'A-3', 'A-4', 'A-5'], refused: {}, unknown: {}, left: [] })).toBe('5 done')
   })
 })
 

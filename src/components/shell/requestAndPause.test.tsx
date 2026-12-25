@@ -134,7 +134,7 @@ describe('the New request box', () => {
       type(box, 'Fix it')
       await act(async () => { fireEvent.click(sendButton(box)!) })
       expect(box.querySelector('[data-request-sent]')).toBeNull()
-      expect(box.querySelector('[data-request-error] p')?.textContent).toContain('It may have been created all the same')
+      expect(box.querySelector('[data-request-error] p')?.textContent).toContain('so this request may have been created')
       expect(box.querySelector('[data-request-check-inbox]')).not.toBeNull()
       cleanup()
     }
@@ -145,7 +145,7 @@ describe('the New request box', () => {
     const { box } = dialog(s.api, OWNER)
     type(box, 'Fix it')
     await act(async () => { fireEvent.click(sendButton(box)!) })
-    expect(box.querySelector('[data-request-error] p')?.textContent).toContain('It may have been created all the same')
+    expect(box.querySelector('[data-request-error] p')?.textContent).toContain('so this request may have been created')
     expect(box.querySelector('[data-request-error] code')).toBeNull()
     expect(box.querySelector('[data-request-check-inbox]')?.getAttribute('href')).toBe('#app/shop/inbox')
     expect(s.calls).toHaveLength(1)
