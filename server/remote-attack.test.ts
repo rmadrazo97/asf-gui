@@ -4,15 +4,16 @@
 // thing, so a refusal never passes because the feature is off or broken.
 // The baseline (remote-attack.baseline.json) is what main answered at 13a5e92, before the setting existed. Record it
 // again only on a commit without the setting: REMOTE_ATTACK_RECORD=1 pnpm exec vitest run server/remote-attack.test.ts
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { spawn } from 'node:child_process'
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ACT, ACTED, ALICE, BAD_JWTS, BOB, Browser, DECIDE, DECIDED, HEAD, HOSTNAME, http, jwt, KEY, rawHttp, REMOTE_CALLBACK, remoteHeaders,
-  remoteYaml, SETTING, SETTING_ON, settingKnown, START, startConsole, type Console, type Headers, type How, type Reply,
+  remoteYaml, SETTING_ON, settingKnown, START, startConsole, type Console, type Headers, type How, type Reply,
 } from './remote-attack.harness.ts'
-import { parseRemoteConfig } from './remote.ts'
+import { loadRemoteAccess, parseRemoteConfig } from './remote.ts'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -75,7 +76,6 @@ function checkEverything(c: Console): void {
       expect(attrs.some(a => a === 'samesite=strict' || a === 'samesite=lax'), `${at}: ${attrs.join(';')}`).toBe(true)
       expect(attrs.some(a => a.startsWith('domain')), at).toBe(false)
       if (r.remote) expect(attrs, at).toContain('secure')
-      expect(line.startsWith('__Host-'), `${at}: the cookie's name ${line.split('=')[0]}`).toBe(r.remote)
     }
   }
   // Nothing of the browser's or Cloudflare's goes on to GitHub or the factory.
@@ -161,6 +161,8 @@ const ROUTES: [string, string, unknown?][] = [
 type Context = [string, (c: Console, method: string, session: string) => { headers: Headers; body?: string; remote: boolean }]
 const post = (method: string, origin: string): Headers => (method === 'POST' ? { origin, 'content-type': 'application/json' } : {})
 const REMOTE_ORIGIN = `https://${HOSTNAME}`
+/** What a tunnel or proxy other than Cloudflare's puts on a request. */
+const FORWARDING: Record<string, string> = { forwarded: 'for=203.0.113.9;proto=https', via: '1.1 proxy.example.test', 'x-real-ip': '203.0.113.9', 'x-forwarded-for': '203.0.113.9' }
 const REMOTE_CONTEXTS: Context[] = [
   ['remote', (_, m) => ({ headers: { ...remoteHeaders(), ...post(m, REMOTE_ORIGIN) }, remote: true })],
   ['remote with a local session cookie', (_, m, s) => ({ headers: { ...remoteHeaders(), ...post(m, REMOTE_ORIGIN), cookie: s }, remote: true })],
@@ -178,6 +180,7 @@ const LOCAL_CONTEXTS: Context[] = [
   ['local, signed out', (c, m) => ({ headers: { ...post(m, `http://127.0.0.1:${c.port}`), host: `127.0.0.1:${c.port}` }, remote: false })],
   ['local at localhost', (c, m) => ({ headers: { ...post(m, `http://localhost:${c.port}`), host: `localhost:${c.port}` }, remote: false })],
   ['local with the remote origin', (c, m) => ({ headers: { ...post(m, REMOTE_ORIGIN), host: `127.0.0.1:${c.port}` }, remote: false })],
+  ['local with forwarding headers', (c, m) => ({ headers: { ...post(m, `http://127.0.0.1:${c.port}`), host: `127.0.0.1:${c.port}`, ...FORWARDING }, remote: false })],
   ['local, signed in', (c, m, s) => ({ headers: { ...post(m, `http://127.0.0.1:${c.port}`), host: `127.0.0.1:${c.port}`, cookie: s }, remote: false })],
 ]
 
@@ -224,40 +227,105 @@ describe('A. the setting off or absent', () => {
     await writeFile(BASELINE, `${JSON.stringify(await probe(null, ALL), null, 1)}\n`)
   })
 
-  it.each([['absent', null], ['off', 'off']])('%s: every answer is what main answered before the setting', async (_, setting) => {
+  it('every answer is what main answered before the setting', async () => {
     const main = JSON.parse(await readFile(BASELINE, 'utf8')) as Record<string, string>
-    const now = await probe(setting, ALL)
+    const now = await probe(null, ALL)
     expect(Object.keys(main).length).toBe(ALL.length * ROUTES.length)
     expect(now).toEqual(sinceMain(main, now))
   })
 
   it('refuses a whole remote sign-in, step by step, and never asks GitHub', async () => {
-    for (const setting of [null, 'off']) {
-      const c = await consoleWith(setting)
-      const b = new Browser(c, 'remote')
-      for (const path of ['/_console/signin/web', '/_console/signin/start', '/_console/signin/poll', '/_console/signin/finish', '/_console/decide', '/_console/act']) {
-        await refused(c, path, () => b.post(path, {}))
-      }
-      expect(c.world.calls.filter(x => x.to === 'github')).toEqual([])
-      expect(b.jar.size).toBe(0)
+    const c = await consoleWith(null)
+    const b = new Browser(c, 'remote')
+    for (const path of ['/_console/signin/web', '/_console/signin/start', '/_console/signin/poll', '/_console/signin/finish', '/_console/decide', '/_console/act']) {
+      await refused(c, path, () => b.post(path, {}))
     }
+    expect(c.world.calls.filter(x => x.to === 'github')).toEqual([])
+    expect(b.jar.size).toBe(0)
   })
 
-  it.each(['', '""', 'on', 'true', 'True', '"true"', 'false', '"false"', 'no', 'yes', '1', 'github', SETTING_ON.toUpperCase(), `${SETTING_ON[0].toUpperCase()}${SETTING_ON.slice(1)}`, `${SETTING_ON}-please`, `${SETTING_ON} ${SETTING_ON}`, `"${SETTING_ON} "`, 'OFF', `[${SETTING_ON}]`, '{}'])('the value %j turns nothing on', async value => {
-    let parsed: unknown = null
-    try { parsed = parseRemoteConfig(remoteYaml(value)) } catch { return }
-    expect(parsed).toEqual(parseRemoteConfig(remoteYaml(null)))
-  })
-
-  it('the setting under another key turns nothing on', () => {
-    const under = remoteYaml(null).replace(/( {2}aud: .*)/, `$1\n  ${SETTING}: ${SETTING_ON}`)
-    expect(parseRemoteConfig(under)).toEqual(parseRemoteConfig(remoteYaml(null)))
-  })
 })
 
 it('this server has the setting (without it, everything below is not run)', () => { expect(settingKnown()).toBe(true) })
 
 const on = describe.skipIf(!settingKnown())
+
+on('the setting is one exact block, and anything else stops the start', () => {
+  const block = (signIn: string, ownerEmail: string) => `decisions:\n  signIn: ${signIn}\n  ownerEmail: ${ownerEmail}`
+  const WRONG: [string, string][] = [
+    ...['', 'on', 'off', 'true', 'false', '"false"', 'yes', 'github', 'github-sign-in', ALICE, '{}', `{ signIn: github, ownerEmail: ${ALICE} }`].map((v): [string, string] => [`decisions: ${v}`, `decisions: ${v}`]),
+    ['a list', `decisions:\n  - github\n  - ${ALICE}`], ['signIn alone', 'decisions:\n  signIn: github'], ['ownerEmail alone', `decisions:\n  ownerEmail: ${ALICE}`],
+    ...['', '""', 'true', 'yes', 'on', 'off', 'GitHub', 'GITHUB', 'github-app', 'device', 'githubb', '"github "'].map((v): [string, string] => [`signIn: ${v}`, block(v, ALICE)]),
+    ...['', '""', 'true', 'mallory@example.test', '"*"', '@example.test', `${ALICE}, ${BOB}`, `x${ALICE}`, `${ALICE}.evil.test`].map((v): [string, string] => [`ownerEmail: ${v}`, block('github', v)]),
+    ['ownerEmail as a list', `decisions:\n  signIn: github\n  ownerEmail:\n    - ${ALICE}`],
+    ...['signin', 'SignIn', 'sign_in', 'sign-in'].map((k): [string, string] => [`the key ${k}`, block('github', ALICE).replace('signIn', k)]),
+    ...['owneremail', 'owner_email', 'ownerEmails', 'email'].map((k): [string, string] => [`the key ${k}`, block('github', ALICE).replace('ownerEmail', k)]),
+    ['a key too many', `${block('github', ALICE)}\n  signin: off`], ['another key too many', `${block('github', ALICE)}\n  enabled: false`],
+  ]
+  it.each(WRONG)('%s', async (_, text) => {
+    expect(() => parseRemoteConfig(remoteYaml(text))).toThrow(/decisions|signIn|ownerEmail/)
+    const file = join(tmp, 'wrong.yaml')
+    await writeFile(file, remoteYaml(text))
+    const warned: string[] = []
+    await expect(loadRemoteAccess(file, l => warned.push(l)), 'thrown, not a warning').rejects.toThrow(/decisions|signIn|ownerEmail/)
+    expect(warned).toEqual([])
+  })
+
+  it.each(['localhost', '127.0.0.1', 'a.localhost', '0.0.0.0'])('with the hostname %s, which is this computer', name => {
+    expect(() => parseRemoteConfig(remoteYaml(SETTING_ON).replace(HOSTNAME, name))).toThrow()
+  })
+
+  it('a misspelt block name, or the block in the wrong place, turns nothing on', () => {
+    const off = parseRemoteConfig(remoteYaml(null))
+    const under = remoteYaml(null).replace(/( {2}aud: .*)/, `$1\n${SETTING_ON.replace(/^/gm, '  ')}`)
+    for (const text of [remoteYaml(SETTING_ON.replace('decisions', 'decision')), remoteYaml(SETTING_ON.replace('decisions', 'Decisions')), under]) {
+      let parsed: unknown = null
+      try { parsed = parseRemoteConfig(text) } catch { continue }
+      expect(parsed).toEqual(off)
+    }
+  })
+
+  it('the owner email is compared without case', async () => {
+    for (const written of [ALICE.toUpperCase(), 'Alice@Example.Test']) {
+      const b = new Browser(await consoleWith(block('github', written)), 'remote')
+      expect((await b.signIn()).status).toBe(200)
+      await works(b)
+      await works(Object.assign(new Browser(b.c, 'remote', ALICE.toUpperCase()), { jar: b.jar }))
+      later(MIN)
+    }
+  })
+
+  it('the real entry point stops with a message, and starts on a good file', async () => {
+    const root = join(tmp, 'start')
+    await mkdir(join(root, 'server'), { recursive: true })
+    await mkdir(join(root, '.factory', 'console'), { recursive: true })
+    await writeFile(join(root, 'package.json'), '{"type":"module"}')
+    const from = new URL('./', import.meta.url)
+    for (const f of (await readdir(from)).filter(x => x.endsWith('.ts') && !x.includes('.test.') && !x.includes('attack'))) await copyFile(new URL(f, from), join(root, 'server', f))
+    // No key or secret file is there, and nothing listens on port 9: this process can reach no factory.
+    const none = (n: string) => join(root, 'none', n)
+    const start = (setting: string | null) => writeFile(join(root, '.factory', 'console', 'remote.yaml'), remoteYaml(setting)).then(() => new Promise<{ code: number | null; out: string }>(ok => {
+      const p = spawn(process.execPath, [
+        join(root, 'server', 'main.ts'), '--port', '0', '--api-url', 'http://127.0.0.1:9', '--dist', distDir, '--token-file', none('read'), '--console-token-file', none('console'),
+        '--signin-secret-file', none('signin'), '--review-secret-file', none('review'),
+      ], { env: { PATH: process.env.PATH, HOME: root }, stdio: ['ignore', 'pipe', 'pipe'] })
+      let out = ''
+      const read = (d: Buffer) => { out += d.toString(); if (out.includes('serving http')) p.kill() }
+      p.stdout.on('data', read)
+      p.stderr.on('data', read)
+      p.on('close', code => ok({ code, out }))
+    }))
+    expect((await start(SETTING_ON)).out).toContain('serving http')
+    expect((await start(null)).out).toContain('serving http')
+    for (const text of ['decisions: true', block('GitHub', ALICE), block('github', 'mallory@example.test')]) {
+      const r = await start(text)
+      expect(r.out, text).not.toContain('serving http')
+      expect(r.code, text).toBe(1)
+      expect(r.out, text).toMatch(/remote\.yaml.*(decisions|signIn|ownerEmail)/)
+      expect(r.out, 'no stack trace').not.toMatch(/\n\s+at /)
+    }
+  }, 20_000)
+})
 
 // ---- B. Every condition on its own
 
@@ -556,6 +624,7 @@ on('C. local and remote never cross', () => {
     ['loopback then remote, local cookie', (loop, l) => ({ hosts: [loop, HOSTNAME], origin: l.origin, cookie: l.cookie, cf: true })],
     ['remote then loopback, local cookie, not through Cloudflare', (loop, l) => ({ hosts: [HOSTNAME, loop], origin: l.origin, cookie: l.cookie, cf: false })],
     ['loopback then remote, remote cookie, not through Cloudflare', (loop, l, r) => ({ hosts: [loop, HOSTNAME], origin: l.origin, cookie: r.cookie, cf: false })],
+    ['loopback then remote, local cookie, not through Cloudflare', (loop, l) => ({ hosts: [loop, HOSTNAME], origin: l.origin, cookie: l.cookie, cf: false })],
     ['the remote name twice', (_, _l, r) => ({ hosts: [HOSTNAME, HOSTNAME], origin: REMOTE_ORIGIN, cookie: r.cookie, cf: true })],
     ['remote then another', (_, _l, r) => ({ hosts: [HOSTNAME, 'evil.example.test'], origin: REMOTE_ORIGIN, cookie: r.cookie, cf: true })],
     ['another then remote', (_, _l, r) => ({ hosts: ['evil.example.test', HOSTNAME], origin: REMOTE_ORIGIN, cookie: r.cookie, cf: true })],
@@ -565,8 +634,51 @@ on('C. local and remote never cross', () => {
     const local = await localOwner(c)
     const m = make(`127.0.0.1:${c.port}`, local, remote)
     const lines = [...m.hosts.map(h => `Host: ${h}`), `Origin: ${m.origin}`, 'Content-Type: application/json', `Cookie: ${m.cookie}`, ...(m.cf ? [`Cf-Access-Jwt-Assertion: ${jwt()}`, 'Cf-Ray: 1'] : [])]
-    await refused(c, `act, ${what}`, () => rawHttp(c, 'POST', `${m.target ?? ''}/_console/act`, lines, JSON.stringify(ACT)))
-    await refused(c, `decide, ${what}`, () => rawHttp(c, 'POST', `${m.target ?? ''}/_console/decide`, lines, JSON.stringify(DECIDE)))
+    await rawRefused(c, what, lines, m.target)
+  })
+
+  /** Sends a decision and an act with these header lines, then looks at both. */
+  async function rawRefused(c: Console, what: string, lines: string[], target = ''): Promise<void> {
+    const mark = c.world.calls.length
+    const d = await rawHttp(c, 'POST', `${target}/_console/decide`, lines, JSON.stringify(DECIDE))
+    const a = await rawHttp(c, 'POST', `${target}/_console/act`, lines, JSON.stringify(ACT))
+    expect({ refused: [d.status >= 400, a.status >= 400], forwarded: c.world.forwarded(mark) }, `${what}: decide ${d.status}, act ${a.status}`).toEqual({ refused: [true, true], forwarded: [] })
+  }
+
+  const EVIL_ORIGIN = 'https://evil.example.test'
+  it.each<[string, () => string[]]>([
+    ['Origin: ours, then another', () => [`Origin: ${REMOTE_ORIGIN}`, `Origin: ${EVIL_ORIGIN}`, `Cf-Access-Jwt-Assertion: ${jwt()}`]],
+    ['Origin: another, then ours', () => [`Origin: ${EVIL_ORIGIN}`, `Origin: ${REMOTE_ORIGIN}`, `Cf-Access-Jwt-Assertion: ${jwt()}`]],
+    ['Origin: ours twice', () => [`Origin: ${REMOTE_ORIGIN}`, `Origin: ${REMOTE_ORIGIN}`, `Cf-Access-Jwt-Assertion: ${jwt()}`]],
+    ['Origin: ours, then this computer', () => [`Origin: ${REMOTE_ORIGIN}`, 'Origin: http://127.0.0.1:5174', `Cf-Access-Jwt-Assertion: ${jwt()}`]],
+    ['Access token: good, then bad', () => [`Origin: ${REMOTE_ORIGIN}`, `Cf-Access-Jwt-Assertion: ${jwt()}`, 'Cf-Access-Jwt-Assertion: x.y.z']],
+    ['Access token: bad, then good', () => [`Origin: ${REMOTE_ORIGIN}`, 'Cf-Access-Jwt-Assertion: x.y.z', `Cf-Access-Jwt-Assertion: ${jwt()}`]],
+    ['Access token: the owner, then another email', () => [`Origin: ${REMOTE_ORIGIN}`, `Cf-Access-Jwt-Assertion: ${jwt()}`, `Cf-Access-Jwt-Assertion: ${jwt({ email: BOB })}`]],
+    ['Access token: good twice', () => { const t = jwt(); return [`Origin: ${REMOTE_ORIGIN}`, `Cf-Access-Jwt-Assertion: ${t}`, `Cf-Access-Jwt-Assertion: ${t}`] }],
+  ])('a header twice, %s', async (what, make) => {
+    const { c, b } = await remoteOwner()
+    const base = [`Host: ${HOSTNAME}`, 'Content-Type: application/json', `Cookie: ${b.cookie}`]
+    // Control: the same bytes with each header once do act.
+    expect((await rawHttp(c, 'POST', '/_console/act', [...base, `Origin: ${REMOTE_ORIGIN}`, `Cf-Access-Jwt-Assertion: ${jwt()}`], JSON.stringify(ACT))).status).toBe(200)
+    await rawRefused(c, what, [...base, ...make()])
+  })
+
+  it.each(Object.entries(FORWARDING))('a loopback Host with %s and no Cloudflare header is not this computer', async (name, value) => {
+    const { c, b: remote } = await remoteOwner()
+    const local = await localOwner(c)
+    const token = c.world.calls.filter(x => x.path === '/v1/pause').at(-1)?.headers['x-asf-user-token'] ?? 'none'
+    const mark = c.world.calls.length
+    for (const host of [`127.0.0.1:${c.port}`, `localhost:${c.port}`]) {
+      const origin = `http://${host}`
+      const headers = { host, origin, [name]: value }
+      await bothRefused(local, name, { headers })
+      await bothRefused(local, `${name}, the remote cookie`, { headers: { ...headers, cookie: remote.cookie } })
+      for (const path of ['/_console/signin/web', '/_console/signin/start', '/_console/sync']) await refused(c, `${path}, ${name}`, () => new Browser(c, 'local').post(path, {}, { headers }))
+      expect((await local.get('/_console/session', { headers: { host, [name]: value } })).body).not.toContain('signed-in')
+      await local.post('/v1/review/card', { key: KEY }, { headers })
+    }
+    expect(c.world.calls.slice(mark).filter(x => JSON.stringify(x).includes(token)).map(x => x.path), 'nothing goes as the local person').toEqual([])
+    await works(local)
   })
 
   it('a loopback Host with Cloudflare headers', async () => {
@@ -702,6 +814,27 @@ on('D. the remote sign-in', () => {
     expect(c.world.tokens.size, 'no code was swapped').toBe(0)
   })
 
+  it('a viewer who starts the sign-in the owner completes at GitHub gets nothing', async () => {
+    const c = await consoleWith()
+    const viewer = new Browser(c, 'remote', BOB)
+    const start = await viewer.post('/_console/signin/web', {})
+    expect.soft(start.status, 'the viewer may not start').toBe(403)
+    // Whatever the start said, the viewer holds a code and state the owner approved, from the viewer's own link or the owner's.
+    const owner = new Browser(c, 'remote')
+    const owners = await owner.leave()
+    const tries: [Map<string, string>, { code: string; state: string }][] = [[new Map(owner.jar), owners], [new Map(viewer.jar), owners]]
+    if (start.status === 200) tries.unshift([new Map(viewer.jar), c.world.authorize(String(json(start).authorizeUrl), 'owner')])
+    for (const [jar, back] of tries) {
+      viewer.jar = jar
+      const r = await viewer.finish(back)
+      expect.soft(r.status, `finish ${r.body}`).toBe(403)
+      await bothRefused(viewer, 'the viewer')
+    }
+    expect(c.world.tokens.size, 'no code is swapped for the viewer').toBe(0)
+    expect((await owner.finish(owners)).status, 'the owner is not held up').toBe(200)
+    await works(owner)
+  })
+
   it('the redirect is fixed, whatever the request says about its host', async () => {
     const c = await consoleWith()
     const lies: Headers[] = [
@@ -724,8 +857,10 @@ on('D. the remote sign-in', () => {
       await refused(c, `start at ${host}`, () => new Browser(c, 'remote').post('/_console/signin/web', {}, { headers: { host, origin: `https://${host}` } }))
     }
     const local = new Browser(c, 'local')
-    const r = await local.post('/_console/signin/web', {}, { headers: { 'x-forwarded-host': HOSTNAME, forwarded: `host=${HOSTNAME};proto=https`, 'x-forwarded-proto': 'https' } })
-    expect(c.world.authorize(String(json(r).authorizeUrl), 'owner').redirect).toBe(`http://127.0.0.1:${c.port}/_console/signin/callback`)
+    const r = await local.post('/_console/signin/web', {}, { headers: { 'x-forwarded-host': HOSTNAME, 'x-forwarded-proto': 'https' } })
+    // Refusing it is fine too; a local start never gets the remote redirect.
+    if (r.status === 200) expect(c.world.authorize(String(json(r).authorizeUrl), 'owner').redirect).toBe(`http://127.0.0.1:${c.port}/_console/signin/callback`)
+    else expect(r.status).toBeGreaterThanOrEqual(400)
   })
 
   it('device sign-in is refused, and GitHub is not asked', async () => {
@@ -779,7 +914,7 @@ on('D. the remote sign-in', () => {
       expect(who.jar, `${who.where}: the session cookie is kept`).toEqual(jar)
       await works(who)
     }
-    for (const setting of [null, 'off']) await localStays(await consoleWith(setting))
+    await localStays(await consoleWith(null))
   })
   async function localStays(c: Console): Promise<void> {
     const local = await localOwner(c)

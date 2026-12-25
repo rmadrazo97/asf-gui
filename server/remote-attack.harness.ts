@@ -9,15 +9,14 @@ import { LIVE_CONFIG } from '../src/fixtures/v1-live.ts'
 import { createProxyServer } from './proxy.ts'
 import { createRemoteAccess, parseRemoteConfig } from './remote.ts'
 
-/** The line of remote.yaml that turns decisions from the remote hostname on. The only name here that is the server's own. */
-export const SETTING = 'decisions'
-export const SETTING_ON = 'github-sign-in'
 
 export const HOSTNAME = 'console.example.test'
 export const TEAM = 'team.cloudflareaccess.com'
 export const AUD = 'aud-tag-0123456789abcdef'
 export const ALICE = 'alice@example.test'
 export const BOB = 'bob@example.test'
+/** The block of remote.yaml that turns decisions from the remote hostname on, for ALICE. The only names here that are the server's own. */
+export const SETTING_ON = `decisions:\n  signIn: github\n  ownerEmail: ${ALICE}`
 export const CLIENT_ID = 'Iv1.remoteattack'
 export const REVIEW_CLIENT_ID = 'Iv1.remotereview'
 export const START = Date.parse('2026-12-20T12:00:00Z')
@@ -34,10 +33,11 @@ export const REVIEW_SECRET = made('review', 'client', 'secret')
 export const READ_KEY = made('read', 'key', '11aa')
 export const CONSOLE_KEY = made('console', 'key', '22bb')
 
+/** A valid remote.yaml for both people, with `setting` added at its end as it is; null: no setting. */
 export function remoteYaml(setting: string | null): string {
   return [
     `hostname: ${HOSTNAME}`, 'access:', `  teamDomain: ${TEAM}`, `  aud: ${AUD}`, 'approvedEmails:', `  - ${ALICE}`, `  - ${BOB}`,
-    ...(setting === null ? [] : [`${SETTING}: ${setting}`]), '',
+    ...(setting === null ? [] : [setting]), '',
   ].join('\n')
 }
 
@@ -286,7 +286,7 @@ export function http(c: Console, method: string, path: string, headers: Headers,
   })
 }
 
-/** Sends exact header lines on a bare socket, for what node:http would not send (two Host lines). */
+/** Sends exact header lines on a bare socket, for what node:http would not send (a header twice). */
 export function rawHttp(c: Console, method: string, path: string, lines: string[], body: string): Promise<Reply> {
   return new Promise((ok, fail) => {
     const s = connect(c.port, '127.0.0.1')
