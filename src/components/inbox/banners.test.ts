@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { ConsoleSession } from '../../decide.ts'
 import { inboxBanners } from './banners.ts'
 
-const none = { remote: false, session: null, paused: false, needsPartial: false }
+const none = { viewOnly: false, session: null, paused: false, needsPartial: false }
 const s = (decide: ConsoleSession['decide'], code?: string): ConsoleSession => ({ decide, ...(code ? { code } : {}) })
 
 describe('inboxBanners (PRD §4.7)', () => {
@@ -12,7 +12,7 @@ describe('inboxBanners (PRD §4.7)', () => {
   })
 
   it('remote: "View only", from the remote address or the console server\'s off code', () => {
-    expect(inboxBanners({ ...none, remote: true })).toEqual(['remote'])
+    expect(inboxBanners({ ...none, viewOnly: true })).toEqual(['remote'])
     expect(inboxBanners({ ...none, session: s('off', 'remote') })).toEqual(['remote'])
   })
 
@@ -34,12 +34,12 @@ describe('inboxBanners (PRD §4.7)', () => {
   })
 
   it('keeps the order remote, signed out, paused, decisions off, GitHub partial', () => {
-    expect(inboxBanners({ remote: false, session: s('signed-out'), paused: true, needsPartial: true })).toEqual(['signed-out', 'paused', 'github-partial'])
-    expect(inboxBanners({ remote: false, session: s('off', 'door-closed'), paused: true, needsPartial: true })).toEqual(['paused', 'decisions-off', 'github-partial'])
+    expect(inboxBanners({ viewOnly: false, session: s('signed-out'), paused: true, needsPartial: true })).toEqual(['signed-out', 'paused', 'github-partial'])
+    expect(inboxBanners({ viewOnly: false, session: s('off', 'door-closed'), paused: true, needsPartial: true })).toEqual(['paused', 'decisions-off', 'github-partial'])
   })
 
   it('on the remote address never asks to sign in or mentions the decisions door: it is read-only for everyone', () => {
-    expect(inboxBanners({ remote: true, session: s('signed-out'), paused: true, needsPartial: true })).toEqual(['remote', 'paused', 'github-partial'])
-    expect(inboxBanners({ remote: true, session: s('off', 'door-closed'), paused: false, needsPartial: false })).toEqual(['remote'])
+    expect(inboxBanners({ viewOnly: true, session: s('signed-out'), paused: true, needsPartial: true })).toEqual(['remote', 'paused', 'github-partial'])
+    expect(inboxBanners({ viewOnly: true, session: s('off', 'door-closed'), paused: false, needsPartial: false })).toEqual(['remote'])
   })
 })

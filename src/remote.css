@@ -1,0 +1,16 @@
+/*
+ * The remote address with deciding on (src/remote.ts), on a phone: tap targets of 44 px, and form text of 16 px so iOS
+ * does not zoom into a field. Only there: the local console and a view-only remote page keep their sizes.
+ */
+@media (max-width: 760px) {
+  html[data-remote='decides'] :is([data-slot='button'], .btn, .btn-dark, .strip button, [data-cards] button, [role='dialog'] button) { min-height: 44px; }
+  html[data-remote='decides'] :is([data-slot='button'].size-8, .strip button, [data-composer-send], [role='dialog'] button) { min-width: 44px; }
+  html[data-remote='decides'] .strip button { justify-content: center; }
+  html[data-remote='decides'] :is([data-review-acts], [data-cards]) a[data-open-pr] { display: inline-flex; align-items: center; min-height: 44px; }
+  /* Not the owner: the text takes the row, the button goes under it. */
+  html[data-remote='decides'] .ix-ban[data-banner='remote'] .ix-ban-text { flex-basis: calc(100% - 30px); }
+  /* The wider menu button and its gap, beside the crumbs (src/styles.css leaves 48 px). */
+  html[data-remote='decides'] .strip .crumbs { flex-basis: calc(100% - 56px); }
+  html[data-remote='decides'] .ix-ban [data-sign-in-button] { height: 44px; }
+  html[data-remote='decides'] :is(input:not([type='checkbox'], [type='radio'], [type='file']), select, textarea) { min-height: 44px; font-size: 16px; }
+}

@@ -41,7 +41,7 @@ const box = (c: HTMLElement, key: string) => c.querySelector<HTMLInputElement>(`
 const pick = async (c: HTMLElement, ...keys: string[]) => { for (const k of keys) await act(async () => { fireEvent.click(box(c, k)!) }) }
 const click = async (el: Element | null) => { await act(async () => { fireEvent.click(el!) }) }
 
-async function mount(d: ConsoleData, w = world(), props: { remote?: boolean; reread?: () => Promise<void> } = {}) {
+async function mount(d: ConsoleData, w = world(), props: { viewOnly?: boolean; reread?: () => Promise<void> } = {}) {
   const view = render(<DecideContext value={w.api}><Home d={d} now={NOW} fetcher={w.fetcher} {...props} /></DecideContext>)
   await act(async () => {})
   await vi.waitFor(() => expect(view.container.querySelector('input[data-select]')).toBeTruthy())
@@ -61,7 +61,7 @@ describe('the selection bar (PRD §4.2, AC 9)', () => {
 
   it('remote and signed-out viewers get no checkboxes and no bar', async () => {
     for (const [w, remote] of [[world({ session: { decide: 'signed-out' } }), false], [world(), true]] as const) {
-      const { container, unmount } = render(<DecideContext value={w.api}><Home d={data()} now={NOW} fetcher={w.fetcher} remote={remote} /></DecideContext>)
+      const { container, unmount } = render(<DecideContext value={w.api}><Home d={data()} now={NOW} fetcher={w.fetcher} viewOnly={remote} /></DecideContext>)
       await act(async () => {})
       expect(container.querySelector('[data-row="SHOP-8"]')).toBeTruthy()
       expect(container.querySelector('input[data-select]')).toBeNull()

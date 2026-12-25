@@ -50,7 +50,7 @@ function handOff(el: HTMLElement | null) {
 
 /**
  * The header's Pause (or, while paused, Resume) button and its confirm. Nothing before status has answered (`paused`
- * undefined) and nothing on the remote address, which is view only. `only="resume"` is the paused banner's button.
+ * undefined) and nothing on a view-only remote page (an open confirm stays, to say why it was refused). `only="resume"` is the paused banner's button.
  */
 export function PauseControl({ paused, viewer, onSent, only, now }: {
   /** `status.paused`; undefined while status has not answered. */
@@ -76,7 +76,7 @@ export function PauseControl({ paused, viewer, onSent, only, now }: {
   }, [toast])
 
   const done = toast && <div className="toast" role="status" data-factory-run-done>{toast}</div>
-  if (paused === undefined || viewer.kind === 'remote') return done || null
+  if (paused === undefined || (viewer.kind === 'remote' && !open)) return done || null
   const action: FactoryRun = paused ? 'resume' : 'pause'
   if (only && only !== action) return done || null
   const words = WORDS[action]
@@ -101,7 +101,7 @@ export function PauseControl({ paused, viewer, onSent, only, now }: {
     }
     setBusy(false)
     setFailed({ text: r.message, command: unavailable(r) })
-    if (r.status === 401) void decide.reload()
+    if (r.ended) void decide.reload()
   }
 
   return <>

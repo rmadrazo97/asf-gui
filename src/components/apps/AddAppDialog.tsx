@@ -1,6 +1,7 @@
 import { LockIcon, RefreshCwIcon } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useContext, useState, type ReactNode } from 'react'
 import { addAppTexts, PALETTE, type AppCard } from '../../apps/model.ts'
+import { RemoteLimits } from '../../remote.ts'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog.tsx'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs.tsx'
 
@@ -41,6 +42,7 @@ export function AddAppDialog({ open, onOpenChange, apps, onSync, syncing = false
   apps: readonly Pick<AppCard, 'id'>[]
   onSync: () => void; syncing?: boolean
 }) {
+  const remote = useContext(RemoteLimits)
   // The example links to the first app there is, never to itself.
   const related = apps.find(a => a.id !== 'billing-api')?.id ?? null
   const t = addAppTexts({ repo: 'acme/billing-api', id: 'billing-api', color: PALETTE[apps.length % PALETTE.length], related })
@@ -71,9 +73,11 @@ export function AddAppDialog({ open, onOpenChange, apps, onSync, syncing = false
             <CodeBlock label="YAML" text={t.yaml} />
           </Step>
           <Step n={3} title="Sync" lede="Once it is merged, sync, and the new app appears here. The factory also picks it up on its own within a minute.">
-            <button type="button" className="btn-dark" onClick={onSync} disabled={syncing} data-sync="dialog">
-              <RefreshCwIcon className="size-3.5" aria-hidden="true" />{syncing ? 'Syncing…' : 'Sync now'}
-            </button>
+            {remote
+              ? <p className="m-0" data-sync-remote>Sync is not available on the remote address. Run this where the factory runs, or wait.</p>
+              : <button type="button" className="btn-dark" onClick={onSync} disabled={syncing} data-sync="dialog">
+                <RefreshCwIcon className="size-3.5" aria-hidden="true" />{syncing ? 'Syncing…' : 'Sync now'}
+              </button>}
             <CodeBlock label="refresh command" text={t.refresh} />
           </Step>
         </div>

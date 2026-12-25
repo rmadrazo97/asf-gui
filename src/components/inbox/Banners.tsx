@@ -41,7 +41,15 @@ export function Banners({ banners, pauseReason, viewer, onResumed, now }: {
     <div className="ix-bans" data-banners>
       {banners.map(b => {
         switch (b) {
-          case 'remote': return <Line key={b} id={b}><b>View only on the remote address.</b> Actions are commands to copy.</Line>
+          case 'remote': {
+            // Signed in to GitHub as someone else: why, and the one way on.
+            if (decide?.session?.code === 'not-owner') {
+              return <Line key={b} id={b} aside={<SignIn session={decide.session} fetcher={decide.fetcher} onChange={decide.reload} flow={decide.flow} other />}>
+                <b>View only on the remote address.</b> Actions are commands to copy. <span data-not-owner>Only the factory&apos;s owner can decide.</span>
+              </Line>
+            }
+            return <Line key={b} id={b}><b>View only on the remote address.</b> Actions are commands to copy.</Line>
+          }
           case 'signed-out': {
             const aside = decide?.session && <SignIn session={decide.session} fetcher={decide.fetcher} onChange={decide.reload} flow={decide.flow} again={decide.ended} />
             // A sign-in here ended without Sign out (its time ran out, or GitHub no longer takes it): say so, once.

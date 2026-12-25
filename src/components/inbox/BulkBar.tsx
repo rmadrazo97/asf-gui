@@ -80,7 +80,7 @@ export function BulkBar({ rows, viewer, now, note, onClear, onFinished, onBusy }
       else {
         result.refused[key] = r.message
         // The sign-in ended on the server: nothing after this can go through either.
-        if (r.status === 401) { void decide.reload(); break }
+        if (r.ended) { void decide.reload(); break }
       }
       setProgress({ done: result.done.length + Object.keys(result.refused).length, total: todo.length })
     }

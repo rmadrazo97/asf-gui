@@ -201,7 +201,11 @@ function FailedCard({ need, env }: { need: Need; env: CardEnv }) {
   const triage = need.kind === 'failed-triage'
   const repo = useItemRepo()
   const retryWhy = why('retry', env.viewer, env.now, repo), cancelWhy = why('cancel', env.viewer, env.now, repo)
-  const gate = retryWhy && cancelWhy && retryWhy.text === cancelWhy.text ? retryWhy : null
+  // Once allowed, the controls stay when the sign-in ends, each with its reason, so a refusal is never lost with them.
+  const held = !!retryWhy && !!cancelWhy
+  const [was, setWas] = useState(!held)
+  if (!held && !was) setWas(true)
+  const gate = !was && retryWhy && cancelWhy && retryWhy.text === cancelWhy.text ? retryWhy : null
   return (
     <ApprovalCard label={`${needLabel(need.kind)} ${need.key}`} heading={headingOf(need)} data-card={need.kind}
       aside={need.prMerged ? <span className="rounded-md bg-ok-soft px-1.5 py-px text-xs text-ok" data-card-pr-merged>PR merged</span> : undefined}
@@ -216,7 +220,7 @@ function FailedCard({ need, env }: { need: Need; env: CardEnv }) {
       )}
       {triage && <p className="m-0 text-[13px] text-muted-foreground">Retry runs triage again.</p>}
       {/* Its pull request merged anyway: Cancel leads and clears it, Retry follows as a link. Else Retry leads. Both held
-          back for the same reason (signed out, remote): one line says why, then both commands. */}
+          back for the same reason (signed out, view only): one line says why, then both commands. */}
       <div className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-2" data-failed-actions={need.prMerged ? 'cancel-first' : 'retry-first'}>
         {gate ? (
           <>
@@ -380,7 +384,14 @@ export function ActionCards({ itemKey, needs, item, history, env }: {
       {/* A sign-in waiting for GitHub shows its code in the page's banner only, never in a card. */}
       {gated && env.viewer.kind === 'signed-out' && decide?.session && !decide.flow?.code && (
         <div className="grid gap-1.5" data-sign-in-cta>
-          <SignIn session={decide.session} fetcher={decide.fetcher} onChange={decide.reload} flow={decide.flow} buttonOnly />
+          <SignIn session={decide.session} fetcher={decide.fetcher} onChange={decide.reload} flow={decide.flow} buttonOnly again={decide.ended} />
+        </div>
+      )}
+      {/* Below 1024 px the open item hides the list and its banner, so why, and the way on, are said here. */}
+      {env.viewer.kind === 'remote' && env.viewer.notOwner && decide?.session && (
+        <div className="grid gap-2 text-[13px] lg:hidden" data-not-owner-card>
+          <p className="m-0">Only the factory&apos;s owner can decide.</p>
+          <SignIn session={decide.session} fetcher={decide.fetcher} onChange={decide.reload} flow={decide.flow} other />
         </div>
       )}
       {!ordered.some(n => n.kind === 'run-pr') && <SentHistory itemKey={itemKey} env={env} />}

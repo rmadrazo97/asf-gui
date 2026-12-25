@@ -8,6 +8,7 @@ import {
 } from '../decide.ts'
 import { briefAssumptions, briefQuestions, runQuestions, type RunQuestionView } from '../inbox.ts'
 import { ChatComposer } from './bui/chat-composer.tsx'
+import { MocksNotShown } from './inbox/ItemMocks.tsx'
 import { Cmd } from './CopyCommand.tsx'
 import type { Fetch } from '../useItemDetail.ts'
 import { Button } from './ui/button.tsx'
@@ -74,7 +75,7 @@ export interface DecisionPanelProps {
   fetcher: Fetch
   /** The sign-in ended: what was typed stays on screen, but nothing can be changed or sent until the next one. */
   locked?: boolean
-  /** Called when the console server says the sign-in is gone (401), to read the session again. */
+  /** Called when the console server says the sign-in is gone (`ended`), to read the session again. */
   onSignedOut?: () => void | Promise<void>
   /**
    * The run the questions are on, and its questions as the factory sent them: an answer carries their digest, so a
@@ -276,7 +277,7 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked: read,
     }
     setErrors(e => ({ ...e, [id]: { text: r.message, command: unavailable(r) ? commandOf(id) : null } }))
     // The sign-in ended on the server: read the session again, so the panel offers sign-in.
-    if (r.status === 401) void onSignedOut?.()
+    if (r.ended) void onSignedOut?.()
   }
 
   const sendAnswers = () => {
@@ -373,6 +374,7 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked: read,
           </div>
           {!acceptable && <p className="m-0 text-[13px] text-muted-foreground" data-not-acceptable>The factory cannot accept this plan yet.</p>}
           <KeyCheck id="accept" itemKey={itemKey} value={acceptKey} onChange={setAcceptKey} />
+          <MocksNotShown at="accept" />
           <div><Button size="sm" onClick={accept} disabled={!acceptReady} data-send="accept"><Spin on={busy === 'accept'} />Accept</Button></div>
           <Failure id="accept" failed={errors.accept} />
           <Done id="accept" text={done.accept ?? null} />
@@ -389,6 +391,7 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked: read,
                   error={adjustErrs[i] ?? null} onChange={v => setAdjusted(i, v)} />
               ))}
               <KeyCheck id="adjust" itemKey={itemKey} value={adjustKey} onChange={setAdjustKey} />
+              <MocksNotShown at="adjust" />
               <div><Button size="sm" onClick={adjustAccept} disabled={!adjustReady} data-send="adjust"><Spin on={busy === 'adjust'} />Accept with these answers</Button></div>
               <Failure id="adjust" failed={errors.adjust} />
               <Done id="adjust" text={done.adjust ?? null} />

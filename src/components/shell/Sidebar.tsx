@@ -36,7 +36,7 @@ interface Entry { id: string; href: string; label: string; Icon: LucideIcon; cur
  * "This factory" panel (status, Factory settings, the theme button and who is signed in). Collapsed, it is a 72px
  * rail of icons with tooltips; below 1024 px it is a drawer.
  */
-export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, app, view, section, inbox, running, link, slots, apiPort, remoteEmail, controlRepo = null }: {
+export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, app, view, section, inbox, running, link, slots, apiPort, remoteEmail, viewOnly = false, controlRepo = null }: {
   rail: Rail; collapsed: boolean
   asideRef?: Ref<HTMLElement>; closeRef?: Ref<HTMLButtonElement>; onKeyDown?: (e: ReactKeyboardEvent) => void
   apps: readonly AppCard[]
@@ -48,6 +48,8 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
   inbox: number | null; running: number
   link: Link; slots: number | null; apiPort: number | null
   remoteEmail?: string | null
+  /** The remote address with deciding off: the visitor's row says read-only. */
+  viewOnly?: boolean
   /** The factory's control repo ("owner/name"), for Your access. */
   controlRepo?: string | null
 }) {
@@ -112,18 +114,21 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
 
   const signedIn = session?.decide === 'signed-in'
   const until = signedIn && session.expiresAt ? untilText(session.expiresAt) : null
-  // Who is signed in here, from whoami: read only while signed in on this computer (the Inbox reads it on its own).
-  const who = useWhoami(signedIn ? session : null, !!remoteEmail, decide?.fetcher).whoami
+  // Who is signed in here, from whoami: read only while signed in (the Inbox reads it on its own).
+  const who = useWhoami(signedIn ? session : null, viewOnly, decide?.fetcher).whoami
   const me = who?.viewer === 'signed-in' && who.whoami.login ? who.whoami : null
   // The person's GitHub roles: never set until the factory's whoami sends them (src/access.ts).
-  const signedInViewer = signedIn && who ? toViewer(session, who, !!remoteEmail) : null
+  const signedInViewer = signedIn && who ? toViewer(session, who, viewOnly) : null
   const access = signedInViewer?.kind === 'signed-in' ? signedInViewer.access : undefined
   const web = session?.signIn === 'web'
   const ended = !!decide?.ended
-  const person = remoteEmail
-    ? { name: remoteEmail, what: 'Signed in remotely · read-only', avatar: initials(remoteEmail), title: undefined }
-    : signedIn && me ? { name: me.login!, what: roleText(me.owner, me.level), avatar: initials(me.login!), title: `On this computer${until ? ` · until ${until}` : ''}` }
-      : signedIn ? { name: 'Signed in', what: `On this computer${until ? ` · until ${until}` : ''}`, avatar: null, title: undefined } : null
+  // A remote visitor who cannot decide now: deciding is off there, not possible at the moment, or they are not the owner.
+  const reader = remoteEmail && (viewOnly || session?.decide === 'off' || session?.code === 'not-owner') ? remoteEmail : null
+  const place = remoteEmail ? 'On the remote address' : 'On this computer'
+  const person = reader
+    ? { name: reader, what: 'Signed in remotely · read-only', avatar: initials(reader), title: undefined }
+    : signedIn && me ? { name: me.login!, what: roleText(me.owner, me.level), avatar: initials(me.login!), title: `${place}${until ? ` · until ${until}` : ''}` }
+      : signedIn ? { name: 'Signed in', what: `${place}${until ? ` · until ${until}` : ''}`, avatar: null, title: undefined } : null
   const personTip = tipOf('person', person ? `${person.name} · ${person.what}` : 'Sign in')
 
   return (
@@ -177,17 +182,17 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
           </a>
           <ThemeButton tip={themeTip.el} {...themeTip.props} />
         </div>
-        {person && me && flow && !remoteEmail
+        {person && me && flow && !reader
           ? <AccountMenu login={me.login!} what={access ? app ? `${roleOn(access, app.repo) ?? 'no access'} on ${labelOf(app.id)}` : 'Signed in with GitHub' : person.what} avatar={person.avatar} title={person.title} collapsed={collapsed} tip={personTip}
             access={access} app={app} apps={apps} controlRepo={controlRepo} today={roleText(me.owner, me.level)} onSignOut={flow.signOut} signOutError={flow.error} />
           : person
-          ? <div className="sb-me" data-person={remoteEmail ? 'remote' : 'signed-in'} tabIndex={collapsed ? 0 : undefined} title={person.title}
+          ? <div className="sb-me" data-person={reader ? 'remote' : 'signed-in'} tabIndex={collapsed ? 0 : undefined} title={person.title}
             role={collapsed ? 'img' : undefined} aria-label={collapsed ? `${person.name} · ${person.what}` : undefined} {...personTip.props}>
             <span className="sb-av" aria-hidden="true">{person.avatar ?? <UserIcon />}</span>
             <span className="sb-lbl"><b>{person.name}</b><small>{person.what}</small></span>
             {personTip.el}
           </div>
-          : session?.decide === 'signed-out' && flow && <div className="sb-me" data-person="signed-out">
+          : session?.decide === 'signed-out' && !viewOnly && flow && <div className="sb-me" data-person="signed-out">
             {flow.code
               ? <span className="sb-code" data-device-code>Enter <code className="mono">{flow.code.userCode}</code> at{' '}
                 <a href={flow.code.verificationUri} target="_blank" rel="noreferrer">{flow.code.verificationUri.replace(/^https:\/\//, '')}</a></span>
@@ -195,8 +200,8 @@ export function Sidebar({ rail, collapsed, asideRef, closeRef, onKeyDown, apps, 
                 aria-label={collapsed ? 'Sign in' : undefined} data-sign-in-button {...personTip.props}>
                 <span className="sb-av" aria-hidden="true"><LogInIcon /></span>
                 <span className="sb-lbl">{web
-                  ? ended ? <><b>Sign-in ended</b><small>Sign in again</small></> : <><b>Sign in with GitHub</b><small>To decide on this computer</small></>
-                  : <><b>Sign in</b><small>To decide on this computer</small></>}</span>{personTip.el}
+                  ? ended ? <><b>Sign-in ended</b><small>Sign in again</small></> : <><b>Sign in with GitHub</b><small>{remoteEmail ? 'To decide here' : 'To decide on this computer'}</small></>
+                  : <><b>Sign in</b><small>{remoteEmail ? 'To decide here' : 'To decide on this computer'}</small></>}</span>{personTip.el}
               </button>}
             {flow.error && <span role="alert" className="sb-err">{flow.error}</span>}
           </div>}

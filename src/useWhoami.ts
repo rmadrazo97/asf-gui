@@ -14,12 +14,12 @@ const sessionKey = (s: ConsoleSession | null | undefined): string | null =>
 
 /**
  * Who the person here is (POST /_console/whoami), read when the session changes, every 60 s, and on `refresh` (after
- * each action), and 5 s after an answer that could not be read (three times at most, then on the 60 s tick). Nothing is read on the remote address, before the session is known, or while acting here is off: the
+ * each action), and 5 s after an answer that could not be read (three times at most, then on the 60 s tick). Nothing is read on a view-only remote page, before the session is known, or while acting here is off: the
  * viewer does not need whoami then (src/viewer.ts). An answer about an older session is dropped. An answer that the
  * sign-in is gone reads the session again (the provider's `reload`).
  */
-export function useWhoami(session: ConsoleSession | null | undefined, remote: boolean, f?: Fetch): { whoami: ConsoleWhoami | null; refresh: () => Promise<void> } {
-  const key = remote ? null : sessionKey(session)
+export function useWhoami(session: ConsoleSession | null | undefined, viewOnly: boolean, f?: Fetch): { whoami: ConsoleWhoami | null; refresh: () => Promise<void> } {
+  const key = viewOnly ? null : sessionKey(session)
   const [read, setRead] = useState<{ key: string; v: ConsoleWhoami } | null>(null)
   const latest = useRef<(() => Promise<void>) | null>(null)
   const api = useContext(DecideContext)
@@ -53,7 +53,8 @@ export function useWhoami(session: ConsoleSession | null | undefined, remote: bo
   // whoami found the sign-in gone (GitHub no longer takes the token, the grant was revoked): read the session again, so
   // every page that reads whoami (the sidebar on each one, the Inbox, the header's controls) stops showing Signed in.
   const reloadSession = api?.reload
-  const gone = session?.decide === 'signed-in' && whoami?.viewer === 'signed-out'
+  // On the remote address a signed-out whoami says `remote`.
+  const gone = session?.decide === 'signed-in' && (whoami?.viewer === 'signed-out' || whoami?.viewer === 'remote')
   useEffect(() => { if (gone) void reloadSession?.() }, [gone, reloadSession])
   return { whoami, refresh }
 }

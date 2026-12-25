@@ -17,6 +17,7 @@ import type { Fetch } from './useItemDetail.ts'
 export interface ConsoleSession {
   decide: 'off' | 'signed-out' | 'signed-in'
   decisions?: 'on' | 'off'
+  /** Why it is off; or, signed out, `not-owner`: the last sign-in in this browser was not the factory's owner (remote address). */
   code?: string
   reason?: string
   expiresAt?: string
@@ -99,6 +100,19 @@ export type Outcome<T> = { ok: true; body: T } | {
   ok: false; status: number; message: string; brief?: ItemBrief | null; runId?: string | null; questions?: RunQuestion[]
   /** The factory refusal's `error.rule`, a code (`design-html-script`), when it sent one. */
   rule?: string
+  /** The server ended the sign-in with this refusal (a 401, or a 403 `not-owner`): read the session again. */
+  ended?: true
+}
+
+/** The words of a 403 `not-owner`: the factory no longer names this person its owner, so the remote sign-in ended. */
+export const NOT_OWNER_ENDED = "Nothing was done: only the factory's owner can decide here, so your sign-in ended."
+/** The words of a success nobody can read (a login page in between, a cut answer): never shown as done. */
+export const UNREADABLE = 'The answer could not be read, so it may or may not have gone through. Reload the page before you try again.'
+
+/** Whether a refusal is the console server's own `not-owner` (its top-level `code`, never the factory's rule). */
+function notOwner(status: number, text: string): boolean {
+  if (status !== 403) return false
+  try { return (JSON.parse(text) as { code?: unknown } | null)?.code === 'not-owner' } catch { return false }
 }
 
 /** A refusal's `error.rule` when it is a plain code; null otherwise. */
@@ -128,11 +142,13 @@ async function outcome<T>(r: Promise<Response>): Promise<Outcome<T>> {
   }
   const text = await res.text().catch(() => '')
   if (res.ok) {
-    try { return { ok: true, body: JSON.parse(text) as T } } catch { return { ok: true, body: {} as T } }
+    try { return { ok: true, body: JSON.parse(text) as T } } catch { return { ok: false, status: 0, message: UNREADABLE } }
   }
   const out: Outcome<T> = { ok: false, status: res.status, message: failureMessage(text, res.status) }
   const rule = failureRule(text)
   if (rule) out.rule = rule
+  if (res.status === 401) out.ended = true
+  if (notOwner(res.status, text)) { out.ended = true; out.message = NOT_OWNER_ENDED }
   if (res.status === 409) {
     try {
       const b = JSON.parse(text) as { brief?: unknown; runId?: unknown; questions?: unknown }
@@ -502,6 +518,8 @@ export function useDecideApi(fetcher: Fetch, nav: SignInNav = BROWSER_NAV): Deci
     const before = was.current === 'signed-in' || wasSignedIn()
     was.current = next.decide
     if (next.decide === 'signed-in') setEnded(false)
+    // Someone who is not the owner has no sign-in to renew: the page says that instead.
+    else if (next.code === 'not-owner') setEnded(false)
     else if (before && next.decide === 'signed-out' && !leaving.current) setEnded(true)
     else if (leaving.current) setEnded(false)
     // A Sign out that went through drops the mark whatever this read says. Else an unreadable session ('off') says

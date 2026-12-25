@@ -154,10 +154,18 @@ export function RunControl({ action, itemKey, viewer, now, onSent, primary = fal
     hide()
   }
   const command = commandFor(action, itemKey, reason)
+  const failure = failed && (
+    <div role="alert" className="grid gap-1.5" data-act-error={action}>
+      <p className="m-0 text-[13px] text-bad">{failed.text}</p>
+      {failed.command && <Cmd text={failed.command} />}
+    </div>
+  )
 
   if (w) {
     return (
       <div className="grid gap-2" data-act={action} data-act-gated>
+        {/* The refusal that ended the sign-in stays, so it is clear that nothing was done. */}
+        {failure}
         {action === 'close' && <ReasonPicker value={reason} onChange={setReason} label={`Reason to close ${itemKey}`} />}
         <WhyLine why={w} command={command} label={label ?? words.button} />
         {action === 'close' && !command && <p className="m-0 text-xs text-faint">Pick a reason to get the command.</p>}
@@ -183,7 +191,7 @@ export function RunControl({ action, itemKey, viewer, now, onSent, primary = fal
     setBusy(false)
     setFailed({ text: r.message, command: unavailable(r) ? commandFor(action, itemKey, reason) : null })
     // The sign-in ended on the server: read the session again, so the page offers sign-in.
-    if (r.status === 401) void decide.reload()
+    if (r.ended) void decide.reload()
   }
 
   let body: ReactNode
@@ -214,12 +222,7 @@ export function RunControl({ action, itemKey, viewer, now, onSent, primary = fal
   return (
     <div className="grid gap-2" data-act={action}>
       {body}
-      {failed && (
-        <div role="alert" className="grid gap-1.5" data-act-error={action}>
-          <p className="m-0 text-[13px] text-bad">{failed.text}</p>
-          {failed.command && <Cmd text={failed.command} />}
-        </div>
-      )}
+      {failure}
       {done && <p role="status" className="m-0 text-[13px] text-ok" data-act-done={action}>{done}</p>}
       {action === 'kill' && <div data-kill-command><Cmd text={killCommand(itemKey)} /></div>}
     </div>
@@ -273,7 +276,14 @@ export function CancelControl({ itemKey, viewer, now, detail, onSent, onReload, 
     hide()
   }
 
-  if (w) return <div className="grid gap-2" data-act="cancel" data-act-gated><WhyLine why={w} command={cancelCommand(itemKey)} label="Cancel" /></div>
+  const failure = failed && (
+    <div role="alert" className="grid gap-1.5" data-act-error="cancel">
+      <p className="m-0 text-[13px] text-bad">{failed.text}</p>
+      {failed.command && <Cmd text={failed.command} />}
+    </div>
+  )
+
+  if (w) return <div className="grid gap-2" data-act="cancel" data-act-gated>{failure}<WhyLine why={w} command={cancelCommand(itemKey)} label="Cancel" /></div>
   if (detail.state === 'loading') {
     return <div className="grid gap-2" data-act="cancel" data-decide-loading aria-label="Loading"><ShimmerBar className="h-8 w-20 rounded-md" /></div>
   }
@@ -299,7 +309,7 @@ export function CancelControl({ itemKey, viewer, now, detail, onSent, onReload, 
     setFailed({ text: r.message, command: unavailable(r) ? cancelCommand(itemKey, reason) : null })
     // The plan changed while the person looked: read the item again, so the next cancel is made on the live plan.
     if (r.status === 409 && r.brief) void onReload()
-    if (r.status === 401) void decide.reload()
+    if (r.ended) void decide.reload()
   }
 
   const body = !open ? (
@@ -324,12 +334,7 @@ export function CancelControl({ itemKey, viewer, now, detail, onSent, onReload, 
   return (
     <div className="grid gap-2" data-act="cancel">
       {body}
-      {failed && (
-        <div role="alert" className="grid gap-1.5" data-act-error="cancel">
-          <p className="m-0 text-[13px] text-bad">{failed.text}</p>
-          {failed.command && <Cmd text={failed.command} />}
-        </div>
-      )}
+      {failure}
       {done && <p role="status" className="m-0 text-[13px] text-ok" data-act-done="cancel">{done}</p>}
     </div>
   )

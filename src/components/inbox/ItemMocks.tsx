@@ -7,8 +7,9 @@
 // says so when it cannot, so the server's error never shows under the mock's label. When nothing is served (the pack is not pinned, the remote
 // address, no console key, a failed read) the panel shows nothing here.
 import { EyeIcon, Maximize2Icon, PencilLineIcon, XIcon } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { DESIGN_KEPT_DAYS, defaultFetch, designExpired, fetchFlowText, probeVisual, probeVisualState, REQUEST_TAKES_DESIGN, splitVisuals, useItemVisuals, visualUrl, type Fetch, type VisualEntry } from '../../visualsApi.ts'
+import { MOCKS_NOT_SHOWN, MOCKS_WHERE, RemoteLimits } from '../../remote.ts'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog.tsx'
 import './itemMocks.css'
 
@@ -102,13 +103,26 @@ function Flow({ itemKey, v, f }: { itemKey: string; v: VisualEntry; f?: Fetch })
   )
 }
 
-export function ItemMocks({ itemKey, fetcher, takesDesign = REQUEST_TAKES_DESIGN, now }: {
+/** On the remote address with deciding on: that no mock or design is shown there, and where to see them. Else nothing. */
+export function MocksNotShown({ at }: { at: 'panel' | 'accept' | 'adjust' }) {
+  if (!useContext(RemoteLimits)) return null
+  return <p className="m-0 text-[13px] text-muted-foreground" data-mocks-not-shown={at}><b className="font-medium text-foreground">{MOCKS_NOT_SHOWN}</b> {MOCKS_WHERE}</p>
+}
+
+/** The item's visuals; on the remote address, where the console server never serves them, the line that says so. */
+export function ItemMocks(props: ItemMocksProps) {
+  return useContext(RemoteLimits) ? <MocksNotShown at="panel" /> : <ServedMocks {...props} />
+}
+
+interface ItemMocksProps {
   itemKey: string; fetcher?: Fetch
   /** Whether the factory's request takes a design; only tests pass it. */
   takesDesign?: boolean
   /** The time to judge a design's age by; the clock when not given. */
   now?: number
-}) {
+}
+
+function ServedMocks({ itemKey, fetcher, takesDesign = REQUEST_TAKES_DESIGN, now }: ItemMocksProps) {
   const got = useItemVisuals(itemKey, fetcher)
   // With no `now` given, a design's age is judged by when the panel opened.
   const [opened] = useState(() => Date.now())

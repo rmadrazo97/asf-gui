@@ -14,7 +14,7 @@ import { EXTERNAL_REL, githubHref } from '../../links.ts'
 import { ago } from '../../live.ts'
 import {
   afterApprove, afterChanges, afterSent, consumeAsk, dropAsk, failureWords, headMoved, historyRows, NOTE_MAX, peekAsk, recordSent,
-  REMOTE_WORDS, reviewLine, reviewReturn, ruleWords, saveAsk, shortSha, startReview, submitReview,
+  REMOTE_REVIEW, REMOTE_WORDS, reviewLine, reviewReturn, ruleWords, saveAsk, shortSha, startReview, submitReview,
   type HistoryRow, type ReviewAct, type ReviewFailure,
 } from '../../review.ts'
 import type { ReviewCard } from '../../reviewApi.ts'
@@ -22,6 +22,7 @@ import type { Fetch } from '../../useItemDetail.ts'
 import { GitHubMark } from '../GitHubMark.tsx'
 import { Button } from '../ui/button.tsx'
 import type { CardEnv } from './ActionCard.tsx'
+import { RemoteLimits } from '../../remote.ts'
 import { fetchOf, useSentReviews } from './useReviewCard.ts'
 
 /** How the browser goes to GitHub (a test replaces it). */
@@ -128,7 +129,9 @@ export function ReviewRunPr({ need, env, card, reload, nav = BROWSER_NAV }: {
   const mine = useSentReviews(need.key)
   const noteId = useId()
 
-  // In front of whatever the factory says: the remote address, then acting off here, then the factory's rule.
+  // The console server takes no review on the remote address, whoever is signed in there: the pull request link only.
+  const remote = useContext(RemoteLimits)
+  // In front of whatever the factory says: a view-only remote page, then acting off here, then the factory's rule.
   const held = (a: ReviewAct): string | null => {
     if (v.kind === 'remote') return REMOTE_WORDS
     if (v.kind === 'off') return v.reason
@@ -301,9 +304,9 @@ export function ReviewRunPr({ need, env, card, reload, nav = BROWSER_NAV }: {
         <span className={cn('mr-2 inline-block rounded-md px-2 py-0.5 align-[1px] text-xs font-semibold', TAG[line.tone])} data-review-tag>{line.tag}</span>
         {line.lead}<span className="mono">{line.sha}</span>{line.tail}
       </p>
-      {doorOff ? (
-        <div className="flex min-w-0 flex-wrap items-center gap-2" data-review-acts="door-off">
-          <span className="text-[13px] text-muted-foreground">Decisions are off on the console. Review on GitHub.</span>
+      {remote || doorOff ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-2" data-review-acts={remote ? 'remote' : 'door-off'}>
+          <span className="text-[13px] text-muted-foreground">{remote ? REMOTE_REVIEW : 'Decisions are off on the console. Review on GitHub.'}</span>
           <span className="flex-1" /><OpenPr card={card} />
         </div>
       ) : (

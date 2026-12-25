@@ -130,7 +130,7 @@ const EMPTY: Record<GroupId, string> = {
  * The Inbox: what needs you, what failed or is blocked, what the factory works on and what is done, across every app
  * or in one (`app`). Every word on a row is the factory's; any row opens the shared detail panel beside the list.
  */
-export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = true, app = null, remote = false, offline = false, reread }: {
+export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = true, app = null, viewOnly = false, offline = false, reread }: {
   d: ConsoleData; now?: number; fetcher?: Fetch
   /** The request a deep link (`#inbox/GH-12`) opens; `onLink` reports the open request (null for none, or a row with no key). */
   link?: string | null; onLink?: (key: string | null) => void
@@ -138,8 +138,8 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   loaded?: boolean
   /** One app's Inbox (`#app/<name>/inbox`): no app filter, and `history` is read for that app. */
   app?: string | null
-  /** Shown on the remote address: read-only for everyone. */
-  remote?: boolean
+  /** The remote address with deciding off: read-only for everyone. */
+  viewOnly?: boolean
   /** Before any read: the factory can't be reached. */
   offline?: boolean
   /** Reads status and needs-you again at once, after an action here; resolves when they land. */
@@ -148,9 +148,9 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   const now = useNow(fixedNow)
   const stripH = useStripHeight()
   const decide = useContext(DecideContext)
-  const who = useWhoami(decide ? decide.session : null, remote, decide?.fetcher)
+  const who = useWhoami(decide ? decide.session : null, viewOnly, decide?.fetcher)
   // Without the console's provider (no console server), nothing is done here: every action is a command to copy.
-  const viewer: Viewer = decide ? toViewer(decide.session, who.whoami, remote) : remote ? { kind: 'remote' } : { kind: 'off', reason: 'Read-only here: copy the command' }
+  const viewer: Viewer = decide ? toViewer(decide.session, who.whoami, viewOnly) : viewOnly ? { kind: 'remote' } : { kind: 'off', reason: 'Read-only here: copy the command' }
   // whoami found the sign-in gone: useWhoami reads the session again, so sign-in is offered.
   // Requests with an action sent from here, until the reads after it land.
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set())
@@ -293,7 +293,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   const doneState = openHistory?.state ?? (openItem && !openNeed && (openItem.state === 'merged' || openItem.state === 'cancelled') ? openItem.state : null)
   const done = doneState && DONE_BADGE[doneState] ? { label: DONE_BADGE[doneState], tone: doneState === 'merged' ? 'd' : 'r' } : null
 
-  // Selection: live rows only (Needs you, Failed, Blocked, Working) with a request key; never for remote or signed-out
+  // Selection: live rows only (Needs you, Failed, Blocked, Working) with a request key; never for view-only or signed-out
   // viewers, nor where run control is commands only (no console server, acting off, an older factory).
   const canSelect = !!decide && !['remote', 'signed-out', 'off', 'old-factory'].includes(viewer.kind)
   const liveLines = useMemo(() => [...groups.needs, ...groups.failed, ...groups.blocked, ...groups.working].filter(selectable), [groups])
@@ -373,7 +373,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
     }
   }
 
-  const banners = inboxBanners({ remote, session: decide?.session, paused: d.paused === true, needsPartial: !!d.needsPartial })
+  const banners = inboxBanners({ viewOnly, session: decide?.session, paused: d.paused === true, needsPartial: !!d.needsPartial })
   const chips: (readonly [Filter, string])[] = [['all', 'All'], ...GROUPS]
 
   const idOf = (l: InboxLine) => (l.need ? needIdentity(l.need) : l.history ? `done ${l.key}` : l.key)

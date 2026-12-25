@@ -21,7 +21,7 @@ import { FactoryRunNotice } from './factoryRun.ts'
 import { useViewer } from './useViewer.ts'
 import { Sidebar } from './components/shell/Sidebar.tsx'
 import type { ConsoleData, Unavailable as Why } from './data.ts'
-import { ageText, createDigestCache, fetchConsoleInfo, DIGEST_REFRESH_MS, emptyLiveState, startLive, toLiveView, type ConsoleInfo, type Link, type LiveHandle, type LiveState, type LiveView } from './live.ts'
+import { ageText, createDigestCache, fetchConsoleInfo, DIGEST_REFRESH_MS, emptyLiveState, REFRESH_MS, startLive, toLiveView, type ConsoleInfo, type Link, type LiveHandle, type LiveState, type LiveView } from './live.ts'
 import { Dashboard } from './components/dashboard/Dashboard.tsx'
 import { needSplit } from './inbox.ts'
 import { useRail } from './rail.ts'
@@ -29,6 +29,8 @@ import { setColors, toApps, type AppCard } from './apps/model.ts'
 import { AppLabelContext, AppRepoContext, labelsOf, reposOf } from './apps/label.ts'
 import { configFor, contextFor, scopeTo } from './apps/scope.ts'
 import { useSync, type SyncState } from './apps/useSync.ts'
+import { RemoteLimits, remotePlace } from './remote.ts'
+import './remote.css'
 import { agentOfHash, appHash, appsRoute, canonicalHash, itemHash, machineOfHash, parseAppHash, parseHash, resolveView, SECTION_VIEW, SETTINGS, type Section, type View, type ViewAlias } from './nav.ts'
 import { useNow } from './useNow.ts'
 import { untilText } from './shell.ts'
@@ -192,13 +194,22 @@ function useConsoleData(): LiveView & { reread: () => Promise<void> } {
   return { ...toLiveView(live, now), reread }
 }
 
-/** The factory API port this console's proxy talks to, and the signed-in remote email, read once from the proxy. */
+/**
+ * The factory API port this console's proxy talks to, and for a remote visitor their email and whether the owner may
+ * decide there. Read once; asked again every 15 s only while nothing answered (a phone on a bad line).
+ */
 function useConsoleInfo(): ConsoleInfo {
   const [info, setInfo] = useState<ConsoleInfo>({ apiPort: null, email: null })
   useEffect(() => {
     const ctl = new AbortController()
-    fetchConsoleInfo(fetch, ctl.signal).then(i => { if (!ctl.signal.aborted) setInfo(i) })
-    return () => ctl.abort()
+    let again: ReturnType<typeof setTimeout> | undefined
+    const read = () => void fetchConsoleInfo(fetch, ctl.signal).then(i => {
+      if (ctl.signal.aborted) return
+      if (i.apiPort === null && i.email === null) again = setTimeout(read, REFRESH_MS)
+      else setInfo(i)
+    })
+    read()
+    return () => { ctl.abort(); clearTimeout(again) }
   }, [])
   return info
 }
@@ -240,7 +251,7 @@ import { DecideContext, useDecideApi } from './decide.ts'
 export default function App() {
   const { view, item, scope, link, machine, agent } = useHashRoute()
   const live = useConsoleData()
-  const { apiPort, email } = useConsoleInfo()
+  const { apiPort, email, remoteDecisions } = useConsoleInfo()
   const [range, setRange] = usePeriodDigests(rangeReadsOn(view, live.link))
   // The Dashboard tab outlives the hash change of the app picker (the all-apps and one-app screens are two mounts).
   const [dashTab, setDashTab] = useState<DashboardTab>('overview')
@@ -255,7 +266,7 @@ export default function App() {
     if (open) location.hash = '#apps/add'
     else if (appsRoute(location.hash.slice(1)).add) link(null)
   }, [link])
-  return <DecideContext value={decide}><Console view={view} item={item} onItem={link} scope={scope} machine={machine ?? null} agent={agent ?? null} {...live} apiPort={apiPort} remoteEmail={email} range={range} onRange={setRange} dashTab={dashTab} onDashTab={setDashTab} screens={screens}
+  return <DecideContext value={decide}><Console view={view} item={item} onItem={link} scope={scope} machine={machine ?? null} agent={agent ?? null} {...live} apiPort={apiPort} remoteEmail={email} remoteDecisions={remoteDecisions} range={range} onRange={setRange} dashTab={dashTab} onDashTab={setDashTab} screens={screens}
     apps={apps} onAdd={onAdd} sync={sync} /></DecideContext>
 }
 
@@ -280,7 +291,7 @@ const bareApp = (id: string): AppCard => ({
 })
 
 /** The whole console for one view and one live reading; pure so tests can render it. */
-export function Console({ view: asked, item = null, onItem, scope = null, machine = null, agent = null, d, link, ageMs, loaded = true, apiPort = null, host = consoleHost(), remoteEmail = null, now, range, onRange, dashTab, onDashTab, screens = NO_SCREEN_READS, apps: appsHash, onAdd, sync: shared, reread }: {
+export function Console({ view: asked, item = null, onItem, scope = null, machine = null, agent = null, d, link, ageMs, loaded = true, apiPort = null, host = consoleHost(), remoteEmail = null, remoteDecisions, now, range, onRange, dashTab, onDashTab, screens = NO_SCREEN_READS, apps: appsHash, onAdd, sync: shared, reread }: {
   view: View | ViewAlias; apiPort?: number | null
   /** One app's section (`#app/<name>/<section>`); null: the all-apps scope. */
   scope?: { app: string; section: Section } | null
@@ -298,6 +309,8 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
   machine?: string | null
   /** Verified email of a remote (Cloudflare Access) visitor; null on loopback, where none is shown. */
   remoteEmail?: string | null
+  /** `on`: the owner may sign in with GitHub and decide at the remote address. Absent: it is view only. */
+  remoteDecisions?: 'on'
   /** Fixed time for the Home inbox (tests); live otherwise. */
   now?: number
   /** Reads of the Machines and Context screens. */
@@ -315,7 +328,15 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
 
   const rail = useRail()
   const { narrow, drawerOpen, setDrawerOpen } = rail
-  // Signed in on this computer, the console is no longer read-only.
+  const place = remotePlace({ apiPort, email: remoteEmail, remoteDecisions }, host)
+  // Tap targets on a phone, dialogs included (src/remote.css): only where the page has buttons at the remote address.
+  useEffect(() => {
+    if (!place.decides) return
+    const root = document.documentElement
+    root.dataset.remote = 'decides'
+    return () => { delete root.dataset.remote }
+  }, [place.decides])
+  // Signed in, the console is no longer read-only.
   const decideApi = useContext(DecideContext)
   const session = decideApi?.session
   const signedIn = session?.decide === 'signed-in'
@@ -364,9 +385,9 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
   const sync = shared ?? own
   const [asking, setAsking] = useState(false)
   // Who may pause, resume and request here: the same reads the Inbox makes.
-  const { viewer, refresh: refreshViewer } = useViewer(!!remoteEmail)
-  // The signed-in person on this computer, for the header's account menu on small screens.
-  const me = viewer.kind === 'signed-in' && viewer.login && !remoteEmail
+  const { viewer, refresh: refreshViewer } = useViewer(place.viewOnly)
+  // The signed-in person, for the header's account menu on small screens.
+  const me = viewer.kind === 'signed-in' && viewer.login && !place.viewOnly
     ? { login: viewer.login, what: roleText(viewer.owner, viewer.level), access: viewer.access } : null
   const afterAct = useCallback(async () => { await Promise.all([reread?.(), refreshViewer()]) }, [reread, refreshViewer])
   // The line after a pause or resume, shown here so it outlives the paused banner's button.
@@ -400,7 +421,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
 
   // A signed-in person with no role on this app's repo gets one page, "ask for access on GitHub" (github-signin §5.7).
   // Only once the factory sends roles (never today): a person the factory refuses still reads the app as before.
-  const noAccess = !scope || !app || remoteEmail ? null
+  const noAccess = !scope || !app || place.viewOnly ? null
     : viewer.kind === 'signed-in' && viewer.access && roleOn(viewer.access, app.repo) === null ? { login: viewer.login, message: undefined }
       : null
 
@@ -425,12 +446,12 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
   const dashboard = (one: string | null) => <Dashboard view={offline ? offlineRange(period) : period} status={d.raw ? { dailyRuns: d.raw.dailyRuns as DailyRuns['dailyRuns'] } : null}
     app={one} apps={cards.map(a => a.id)} colors={colors} obs={d.metrics?.obs} link={link} onPeriod={onRange} tab={dashTab} onTab={onDashTab} />
 
-  return <AppLabelContext value={labelOf}><AppRepoContext value={repoOf}><FactoryRunNotice value={setRunNotice}>
+  return <RemoteLimits value={place.limited}><AppLabelContext value={labelOf}><AppRepoContext value={repoOf}><FactoryRunNotice value={setRunNotice}>
     <div className="shell" data-rail={collapsed ? 'collapsed' : 'expanded'}>
       {narrow && <div className="scrim" data-open={drawerOpen} aria-hidden="true" onClick={() => setDrawerOpen(false)} />}
       <Sidebar rail={rail} collapsed={collapsed} asideRef={asideRef} closeRef={closeRef} onKeyDown={trapFocus}
         apps={cards} app={noSuchApp ? null : app} view={noSuchApp ? null : view} section={noSuchApp ? null : scope?.section ?? null} inbox={needs} running={running}
-        link={link} slots={slots} apiPort={apiPort} remoteEmail={remoteEmail} controlRepo={d.controlRepo || null} />
+        link={link} slots={slots} apiPort={apiPort} remoteEmail={remoteEmail} viewOnly={place.viewOnly} controlRepo={d.controlRepo || null} />
       <div className="main" inert={drawerOpen}>
         <header className="strip">
           {narrow && <button ref={menuRef} className="sb-icon menu-btn" type="button" aria-label="Open navigation"
@@ -442,17 +463,18 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
             : SETTINGS.some(([id]) => id === view)
               ? <><a href="#settings" className="proj">Factory settings</a><span className="sep" aria-hidden="true">/</span><b>{TITLES[view]}</b></>
               : <b>{TITLES[view]}</b>}</div>
-          <HealthPill link={link} ageMs={ageMs} loaded={loaded} health={d.health} paused={d.paused} counts={split} running={running} signedIn={signedIn} until={until}
+          <HealthPill link={link} ageMs={ageMs} loaded={loaded} health={d.health} paused={d.paused} counts={split} running={running} signedIn={signedIn} until={until} away={place.decides}
             owner={d.owner} controlRepo={d.controlRepo} settings={settings} settingsWhy={settingsWhy === 'loading' || settingsWhy === 'failed' ? settingsWhy : undefined}
             host={host} apiPort={apiPort} versions={d.versions} />
           {/* Below 1024px the sidebar (and its Local mode line) is a closed drawer, so the header keeps the mark. */}
           {narrow && <span className="mode hd-local" data-local-mode-header title="Local mode: seat route, your own repos only. No microVM, open egress, and the claude login sits in the same VM as agent commands. Details in the health pill.">Local</span>}
           <span className="spacer" />
           <PauseControl paused={loaded && d.raw ? d.paused : undefined} viewer={viewer} onSent={afterAct} now={now} />
-          <button type="button" className="btn btn-sync" onClick={() => { void sync.sync() }} disabled={sync.syncing} data-sync="page"
+          {/* The console server refuses Sync at the remote address: the health pill's detail and the add-an-app dialog say so. */}
+          {!place.limited && <button type="button" className="btn btn-sync" onClick={() => { void sync.sync() }} disabled={sync.syncing} data-sync="page"
             title="Ask the factory to read its control repo now (factory config --refresh)">
             <RefreshCwIcon className="size-3.5" aria-hidden="true" /><span className="btn-lbl">{sync.syncing ? 'Syncing…' : 'Sync'}</span>
-          </button>
+          </button>}
           <button type="button" className="btn-dark" onClick={() => setAsking(true)} data-new-request title="New request">
             <PlusIcon className="size-3.5" aria-hidden="true" /><span className="btn-lbl">New request</span>
           </button>
@@ -474,7 +496,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
             {!noSuchApp && noAccess && <NoAccess app={scope.app} login={noAccess.login} repo={app.repo} message={noAccess.message}
               onSignOut={() => decideApi?.flow?.signOut()} signOutError={decideApi?.flow?.error ?? null} />}
             {!noSuchApp && !noAccess && <>
-              {scope.section === 'inbox' && <Home d={scoped} now={now} link={item} onLink={onItem} loaded={loaded} app={scope.app} remote={!!remoteEmail} offline={offline} reread={reread} />}
+              {scope.section === 'inbox' && <Home d={scoped} now={now} link={item} onLink={onItem} loaded={loaded} app={scope.app} viewOnly={place.viewOnly} offline={offline} reread={reread} />}
               {loaded && scope.section === 'runs' && <Runs key={scope.app} d={scoped} now={now} link={item} onLink={onItem} loaded app={scope.app} />}
               {scope.section === 'dashboard' && dashboard(scope.app)}
               {scope.section === 'context' && <AppContext key={scope.app} app={scope.app} config={configFor(d.raw?.config ?? null, scope.app)} reads={contextFor(screens.context, scope.app)} now={now} live={screenLive} offline={offline} />}
@@ -484,11 +506,11 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
               {scope.section === 'agents' && <ScreenBoundary key={scope.app} what="Agents"><Suspense fallback={<AgentsLoading />}><AppAgentsScreen app={scope.app} agent={agent} live={screenLive} offline={offline} liveKey={d.raw?.liveStep ? `${d.raw.liveStep.key}:${d.raw.liveStep.kind}` : null} now={appNow} /></Suspense></ScreenBoundary>}
               {scope.section === 'settings' && <ScreenBoundary key={scope.app} what="App settings"><AppSettings app={scope.app} config={d.raw?.config ?? null} why={configWhy} /></ScreenBoundary>}
               {scope.section === 'security' && <ScreenBoundary key={scope.app} what="Security & access"><SecurityAccess app={scope.app} config={d.raw?.config ?? null} why={configWhy} cards={cards}
-                viewer={viewer} remote={!!remoteEmail} live={screenLive && !offline} /></ScreenBoundary>}
+                viewer={viewer} remote={viewer.kind === 'remote'} live={screenLive && !offline} /></ScreenBoundary>}
             </>}
           </> : <>
             {view === 'apps' && <AppsHome d={d} loaded={loaded} link={link} now={now} add={appsHash?.add} onAdd={onAdd} sync={sync} />}
-            {view === 'home' && <Home d={d} now={now} link={item} onLink={onItem} loaded={loaded} remote={!!remoteEmail} offline={offline} reread={reread} />}
+            {view === 'home' && <Home d={d} now={now} link={item} onLink={onItem} loaded={loaded} viewOnly={place.viewOnly} offline={offline} reread={reread} />}
             {loaded && view === 'agents' && <Agents d={d} now={now} link={item} onLink={onItem} loaded />}
             {loaded && view === 'runs' && <Runs d={d} now={now} link={item} onLink={onItem} loaded />}
             {view === 'machines' && <ScreenBoundary what="Machines"><Machines status={machinesStatus} reads={screens.machines} now={now} live={screenLive} answered={link === 'live'} selected={machine} /></ScreenBoundary>}
@@ -506,5 +528,5 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
       paused={!!d.raw && d.paused} onSent={afterAct} now={now} />
     {sync.toast && <div className="toast" role="status" data-toast>{sync.toast}</div>}
     {runNotice && !sync.toast && <div className="toast" role="status" data-factory-run-done>{runNotice}</div>}
-  </FactoryRunNotice></AppRepoContext></AppLabelContext>
+  </FactoryRunNotice></AppRepoContext></AppLabelContext></RemoteLimits>
 }

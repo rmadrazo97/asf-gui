@@ -508,8 +508,11 @@ export function createDigestCache(f: Fetch = fetch, clock: () => number = Date.n
 }
 export type DigestCache = ReturnType<typeof createDigestCache>
 
-/** What the proxy says about this console: the factory API port, and the verified email of a remote (Cloudflare Access) request. */
-export interface ConsoleInfo { apiPort: number | null; email: string | null }
+/**
+ * What the proxy says about this console: the factory API port, and for a remote (Cloudflare Access) request its verified
+ * email and `remoteDecisions`, whether the owner may sign in and decide at the remote address. Absent means off.
+ */
+export interface ConsoleInfo { apiPort: number | null; email: string | null; remoteDecisions?: 'on' }
 
 /** Reads GET /_console.json; both fields null when unknown (e.g. Vite without the proxy). Never throws. */
 export async function fetchConsoleInfo(f: Fetch = fetch, signal?: AbortSignal): Promise<ConsoleInfo> {
@@ -517,11 +520,12 @@ export async function fetchConsoleInfo(f: Fetch = fetch, signal?: AbortSignal): 
     const res = await f('/_console.json', { signal })
     if (!res.ok) return { apiPort: null, email: null }
     const body: unknown = await res.json()
-    const o = body && typeof body === 'object' ? (body as { apiPort?: unknown; email?: unknown }) : {}
+    const o = body && typeof body === 'object' ? (body as { apiPort?: unknown; email?: unknown; remoteDecisions?: unknown }) : {}
     const port = o.apiPort
     return {
       apiPort: typeof port === 'number' && Number.isInteger(port) && port > 0 && port <= 65535 ? port : null,
       email: typeof o.email === 'string' && o.email ? o.email : null,
+      ...(o.remoteDecisions === 'on' ? { remoteDecisions: 'on' as const } : {}),
     }
   } catch {
     return { apiPort: null, email: null }
