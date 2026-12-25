@@ -64,6 +64,8 @@ function checkEverything(c: Console): void {
   for (const r of c.sent) {
     const { 'set-cookie': cookies = [], ...rest } = r.headers
     const at = `${r.method} ${r.path}`
+    // A refusal is the server's decision, never its crash.
+    expect(r.body, at).not.toContain('internal error')
     for (const s of c.world.secrets) expect(JSON.stringify(r.headers).includes(s), `${at}: a secret in a header`).toBe(false)
     for (const s of ids) expect(JSON.stringify(rest).includes(s), `${at}: a session id outside Set-Cookie`).toBe(false)
     expect(r.body, at).not.toMatch(/eyJ[\w-]+\.eyJ/)
@@ -502,7 +504,7 @@ on('B. each condition dropped alone', () => {
     await bothRefused(b, `whoami ${what}`)
     const fresh = new Browser(c, 'remote')
     const r = await refused(c, `finish while whoami ${what}`, async () => fresh.finish(await fresh.leave()))
-    expect(json(r).code, 'not said to be a stranger').not.toBe('not-owner')
+    expect([r.status, json(r).code], 'not said to be a stranger').toEqual([503, 'could-not-check'])
     expect(String(json(r).error), 'it says to try again').toMatch(/again/i)
     c.world.whoami = null
     expect(json(await fresh.get('/_console/session')).code).toBeUndefined()
@@ -1112,6 +1114,69 @@ on('E. floods from the remote address', () => {
     }
     expect(done, 'the flood got through').toBeGreaterThan(32)
     await check()
+  })
+
+  it('ten starts and ten finishes a minute for the owner\'s email, and the next minute is free again', async () => {
+    const c = await consoleWith()
+    const statuses = async (go: () => Promise<Reply>) => {
+      const out: number[] = []
+      for (let i = 0; i < 12; i++) out.push((await go()).status)
+      return out
+    }
+    const start = () => new Browser(c, 'remote').post('/_console/signin/web', {})
+    expect(await statuses(start)).toEqual([...Array<number>(10).fill(200), 429, 429])
+    expect((await statuses(() => new Browser(c, 'remote').finish({ code: 'made-up', state: 'A'.repeat(43) }))).map(s => s === 429)).toEqual([...Array<boolean>(10).fill(false), true, true])
+    // Another email's tries take nothing from the owner's, nor do theirs from this computer's.
+    later(MIN)
+    for (let i = 0; i < 20; i++) await new Browser(c, 'remote', BOB).post('/_console/signin/web', {})
+    const b = new Browser(c, 'remote')
+    expect((await b.signIn()).status).toBe(200)
+    await works(b)
+    await localOwner(c)
+  })
+
+  it('eight sessions and eight waiting sign-ins for one email, the oldest goes', async () => {
+    const c = await consoleWith()
+    const signedIn: Browser[] = []
+    for (let i = 0; i < 9; i++) {
+      const b = new Browser(c, 'remote')
+      expect((await b.signIn()).status).toBe(200)
+      signedIn.push(b)
+    }
+    await bothRefused(signedIn[0], 'the oldest of nine')
+    for (const b of signedIn.slice(1)) await works(b)
+    later(MIN)
+    const waiting: { b: Browser; back: { code: string; state: string } }[] = []
+    for (let i = 0; i < 9; i++) {
+      const b = new Browser(c, 'remote')
+      waiting.push({ b, back: await b.leave() })
+    }
+    await refused(c, 'the oldest of nine waiting', () => waiting[0].b.finish(waiting[0].back))
+    expect((await waiting[1].b.finish(waiting[1].back)).status).toBe(200)
+  })
+
+  it('item reads by a viewer stop within a minute, and take nothing from the owner, the plain reads or this computer', async () => {
+    const { c, b } = await remoteOwner()
+    const local = await localOwner(c)
+    const bob = new Browser(c, 'remote', BOB)
+    const reads = async (who: Browser, n: number, body: unknown) => {
+      let ok = 0
+      for (let i = 0; i < n; i++) if ((await who.post('/v1/status', body)).status === 200) ok++
+      return ok
+    }
+    const passed = await reads(bob, 450, { key: KEY })
+    if (process.env.REMOTE_ATTACK_SHOW === '1') process.stderr.write(`item reads a minute, two approved emails: ${passed}\n`)
+    // The factory keeps 1024 decision nonces: two viewers over two clock minutes must stay under it.
+    expect(passed).toBeGreaterThan(40)
+    expect(passed * 2 * 2).toBeLessThan(1024)
+    expect(await reads(bob, 5, { key: KEY })).toBe(0)
+    expect(await reads(bob, 5, {})).toBe(5)
+    expect(await reads(local, 260, { key: KEY })).toBe(260)
+    expect(await reads(b, 5, { key: KEY })).toBe(5)
+    await works(b)
+    await works(local)
+    later(MIN)
+    expect(await reads(bob, 5, { key: KEY })).toBe(5)
   })
 
   it('finishes that hang at GitHub do not hold up the local ones', async () => {
