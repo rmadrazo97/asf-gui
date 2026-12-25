@@ -5,13 +5,17 @@ import { act, cleanup, fireEvent, render, renderHook } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AppCard } from './apps/model.ts'
 import { DecideContext, sendAct, sendDecision, type DecideApi } from './decide.ts'
-import { WHOAMI_OWNER } from './fixtures/v1-inbox.ts'
+import { FAILED_RUN_NO_CHANGE, WHOAMI_OWNER } from './fixtures/v1-inbox.ts'
 import type { ItemDetail } from './live.ts'
 import { toViewer } from './viewer.ts'
 import { LOST, readAt, useLostAnswer } from './useLostAnswer.ts'
 import { DecisionPanel } from './components/DecisionPanel.tsx'
 import { RunControl } from './components/inbox/RunControl.tsx'
+import { BulkBar } from './components/inbox/BulkBar.tsx'
 import { NewRequestDialog } from './components/shell/NewRequestDialog.tsx'
+import { PauseControl } from './components/shell/PauseControl.tsx'
+import { toInboxGroups } from './inbox.ts'
+import { toNeed } from './live.ts'
 
 afterEach(cleanup)
 
@@ -124,5 +128,38 @@ describe('what the page does', () => {
     expect(send().disabled).toBe(false)
     expect(send().textContent).toBe('Send it again')
     expect(document.querySelector<HTMLTextAreaElement>('[data-request-dialog] textarea')!.value).toBe('Fix the total')
+  })
+
+  it('pause: the dialog closes with the notice, and opened again it cannot send until the factory is read again', async () => {
+    let end = () => {}
+    const onSent = vi.fn(() => new Promise<void>(r => { end = r }))
+    const api: DecideApi = { session: { decide: 'signed-in', decisions: 'on' }, fetcher: drop, load: () => {}, reload: async () => {} }
+    render(<DecideContext value={api}><PauseControl paused={false} viewer={OWNER} onSent={onSent} /></DecideContext>)
+    const button = () => document.querySelector('[data-factory-run="pause"]')!
+    const send = () => document.querySelector<HTMLButtonElement>('[data-factory-run-send="pause"]')
+    fireEvent.click(button())
+    await act(async () => { fireEvent.click(send()!) })
+    expect(send()).toBeNull()
+    expect(document.querySelector('[data-factory-run-done]')?.textContent).toBe(`${LOST} The header shows what the factory says now.`)
+    expect(onSent).toHaveBeenCalledTimes(1)
+    fireEvent.click(button())
+    expect(send()!.disabled).toBe(true)
+    await act(async () => { end() })
+    expect(send()!.disabled).toBe(false)
+  })
+
+  it('a bulk action: stops at the first lost answer, and never counts it as done', async () => {
+    const f = vi.fn(drop)
+    const api: DecideApi = { session: { decide: 'signed-in', decisions: 'on' }, fetcher: f, load: () => {}, reload: async () => {} }
+    const rows = toInboxGroups({ items: [], merged: null, needs: ['SHOP-1', 'SHOP-2'].map(key => toNeed({ ...FAILED_RUN_NO_CHANGE, key, id: `failed-run:${key}` } as never)) }, null).failed.map(l => [l])
+    const onFinished = vi.fn()
+    const { container: c } = render(<DecideContext value={api}><BulkBar rows={rows} viewer={OWNER} now={Date.now()} note={null} onClear={() => {}} onFinished={onFinished} onBusy={() => {}} /></DecideContext>)
+    fireEvent.click(c.querySelector('[data-bulk-open="retry"]')!)
+    await act(async () => { fireEvent.click(document.querySelector('[data-bulk-send="retry"]')!) })
+    expect(f).toHaveBeenCalledTimes(1)
+    const result = onFinished.mock.calls[0][0]
+    expect(result.done).toEqual([])
+    expect(Object.keys(result.refused)).toEqual(['SHOP-1'])
+    expect(result.refused['SHOP-1']).toContain(LOST)
   })
 })
