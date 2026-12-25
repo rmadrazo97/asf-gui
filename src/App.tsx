@@ -30,6 +30,7 @@ import { AppLabelContext, AppRepoContext, labelsOf, reposOf } from './apps/label
 import { configFor, contextFor, scopeTo } from './apps/scope.ts'
 import { useSync, type SyncState } from './apps/useSync.ts'
 import { RemoteLimits, remotePlace } from './remote.ts'
+import { FactoryRead } from './useLostAnswer.ts'
 import './remote.css'
 import { agentOfHash, appHash, appsRoute, canonicalHash, itemHash, machineOfHash, parseAppHash, parseHash, resolveView, SECTION_VIEW, SETTINGS, type Section, type View, type ViewAlias } from './nav.ts'
 import { useNow } from './useNow.ts'
@@ -177,7 +178,7 @@ function useHashRoute(): Route & { link: (item: string | null) => void } {
 }
 
 /** Reads each live action on its own timer; the badge age ticks every second. `reread` reads status and needs-you now. */
-function useConsoleData(): LiveView & { reread: () => Promise<void> } {
+function useConsoleData(): LiveView & { reread: () => Promise<void>; statusAt: number | null } {
   const [live, setLive] = useState<LiveState>(emptyLiveState)
   const [now, setNow] = useState(() => Date.now())
   const handle = useRef<LiveHandle | null>(null)
@@ -191,7 +192,7 @@ function useConsoleData(): LiveView & { reread: () => Promise<void> } {
     const id = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(id)
   }, [])
-  return { ...toLiveView(live, now), reread }
+  return { ...toLiveView(live, now), reread, statusAt: live.status.state === 'ok' ? live.status.at : null }
 }
 
 /**
@@ -250,7 +251,7 @@ import { DecideContext, useDecideApi } from './decide.ts'
 
 export default function App() {
   const { view, item, scope, link, machine, agent } = useHashRoute()
-  const live = useConsoleData()
+  const { statusAt, ...live } = useConsoleData()
   const { apiPort, email, remoteDecisions } = useConsoleInfo()
   const [range, setRange] = usePeriodDigests(rangeReadsOn(view, live.link))
   // The Dashboard tab outlives the hash change of the app picker (the all-apps and one-app screens are two mounts).
@@ -266,8 +267,8 @@ export default function App() {
     if (open) location.hash = '#apps/add'
     else if (appsRoute(location.hash.slice(1)).add) link(null)
   }, [link])
-  return <DecideContext value={decide}><Console view={view} item={item} onItem={link} scope={scope} machine={machine ?? null} agent={agent ?? null} {...live} apiPort={apiPort} remoteEmail={email} remoteDecisions={remoteDecisions} range={range} onRange={setRange} dashTab={dashTab} onDashTab={setDashTab} screens={screens}
-    apps={apps} onAdd={onAdd} sync={sync} /></DecideContext>
+  return <DecideContext value={decide}><FactoryRead value={statusAt}><Console view={view} item={item} onItem={link} scope={scope} machine={machine ?? null} agent={agent ?? null} {...live} apiPort={apiPort} remoteEmail={email} remoteDecisions={remoteDecisions} range={range} onRange={setRange} dashTab={dashTab} onDashTab={setDashTab} screens={screens}
+    apps={apps} onAdd={onAdd} sync={sync} /></FactoryRead></DecideContext>
 }
 
 /** The page's fetch, stable across renders (tests stub the global one). */

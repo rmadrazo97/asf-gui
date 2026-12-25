@@ -127,7 +127,7 @@ export function RunControl({ action, itemKey, viewer, now, detail, onSent, onDon
   /** After it went through: reads the factory again; resolves when the reads land. */
   onSent: () => Promise<void>
   /** Says it went through where this control may be gone already. */
-  onDone?: (text: string) => void
+  onDone?: (text: string | null) => void
   primary?: boolean
   /** Shown as a link beside another card's primary button. */
   link?: boolean
@@ -190,6 +190,7 @@ export function RunControl({ action, itemKey, viewer, now, detail, onSent, onDon
     setBusy(true)
     setFailed(null)
     lost.clear()
+    onDone?.(null)
     const r = action === 'close' ? await sendAct(decide.fetcher, 'close', { key: itemKey, reason: reason! })
       : await sendAct(decide.fetcher, action, { key: itemKey })
     if (r.ok) {
@@ -267,7 +268,7 @@ export function CancelControl({ itemKey, viewer, now, detail, onSent, onReload, 
   /** Reads the item again, after the factory said its plan changed. */
   onReload: () => Promise<void>
   /** Says it went through where this control may be gone already. */
-  onDone?: (text: string) => void
+  onDone?: (text: string | null) => void
   primary?: boolean
   link?: boolean
 }) {
@@ -319,6 +320,7 @@ export function CancelControl({ itemKey, viewer, now, detail, onSent, onReload, 
     setBusy(true)
     setFailed(null)
     lost.clear()
+    onDone?.(null)
     const r = await sendDecision(decide.fetcher, 'cancel', { key: itemKey, reason }, seen)
     if (r.ok) {
       setDone('Cancel sent.')

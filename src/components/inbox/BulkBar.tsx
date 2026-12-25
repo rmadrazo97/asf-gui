@@ -4,7 +4,7 @@ import { useAppRepo } from '../../apps/label.ts'
 import type { PersonReason } from '../../commands.ts'
 import { DecideContext, sendAct } from '../../decide.ts'
 import { bulkActions, BULK_CAP, type BulkResult, type InboxLine } from '../../inbox.ts'
-import { LOST } from '../../useLostAnswer.ts'
+import { LOST, useLostAnswer } from '../../useLostAnswer.ts'
 import type { RunAct, Viewer } from '../../viewer.ts'
 import { SelectionActions, SelectionButton } from '../bui/selection-actions.tsx'
 import { Button } from '../ui/button.tsx'
@@ -39,6 +39,7 @@ export function BulkBar({ rows, viewer, now, note, onClear, onFinished, onBusy }
   const [step, setStep] = useState<RunAct | null>(null)
   const [reason, setReason] = useState<PersonReason | null>(null)
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
+  const lost = useLostAnswer()
   const box = useRef<HTMLDivElement>(null)
   const wrap = useRef<HTMLDivElement>(null)
   // The action button that opened the confirm: focus goes back to it when the confirm closes.
@@ -65,12 +66,13 @@ export function BulkBar({ rows, viewer, now, note, onClear, onFinished, onBusy }
   }
 
   const run = async (action: RunAct) => {
-    if (!decide || progress) return
+    if (!decide || progress || lost.held) return
     if (action === 'close' && !reason) return
     const picked = reason
     const todo = [...keys]
     hide()
     const result: BulkResult = { done: [], refused: {} }
+    let unsure = false
     setProgress({ done: 0, total: todo.length })
     onBusy?.(true)
     wrap.current?.focus()
@@ -83,12 +85,13 @@ export function BulkBar({ rows, viewer, now, note, onClear, onFinished, onBusy }
         // The sign-in ended on the server: nothing after this can go through either.
         if (r.ended) { void decide.reload(); break }
         // Nor is there a point in going on while answers are lost.
-        if (r.maybe) break
+        if (r.maybe) { unsure = true; break }
       }
       setProgress({ done: result.done.length + Object.keys(result.refused).length, total: todo.length })
     }
     try {
-      await onFinished(result).catch(() => {})
+      const finish = () => onFinished(result).catch(() => {})
+      await (unsure ? lost.lose(finish) : finish())
     } finally {
       setProgress(null)
       onBusy?.(false)
@@ -106,7 +109,7 @@ export function BulkBar({ rows, viewer, now, note, onClear, onFinished, onBusy }
         {offer.actions.map(a => {
           const { Icon } = WORDS[a]
           return (
-            <SelectionButton key={a} tone={a === 'kill' ? 'bad' : 'quiet'} onClick={e => { opener.current = e.currentTarget; setStep(a); setReason(null) }} aria-expanded={shownStep === a} data-bulk-open={a}>
+            <SelectionButton key={a} tone={a === 'kill' ? 'bad' : 'quiet'} onClick={e => { opener.current = e.currentTarget; setStep(a); setReason(null) }} aria-expanded={shownStep === a} disabled={lost.held} data-bulk-open={a}>
               <Icon aria-hidden="true" />{WORDS[a].button}
             </SelectionButton>
           )

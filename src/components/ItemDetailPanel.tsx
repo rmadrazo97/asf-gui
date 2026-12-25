@@ -138,7 +138,7 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
   const readOnly = !inbox?.deciding
   const commandShown = readOnly && (acceptShown || answerShown)
   // The item's own read can land before needs-you drops the row: an accepted brief no longer says "Brief to accept".
-  const moved = need?.kind === 'brief' && !!data && !!state && state !== 'triaged'
+  const moved = need?.kind === 'brief' && !!data && !!state && state !== 'triaged' && wait !== 'accept'
   const runState = s(run?.state) ?? item.run
 
   const header = (

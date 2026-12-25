@@ -279,7 +279,7 @@ for (const width of [390, 1280] as const) {
 
     for (const lost of ['a dropped connection', 'a 502 with its own code'] as const) {
       test(`the answer to Accept is lost (${lost}): it may have been done, and Accept waits for a new read`, async ({ page }) => {
-        const w = await open(page, `#inbox/${KEY}`, { session: IN, allow: ['502 /_console/decide', '429 /v1/status'], decide: { status: 502, body: { error: 'no answer came back', code: 'made-up-code' } } })
+        const w = await open(page, `#inbox/${KEY}`, { session: IN, allow: ['502 /_console/decide', '429 /v1/status'], decide: { status: 502, body: { error: 'no answer came back', code: 'outcome-unknown' } } })
         if (lost === 'a dropped connection') await page.route('**/_console/decide', r => r.abort('connectionreset'))
         const key = page.locator('[data-confirm="accept"]')
         await key.fill(KEY)
@@ -302,6 +302,44 @@ for (const width of [390, 1280] as const) {
         expect(w.errors).toEqual([])
       })
     }
+
+    test('a confirmation goes when the next action is refused', async ({ page }) => {
+      const w = await open(page, `#inbox/${KEY}`, { session: IN, allow: ['422 /_console/decide'] })
+      let n = 0
+      await page.route('**/_console/decide', r => (n++ ? json(r, { error: { code: 'refused', message: 'made-up refusal' } }, 422) : json(r, { key: KEY, state: 'triaged' })))
+      const note = page.locator('[data-send-back] textarea')
+      await note.fill('Round each line first.')
+      await page.locator('[data-send="note"]').click()
+      await expect(page.locator('[data-said]')).toBeVisible()
+      await page.locator('[data-confirm="accept"]').fill(KEY)
+      await page.locator('[data-send="accept"]').click()
+      await expect(page.locator('[data-decide="accept"] [role="alert"]')).toContainText('made-up refusal')
+      await expect(page.locator('[data-said]')).toHaveCount(0)
+      expect(w.errors).toEqual([])
+    })
+
+    test('a new request on a dropped line: it cannot be sent twice before the factory answers again', async ({ page }) => {
+      const w = await open(page, '#inbox', { session: IN })
+      let posts = 0, down = false
+      await page.route('**/_console/act', r => { posts++; down = true; return r.abort('connectionreset') })
+      await page.route('**/v1/**', r => (down ? r.abort('internetdisconnected') : r.fallback()))
+      await page.locator('[data-new-request]').click()
+      await page.locator('[data-request-app="shop"]').click()
+      await page.locator('[data-request-text]').fill('Fix the total')
+      await page.locator('[data-request-send]').click()
+      await expect(page.locator('[data-request-error]')).toContainText('It may have been created all the same')
+      await expect(page.locator('[data-request-note]')).toContainText('You can send again once the Inbox has been read again.')
+      await expect(page.locator('[data-request-send]')).toBeDisabled()
+      await page.clock.runFor(16_000)
+      await expect(page.locator('[data-request-send]')).toBeDisabled()
+      await shot(page, 'request-lost', '[data-request-send]')
+      down = false
+      await page.clock.runFor(16_000)
+      await expect(page.locator('[data-request-send]')).toBeEnabled()
+      await expect(page.locator('[data-request-text]')).toHaveValue('Fix the total')
+      expect(posts).toBe(1)
+      expect(w.errors).toEqual([])
+    })
 
     test('the console restarted: whoami finds the sign-in gone, and the page asks to sign in again', async ({ page }) => {
       const w = await open(page, `#inbox/${KEY}`, { session: IN })
@@ -393,10 +431,11 @@ for (const width of [390, 1280] as const) {
       await expect(page.locator('[data-request-dialog]')).toBeVisible()
       await fits(page, '[data-request-dialog]')
       await shot(page, 'request')
-      // The preview of an attached design is a frame with its own policy, inside this one.
-      await page.locator('[data-request-dialog] input[type="file"]').setInputFiles({ name: 'mock.html', mimeType: 'text/html', buffer: Buffer.from('<style>h1{color:rgb(1,2,3)}</style><h1>Mock</h1>') })
+      // The preview of an attached design is a frame with its own policy, inside this one; a data: picture the page's policy refused would be an error below.
+      await page.locator('[data-request-dialog] input[type="file"]').setInputFiles({ name: 'mock.html', mimeType: 'text/html', buffer: Buffer.from('<style>h1{color:rgb(1,2,3);background:url(data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7)}</style><h1>Mock</h1>') })
       const frame = page.frameLocator('[data-request-dialog] iframe')
       await expect(frame.locator('h1')).toHaveCSS('color', 'rgb(1, 2, 3)')
+      await expect(frame.locator('h1')).toHaveCSS('background-image', /^url\("data:image\/gif/)
       await shot(page, 'request-design', '[data-request-dialog] iframe')
       expect(w.errors).toEqual([])
     })

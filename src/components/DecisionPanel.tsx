@@ -91,7 +91,7 @@ export interface DecisionPanelProps {
   /** After a decision went through: reads the factory again; the button stays pending until it resolves. */
   onSent?: () => Promise<void>
   /** An action went through, in words that stay when this panel goes. */
-  onDone?: (text: string) => void
+  onDone?: (text: string | null) => void
   /** When the item was last read well (`readAt` in src/useLostAnswer.ts): after a lost answer nothing can be sent before the next one. */
   readAt?: number | null
   /** Reads the item again (the Reload of "This changed while you looked"). */
@@ -258,6 +258,7 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked: read,
   const send = async (id: string, action: DecideAction, input: Record<string, unknown>) => {
     setBusy(id)
     lost.clear()
+    onDone?.(null)
     setChanged(null)
     setErrors(e => ({ ...e, [id]: null }))
     setDone(d => ({ ...d, [id]: null }))

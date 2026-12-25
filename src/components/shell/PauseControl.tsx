@@ -5,7 +5,7 @@
 import { LoaderCircleIcon, PauseIcon, PlayIcon, XIcon } from 'lucide-react'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { DecideContext, sendFactoryAct, unavailable } from '../../decide.ts'
-import { LOST } from '../../useLostAnswer.ts'
+import { LOST, useLostAnswer } from '../../useLostAnswer.ts'
 import { whyPause, type Viewer } from '../../viewer.ts'
 import { Cmd } from '../CopyCommand.tsx'
 import { WhyLine } from '../inbox/RunControl.tsx'
@@ -69,6 +69,7 @@ export function PauseControl({ paused, viewer, onSent, only, now }: {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<{ text: string; command: boolean } | null>(null)
   const [toast, setToast] = useState<string | null>(null)
+  const lost = useLostAnswer()
   const button = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!toast) return
@@ -86,8 +87,9 @@ export function PauseControl({ paused, viewer, onSent, only, now }: {
   const banner = only === 'resume'
 
   const send = async () => {
-    if (!decide || busy || w) return
+    if (!decide || busy || lost.held || w) return
     setBusy(true)
+    lost.clear()
     setFailed(null)
     const r = await sendFactoryAct(decide.fetcher, action, {})
     if (r.ok) {
@@ -106,8 +108,8 @@ export function PauseControl({ paused, viewer, onSent, only, now }: {
       const text = `${LOST} The header shows what the factory says now.`
       if (notice) notice(text)
       else setToast(text)
-      await onSent?.().catch(() => {})
       setBusy(false)
+      await lost.lose(onSent)
       return
     }
     setBusy(false)
@@ -144,6 +146,7 @@ export function PauseControl({ paused, viewer, onSent, only, now }: {
             {words.points.map(p => <li key={p}>{p}</li>)}
           </ul>
         </DialogDescription>
+        {lost.held && <p role="status" className="m-0 mt-3.5 text-[13px] text-muted-foreground" data-factory-run-held>{`${LOST} It can be sent again once the factory has been read again.`}</p>}
         {failed && (
           <div role="alert" className="mt-3.5 grid gap-1.5" data-factory-run-error>
             <p className="m-0 text-[13px] text-bad">{failed.text}</p>
@@ -158,7 +161,7 @@ export function PauseControl({ paused, viewer, onSent, only, now }: {
                 <code className="rounded-md bg-muted px-1.5 py-0.5">{FACTORY_RUN_COMMAND[action]}</code>same in the CLI
               </span>
               <DialogClose asChild><Button size="sm" variant="outline" disabled={busy}>Cancel</Button></DialogClose>
-              <Button size="sm" className="text-primary-foreground!" onClick={() => void send()} disabled={busy} data-factory-run-send={action}>
+              <Button size="sm" className="text-primary-foreground!" onClick={() => void send()} disabled={busy || lost.held} data-factory-run-send={action}>
                 {busy && <LoaderCircleIcon className="bui-spin" aria-hidden="true" />}{words.yes}
               </Button>
             </div>}

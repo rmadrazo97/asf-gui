@@ -39,7 +39,7 @@ export interface CardEnv {
   /** Reads the open item again (Reload). */
   onReload: () => Promise<void>
   /** An action went through: says so above the cards, where it stays when the card it was sent from goes (ActionCards sets it). */
-  onDone?: (text: string) => void
+  onDone?: (text: string | null) => void
   /** The Inbox's app scope: links stay in it. */
   app?: string | null
 }

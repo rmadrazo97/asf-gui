@@ -7,6 +7,7 @@ import { colorVars } from '../../apps/view.ts'
 import { useAppLabel } from '../../apps/label.ts'
 import { DecideContext, REQUEST_TEXT_MAX, requestProblem, sendFactoryAct, unavailable } from '../../decide.ts'
 import { appHash } from '../../nav.ts'
+import { useLostAnswer } from '../../useLostAnswer.ts'
 import { whyRequest, type Viewer } from '../../viewer.ts'
 import { RemoteLimits } from '../../remote.ts'
 import { DESIGN_NAME, defaultFetch, fetchVisuals, type Fetch } from '../../visualsApi.ts'
@@ -75,6 +76,8 @@ export function NewRequestDialog({ open, onOpenChange, apps, app: scoped, viewer
   const [failed, setFailed] = useState<Failed | null>(null)
   const [sent, setSent] = useState<Sent | null>(null)
   const [design, setDesign] = useState<DesignState | null>(null)
+  // It outlives closing the dialog, so opening it again does not send a second copy early.
+  const lost = useLostAnswer()
   const box = useRef<HTMLTextAreaElement>(null)
   const countId = useId()
   // Closing forgets the text, the design, the app picked and what was sent, so each opening starts from the app in scope and an empty text.
@@ -93,6 +96,7 @@ export function NewRequestDialog({ open, onOpenChange, apps, app: scoped, viewer
   // A design that breaks a rule keeps Send off until it is fixed or removed; the picker says why.
   const problem = requestProblem(text) ?? (design?.problem ? design.problem.text : null)
   const blocked = !app ? 'Pick an app first.' : paused ? 'The factory is paused: it refuses new requests until it resumes.'
+    : lost.held ? 'The last answer was lost. You can send again once the Inbox has been read again.'
     : tooBig ? 'The text and the design together are too large to send: shorten the text or the design.' : null
   const pick = async (file: File) => {
     setFailed(null)
@@ -101,8 +105,9 @@ export function NewRequestDialog({ open, onOpenChange, apps, app: scoped, viewer
   }
 
   const send = async () => {
-    if (!decide || why || !app || problem || paused || busy) return
+    if (!decide || why || !app || problem || paused || busy || lost.held) return
     setBusy(true)
+    lost.clear()
     setFailed(null)
     const r = await sendFactoryAct(decide.fetcher, 'request', body === null
       ? { app: app.id, text: text.trim() }
@@ -131,12 +136,8 @@ export function NewRequestDialog({ open, onOpenChange, apps, app: scoped, viewer
       maybe,
     })
     if (!r.ok && r.ended) void decide.reload()
-    // The Inbox is read again before it can be sent again.
-    if (!r.ok && r.maybe) {
-      setBusy(true)
-      await onSent?.().catch(() => {})
-      setBusy(false)
-    }
+    // The factory is read again, well, before it can be sent again.
+    if (maybe) await lost.lose(onSent)
   }
 
   const another = () => { setSent(null); setText(''); setFailed(null); setDesign(null); setTimeout(() => box.current?.focus(), 0) }
