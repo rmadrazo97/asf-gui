@@ -57,11 +57,11 @@ describe("Cloudflare's own sign-in ended", () => {
   // The browser's answer to a redirect that is not followed.
   const login = async () => Object.defineProperty(new Response(null), 'type', { value: 'opaqueredirect' })
 
-  it('nothing was sent: said so, with what to do, and never as a lost answer', async () => {
+  it('probably not sent: said so, with what to do, and never as a lost answer', async () => {
     const f = vi.fn(async (_url: string, _init?: RequestInit) => login())
     expect(await sendAct(f, 'retry', { key: 'SHOP-1' })).toEqual({ ok: false, status: 0, message: ACCESS_ENDED, unsent: true })
     expect(f.mock.calls[0][1]?.redirect).toBe('manual')
-    expect(ACCESS_ENDED).toMatch(/^Nothing was sent: .*Reload the page to sign in again\.$/)
+    expect(ACCESS_ENDED).toMatch(/^This was probably not sent: .*Reload the page to sign in again, then check before you send it again\.$/)
   })
 
   it('a bulk action stops there: that row says why, and every row left was not sent', async () => {

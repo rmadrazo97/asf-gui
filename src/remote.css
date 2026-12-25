@@ -11,7 +11,7 @@
   html[data-remote='decides'] .ix-ban[data-banner='remote'] .ix-ban-text { flex-basis: calc(100% - 30px); }
   /* The open item's bar: the title and Close on one line, what it is and Run details under them, so Close never leaves the screen. */
   html[data-remote='decides'] [data-pane-head] > div { flex-wrap: wrap; }
-  html[data-remote='decides'] [data-pane-head] h2 { flex: 1 1 0; }
+  html[data-remote='decides'] [data-pane-head] h2 { flex: 1 1 calc(100% - 240px); }
   html[data-remote='decides'] [data-pane-head] h2 ~ span:not([data-pane-kind]) { display: none; }
   html[data-remote='decides'] [data-pane-head] :is([data-pane-kind], [data-run-details]) { order: 1; }
   /* The wider menu button and its gap, beside the crumbs (src/styles.css leaves 48 px). */

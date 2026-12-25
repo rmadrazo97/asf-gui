@@ -109,7 +109,7 @@ export type Outcome<T> = { ok: true; body: T } | {
   rule?: string
   /** The server ended the sign-in with this refusal (a 401, or a 403 `not-owner`): read the session again. */
   ended?: true
-  /** Cloudflare's own sign-in ended, so the action never left for the console server: nothing was done. */
+  /** Cloudflare's own sign-in ended, so this answer is its sign-in page: the action was probably not sent. */
   unsent?: true
   /** The answer was lost (a dropped connection, a timeout, one nobody can read), so the action may have been taken. */
   maybe?: true
@@ -119,8 +119,8 @@ export type Outcome<T> = { ok: true; body: T } | {
 export const NOT_OWNER_ENDED = "Nothing was done: only the factory's owner can decide here, so your sign-in ended."
 /** The words of a success nobody can read (a login page in between, a cut answer): never shown as done. */
 export const UNREADABLE = 'The answer could not be read, so check where this stands before you try again.'
-/** The words when Cloudflare answered with its sign-in page. */
-export const ACCESS_ENDED = 'Nothing was sent: your sign-in to this address ended. Reload the page to sign in again.'
+/** The words when Cloudflare answered with its sign-in page. Probably: a browser can send a request again by itself, and this can be the answer to the second one. */
+export const ACCESS_ENDED = 'This was probably not sent: your sign-in to this address ended. Reload the page to sign in again, then check before you send it again.'
 
 /** Whether a refusal is the console server's own `not-owner` (its top-level `code`, never the factory's rule). */
 function notOwner(status: number, text: string): boolean {

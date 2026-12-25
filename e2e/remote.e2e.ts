@@ -54,6 +54,8 @@ interface World {
   roles: boolean
   /** Parts of the plan, in place of the fixture's. */
   brief: Record<string, unknown>
+  /** The item's title in the plan, the list and its needs-you row, in place of the fixture's. */
+  title: string | null
   /** Paths the page asked for. */
   asked: string[]
   /** Statuses a test stands in for on purpose. */
@@ -64,11 +66,11 @@ interface World {
 /** The item's own read: its plan with the parts a test sets. */
 const plan = (w: World) => {
   const s = waiting(w.accepted ? 'queued' : 'triaged')
-  return { ...s, brief: { ...s.brief as object, ...w.brief } }
+  return { ...s, item: { ...s.item, ...(w.title ? { title: w.title } : {}) }, brief: { ...s.brief as object, ...w.brief, ...(w.title ? { title: w.title } : {}) } }
 }
 
 async function open(page: Page, hash: string, over: Partial<World> = {}, remoteDecisions: 'on' | null = 'on'): Promise<World> {
-  const w: World = { session: OUT, decide: { status: 200, body: { key: KEY, state: 'queued' } }, sent: [], busy: false, accepted: false, gone: false, roles: false, brief: {}, asked: [], allow: [], errors: [], ...over }
+  const w: World = { session: OUT, decide: { status: 200, body: { key: KEY, state: 'queued' } }, sent: [], busy: false, accepted: false, gone: false, roles: false, brief: {}, title: null, asked: [], allow: [], errors: [], ...over }
   await page.clock.install({ time: NOW })
   page.on('request', r => w.asked.push(new URL(r.url()).pathname))
   page.on('response', r => {
@@ -111,6 +113,12 @@ async function open(page: Page, hash: string, over: Partial<World> = {}, remoteD
     if (body?.key !== KEY) return r.fallback()
     return w.busy ? json(r, { error: 'too many item reads; try again in a minute' }, 429) : json(r, plan(w))
   })
+  const { title } = w
+  if (title) {
+    const named = <T extends object>(x: T) => ('key' in x && x.key === KEY ? { ...x, title } : x)
+    await page.route('**/v1/needs-you', r => json(r, { ...NEEDS, rows: NEEDS.rows.map(named) }))
+    await page.route('**/v1/status', r => ((r.request().postDataJSON() as { key?: string } | null)?.key ? r.fallback() : json(r, { ...STATUS, items: STATUS.items.map(named) })))
+  }
   await page.goto(`/${hash}`)
   return w
 }
@@ -412,14 +420,14 @@ for (const width of [390, 1280] as const) {
       expect(w.errors).toEqual([])
     })
 
-    test("Cloudflare's sign-in ended: nothing was sent, and the page says to reload", async ({ page }) => {
+    test("Cloudflare's sign-in ended: probably not sent, and the page says to reload and check", async ({ page }) => {
       const w = await open(page, `#inbox/${KEY}`, { session: IN, allow: ['302 /_console/decide'] })
       let login = 0
       await page.route('https://team.cloudflareaccess.com/**', r => { login++; return r.fulfill({ contentType: 'text/html', body: 'Log in' }) })
       await page.route('**/_console/decide', r => r.fulfill({ status: 302, headers: { location: 'https://team.cloudflareaccess.com/cdn-cgi/access/login' } }))
       await page.locator('[data-confirm="accept"]').fill(KEY)
       await page.locator('[data-send="accept"]').click()
-      await expect(page.locator('[data-decide="accept"] [role="alert"]')).toContainText('Nothing was sent: your sign-in to this address ended. Reload the page to sign in again.')
+      await expect(page.locator('[data-decide="accept"] [role="alert"]')).toContainText('This was probably not sent: your sign-in to this address ended. Reload the page to sign in again, then check before you send it again.')
       await expect(page.locator('[data-answer-lost], [data-said]')).toHaveCount(0)
       await shot(page, 'access-ended', '[data-decide="accept"] [role="alert"]')
       expect(login).toBe(0)
@@ -617,14 +625,33 @@ test.describe('long unbroken text at 360 px', () => {
   const past = (page: Page, scope: string) => page.locator(scope).first().evaluate(root => [root, ...root.querySelectorAll<HTMLElement>('*')]
     .filter(e => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > innerWidth + 0.5).map(e => `${e.tagName} ${(e.textContent ?? '').slice(0, 30)}`))
 
-  test('the item pane: every criterion is whole beside Accept', async ({ page }) => {
-    const w = await open(page, `#inbox/${KEY}`, { session: IN, brief })
-    await expect(page.locator('[data-plan-acceptance]')).toContainText(URL_)
-    expect(await past(page, '[data-panel]')).toEqual([])
-    expect(await overflowing(page, ['[data-panel]', '[data-decision-panel]'])).toEqual([])
-    await shot(page, 'long', '[data-plan-acceptance]')
-    expect(w.errors).toEqual([])
-  })
+  const TITLES = { 'a path': `Fix ${LONG}`, 'a URL': `Read ${URL_}` }
+
+  for (const [what, title] of Object.entries(TITLES)) {
+    test(`the item pane, ${what} in the title: every criterion is whole beside Accept`, async ({ page }) => {
+      const w = await open(page, `#inbox/${KEY}`, { session: IN, brief, title })
+      await expect(page.locator('[data-plan-acceptance]')).toContainText(URL_)
+      await expect(page.locator('[data-cards]')).toContainText(title)
+      expect(await past(page, '[data-panel]')).toEqual([])
+      expect(await overflowing(page, ['[data-panel]', '[data-cards]', '[data-decision-panel]'])).toEqual([])
+      await shot(page, what === 'a path' ? 'long' : 'long-url', '[data-cards]')
+      expect(w.errors).toEqual([])
+    })
+
+    test(`Catch up, ${what} in the title`, async ({ page }) => {
+      const w = await open(page, '#inbox', { session: IN, brief, title })
+      await page.locator('[data-deck-head]').click()
+      const card = page.locator(`[data-deck-current][data-deck-slot="${KEY}"]`)
+      // Later, on the one card before it.
+      await page.keyboard.press('ArrowLeft')
+      await expect(card.locator('[data-plan-acceptance]')).toContainText(URL_)
+      expect(await past(page, '.ix')).toEqual([])
+      expect(await overflowing(page, ['[data-deck]', '[data-decision-panel]'])).toEqual([])
+      await page.evaluate(() => scrollTo(0, 0))
+      await shot(page, what === 'a path' ? 'long-deck' : 'long-deck-url')
+      expect(w.errors).toEqual([])
+    })
+  }
 
   test('the item pane, signed out', async ({ page }) => {
     const w = await open(page, `#inbox/${KEY}`, { brief })
@@ -633,34 +660,33 @@ test.describe('long unbroken text at 360 px', () => {
     expect(w.errors).toEqual([])
   })
 
-  test('the item header: Close is on the screen for every kind of row', async ({ page }) => {
+  // Narrow and wider still than the font: a short badge could stay beside the title, a long one could push Close away.
+  for (const spacing of ['-0.3px', '0px', '0.4px']) test(`the item header, letters ${spacing} apart: the title can be read and Close is at the edge, for every kind of row`, async ({ page }) => {
     const w = await open(page, '#inbox', { session: IN })
     await expect(page.locator('[data-need][data-row]').first()).toBeVisible()
-    // Wider still than the font: a badge is the one part that cannot shrink.
-    await page.evaluate(() => { document.body.style.letterSpacing = '0.4px' })
+    await page.evaluate(x => { document.body.style.letterSpacing = x }, spacing)
     const kinds = await page.locator('[data-need][data-row]').evaluateAll(rows => [...new Set(rows.map(r => r.getAttribute('data-need')!))])
     expect(kinds.length).toBeGreaterThan(5)
+    let badges = 0
     for (const kind of kinds) {
       await page.locator(`[data-need="${kind}"] [data-title]`).first().click()
       const close = page.locator('[data-pane-head] [aria-label="Close"]')
       await expect(close).toBeVisible()
       expect(await past(page, '[data-pane-head]'), kind).toEqual([])
-      if (kind === 'run-pr') await shot(page, 'pane-head', '[data-pane-head]')
+      const head = await page.locator('[data-pane-head]').evaluate(h => {
+        const box = (sel: string) => h.querySelector(sel)?.getBoundingClientRect() ?? null
+        const [title, badge, x] = [box('h2')!, box('[data-pane-kind]'), box('[aria-label="Close"]')!]
+        return { title: title.width, under: badge && badge.top >= title.bottom, edge: innerWidth - x.right }
+      })
+      expect(head.title, `${kind}: title`).toBeGreaterThanOrEqual(110)
+      // No badge once the item has moved on from what its row asked.
+      if (head.under !== null) badges++
+      expect(head.under, `${kind}: badge under the title`).not.toBe(false)
+      expect(head.edge, `${kind}: Close`).toBeLessThanOrEqual(24)
+      if (kind === 'run-pr' && spacing === '0px') await shot(page, 'pane-head', '[data-pane-head]')
       await close.click()
     }
-    expect(w.errors).toEqual([])
-  })
-
-  test('Catch up', async ({ page }) => {
-    const w = await open(page, '#inbox', { session: IN, brief })
-    await page.locator('[data-deck-head]').click()
-    const card = page.locator(`[data-deck-current][data-deck-slot="${KEY}"]`)
-    // Later, on the one card before it.
-    await page.keyboard.press('ArrowLeft')
-    await expect(card.locator('[data-plan-acceptance]')).toContainText(URL_)
-    expect(await past(page, '.ix')).toEqual([])
-    expect(await overflowing(page, ['[data-decision-panel]'])).toEqual([])
-    await shot(page, 'long-deck', '[data-deck-current] [data-plan-acceptance]')
+    expect(badges).toBeGreaterThan(5)
     expect(w.errors).toEqual([])
   })
 })

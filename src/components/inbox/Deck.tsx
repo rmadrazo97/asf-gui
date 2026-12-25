@@ -212,7 +212,7 @@ export function Deck({ ids, cards, env, fetcher, onSent, onOpen, onExit, paneOpe
   const age = (l: InboxLine) => (l.updatedAt ? ago(l.updatedAt, now) : l.updated)
 
   return (
-    <section ref={root} tabIndex={-1} aria-label="Catch up" onKeyDown={keys} className="ix-deckw outline-none" data-deck data-motion={reduce ? 'reduce' : undefined}>
+    <section ref={root} tabIndex={-1} aria-label="Catch up" onKeyDown={keys} className="ix-deckw wrap-anywhere outline-none" data-deck data-motion={reduce ? 'reduce' : undefined}>
       <div className="ix-deckmain">
         <header className="ix-top">
           <h1>Catch up{app ? ` · ${labelOf(app)}` : ''}</h1>

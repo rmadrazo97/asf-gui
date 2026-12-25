@@ -178,7 +178,7 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
   )
 
   return (
-    <aside ref={ref} id={id} tabIndex={-1} className="inbox-panel outline-none grid grid-cols-1 content-start gap-4 rounded-[var(--r)] border border-border bg-card p-4" aria-label={`${item.key} details`} data-panel={item.key} data-panel-need={need?.kind} data-expanded={onExpand ? String(expanded) : undefined}>
+    <aside ref={ref} id={id} tabIndex={-1} className="inbox-panel wrap-anywhere outline-none grid grid-cols-1 content-start gap-4 rounded-[var(--r)] border border-border bg-card p-4" aria-label={`${item.key} details`} data-panel={item.key} data-panel-need={need?.kind} data-expanded={onExpand ? String(expanded) : undefined}>
       {inbox ? (
         // The Inbox's pane (the mock): a bar with the title, what it is, Run details and close; then the key, app and state.
         <header className="ix-ph grid gap-1.5" data-pane-head>
