@@ -427,13 +427,16 @@ export function bulkActions(rows: readonly (BulkRow | readonly BulkRow[])[], vie
   return { actions: fit, why: null }
 }
 
-/** What a bulk action did: the keys it went through for, and the factory's message for each one it refused. */
-export interface BulkResult { done: string[]; refused: Record<string, string> }
+/**
+ * What a bulk action did: the keys it went through for, the message for each one refused, what to say for each one whose
+ * answer was lost, and the keys not sent, as it stopped before them (`why`, when the first of those has a reason of its own).
+ */
+export interface BulkResult { done: string[]; refused: Record<string, string>; unknown: Record<string, string>; left: string[]; why?: string }
 
-/** How a bulk action ended: "4 done, 1 refused", or "5 done". */
+/** How a bulk action ended: "4 done, 1 refused", "1 done, 1 unknown, 3 not sent", or "5 done". */
 export function bulkNote(r: BulkResult): string {
-  const refused = Object.keys(r.refused).length
-  return `${r.done.length} done${refused ? `, ${refused} refused` : ''}`
+  const rest: [number, string][] = [[Object.keys(r.refused).length, 'refused'], [Object.keys(r.unknown).length, 'unknown'], [r.left.length, 'not sent']]
+  return [`${r.done.length} done`, ...rest.filter(([n]) => n).map(([n, word]) => `${n} ${word}`)].join(', ')
 }
 
 /** The rows the Catch up deck takes: Needs you (not the budget lines) and Failed, one entry per request. */

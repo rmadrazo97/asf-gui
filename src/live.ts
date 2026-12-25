@@ -388,9 +388,18 @@ export function toConsoleData(
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>
 
+class SignInNeeded extends Error {}
+/** Whether a refusal's rule says that nobody is signed in (roles from GitHub are on). */
+function needsSignIn(text: string): boolean {
+  try { return (JSON.parse(text) as { error?: { rule?: unknown } } | null)?.error?.rule === 'sign-in-again' } catch { return false }
+}
+
 async function call<T>(f: Fetch, action: (typeof ACTIONS)[number] | 'digest', signal?: AbortSignal, body = '{}'): Promise<T> {
   const res = await f(`/v1/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal })
-  if (!res.ok) throw new Error(`/v1/${action}: HTTP ${res.status}`)
+  if (!res.ok) {
+    // The factory is there, so this is not offline.
+    throw (res.status === 401 || res.status === 422) && needsSignIn(await res.text().catch(() => '')) ? new SignInNeeded(`/v1/${action}`) : new Error(`/v1/${action}: HTTP ${res.status}`)
+  }
   const json: unknown = await res.json()
   if (!json || typeof json !== 'object') throw new Error(`/v1/${action}: not an object`)
   return json as T
@@ -655,9 +664,10 @@ export const OFFLINE_MS = 60_000
 
 /**
  * One action's last result. `data` and `at` are those of the last good read and stay through failed
- * reads; `fails` counts the failed reads since then (a hung read counts once it times out).
+ * reads; `fails` counts the failed reads since then (a hung read counts once it times out). `signIn`: the last one was
+ * refused only because nobody is signed in.
  */
-export interface Slot<T> { state: 'loading' | 'ok' | 'failed'; data: T | null; at: number | null; fails: number }
+export interface Slot<T> { state: 'loading' | 'ok' | 'failed'; data: T | null; at: number | null; fails: number; signIn?: true }
 export interface LiveState {
   status: Slot<StatusResponse>
   'needs-you': Slot<NeedsYouResponse>
@@ -706,10 +716,10 @@ export function startLive(onChange: (s: LiveState) => void, f: Fetch = fetch, cl
     const done = () => { clearTimeout(timer); inFlight.delete(a); ctls.delete(ctl) }
     const p = Promise.race([call<unknown>(f, a, ctl.signal), timeout]).then(
       data => { done(); if (!stopped) set(a, { state: 'ok', data, at: clock(), fails: 0 }) },
-      () => {
+      (e: unknown) => {
         done()
         const prev = state[a] as Slot<unknown>
-        if (!stopped) set(a, { state: 'failed', data: prev.data, at: prev.at, fails: (prev.fails ?? 0) + 1 })
+        if (!stopped) set(a, { state: 'failed', data: prev.data, at: prev.at, fails: (prev.fails ?? 0) + 1, ...(e instanceof SignInNeeded ? { signIn: true as const } : {}) })
       },
     )
     inFlight.set(a, p)
@@ -739,9 +749,9 @@ export function startLive(onChange: (s: LiveState) => void, f: Fetch = fetch, cl
 /**
  * `connecting`: nothing read yet. `live`: the last status, needs-you and config reads answered. `stale`: one
  * of them failed, the last good data stays on screen. `offline`: OFFLINE_FAILS status reads failed in a row, or none answered
- * for OFFLINE_MS (or, before any good read, status failed).
+ * for OFFLINE_MS (or, before any good read, status failed). `signed-out`: the factory answers, but reads need a sign-in.
  */
-export type Link = 'connecting' | 'live' | 'stale' | 'offline'
+export type Link = 'connecting' | 'live' | 'stale' | 'offline' | 'signed-out'
 /**
  * `loaded`: a status read has answered at least once, so `d` is real data; false means `d` is NO_DATA.
  * `ageMs`: age of the oldest data on screen when live, else of the data that is out of date.
@@ -784,12 +794,13 @@ function notLoaded(config: Slot<ConfigResponse>): ConsoleData {
  * read. A read still in flight changes nothing.
  */
 export function toLiveView(s: LiveState, now: number): LiveView {
-  if (!s.status.data) return { d: notLoaded(s.config), link: (s.status.fails ?? 0) > 0 ? 'offline' : 'connecting', ageMs: null, loaded: false }
+  if (!s.status.data) return { d: notLoaded(s.config), link: s.status.signIn ? 'signed-out' : (s.status.fails ?? 0) > 0 ? 'offline' : 'connecting', ageMs: null, loaded: false }
   const why = (slot: Slot<unknown>) => (slot.state === 'loading' ? 'loading' : 'failed') as 'loading' | 'failed'
   const d = toConsoleData(
     { status: s.status.data, needs: s['needs-you'].data, config: s.config.data }, now,
     { 'needs-you': why(s['needs-you']), config: why(s.config) },
   )
+  if (s.status.signIn) return { d, link: 'signed-out', ageMs: ageOf([s.status], now), loaded: true }
   if (isOffline(s.status, now)) return { d, link: 'offline', ageMs: ageOf([s.status], now), loaded: true }
   const failed = [s.status, s['needs-you'], s.config].filter(slot => slot.state === 'failed')
   if (failed.length) return { d, link: 'stale', ageMs: ageOf(failed, now), loaded: true }

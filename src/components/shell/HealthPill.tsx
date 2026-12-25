@@ -9,6 +9,7 @@ const LINK_TITLE: Record<Link, string> = {
   stale: `A read from the factory failed; this is the last data it sent. Offline after ${OFFLINE_FAILS} failed status reads in a row or ${OFFLINE_MS / 1000} s without an answer.`,
   offline: "The factory can't be reached.",
   connecting: 'No read from the factory has answered yet.',
+  'signed-out': 'The factory answers, but shows its data only to people signed in with GitHub.',
 }
 const COUNTS_TITLE = 'Need you: decisions, answers and blocked work waiting on you. Failed: runs and triage that failed.'
 
@@ -73,8 +74,8 @@ export function HealthPill({ link, ageMs, loaded, health, paused = false, counts
         <div className="hp-rows">
           <span className="hp-k">Link</span><div className="hp-v"><span className="hp-link" data-tone={tone} title={LINK_TITLE[link]}>{linkText}</span></div>
           <span className="hp-k">Access</span><div className="hp-v">{signedIn
-            ? <><span className="ro" title={`Signed in on ${place}: the item panel can answer, accept, adjust and cancel. Kill, merge and everything else stay in your terminal.`} data-strip-signed-in>signed in</span>{until && <small className="hp-until" data-signed-in-until>{away ? 'On the remote address' : 'On this computer'} · until {until}</small>}</>
-            : <span className="ro" title={`Read-only until you sign in on ${place}. Kill, merge and everything else stay in your terminal.`}>read-only</span>}
+            ? <><span className="ro" title={`Signed in on ${place}: you can answer, accept, adjust, cancel, request, retry, close, stop, pause and resume here, as far as your role allows. Undo, replay and takeover stay in your terminal.`} data-strip-signed-in>signed in</span>{until && <small className="hp-until" data-signed-in-until>{away ? 'On the remote address' : 'On this computer'} · until {until}</small>}</>
+            : <span className="ro" title={`Read-only until you sign in on ${place}. Undo, replay and takeover stay in your terminal.`}>read-only</span>}
             {away && <small data-remote-limits>Pull request review, Sync and mocks are not available on the remote address.</small>}</div>
           <span className="hp-k">Mode</span><div className="hp-v"><span className="mode" title="Seat route, your own repos only.">LOCAL MODE</span>
             <small>No microVM (every run shares one Lima VM, poc-vm), open egress (no run proxy), the claude login sits in the same VM as agent commands.</small></div>

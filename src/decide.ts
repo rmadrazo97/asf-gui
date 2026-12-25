@@ -49,8 +49,12 @@ export type AnswerPart = { n: number; text: string } | { n: number; recommended:
 /** How long an action waits for its answer: longer than the console server's own reads and send together. */
 export const ACT_TIMEOUT_MS = 60_000
 
+/**
+ * A redirect is never followed: the console server sends none, so one is Cloudflare's, to its sign-in page, sent in place of
+ * passing the request on (`outcome` reads it as `unsent`).
+ */
 const post = (f: Fetch, url: string, body: unknown, limitMs?: number) =>
-  f(url, { ...(limitMs ? { signal: AbortSignal.timeout(limitMs) } : {}), method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' })
+  f(url, { redirect: 'manual', ...(limitMs ? { signal: AbortSignal.timeout(limitMs) } : {}), method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' })
 
 /** Reads the session; anything unreadable counts as off, so the panel stays as it is. */
 export async function fetchSession(f: Fetch): Promise<ConsoleSession> {
@@ -105,6 +109,8 @@ export type Outcome<T> = { ok: true; body: T } | {
   rule?: string
   /** The server ended the sign-in with this refusal (a 401, or a 403 `not-owner`): read the session again. */
   ended?: true
+  /** Cloudflare's own sign-in ended, so the action never left for the console server: nothing was done. */
+  unsent?: true
   /** The answer was lost (a dropped connection, a timeout, one nobody can read), so the action may have been taken. */
   maybe?: true
 }
@@ -112,7 +118,9 @@ export type Outcome<T> = { ok: true; body: T } | {
 /** The words of a 403 `not-owner`: the factory no longer names this person its owner, so the remote sign-in ended. */
 export const NOT_OWNER_ENDED = "Nothing was done: only the factory's owner can decide here, so your sign-in ended."
 /** The words of a success nobody can read (a login page in between, a cut answer): never shown as done. */
-export const UNREADABLE = 'The answer could not be read, so it may or may not have gone through. Reload the page before you try again.'
+export const UNREADABLE = 'The answer could not be read, so check where this stands before you try again.'
+/** The words when Cloudflare answered with its sign-in page. */
+export const ACCESS_ENDED = 'Nothing was sent: your sign-in to this address ended. Reload the page to sign in again.'
 
 /** Whether a refusal is the console server's own `not-owner` (its top-level `code`, never the factory's rule). */
 function notOwner(status: number, text: string): boolean {
@@ -146,7 +154,7 @@ export function failureRule(text: string): string | null {
  * console server's 502, a timeout, no answer at all): the message is shown with the CLI command, which may work from
  * the terminal.
  */
-export const unavailable = (r: { status: number }): boolean => r.status === 0 || r.status === 502 || r.status === 503 || r.status === 504
+export const unavailable = (r: { status: number; unsent?: true }): boolean => (r.status === 0 && !r.unsent) || r.status === 502 || r.status === 503 || r.status === 504
 
 async function outcome<T>(r: Promise<Response>): Promise<Outcome<T>> {
   let res: Response
@@ -155,6 +163,7 @@ async function outcome<T>(r: Promise<Response>): Promise<Outcome<T>> {
   } catch {
     return { ok: false, status: 0, message: 'the console server did not answer', maybe: true }
   }
+  if (res.type === 'opaqueredirect') return { ok: false, status: 0, message: ACCESS_ENDED, unsent: true }
   // A body cut on the way reads as empty, so as an answer nobody can read.
   const text = await res.text().catch(() => '')
   if (res.ok) {
@@ -473,7 +482,7 @@ const lastSignIn = (): string | null => { try { return globalThis.localStorage?.
 
 /** What a person sends from the page. Held back while the page does not know that it still shows the person signed in. */
 const PERSON_ACTS = /^\/_console\/(decide|act|sync|review\/(start|submit))$/
-export const PERSON_CHANGED = 'Someone else signed in on this computer. Nothing was sent; the page is loading again.'
+export const PERSON_CHANGED = 'Someone else signed in here. Nothing was sent; the page is loading again.'
 export const PERSON_UNSURE = 'Checking who is signed in. Nothing was sent; try again in a moment.'
 
 type Shown = (e: { persisted?: boolean; key?: string | null; newValue?: string | null }) => void

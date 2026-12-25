@@ -48,6 +48,12 @@ interface World {
   /** Item reads answer 429 while true. */
   busy: boolean
   accepted: boolean
+  /** The factory cancelled the item: it is on no list. */
+  gone: boolean
+  /** Roles from GitHub are on: every read but config needs a sign-in. */
+  roles: boolean
+  /** Parts of the plan, in place of the fixture's. */
+  brief: Record<string, unknown>
   /** Paths the page asked for. */
   asked: string[]
   /** Statuses a test stands in for on purpose. */
@@ -55,8 +61,14 @@ interface World {
   errors: string[]
 }
 
+/** The item's own read: its plan with the parts a test sets. */
+const plan = (w: World) => {
+  const s = waiting(w.accepted ? 'queued' : 'triaged')
+  return { ...s, brief: { ...s.brief as object, ...w.brief } }
+}
+
 async function open(page: Page, hash: string, over: Partial<World> = {}, remoteDecisions: 'on' | null = 'on'): Promise<World> {
-  const w: World = { session: OUT, decide: { status: 200, body: { key: KEY, state: 'queued' } }, sent: [], busy: false, accepted: false, asked: [], allow: [], errors: [], ...over }
+  const w: World = { session: OUT, decide: { status: 200, body: { key: KEY, state: 'queued' } }, sent: [], busy: false, accepted: false, gone: false, roles: false, brief: {}, asked: [], allow: [], errors: [], ...over }
   await page.clock.install({ time: NOW })
   page.on('request', r => w.asked.push(new URL(r.url()).pathname))
   page.on('response', r => {
@@ -88,12 +100,16 @@ async function open(page: Page, hash: string, over: Partial<World> = {}, remoteD
     return json(r, w.decide.body, w.decide.status)
   })
   // Accepted: the row leaves needs-you and the item is queued, as the factory does.
-  await page.route('**/v1/needs-you', r => (w.accepted ? json(r, { ...NEEDS, rows: NEEDS.rows.filter(n => !('key' in n) || n.key !== KEY) }) : r.fallback()))
+  const nobody = () => w.roles && w.session.decide !== 'signed-in'
+  const signInFirst = (r: Route) => json(r, { error: { code: 'refused', message: 'sign in with GitHub to see this', rule: 'sign-in-again' } }, 422)
+  await page.route('**/v1/needs-you', r => nobody() ? signInFirst(r) : (w.accepted || w.gone ? json(r, { ...NEEDS, rows: NEEDS.rows.filter(n => !('key' in n) || n.key !== KEY) }) : r.fallback()))
   await page.route('**/v1/status', r => {
+    if (nobody()) return signInFirst(r)
     const body = r.request().postDataJSON() as { key?: string } | null
+    if (!body?.key && w.gone) return json(r, { ...STATUS, items: STATUS.items.filter(i => i.key !== KEY) })
     if (!body?.key && w.accepted) return json(r, { ...STATUS, items: [...STATUS.items.filter(i => i.key !== KEY), waiting('queued').item] })
     if (body?.key !== KEY) return r.fallback()
-    return w.busy ? json(r, { error: 'too many item reads; try again in a minute' }, 429) : json(r, waiting(w.accepted ? 'queued' : 'triaged'))
+    return w.busy ? json(r, { error: 'too many item reads; try again in a minute' }, 429) : json(r, plan(w))
   })
   await page.goto(`/${hash}`)
   return w
@@ -318,6 +334,128 @@ for (const width of [390, 1280] as const) {
       expect(w.errors).toEqual([])
     })
 
+    test('cancelled: the pane goes with its row, and the list says so and takes focus', async ({ page }) => {
+      const w = await open(page, '#inbox', { session: IN, decide: { status: 200, body: { key: KEY, state: 'cancelled' } } })
+      await page.route('**/_console/decide', r => { w.gone = true; return json(r, w.decide.body) })
+      await page.locator(`[data-need="brief"]`, { hasText: KEY }).locator('[data-title]').click()
+      await page.locator('[data-cancel-open]').click()
+      await page.locator('[data-cancel-reason]').selectOption('later')
+      await page.locator('[data-send="cancel"]').click()
+      await expect(page.locator('[data-panel]')).toHaveCount(0)
+      await expect(page.locator('[data-said]')).toHaveText(`${KEY}: Cancelled.`)
+      await expect(page.locator('[data-said]')).toBeInViewport()
+      await expect(page.locator('[data-list]')).toBeFocused()
+      await shot(page, 'cancelled')
+      // Opening another item is the end of it.
+      await page.locator('[data-need="question"] [data-title]').first().click()
+      await expect(page.locator('[data-panel]')).toBeVisible()
+      await expect(page.locator('[data-said]')).toHaveCount(0)
+      expect(w.errors).toEqual([])
+    })
+
+    test('roles from GitHub are on and nobody is signed in: sign in, never "offline"', async ({ page }) => {
+      const w = await open(page, '#inbox', { roles: true, allow: ['422 /v1/status', '422 /v1/needs-you'] })
+      const banner = page.locator('[data-banner="signed-out"]')
+      await expect(banner).toContainText('Sign in to see this factory.')
+      await expect(banner.locator('[data-sign-in-button]')).toBeVisible()
+      // Past the reads after which it would be offline.
+      await page.clock.runFor(70_000)
+      await expect(banner).toBeVisible()
+      await expect(page.locator('[data-offline]')).toHaveCount(0)
+      await expect(page.locator('body')).not.toContainText("can't be reached")
+      await expect(page.locator('.hp-pill')).toHaveText('Signed out')
+      await fits(page, '[data-banners]')
+      await page.locator('.hp-pill').click()
+      await expect(page.locator('[data-health-detail]')).not.toContainText('Offline')
+      await page.keyboard.press('Escape')
+      await shot(page, 'roles-signed-out')
+      for (const hash of ['#runs', '#apps', '#dashboard', '#context', '#health']) {
+        await page.evaluate(h => { location.hash = h }, hash)
+        await expect(page.locator('[data-not-loaded="signed-out"]')).toBeVisible()
+        await expect(banner.locator('[data-sign-in-button]')).toBeVisible()
+      }
+      await page.evaluate(() => { location.hash = '#inbox' })
+      await github(page, w, IN, '/#inbox')
+      await banner.locator('[data-sign-in-button]').click()
+      await expect(page.locator('[data-need="brief"]').first()).toBeVisible()
+      await expect(banner).toHaveCount(0)
+      // The sign-in ends with the list on screen: it stays, and the page says what to do, not that the factory is gone.
+      w.session = OUT
+      await page.clock.runFor(100_000)
+      await expect(banner).toBeVisible()
+      await expect(page.locator('[data-need="brief"]').first()).toBeVisible()
+      await expect(page.locator('[data-offline]')).toHaveCount(0)
+      await expect(page.locator('.hp-pill')).toHaveText('Signed out')
+      expect(w.errors).toEqual([])
+    })
+
+    test('a lost answer is still said after the item is closed and opened again', async ({ page }) => {
+      const w = await open(page, '#inbox', { session: IN, allow: ['429 /v1/status'] })
+      await page.route('**/_console/decide', r => { w.busy = true; return r.abort('connectionreset') })
+      const row = page.locator('[data-need="brief"]', { hasText: KEY }).locator('[data-title]')
+      await row.click()
+      await page.locator('[data-confirm="accept"]').fill(KEY)
+      await page.locator('[data-send="accept"]').click()
+      await expect(page.locator('[data-answer-lost="reading"]')).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(page.locator('[data-panel]')).toHaveCount(0)
+      await row.click()
+      await expect(page.locator('[data-panel]')).toBeVisible()
+      await expect(page.locator('[data-answer-lost="reading"]')).toContainText('The answer was lost, so this may have been done.')
+      await page.locator('[data-confirm="accept"]').fill(KEY)
+      await expect(page.locator('[data-send="accept"]')).toBeDisabled()
+      await shot(page, 'lost-reopened', '[data-answer-lost]')
+      w.busy = false
+      await page.clock.runFor(16_000)
+      await page.locator('[data-confirm="accept"]').fill(KEY)
+      await expect(page.locator('[data-send="accept"]')).toBeEnabled()
+      expect(w.errors).toEqual([])
+    })
+
+    test("Cloudflare's sign-in ended: nothing was sent, and the page says to reload", async ({ page }) => {
+      const w = await open(page, `#inbox/${KEY}`, { session: IN, allow: ['302 /_console/decide'] })
+      let login = 0
+      await page.route('https://team.cloudflareaccess.com/**', r => { login++; return r.fulfill({ contentType: 'text/html', body: 'Log in' }) })
+      await page.route('**/_console/decide', r => r.fulfill({ status: 302, headers: { location: 'https://team.cloudflareaccess.com/cdn-cgi/access/login' } }))
+      await page.locator('[data-confirm="accept"]').fill(KEY)
+      await page.locator('[data-send="accept"]').click()
+      await expect(page.locator('[data-decide="accept"] [role="alert"]')).toContainText('Nothing was sent: your sign-in to this address ended. Reload the page to sign in again.')
+      await expect(page.locator('[data-answer-lost], [data-said]')).toHaveCount(0)
+      await shot(page, 'access-ended', '[data-decide="accept"] [role="alert"]')
+      expect(login).toBe(0)
+      expect(w.errors).toEqual([])
+    })
+
+    test('a bulk action whose answer is lost: done, unknown and not sent are counted apart', async ({ page }) => {
+      const w = await open(page, '#inbox', { session: IN })
+      let n = 0
+      await page.route('**/_console/act', r => (n++ ? r.abort('connectionreset') : json(r, { runId: 'made-up', state: 'queued' })))
+      const boxes = page.locator('[data-need="failed-run"] input[data-select], [data-need="failed-triage"] input[data-select]')
+      await expect(boxes.first()).toBeVisible()
+      const count = await boxes.count()
+      expect(count).toBeGreaterThan(2)
+      for (let i = 0; i < count; i++) await boxes.nth(i).check()
+      await page.locator('[data-bulk-open="retry"]').click()
+      await page.locator('[data-bulk-send="retry"]').click()
+      await expect(page.locator('[data-bulk-note]')).toHaveText(`1 done, 1 unknown, ${count - 2} not sent`)
+      await expect(page.locator('[data-row-refused]')).toHaveCount(1)
+      await expect(page.locator('[data-row-refused]')).toContainText('The answer was lost')
+      await shot(page, 'bulk-lost', '[data-row-refused]')
+      expect(n).toBe(2)
+      expect(w.errors).toEqual([])
+    })
+
+    test('an agent-raised plan the owner can read here is not said to be only in the terminal', async ({ page }) => {
+      const w = await open(page, '#inbox', { session: IN })
+      const raised = itemStatus('SHOP-62')!
+      await page.route('**/v1/status', r => ((r.request().postDataJSON() as { key?: string } | null)?.key === 'SHOP-62'
+        ? json(r, { ...raised, item: { ...raised.item, state: 'triaged', runState: null, waitKind: null }, brief: BRIEF, run: null, step: null, events: [] }) : r.fallback()))
+      await page.locator('[data-need="raised"]', { hasText: 'SHOP-62' }).locator('[data-title]').click()
+      await expect(page.locator('[data-plan-acceptance]')).toContainText('10.01')
+      await expect(page.locator('[data-panel]')).not.toContainText('Read the brief in your terminal')
+      expect(w.errors).toEqual([])
+    })
+
     test('a new request on a dropped line: it cannot be sent twice before the factory answers again', async ({ page }) => {
       const w = await open(page, '#inbox', { session: IN })
       let posts = 0, down = false
@@ -327,7 +465,7 @@ for (const width of [390, 1280] as const) {
       await page.locator('[data-request-app="shop"]').click()
       await page.locator('[data-request-text]').fill('Fix the total')
       await page.locator('[data-request-send]').click()
-      await expect(page.locator('[data-request-error]')).toContainText('It may have been created all the same')
+      await expect(page.locator('[data-request-error]')).toContainText('so this request may have been created')
       await expect(page.locator('[data-request-note]')).toContainText('You can send again once the Inbox has been read again.')
       await expect(page.locator('[data-request-send]')).toBeDisabled()
       await page.clock.runFor(16_000)
@@ -467,3 +605,42 @@ for (const width of [390, 1280] as const) {
     })
   })
 }
+
+test.describe('long unbroken text at 360 px', () => {
+  test.use({ viewport: { width: 360, height: 800 }, reducedMotion: 'reduce' })
+  const LONG = '`core/packages/service/src/intake/decision-role-with-a-very-long-name.integration.test.ts`'
+  const URL_ = `https://docs.example.com/${'a-very-long-path-segment/'.repeat(5)}end`
+  const brief = { title: `Fix ${LONG}`, intent: `See ${URL_}`, acceptance: [`Edit ${LONG} so it passes`, URL_], questions: [`Keep ${LONG}? [${URL_}]`], assumptions: [`It reads ${URL_}`] }
+  /** What reaches past the right edge of the screen, inside `scope`. */
+  const past = (page: Page, scope: string) => page.locator(scope).first().evaluate(root => [root, ...root.querySelectorAll<HTMLElement>('*')]
+    .filter(e => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > innerWidth + 0.5).map(e => `${e.tagName} ${(e.textContent ?? '').slice(0, 30)}`))
+
+  test('the item pane: every criterion is whole beside Accept', async ({ page }) => {
+    const w = await open(page, `#inbox/${KEY}`, { session: IN, brief })
+    await expect(page.locator('[data-plan-acceptance]')).toContainText(URL_)
+    expect(await past(page, '[data-panel]')).toEqual([])
+    expect(await overflowing(page, ['[data-panel]', '[data-decision-panel]'])).toEqual([])
+    await shot(page, 'long', '[data-plan-acceptance]')
+    expect(w.errors).toEqual([])
+  })
+
+  test('the item pane, view only', async ({ page }) => {
+    const w = await open(page, `#inbox/${KEY}`, { brief })
+    await expect(page.locator('[data-panel]')).toContainText(URL_)
+    expect(await past(page, '[data-panel]')).toEqual([])
+    expect(w.errors).toEqual([])
+  })
+
+  test('Catch up', async ({ page }) => {
+    const w = await open(page, '#inbox', { session: IN, brief })
+    await page.locator('[data-deck-head]').click()
+    const card = page.locator(`[data-deck-current][data-deck-slot="${KEY}"]`)
+    // Later, on the one card before it.
+    await page.keyboard.press('ArrowLeft')
+    await expect(card.locator('[data-plan-acceptance]')).toContainText(URL_)
+    expect(await past(page, '.ix')).toEqual([])
+    expect(await overflowing(page, ['[data-decision-panel]'])).toEqual([])
+    await shot(page, 'long-deck', '[data-deck-current] [data-plan-acceptance]')
+    expect(w.errors).toEqual([])
+  })
+})

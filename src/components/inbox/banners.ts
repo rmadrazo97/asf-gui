@@ -4,6 +4,9 @@ import type { ConsoleSession } from '../../decide.ts'
 export const BANNERS = ['remote', 'signed-out', 'paused', 'decisions-off', 'github-partial'] as const
 export type Banner = (typeof BANNERS)[number]
 
+/** In place of a screen while the factory shows nothing before a sign-in (roles from GitHub are on). */
+export const SIGN_IN_FIRST = 'Nothing to show: this factory shows its data only to people signed in with GitHub.'
+
 /**
  * Which banners show. Remote: the page is view only there (deciding is off, or the last sign-in was not the owner), so
  * neither sign-in nor the decisions door is mentioned. Signed out: sign-in is possible here. Paused: `status.paused`.

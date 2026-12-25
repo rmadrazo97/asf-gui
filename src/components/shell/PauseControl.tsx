@@ -69,7 +69,7 @@ export function PauseControl({ paused, viewer, onSent, only, now }: {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<{ text: string; command: boolean } | null>(null)
   const [toast, setToast] = useState<string | null>(null)
-  const lost = useLostAnswer()
+  const lost = useLostAnswer('pause', 'pause')
   const button = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!toast) return

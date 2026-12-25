@@ -9,6 +9,7 @@ import { ageText, type Link } from './live.ts'
  */
 export function healthWord(link: Link, health: readonly HealthLine[], ageMs: number | null, loaded: boolean, paused = false): string {
   if (link === 'connecting') return 'Connecting…'
+  if (link === 'signed-out') return 'Signed out'
   if (link === 'offline') return `Offline${loaded && ageMs !== null ? ` · Last updated ${ageText(ageMs)} ago` : ''}`
   if (link === 'stale') return `Out of date${ageMs === null ? '' : ` · Last updated ${ageText(ageMs)} ago`}`
   if (paused) return 'Paused'

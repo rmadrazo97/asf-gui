@@ -21,9 +21,9 @@ import { useWhoami } from '../useWhoami.ts'
 import { decidesHere, toViewer, why, type Viewer } from '../viewer.ts'
 import { LoadingState } from './bui/loading-state.tsx'
 import { ShimmerBar } from './bui/shimmer.tsx'
-import { inboxBanners } from './inbox/banners.ts'
+import { inboxBanners, SIGN_IN_FIRST } from './inbox/banners.ts'
 import { Banners } from './inbox/Banners.tsx'
-import { ActionCards, type CardEnv } from './inbox/ActionCard.tsx'
+import { ActionCards, Said, type CardEnv } from './inbox/ActionCard.tsx'
 import { BulkBar } from './inbox/BulkBar.tsx'
 import { Deck, type DeckCard } from './inbox/Deck.tsx'
 import { cardNeeds, cardsRepo } from './inbox/cards.ts'
@@ -130,7 +130,7 @@ const EMPTY: Record<GroupId, string> = {
  * The Inbox: what needs you, what failed or is blocked, what the factory works on and what is done, across every app
  * or in one (`app`). Every word on a row is the factory's; any row opens the shared detail panel beside the list.
  */
-export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = true, app = null, viewOnly = false, offline = false, reread }: {
+export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = true, app = null, viewOnly = false, offline = false, unread = false, reread }: {
   d: ConsoleData; now?: number; fetcher?: Fetch
   /** The request a deep link (`#inbox/GH-12`) opens; `onLink` reports the open request (null for none, or a row with no key). */
   link?: string | null; onLink?: (key: string | null) => void
@@ -142,6 +142,8 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   viewOnly?: boolean
   /** Before any read: the factory can't be reached. */
   offline?: boolean
+  /** Reads are refused as nobody is signed in (roles from GitHub are on). */
+  unread?: boolean
   /** Reads status and needs-you again at once, after an action here; resolves when they land. */
   reread?: () => Promise<void>
 }) {
@@ -162,6 +164,8 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   const [filter, setFilter] = useState<Filter>('all')
   const [appFilter, setAppFilter] = useState('')
   const [opened, setOpened] = useState<Open | null>(link ? { type: 'item', key: link } : null)
+  // What an action here did. When its row goes and the pane with it, the list says it and takes focus.
+  const [acted, setActed] = useState<string | null>(null)
   // Bulk selection: request keys, in the order picked; the factory's message for each row the last bulk action refused.
   const [selected, setSelected] = useState<readonly string[]>([])
   const [refused, setRefused] = useState<Readonly<Record<string, string>>>({})
@@ -188,11 +192,13 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   const historyRows = read.state === 'ok' ? read.rows : null
 
   const open = (l: InboxLine) => {
+    setActed(null)
     const key = ITEM_KEY.test(l.key) ? l.key : null
     setOpened(l.need ? { type: 'need', id: needIdentity(l.need) } : { type: 'item', key: l.key })
     if (onLink) { setLinked(key); onLink(key) }
   }
   const close = useCallback(() => {
+    setActed(null)
     setOpened(null)
     if (onLink) { setLinked(null); onLink(null) }
   }, [onLink])
@@ -288,7 +294,15 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
     }
   }, [reread, reloadHistory, refreshWho])
   const onSent = useCallback(() => (openKey ? afterAction([openKey], reloadDetail) : Promise.resolve()), [openKey, afterAction, reloadDetail])
-  const env: CardEnv = { viewer, now, detail, onSent, onReload: reloadDetail, app }
+  const shut = !openItem && !deck ? acted : null
+  const line = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (!shut) return
+    list.current?.focus({ preventScroll: true })
+    line.current?.scrollIntoView?.({ block: 'center' })
+  }, [shut])
+  const onDone = useCallback((text: string | null) => setActed(text && openKey ? (openKey === '—' ? text : `${openKey}: ${text}`) : null), [openKey])
+  const env: CardEnv = { viewer, now, detail, onSent, onReload: reloadDetail, app, onDone }
   // Run details only for a request the Runs screen lists: any other key lands on the bare list there.
   const runListed = !!openKey && !!d.runList?.some(r => r.key === openKey)
   const runHref = openKey && ITEM_KEY.test(openKey) && runListed ? (app ? appHash(app, 'runs', openKey) : itemHash('runs', openKey)) : null
@@ -312,12 +326,12 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   }
   const clearSelection = () => { setSelected([]); setRefused({}); setBulkDone(null); refocus.current = true }
   const onBulk = async (r: BulkResult) => {
-    // Rows that went through leave the selection; each refused one stays, with the factory's message, and so does any
-    // row not sent (the sign-in ended on the way).
+    // Rows that went through leave the selection; each refused or unknown one stays, with what to say, and so does any
+    // row not sent.
     setSelected(sel => sel.filter(k => !r.done.includes(k)))
-    setRefused(r.refused)
+    setRefused({ ...r.refused, ...r.unknown, ...(r.why && r.left.length ? { [r.left[0]]: r.why } : {}) })
     setBulkDone(bulkNote(r))
-    await afterAction([...r.done, ...Object.keys(r.refused)])
+    await afterAction([...r.done, ...Object.keys(r.refused), ...Object.keys(r.unknown)])
   }
 
   // The Catch up deck takes the waiting rows (Needs you without the budget lines, and Failed) of the app filtered to.
@@ -459,10 +473,11 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
       <div className="inbox ix" data-inbox="loading" style={stripH}>
         {top}
         <div className="ix-body">
-          <div data-not-loaded={offline ? 'offline' : 'connecting'}>
-            {offline ? <Muted>Nothing to show: the factory can&apos;t be reached.</Muted> : <LoadingState label="Connecting to the factory…" />}
+          {unread && <Banners banners={banners} unread />}
+          <div data-not-loaded={unread ? 'signed-out' : offline ? 'offline' : 'connecting'}>
+            {unread ? <Muted>{SIGN_IN_FIRST}</Muted> : offline ? <Muted>Nothing to show: the factory can&apos;t be reached.</Muted> : <LoadingState label="Connecting to the factory…" />}
           </div>
-          {!offline && <Skeleton rows={4} />}
+          {!offline && !unread && <Skeleton rows={4} />}
         </div>
       </div>
     )
@@ -490,7 +505,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
       <div className="inbox ix" style={stripH}>
         {split(<Deck ids={deck} cards={deckCards} env={deckEnv} fetcher={fetcher} onSent={deckSent} onOpen={open} onExit={() => { refocus.current = true; setDeck(null) }}
           paneOpen={!!openItem} onClosePane={close} showApp={!app} styleOf={styleOf} app={app} now={now}
-          banners={<Banners banners={banners} pauseReason={d.pauseReason} viewer={viewer} onResumed={reread} now={now} />} />)}
+          banners={<Banners banners={banners} pauseReason={d.pauseReason} viewer={viewer} onResumed={reread} now={now} unread={unread} />} />)}
       </div>
     )
   }
@@ -501,7 +516,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
         <div className="ix-listcol">
           {top}
           <div className="ix-body">
-            <Banners banners={banners} pauseReason={d.pauseReason} viewer={viewer} onResumed={reread} now={now} />
+            <Banners banners={banners} pauseReason={d.pauseReason} viewer={viewer} onResumed={reread} now={now} unread={unread} />
             <div role="group" aria-label="Show" className="ix-chips" data-segmented>
               {chips.map(([id, label]) => {
                 const mark = id === 'all' ? null : GROUP_MARK[id]
@@ -535,7 +550,8 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
                 <BulkBar rows={chosenRows} viewer={viewer} now={now} note={bulkDone} onClear={clearSelection} onFinished={onBulk} onBusy={setBulkBusy} />
               </div>
             )}
-            <div ref={list} onKeyDown={onListKey} className="ix-groups" data-list>
+            {shut && <Said ref={line} text={shut} />}
+            <div ref={list} tabIndex={-1} role="group" aria-label="Requests" onKeyDown={onListKey} className="ix-groups outline-none" data-list>
               {GROUPS.filter(([id]) => filter === 'all' || filter === id).flatMap(([id, label]) => [
                 group(id, label),
                 id === 'needs' && suggestions.length > 0 && <Suggestions key="suggestions" list={suggestions} showApp={!app} styleOf={styleOf} />,

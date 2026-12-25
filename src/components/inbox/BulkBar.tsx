@@ -39,7 +39,7 @@ export function BulkBar({ rows, viewer, now, note, onClear, onFinished, onBusy }
   const [step, setStep] = useState<RunAct | null>(null)
   const [reason, setReason] = useState<PersonReason | null>(null)
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
-  const lost = useLostAnswer()
+  const lost = useLostAnswer('bulk', 'bulk')
   const box = useRef<HTMLDivElement>(null)
   const wrap = useRef<HTMLDivElement>(null)
   // The action button that opened the confirm: focus goes back to it when the confirm closes.
@@ -71,8 +71,8 @@ export function BulkBar({ rows, viewer, now, note, onClear, onFinished, onBusy }
     const picked = reason
     const todo = [...keys]
     hide()
-    const result: BulkResult = { done: [], refused: {} }
-    let unsure = false
+    const result: BulkResult = { done: [], refused: {}, unknown: {}, left: [] }
+    let unsure: string | null = null
     setProgress({ done: 0, total: todo.length })
     onBusy?.(true)
     wrap.current?.focus()
@@ -81,17 +81,19 @@ export function BulkBar({ rows, viewer, now, note, onClear, onFinished, onBusy }
       const r = action === 'close' ? await sendAct(decide.fetcher, 'close', { key, reason: picked! }) : await sendAct(decide.fetcher, action, { key })
       if (r.ok) result.done.push(key)
       else {
-        result.refused[key] = r.maybe ? `${LOST} Check where it stands before you send it again.` : r.message
+        // Nothing after a lost answer, or one that never left this page, is sent.
+        if (r.maybe) { result.unknown[key] = `${LOST} Check where it stands before you send it again.`; unsure = key; break }
+        if (r.unsent) { result.why = r.message; break }
+        result.refused[key] = r.message
         // The sign-in ended on the server: nothing after this can go through either.
         if (r.ended) { void decide.reload(); break }
-        // Nor is there a point in going on while answers are lost.
-        if (r.maybe) { unsure = true; break }
       }
       setProgress({ done: result.done.length + Object.keys(result.refused).length, total: todo.length })
     }
+    result.left = todo.filter(k => !result.done.includes(k) && !(k in result.refused) && !(k in result.unknown))
     try {
       const finish = () => onFinished(result).catch(() => {})
-      await (unsure ? lost.lose(finish) : finish())
+      await (unsure ? lost.lose(finish, { id: unsure, by: action }) : finish())
     } finally {
       setProgress(null)
       onBusy?.(false)

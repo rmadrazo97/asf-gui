@@ -3,6 +3,7 @@
 // Only whitelisted fields are read; nothing renders a response generically.
 import type { DigestResponse, ExportHealth, FailedRunRow, HeartbeatRow, NeedsYouResponse, StatusItem, StatusResponse } from './api.ts'
 import type { Observability, Tone, TraceRun } from './data.ts'
+import type { Link } from './live.ts'
 
 const str = (x: unknown): string | null => (typeof x === 'string' && x.trim() ? x : null)
 const num = (x: unknown): number | null => (typeof x === 'number' && Number.isFinite(x) ? x : null)
@@ -67,7 +68,7 @@ export const fourWeekWindow = (dg: DigestResponse | null | undefined): boolean =
 /* ---------- the Dashboard period's reads ---------- */
 
 /** The Dashboard period reads digests only while the Dashboard (or its old `metrics` name) is shown and the factory is live (or only out of date). */
-export const rangeReadsOn = (view: string, link: 'connecting' | 'live' | 'stale' | 'offline'): boolean =>
+export const rangeReadsOn = (view: string, link: Link): boolean =>
   (view === 'dashboard' || view === 'metrics') && (link === 'live' || link === 'stale')
 
 /** `unreachable`: not read because the console is offline (no digest is read then). */

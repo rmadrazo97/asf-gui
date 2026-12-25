@@ -5,11 +5,11 @@ import { act, cleanup, fireEvent, render, renderHook } from '@testing-library/re
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AppCard } from './apps/model.ts'
-import { DecideContext, sendAct, sendDecision, type DecideApi } from './decide.ts'
+import { ACCESS_ENDED, DecideContext, sendAct, sendDecision, type DecideApi } from './decide.ts'
 import { FAILED_RUN_NO_CHANGE, WHOAMI_OWNER } from './fixtures/v1-inbox.ts'
 import type { ItemDetail } from './live.ts'
 import { toViewer } from './viewer.ts'
-import { FactoryRead, LOST, readAt, useLostAnswer } from './useLostAnswer.ts'
+import { FactoryRead, LOST, LostAnswers, readAt, useLostAnswer, type LostMap } from './useLostAnswer.ts'
 import { DecisionPanel } from './components/DecisionPanel.tsx'
 import { RunControl } from './components/inbox/RunControl.tsx'
 import { BulkBar } from './components/inbox/BulkBar.tsx'
@@ -53,11 +53,33 @@ describe('which answers were lost', () => {
   })
 })
 
+describe("Cloudflare's own sign-in ended", () => {
+  // The browser's answer to a redirect that is not followed.
+  const login = async () => Object.defineProperty(new Response(null), 'type', { value: 'opaqueredirect' })
+
+  it('nothing was sent: said so, with what to do, and never as a lost answer', async () => {
+    const f = vi.fn(async (_url: string, _init?: RequestInit) => login())
+    expect(await sendAct(f, 'retry', { key: 'SHOP-1' })).toEqual({ ok: false, status: 0, message: ACCESS_ENDED, unsent: true })
+    expect(f.mock.calls[0][1]?.redirect).toBe('manual')
+    expect(ACCESS_ENDED).toMatch(/^Nothing was sent: .*Reload the page to sign in again\.$/)
+  })
+
+  it('a bulk action stops there: that row says why, and every row left was not sent', async () => {
+    const api: DecideApi = { session: { decide: 'signed-in', decisions: 'on' }, fetcher: login, load: () => {}, reload: async () => {} }
+    const rows = ['SHOP-1', 'SHOP-2'].map(key => toInboxGroups({ items: [], merged: null, needs: [toNeed({ ...FAILED_RUN_NO_CHANGE, key } as never)] }, null).failed)
+    const onFinished = vi.fn<(r: BulkResult) => Promise<void>>(async () => {})
+    const { container: c } = render(<DecideContext value={api}><BulkBar rows={rows} viewer={OWNER} now={Date.now()} note={null} onClear={() => {}} onFinished={onFinished} /></DecideContext>)
+    fireEvent.click(c.querySelector('[data-bulk-open="retry"]')!)
+    await act(async () => { fireEvent.click(document.querySelector('[data-bulk-send="retry"]')!) })
+    expect(onFinished.mock.calls[0][0]).toEqual({ done: [], refused: {}, unknown: {}, left: ['SHOP-1', 'SHOP-2'], why: ACCESS_ENDED })
+  })
+})
+
 describe('useLostAnswer', () => {
   it('holds while it reads, and after a read that failed, until a good read that came later', async () => {
     let end = () => {}
     const old = Date.now() - 1000
-    const { result, rerender } = renderHook(({ at }: { at: number | null }) => useLostAnswer(at), { initialProps: { at: old as number | null } })
+    const { result, rerender } = renderHook(({ at }: { at: number | null }) => useLostAnswer('SHOP-1', 'retry', at), { initialProps: { at: old as number | null } })
     expect(result.current).toMatchObject({ held: false, text: null })
     act(() => { void result.current.lose(() => new Promise<void>(r => { end = r })) })
     expect(result.current.held).toBe(true)
@@ -98,6 +120,32 @@ describe('what the page does', () => {
     expect(accept().disabled).toBe(false)
   })
 
+  it('closing and opening the item again while reads still fail forgets nothing', async () => {
+    const lost = (() => { let map: LostMap = {}; return { get: () => map, set: (f: unknown) => { map = typeof f === 'function' ? (f as (m: LostMap) => LostMap)(map) : f as LostMap } } })()
+    const ui = (at: number | null, key = 'SHOP-60') => <LostAnswers value={[lost.get(), lost.set]}>
+      <DecisionPanel itemKey={key} title="Round totals" state="triaged" wait="accept" brief={BRIEF as never} asked={[]} adjustShown fetcher={drop} onSent={async () => {}} readAt={at} /></LostAnswers>
+    const first = render(ui(1))
+    const type = (c: HTMLElement, key = 'SHOP-60') => fireEvent.change(c.querySelector('[data-confirm="accept"]')!, { target: { value: key } })
+    const accept = (c: HTMLElement) => c.querySelector<HTMLButtonElement>('[data-send="accept"]')!
+    type(first.container)
+    await act(async () => { fireEvent.click(accept(first.container)) })
+    first.unmount()
+    const again = render(ui(1))
+    expect(again.container.querySelector('[data-answer-lost="reading"]')?.textContent).toContain(LOST)
+    type(again.container)
+    expect(accept(again.container).disabled).toBe(true)
+    // Another item is not held by it.
+    again.unmount()
+    const other = render(ui(1, 'SHOP-61'))
+    type(other.container, 'SHOP-61')
+    expect(accept(other.container).disabled).toBe(false)
+    other.unmount()
+    // Read again, well: Accept is back.
+    const read = render(ui(Date.now() + 5))
+    type(read.container)
+    expect(accept(read.container).disabled).toBe(false)
+  })
+
   it('retry: the button stays off until the item is read again', async () => {
     const api: DecideApi = { session: { decide: 'signed-in', decisions: 'on' }, fetcher: drop, load: () => {}, reload: async () => {} }
     const ui = (at: number, stale: boolean) => <DecideContext value={api}><RunControl action="retry" itemKey="SHOP-1" viewer={OWNER} now={Date.now()} onSent={async () => {}}
@@ -122,7 +170,7 @@ describe('what the page does', () => {
     const send = () => document.querySelector<HTMLButtonElement>('[data-request-send]')!
     fireEvent.change(document.querySelector('[data-request-dialog] textarea')!, { target: { value: 'Fix the total' } })
     await act(async () => { fireEvent.click(send()) })
-    expect(document.querySelector('[data-request-error]')?.textContent).toContain('It may have been created all the same')
+    expect(document.querySelector('[data-request-error]')?.textContent).toContain('so this request may have been created')
     expect(document.querySelector('[data-request-check-inbox]')).toBeTruthy()
     expect(send().disabled).toBe(true)
     await act(async () => { end() })
@@ -160,8 +208,7 @@ describe('what the page does', () => {
     expect(f).toHaveBeenCalledTimes(1)
     const result = onFinished.mock.calls[0][0]
     expect(result.done).toEqual([])
-    expect(Object.keys(result.refused)).toEqual(['SHOP-1'])
-    expect(result.refused['SHOP-1']).toContain(LOST)
+    expect(result).toMatchObject({ refused: {}, unknown: { 'SHOP-1': expect.stringContaining(LOST) }, left: ['SHOP-2'] })
   })
 
   // The phone lost its connection: the read that follows the action fails at once too. Only a good read frees the button.

@@ -136,7 +136,7 @@ const planKey = (p: { version: number; sha256: string } | null) => (p ? `${p.ver
  * text is the same. Any other failed decision keeps what was typed.
  */
 export function DecisionPanel({ itemKey, title, state, wait, brief, asked: read, adjustShown, fetcher, locked = false, onSignedOut, run = null, onSent, onReload, cancelShown = true, onDone, readAt }: DecisionPanelProps) {
-  const lost = useLostAnswer(readAt)
+  const lost = useLostAnswer(itemKey, 'decide', readAt)
   // A plan sent back with a 409 replaces the one read before, until the next read brings a plan.
   const [fresh, setFresh] = useState<ItemBrief | null>(null)
   const shown = fresh ?? brief
@@ -338,7 +338,7 @@ export function DecisionPanel({ itemKey, title, state, wait, brief, asked: read,
   const showPlan = wait === 'accept' && !!shown
 
   return (
-    <fieldset disabled={locked} className="m-0 grid min-w-0 gap-3 border-0 p-0 disabled:opacity-70" data-decision-panel data-locked={locked ? '' : undefined}>
+    <fieldset disabled={locked} className="wrap-anywhere m-0 grid min-w-0 gap-3 border-0 p-0 disabled:opacity-70" data-decision-panel data-locked={locked ? '' : undefined}>
       {lost.text && <p role="alert" className="m-0 rounded-md border border-solid border-warn bg-warn-soft p-3 text-[13px] text-warn" data-answer-lost={lost.held ? 'reading' : 'read'}>{lost.text}</p>}
       {changed && (
         <div role="alert" className="grid gap-2 rounded-md border border-solid border-warn bg-warn-soft p-3 text-[13px]" data-plan-changed={changed}>

@@ -208,7 +208,7 @@ describe('the selection bar when the sign-in ends on the way', () => {
     await pick(container, 'SHOP-8', 'SHOP-54')
     await click(container.querySelector('[data-bulk-open="retry"]'))
     await click(container.querySelector('[data-bulk-send="retry"]'))
-    await vi.waitFor(() => expect(container.querySelector('[data-bulk-note]')?.textContent).toBe('0 done, 1 refused'))
+    await vi.waitFor(() => expect(container.querySelector('[data-bulk-note]')?.textContent).toBe('0 done, 1 refused, 1 not sent'))
     expect(w.acts()).toHaveLength(1)
     expect(box(container, 'SHOP-8')?.checked).toBe(true)
     expect(box(container, 'SHOP-54')?.checked).toBe(true)

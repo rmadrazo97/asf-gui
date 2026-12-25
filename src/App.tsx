@@ -29,8 +29,10 @@ import { setColors, toApps, type AppCard } from './apps/model.ts'
 import { AppLabelContext, AppRepoContext, labelsOf, reposOf } from './apps/label.ts'
 import { configFor, contextFor, scopeTo } from './apps/scope.ts'
 import { useSync, type SyncState } from './apps/useSync.ts'
+import { Banners } from './components/inbox/Banners.tsx'
+import { inboxBanners, SIGN_IN_FIRST } from './components/inbox/banners.ts'
 import { RemoteLimits, remotePlace } from './remote.ts'
-import { FactoryRead } from './useLostAnswer.ts'
+import { FactoryRead, LostAnswers, type LostMap } from './useLostAnswer.ts'
 import './remote.css'
 import { agentOfHash, appHash, appsRoute, canonicalHash, itemHash, machineOfHash, parseAppHash, parseHash, resolveView, SECTION_VIEW, SETTINGS, type Section, type View, type ViewAlias } from './nav.ts'
 import { useNow } from './useNow.ts'
@@ -252,6 +254,8 @@ import { DecideContext, useDecideApi } from './decide.ts'
 export default function App() {
   const { view, item, scope, link, machine, agent } = useHashRoute()
   const { statusAt, ...live } = useConsoleData()
+  const [lostMap, setLost] = useState<LostMap>({})
+  const lost = useMemo(() => [lostMap, setLost] as const, [lostMap])
   const { apiPort, email, remoteDecisions } = useConsoleInfo()
   const [range, setRange] = usePeriodDigests(rangeReadsOn(view, live.link))
   // The Dashboard tab outlives the hash change of the app picker (the all-apps and one-app screens are two mounts).
@@ -267,8 +271,8 @@ export default function App() {
     if (open) location.hash = '#apps/add'
     else if (appsRoute(location.hash.slice(1)).add) link(null)
   }, [link])
-  return <DecideContext value={decide}><FactoryRead value={statusAt}><Console view={view} item={item} onItem={link} scope={scope} machine={machine ?? null} agent={agent ?? null} {...live} apiPort={apiPort} remoteEmail={email} remoteDecisions={remoteDecisions} range={range} onRange={setRange} dashTab={dashTab} onDashTab={setDashTab} screens={screens}
-    apps={apps} onAdd={onAdd} sync={sync} /></FactoryRead></DecideContext>
+  return <DecideContext value={decide}><FactoryRead value={statusAt}><LostAnswers value={lost}><Console view={view} item={item} onItem={link} scope={scope} machine={machine ?? null} agent={agent ?? null} {...live} apiPort={apiPort} remoteEmail={email} remoteDecisions={remoteDecisions} range={range} onRange={setRange} dashTab={dashTab} onDashTab={setDashTab} screens={screens}
+    apps={apps} onAdd={onAdd} sync={sync} /></LostAnswers></FactoryRead></DecideContext>
 }
 
 /** The page's fetch, stable across renders (tests stub the global one). */
@@ -436,6 +440,10 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
   const split = needSplit(d)
   const needs = split?.need ?? null
   const offline = link === 'offline'
+  // Roles from GitHub are on and nobody is signed in: the Inbox says so itself; any other screen gets its banner here.
+  const unread = link === 'signed-out'
+  const onInbox = scope ? scope.section === 'inbox' : view === 'home'
+  const shut = unread && !loaded && !onInbox && view !== 'settings' && scope?.section !== 'settings'
   /** Runs going now: their run says so, or it is the step running now. */
   const running = d.items.filter(i => i.run === 'running' || i.key === d.raw?.liveStep?.key).length
   const slots = screens.machines.slots.state === 'ok' && Array.isArray(screens.machines.slots.data?.slots) ? screens.machines.slots.data.slots.length : null
@@ -490,14 +498,15 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
           Check that it is running with <code>factory status</code>, and that this console points at it (<code>--api-url</code> or <code>ASF_API_URL</code>, port {apiPort ?? 'unknown'}).
         </div>}
         <main className="page">
-          {notLoaded && <NotLoaded title={notLoaded} link={link} />}
-          {scope && app ? <>
+          {unread && !onInbox && <Banners unread banners={inboxBanners({ viewOnly: place.viewOnly, session: decideApi?.session, paused: false, needsPartial: false }).filter(b => b === 'signed-out')} />}
+          {notLoaded && !shut && <NotLoaded title={notLoaded} link={link} />}
+          {shut ? <div className="card card-b sub" data-not-loaded={link}>{SIGN_IN_FIRST}</div> : scope && app ? <>
             {noSuchApp && <div className="card card-b sub" data-no-app={scope.app}>No app named <span className="mono">{scope.app}</span> on this factory. <a href="#apps">See all apps</a>.</div>}
             {loaded && !known && settingsWhy === 'failed' && <div className="card card-b sub" data-app-unchecked={scope.app}>Can't check that <span className="mono">{scope.app}</span> is an app on this factory: /v1/config did not answer. <a href="#apps">See all apps</a>.</div>}
             {!noSuchApp && noAccess && <NoAccess app={scope.app} login={noAccess.login} repo={app.repo} message={noAccess.message}
               onSignOut={() => decideApi?.flow?.signOut()} signOutError={decideApi?.flow?.error ?? null} />}
             {!noSuchApp && !noAccess && <>
-              {scope.section === 'inbox' && <Home d={scoped} now={now} link={item} onLink={onItem} loaded={loaded} app={scope.app} viewOnly={place.viewOnly} offline={offline} reread={reread} />}
+              {scope.section === 'inbox' && <Home d={scoped} now={now} link={item} onLink={onItem} loaded={loaded} app={scope.app} viewOnly={place.viewOnly} offline={offline} unread={unread} reread={reread} />}
               {loaded && scope.section === 'runs' && <Runs key={scope.app} d={scoped} now={now} link={item} onLink={onItem} loaded app={scope.app} />}
               {scope.section === 'dashboard' && dashboard(scope.app)}
               {scope.section === 'context' && <AppContext key={scope.app} app={scope.app} config={configFor(d.raw?.config ?? null, scope.app)} reads={contextFor(screens.context, scope.app)} now={now} live={screenLive} offline={offline} />}
@@ -511,7 +520,7 @@ export function Console({ view: asked, item = null, onItem, scope = null, machin
             </>}
           </> : <>
             {view === 'apps' && <AppsHome d={d} loaded={loaded} link={link} now={now} add={appsHash?.add} onAdd={onAdd} sync={sync} />}
-            {view === 'home' && <Home d={d} now={now} link={item} onLink={onItem} loaded={loaded} viewOnly={place.viewOnly} offline={offline} reread={reread} />}
+            {view === 'home' && <Home d={d} now={now} link={item} onLink={onItem} loaded={loaded} viewOnly={place.viewOnly} offline={offline} unread={unread} reread={reread} />}
             {loaded && view === 'agents' && <Agents d={d} now={now} link={item} onLink={onItem} loaded />}
             {loaded && view === 'runs' && <Runs d={d} now={now} link={item} onLink={onItem} loaded />}
             {view === 'machines' && <ScreenBoundary what="Machines"><Machines status={machinesStatus} reads={screens.machines} now={now} live={screenLive} answered={link === 'live'} selected={machine} /></ScreenBoundary>}

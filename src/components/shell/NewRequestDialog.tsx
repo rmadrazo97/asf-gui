@@ -77,7 +77,7 @@ export function NewRequestDialog({ open, onOpenChange, apps, app: scoped, viewer
   const [sent, setSent] = useState<Sent | null>(null)
   const [design, setDesign] = useState<DesignState | null>(null)
   // It outlives closing the dialog, so opening it again does not send a second copy early.
-  const lost = useLostAnswer()
+  const lost = useLostAnswer('request', 'request')
   const box = useRef<HTMLTextAreaElement>(null)
   const countId = useId()
   // Closing forgets the text, the design, the app picked and what was sent, so each opening starts from the app in scope and an empty text.
@@ -96,7 +96,7 @@ export function NewRequestDialog({ open, onOpenChange, apps, app: scoped, viewer
   // A design that breaks a rule keeps Send off until it is fixed or removed; the picker says why.
   const problem = requestProblem(text) ?? (design?.problem ? design.problem.text : null)
   const blocked = !app ? 'Pick an app first.' : paused ? 'The factory is paused: it refuses new requests until it resumes.'
-    : lost.held ? 'The last answer was lost. You can send again once the Inbox has been read again.'
+    : lost.held ? 'You can send again once the Inbox has been read again.'
     : tooBig ? 'The text and the design together are too large to send: shorten the text or the design.' : null
   const pick = async (file: File) => {
     setFailed(null)
@@ -128,10 +128,11 @@ export function NewRequestDialog({ open, onOpenChange, apps, app: scoped, viewer
     }
     // Nothing answered (the console server's 502, a timeout, no answer), a 5xx after the factory may have opened the
     // issue (only its 503 says nothing was created), or a 2xx without a key: the item may exist all the same.
-    const maybe = r.ok || r.status === 0 || (r.status >= 500 && r.status !== 503)
-    const message = r.ok ? 'The factory answered without a key' : refused ? `${refused.text} (${refused.rule})` : r.message
+    const maybe = r.ok || r.maybe === true || (r.status >= 500 && r.status !== 503)
+    // A lost answer has no words of its own; any other is the server's, without its full stop.
+    const message = r.ok ? 'The factory answered without a key' : r.maybe ? 'The answer was lost' : refused ? `${refused.text} (${refused.rule})` : r.message
     setFailed({
-      text: maybe ? `${message}. It may have been created all the same: check the Inbox before you send it again.` : message,
+      text: maybe ? `${message.replace(/[\s.]+$/, '')}, so this request may have been created: check the Inbox before you send it again.` : message,
       command: !maybe && !r.ok && unavailable(r) ? requestText('cli', app.id, text) : null,
       maybe,
     })

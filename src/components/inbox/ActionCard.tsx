@@ -1,5 +1,5 @@
 import { CheckIcon, ExternalLinkIcon } from 'lucide-react'
-import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import type { HistoryRow } from '../../api.ts'
 import { cancelCommand, mergeCommand, retryCommand, safeCommand, statusCommand } from '../../commands.ts'
 import { ItemRepoContext, useItemRepo } from '../../access.ts'
@@ -356,6 +356,13 @@ export function NeedCard({ need, env }: { need: Need; env: CardEnv }) {
   }
 }
 
+/** One line that says an action went through. */
+export const Said = ({ text, ref }: { text: string; ref?: Ref<HTMLParagraphElement> }) => (
+  <p ref={ref} role="status" className="m-0 flex items-center gap-2 rounded-md bg-ok-soft px-3 py-2.5 text-[14px] font-medium text-ok" data-said>
+    <CheckIcon className="size-4 shrink-0" aria-hidden="true" />{text}
+  </p>
+)
+
 /**
  * The pane's action cards for one request: one card per needs-you row, in the order the list shows them; with none, a
  * working request's progress, a finished request's outcome, or the command to read where it stands. Signed out on this
@@ -370,7 +377,7 @@ export function ActionCards({ itemKey, needs, item, history, env: given }: {
   const line = useRef<HTMLParagraphElement>(null)
   // The card it was sent from shrinks or goes, so on a phone the page may be scrolled past this line.
   useEffect(() => { if (said) line.current?.scrollIntoView?.({ block: 'center' }) }, [said])
-  const env: CardEnv = { ...given, onDone: setSaid }
+  const env: CardEnv = { ...given, onDone: text => { setSaid(text); given.onDone?.(text) } }
   const ordered = cardOrder(needs)
   // The item's app repo, for a GitHub role check on its actions (only once the factory sends roles).
   const repo = cardsRepo(needs, item, repoOf)
@@ -389,7 +396,7 @@ export function ActionCards({ itemKey, needs, item, history, env: given }: {
     : !history && !!item && !ENDED.has(item.state) && !!item.run && ACTIVE_RUN.has(item.run)
   return (
     <ItemRepoContext value={repo}><div className="grid gap-3" data-cards>
-      {said && <p ref={line} role="status" className="m-0 flex items-center gap-2 rounded-md bg-ok-soft px-3 py-2.5 text-[14px] font-medium text-ok" data-said><CheckIcon className="size-4 shrink-0" aria-hidden="true" />{said}</p>}
+      {said && <Said ref={line} text={said} />}
       {/* A sign-in waiting for GitHub shows its code in the page's banner only, never in a card. */}
       {gated && env.viewer.kind === 'signed-out' && decide?.session && !decide.flow?.code && (
         <div className="grid gap-1.5" data-sign-in-cta>

@@ -137,6 +137,8 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
   // In the Inbox, a card that decides here replaces the read-only questions and accept sections; the command stays.
   const readOnly = !inbox?.deciding
   const commandShown = readOnly && (acceptShown || answerShown)
+  // An agent-raised item whose title and plan are not on this page; a card that decides here shows the plan, or that there is none.
+  const hidden = need?.kind === 'raised' && !need.title && !brief && readOnly
   // The item's own read can land before needs-you drops the row: an accepted brief no longer says "Brief to accept".
   const moved = need?.kind === 'brief' && !!data && !!state && state !== 'triaged' && wait !== 'accept'
   const runState = s(run?.state) ?? item.run
@@ -261,7 +263,7 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
             <span className="text-muted-foreground"><span className="tag">{need.key}</span> {needLabel(need.kind)}{need.tier ? ` · tier ${need.tier}` : ''}</span>
             {!!need.facts?.length && <span className="text-muted-foreground" data-need-facts>{need.facts.map(f => readableFact(f, now)).join(' · ')}</span>}
           </div>
-          {need.kind === 'raised' && <p className="note">Agent-raised items show no title here by design. Read the brief in your terminal (or on the accept page, if you switch it on) before accepting.</p>}
+          {hidden && <p className="note">Agent-raised items show no title here by design. Read the brief in your terminal (or on the accept page, if you switch it on) before accepting.</p>}
         </Section>
       )}
 
@@ -278,7 +280,7 @@ export function ItemDetailPanel({ item, need = null, detail, explain, paused, no
           ) : <StepTimeline phases={phases} />}
       </Section>
       {inbox?.cards && <Section title="Act">{inbox.cards}</Section>}
-      {inbox && need?.kind === 'raised' && <p className="note">Agent-raised items show no title here by design. Read the brief in your terminal (or on the accept page, if you switch it on) before accepting.</p>}
+      {inbox && hidden && <p className="note">Agent-raised items show no title here by design. Read the brief in your terminal (or on the accept page, if you switch it on) before accepting.</p>}
       {inbox && readOnly && acceptance.length > 0 && (
         <Section title="Done when">
           <ul className="m-0 grid list-disc gap-1 pl-5 text-[13px]" data-acceptance>

@@ -27,7 +27,7 @@ const SECTION_ICON: Record<Section, LucideIcon> = {
   machines: ContainerIcon, agents: BotIcon, settings: SlidersHorizontalIcon, security: ShieldCheckIcon,
 }
 /** What the status dot says for each state of the link to the factory. */
-const LINK_WORD: Record<Link, string> = { live: 'Factory live', stale: 'Factory out of date', offline: 'Factory offline', connecting: 'Connecting to the factory' }
+const LINK_WORD: Record<Link, string> = { live: 'Factory live', stale: 'Factory out of date', offline: 'Factory offline', connecting: 'Connecting to the factory', 'signed-out': 'Sign in to see the factory' }
 
 interface Entry { id: string; href: string; label: string; Icon: LucideIcon; current: boolean; badge?: { n: number; tone: 'needs' | 'count'; what: string }; tag?: string }
 
