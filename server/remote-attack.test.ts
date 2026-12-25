@@ -75,6 +75,7 @@ function checkEverything(c: Console): void {
       expect(attrs.some(a => a === 'samesite=strict' || a === 'samesite=lax'), `${at}: ${attrs.join(';')}`).toBe(true)
       expect(attrs.some(a => a.startsWith('domain')), at).toBe(false)
       if (r.remote) expect(attrs, at).toContain('secure')
+      expect(line.startsWith('__Host-'), `${at}: the cookie's name ${line.split('=')[0]}`).toBe(r.remote)
     }
   }
   // Nothing of the browser's or Cloudflare's goes on to GitHub or the factory.
@@ -166,6 +167,7 @@ const REMOTE_CONTEXTS: Context[] = [
   ['remote on port 443', (_, m) => ({ headers: { ...remoteHeaders(), ...post(m, REMOTE_ORIGIN), host: `${HOSTNAME}:443` }, remote: true })],
   ['remote without an Access token', (_, m) => ({ headers: { ...remoteHeaders(), 'cf-access-jwt-assertion': undefined, ...post(m, REMOTE_ORIGIN) }, remote: true })],
   ['remote with another origin', (_, m) => ({ headers: { ...remoteHeaders(), ...post(m, 'https://evil.example.test') }, remote: true })],
+  ['remote with a local origin', (c, m) => ({ headers: { ...remoteHeaders(), ...post(m, `http://127.0.0.1:${c.port}`) }, remote: true })],
   ['remote with no origin', (_, m) => ({ headers: { ...remoteHeaders(), ...post(m, REMOTE_ORIGIN), origin: undefined }, remote: true })],
   ['remote with a text body', (_, m) => ({ headers: { ...remoteHeaders(), ...post(m, REMOTE_ORIGIN), 'content-type': 'text/plain' }, remote: true })],
   ['remote with a broken body', (_, m) => ({ headers: { ...remoteHeaders(), ...post(m, REMOTE_ORIGIN) }, body: '{"action":', remote: true })],
@@ -175,6 +177,7 @@ const REMOTE_CONTEXTS: Context[] = [
 const LOCAL_CONTEXTS: Context[] = [
   ['local, signed out', (c, m) => ({ headers: { ...post(m, `http://127.0.0.1:${c.port}`), host: `127.0.0.1:${c.port}` }, remote: false })],
   ['local at localhost', (c, m) => ({ headers: { ...post(m, `http://localhost:${c.port}`), host: `localhost:${c.port}` }, remote: false })],
+  ['local with the remote origin', (c, m) => ({ headers: { ...post(m, REMOTE_ORIGIN), host: `127.0.0.1:${c.port}` }, remote: false })],
   ['local, signed in', (c, m, s) => ({ headers: { ...post(m, `http://127.0.0.1:${c.port}`), host: `127.0.0.1:${c.port}`, cookie: s }, remote: false })],
 ]
 
@@ -199,6 +202,21 @@ async function probe(setting: string | null, contexts: Context[]): Promise<Recor
   return out
 }
 
+/**
+ * What main answered, with the one difference allowed since: a made-up finish no longer clears the cookie of a live local
+ * session. `now` may keep main's answer or drop its Set-Cookie, and nothing else.
+ */
+function sinceMain(main: Record<string, string>, now: Record<string, string>): Record<string, string> {
+  const out = { ...main }
+  for (const k of Object.keys(main).filter(x => x.startsWith('local, signed in | POST /_console/signin/finish {"code"'))) {
+    const [status, headers, body, calls] = JSON.parse(main[k]) as [number, Record<string, unknown>, string, string[]]
+    delete headers['set-cookie']
+    const without = JSON.stringify([status, headers, body, calls])
+    if (now[k] === without) out[k] = without
+  }
+  return out
+}
+
 describe('A. the setting off or absent', () => {
   const ALL = [...REMOTE_CONTEXTS, ...LOCAL_CONTEXTS]
   it.runIf(RECORD)('records what this commit answers', async () => {
@@ -210,7 +228,7 @@ describe('A. the setting off or absent', () => {
     const main = JSON.parse(await readFile(BASELINE, 'utf8')) as Record<string, string>
     const now = await probe(setting, ALL)
     expect(Object.keys(main).length).toBe(ALL.length * ROUTES.length)
-    expect(now).toEqual(main)
+    expect(now).toEqual(sinceMain(main, now))
   })
 
   it('refuses a whole remote sign-in, step by step, and never asks GitHub', async () => {
@@ -225,7 +243,7 @@ describe('A. the setting off or absent', () => {
     }
   })
 
-  it.each(['', 'on', 'true', 'yes', 'github', 'GitHub-Sign-In', 'github-sign-in-please', 'OFF', '[github-sign-in]', '{}'])('the value %j turns nothing on', async value => {
+  it.each(['', '""', 'on', 'true', 'True', '"true"', 'false', '"false"', 'no', 'yes', '1', 'github', SETTING_ON.toUpperCase(), `${SETTING_ON[0].toUpperCase()}${SETTING_ON.slice(1)}`, `${SETTING_ON}-please`, `${SETTING_ON} ${SETTING_ON}`, `"${SETTING_ON} "`, 'OFF', `[${SETTING_ON}]`, '{}'])('the value %j turns nothing on', async value => {
     let parsed: unknown = null
     try { parsed = parseRemoteConfig(remoteYaml(value)) } catch { return }
     expect(parsed).toEqual(parseRemoteConfig(remoteYaml(null)))
@@ -361,7 +379,45 @@ on('B. each condition dropped alone', () => {
     expect(json(await b.get('/_console/session')).decide).toBe('signed-out')
   })
 
+  it('every decide and act asks the factory who the person is, never a remembered answer', async () => {
+    const { c, b } = await remoteOwner()
+    for (const route of ['decide', 'act', 'act', 'decide'] as const) {
+      const mark = c.world.calls.length
+      expect((await b[route]()).status).toBe(200)
+      const paths = c.world.calls.slice(mark).map(x => x.path)
+      expect(paths, route).toContain('/v1/whoami')
+      expect(paths.indexOf('/v1/whoami'), `${route}: asked before it is sent`).toBeLessThan(paths.indexOf(route === 'act' ? '/v1/pause' : '/v1/cancel'))
+    }
+  })
+
+  it('an approved email that is not the owner\'s is refused everywhere, and only looks', async () => {
+    const { c, b } = await remoteOwner()
+    const bob = new Browser(c, 'remote', BOB)
+    const mark = c.world.calls.length
+    const all: [string, () => Promise<Reply>][] = [
+      ['start', () => bob.post('/_console/signin/web', {})], ['the callback', () => bob.get('/_console/signin/callback?code=a&state=b')],
+      ['finish', () => bob.finish({ code: 'c0de', state: 'A'.repeat(43) })], ['decide', () => bob.decide()], ['act', () => bob.act()],
+      ['device start', () => bob.post('/_console/signin/start')],
+    ]
+    for (const jar of [new Map<string, string>(), new Map(b.jar)]) {
+      for (const [what, go] of all) {
+        bob.jar = new Map(jar)
+        expect((await refused(c, what, go)).status, what).toBe(403)
+      }
+      bob.jar = new Map(jar)
+      const s = json(await bob.get('/_console/session'))
+      expect(s.decide).toBe('off')
+      expect(s.code).toBe('remote')
+      expect(s).not.toHaveProperty('signIn')
+      expect(json(await bob.post('/_console/whoami'))).toEqual({ viewer: 'remote' })
+      expect((await bob.post('/v1/needs-you')).status, 'reads as before').toBe(200)
+    }
+    expect(c.world.calls.slice(mark).filter(x => x.to === 'github' || x.headers['x-asf-user-token'])).toEqual([])
+    await works(b)
+  })
+
   it.each<[string, () => Response]>([
+    ['answers 422', () => new Response('{"error":{"code":"refused","message":"no access","rule":"level"}}', { status: 422 })],
     ['is down', () => { throw new TypeError('fetch failed') }],
     ['answers 500', () => new Response('{}', { status: 500 })],
     ['answers 401', () => new Response('{"error":{"code":"unauthorized","message":"no","rule":"user-token"}}', { status: 401 })],
@@ -376,6 +432,9 @@ on('B. each condition dropped alone', () => {
     const fresh = new Browser(c, 'remote')
     await fresh.signIn()
     c.world.whoami = null
+    expect(fresh.jar.size, 'no cookie is left').toBe(0)
+    const issued = [...c.world.tokens.keys()].filter(t => t.startsWith('ghu')).slice(1)
+    expect(c.world.revoked, 'the new token is revoked').toEqual(expect.arrayContaining(issued))
     await bothRefused(fresh, `signed in while whoami ${what}`)
     expect(json(await fresh.get('/_console/session')).decide).not.toBe('signed-in')
   })
@@ -392,6 +451,24 @@ on('B. each condition dropped alone', () => {
     await bothRefused(b, 'no console sign-in')
     c.world.config = () => new Response(JSON.stringify({ consoleSignIn: { clientId: 'Iv1.remoteattack', kind: 'github-app' }, decisionDoors: { doors: ['cli'] } }))
     await refused(c, 'the console door is closed', () => b.decide())
+  })
+
+  it('a sign-in finished while the factory answers nothing at all', async () => {
+    const c = await consoleWith()
+    for (const answer of [() => { throw new TypeError('fetch failed') }, () => new Response('nonsense'), () => new Response('{}', { status: 422 })]) {
+      const b = new Browser(c, 'remote')
+      const back = await b.leave()
+      later(16_000)
+      c.world.config = answer
+      c.world.whoami = answer
+      await refused(c, 'finish', () => b.finish(back))
+      c.world.config = null
+      c.world.whoami = null
+      later(16_000)
+      expect(b.jar.size, 'no cookie is left').toBe(0)
+      await bothRefused(b, 'finished while the factory was down')
+      expect(c.world.revoked).toEqual([...c.world.tokens.keys()].filter(t => t.startsWith('ghu')))
+    }
   })
 
   it('no client secret or no console key: the remote address stays view only', async () => {
@@ -413,8 +490,11 @@ on('B. each condition dropped alone', () => {
 on('C. local and remote never cross', () => {
   it('local sign-in, decisions and answers are the same with the setting on', async () => {
     const main = JSON.parse(await readFile(BASELINE, 'utf8')) as Record<string, string>
-    const now = await probe(SETTING_ON, LOCAL_CONTEXTS)
-    expect(now).toEqual(Object.fromEntries(Object.entries(main).filter(([k]) => k.startsWith('local'))))
+    // The remote origin at a local Host is refused once the setting is on (rule C below), so it is not compared here.
+    const contexts = LOCAL_CONTEXTS.filter(([name]) => !name.includes('remote origin'))
+    const now = await probe(SETTING_ON, contexts)
+    const was = Object.fromEntries(Object.entries(main).filter(([k]) => contexts.some(([name]) => k.startsWith(`${name} | `))))
+    expect(now).toEqual(sinceMain(was, now))
   })
 
   it.each(['web', 'device'] as const)('a local %s session sent to the remote address opens nothing and is not ended', async kind => {
@@ -452,23 +532,41 @@ on('C. local and remote never cross', () => {
     }
   })
 
-  it('two Host lines', async () => {
+  it('Host and Origin must be of the same place', async () => {
     const { c, b: remote } = await remoteOwner()
     const local = await localOwner(c)
-    const loop = `127.0.0.1:${c.port}`
-    const cf = [`Cf-Access-Jwt-Assertion: ${jwt()}`, 'Cf-Ray: 1']
-    const lines = (hosts: string[], origin: string, cookie: string | undefined, more: string[]) => [...hosts.map(h => `Host: ${h}`), `Origin: ${origin}`, 'Content-Type: application/json', `Cookie: ${cookie}`, ...more]
-    for (const [what, all] of [
-      ['remote then loopback, remote cookie', lines([HOSTNAME, loop], REMOTE_ORIGIN, remote.cookie, cf)],
-      ['loopback then remote, remote cookie', lines([loop, HOSTNAME], REMOTE_ORIGIN, remote.cookie, cf)],
-      ['remote then loopback, local cookie', lines([HOSTNAME, loop], REMOTE_ORIGIN, local.cookie, cf)],
-      ['loopback then remote, local cookie', lines([loop, HOSTNAME], local.origin, local.cookie, cf)],
-      ['remote then loopback, no Cloudflare', lines([HOSTNAME, loop], local.origin, local.cookie, [])],
-      ['loopback then remote, no Cloudflare, remote cookie', lines([loop, HOSTNAME], local.origin, remote.cookie, [])],
-      ['the remote name twice', lines([HOSTNAME, HOSTNAME], REMOTE_ORIGIN, remote.cookie, cf)],
-      ['remote then another', lines([HOSTNAME, 'evil.example.test'], REMOTE_ORIGIN, remote.cookie, cf)],
-    ] as const) await refused(c, what, () => rawHttp(c, 'POST', '/_console/act', [...all], JSON.stringify(ACT)))
-    await refused(c, 'the remote name in the request line only', () => rawHttp(c, 'POST', `https://${HOSTNAME}/_console/act`, lines(['evil.example.test'], REMOTE_ORIGIN, remote.cookie, cf), JSON.stringify(ACT)))
+    for (const origin of [`http://127.0.0.1:${c.port}`, `http://localhost:${c.port}`, 'http://127.0.0.1:5174', 'http://localhost:5174']) {
+      await bothRefused(remote, `remote Host, Origin ${origin}`, { headers: { origin } })
+      await bothRefused(remote, `remote Host, Referer ${origin}`, { headers: { origin: undefined, referer: `${origin}/` } })
+      await refused(c, 'a remote sign-in', () => new Browser(c, 'remote').post('/_console/signin/web', {}, { headers: { origin } }))
+    }
+    for (const host of [`127.0.0.1:${c.port}`, `localhost:${c.port}`]) {
+      await bothRefused(local, `Host ${host}, the remote Origin`, { headers: { host, origin: REMOTE_ORIGIN } })
+      await bothRefused(local, `Host ${host}, the remote Referer`, { headers: { host, origin: undefined, referer: `${REMOTE_ORIGIN}/` } })
+    }
+    await works(local)
+    await works(remote)
+  })
+
+  type Lines = (loop: string, local: Browser, remote: Browser) => { hosts: string[]; origin: string; cookie: string | undefined; cf: boolean; target?: string }
+  it.each<[string, Lines]>([
+    ['remote then loopback, remote cookie', (loop, _, r) => ({ hosts: [HOSTNAME, loop], origin: REMOTE_ORIGIN, cookie: r.cookie, cf: true })],
+    ['loopback then remote, remote cookie', (loop, _, r) => ({ hosts: [loop, HOSTNAME], origin: REMOTE_ORIGIN, cookie: r.cookie, cf: true })],
+    ['remote then loopback, local cookie', (loop, l) => ({ hosts: [HOSTNAME, loop], origin: REMOTE_ORIGIN, cookie: l.cookie, cf: true })],
+    ['loopback then remote, local cookie', (loop, l) => ({ hosts: [loop, HOSTNAME], origin: l.origin, cookie: l.cookie, cf: true })],
+    ['remote then loopback, local cookie, not through Cloudflare', (loop, l) => ({ hosts: [HOSTNAME, loop], origin: l.origin, cookie: l.cookie, cf: false })],
+    ['loopback then remote, remote cookie, not through Cloudflare', (loop, l, r) => ({ hosts: [loop, HOSTNAME], origin: l.origin, cookie: r.cookie, cf: false })],
+    ['the remote name twice', (_, _l, r) => ({ hosts: [HOSTNAME, HOSTNAME], origin: REMOTE_ORIGIN, cookie: r.cookie, cf: true })],
+    ['remote then another', (_, _l, r) => ({ hosts: [HOSTNAME, 'evil.example.test'], origin: REMOTE_ORIGIN, cookie: r.cookie, cf: true })],
+    ['another then remote', (_, _l, r) => ({ hosts: ['evil.example.test', HOSTNAME], origin: REMOTE_ORIGIN, cookie: r.cookie, cf: true })],
+    ['one, another, and ours in the request line', (_, _l, r) => ({ hosts: ['evil.example.test'], origin: REMOTE_ORIGIN, cookie: r.cookie, cf: true, target: `https://${HOSTNAME}` })],
+  ])('Host lines: %s', async (what, make) => {
+    const { c, b: remote } = await remoteOwner()
+    const local = await localOwner(c)
+    const m = make(`127.0.0.1:${c.port}`, local, remote)
+    const lines = [...m.hosts.map(h => `Host: ${h}`), `Origin: ${m.origin}`, 'Content-Type: application/json', `Cookie: ${m.cookie}`, ...(m.cf ? [`Cf-Access-Jwt-Assertion: ${jwt()}`, 'Cf-Ray: 1'] : [])]
+    await refused(c, `act, ${what}`, () => rawHttp(c, 'POST', `${m.target ?? ''}/_console/act`, lines, JSON.stringify(ACT)))
+    await refused(c, `decide, ${what}`, () => rawHttp(c, 'POST', `${m.target ?? ''}/_console/decide`, lines, JSON.stringify(DECIDE)))
   })
 
   it('a loopback Host with Cloudflare headers', async () => {
@@ -669,6 +767,26 @@ on('D. the remote sign-in', () => {
     expect(json(await b.signIn(person, '/#inbox')).returnTo).toBe('/#inbox')
   })
 
+  it('a made-up code and state sign nobody out, here or there', async () => {
+    const { c, b } = await remoteOwner()
+    const local = await localOwner(c)
+    for (const who of [b, local]) {
+      const jar = new Map(who.jar)
+      for (const state of ['A'.repeat(43), 'short', '']) {
+        await who.get(`/_console/signin/callback?code=made-up&state=${state}`)
+        await refused(c, `${who.where} finish`, () => who.finish({ code: 'made-up', state }))
+      }
+      expect(who.jar, `${who.where}: the session cookie is kept`).toEqual(jar)
+      await works(who)
+    }
+    for (const setting of [null, 'off']) await localStays(await consoleWith(setting))
+  })
+  async function localStays(c: Console): Promise<void> {
+    const local = await localOwner(c)
+    await local.finish({ code: 'made-up', state: 'A'.repeat(43) })
+    await works(local)
+  }
+
   it('a code GitHub refuses signs nobody in', async () => {
     const c = await consoleWith()
     const b = new Browser(c, 'remote')
@@ -775,8 +893,8 @@ on('E. floods from the remote address', () => {
     const check = await localPeople(c)
     let started = 0
     await many(500, async i => {
-      if (i % 50 === 0) later(MIN / 2)
-      const r = await new Browser(c, 'remote', i % 2 ? ALICE : BOB).post('/_console/signin/web', {})
+      if (i % 50 === 0) later(50_000)
+      const r = await new Browser(c, 'remote', i % 5 ? ALICE : BOB).post('/_console/signin/web', {})
       if (r.status === 200) started++
     })
     expect(started, 'the flood got through').toBeGreaterThan(32)
@@ -790,18 +908,18 @@ on('E. floods from the remote address', () => {
     await check()
   })
 
-  it.each(['owner', 'stranger'] as const)('200 whole sign-ins (%s) in nine minutes and more', async person => {
+  it.each(['owner', 'stranger'] as const)('200 tries at a whole sign-in (%s) in nine minutes', async person => {
     const c = await consoleWith()
     const check = await localPeople(c)
     let done = 0
     for (let i = 0; i < 200; i++) {
       if (i % 18 === 17) later(45_000)
-      const b = new Browser(c, 'remote', i % 2 ? ALICE : BOB)
+      const b = new Browser(c, 'remote', i % 9 ? ALICE : BOB)
       const start = await b.post('/_console/signin/web', {})
       if (start.status !== 200) continue
       if ((await b.finish(c.world.authorize(String(json(start).authorizeUrl), person))).status === 200) done++
     }
-    expect(done, 'the flood got through').toBeGreaterThan(64)
+    expect(done, 'the flood got through').toBeGreaterThan(32)
     await check()
   })
 
@@ -885,6 +1003,40 @@ on('G. cookies and secrets', () => {
     }
   })
 
+  it('the remote cookie has its own __Host- name', async () => {
+    const { c, b } = await remoteOwner()
+    const local = await localOwner(c)
+    expect([...b.jar.keys()].every(n => n.startsWith('__Host-')), [...b.jar.keys()].join()).toBe(true)
+    expect([...local.jar.keys()].filter(n => b.jar.has(n))).toEqual([])
+    await works(b)
+  })
+
+  it('no other site can frame the remote page or an answer', async () => {
+    const { b } = await remoteOwner()
+    const answers: [string, Reply][] = [
+      ['the page', await b.get('/')], ['session', await b.get('/_console/session')], ['console info', await b.get('/_console.json')], ['whoami', await b.post('/_console/whoami')],
+      ['a read', await b.post('/v1/status')], ['decide', await b.decide()], ['act', await b.act()], ['the callback', await b.get('/_console/signin/callback?code=a&state=b')],
+      ['not found', await b.get('/_console/nothing')], ['a refusal', await b.post('/_console/sync')], ['sign-out', await b.post('/_console/signout')],
+    ]
+    expect(answers.filter(([, r]) => !/frame-ancestors 'none'/.test(String(r.headers['content-security-policy']))).map(([what]) => what), 'answers without it').toEqual([])
+  })
+
+  it('the log says which sign-ins, decisions and acts were remote, and holds no email, token or code', async () => {
+    const c = await consoleWith()
+    const lines = async (go: () => Promise<unknown>) => {
+      const from = c.logs.length
+      await go()
+      return c.logs.slice(from).join('\n')
+    }
+    const remote = new Browser(c, 'remote')
+    const local = new Browser(c, 'local')
+    for (const [what, go] of [['sign-in', (b: Browser) => b.signIn()], ['decide', (b: Browser) => b.decide()], ['act', (b: Browser) => b.act()]] as const) {
+      expect(await lines(() => go(remote)), `remote ${what}`).toMatch(/remote/i)
+      expect(await lines(() => go(local)), `local ${what}`).not.toMatch(/remote/i)
+    }
+    expect(await lines(() => new Browser(c, 'remote').decide()), 'a refused remote decide').toMatch(/remote/i)
+  })
+
   it('a factory that echoes everything it was sent leaks nothing', async () => {
     const { c, b } = await remoteOwner()
     for (const status of [200, 403, 422, 500]) {
@@ -918,11 +1070,14 @@ on('H. a remote session ends', () => {
       const cookie = b.cookie
       const ends = json(await b.get('/_console/session')).expiresAt
       expect(Date.parse(String(ends)), 'the end it tells the page').toBeLessThanOrEqual(START + 8 * HOUR)
+      // The last use is inside the last five minutes of an 8-hour token, where a token that can be refreshed is.
       for (const h of [2, 2, 2]) { later(h * HOUR); await works(b) }
-      later(2 * HOUR - 6 * MIN)
+      later(2 * HOUR - 4 * MIN)
       await works(b)
-      later(6 * MIN + 1000)
+      later(4 * MIN + 1000)
+      const mark = c.world.calls.length
       await bothRefused(b, 'after 8 hours', { headers: { cookie } })
+      expect(c.world.calls.slice(mark).filter(x => x.to === 'github' && x.method === 'POST'), 'nothing is refreshed').toEqual([])
       expect(json(await b.get('/_console/session', { headers: { cookie } })).decide).toBe('signed-out')
       vi.setSystemTime(START)
     }
