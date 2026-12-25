@@ -53,7 +53,7 @@ const accessFor = (config: RemoteConfig) => createRemoteAccess(config, {
 })
 
 interface Call { url: string; user: string | undefined; body: string }
-type Whoami = 'owner' | 'other' | 'no-login' | 'stranger' | 'refused' | 'ended' | 'malformed' | 'error' | 'down'
+type Whoami = 'owner' | 'other' | 'no-login' | 'stranger' | 'refused' | 'ended' | 'malformed' | 'error' | 'down' | 'old'
 interface World {
   whoami: Whoami
   rolesOn: boolean
@@ -100,6 +100,7 @@ const stub: typeof fetch = async (input, init) => {
       case 'malformed': return reply({ owner: 'true' })
       case 'error': return reply({ error: { code: 'unavailable', message: 'no' } }, 503)
       case 'down': throw new TypeError('fetch failed')
+      case 'old': return reply({ error: 'not-found' }, 404)
     }
   }
   if (url === `${UPSTREAM}/v1/status`) {
@@ -495,6 +496,20 @@ describe('someone who is not the owner', () => {
     expect(['remote', 'signed-out']).toContain(r.json.viewer)
     expect((await session(p, cookieOf(r))).code).toBe(code)
     expect(await session(p, cookie)).toMatchObject({ decide: 'signed-out' })
+  })
+
+  it.each([
+    ['owner', 'signed-in', 0, false], ['other', 'remote', 1, true], ['stranger', 'remote', 1, true], ['ended', 'signed-out', 0, true],
+    ['no-login', 'unknown', 0, false], ['refused', 'unknown', 0, false], ['malformed', 'unknown', 0, false], ['error', 'unknown', 0, false],
+    ['down', 'unknown', 0, false], ['old', 'old-factory', 0, false],
+  ] as const)('whoami %s: viewer %s, %i revoked, cookie changed %s', async (who, viewer, revokes, changed) => {
+    const p = await start()
+    const cookie = await signIn(p)
+    world.whoami = who
+    const r = await away(p, 'POST', '/_console/whoami', {}, { cookie })
+    expect([r.status, r.json.viewer, revoked().length, r.headers['set-cookie'] !== undefined]).toEqual([200, viewer, revokes, changed])
+    // Whatever it says, only the owner acts.
+    expect((await away(p, 'POST', '/_console/act', RETRY, { cookie })).status === 200).toBe(who === 'owner')
   })
 })
 
@@ -923,8 +938,11 @@ describe('when an answer does not come, or a session ends', () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] })
     const p = await start()
     await signIn(p)
+    // GitHub's answer for a token that has ended by itself: not a failure to log.
+    world.revoke = 404
     await vi.advanceTimersByTimeAsync(SESSION_MS + 2000)
     expect(revoked()).toHaveLength(1)
+    expect(p.logs).not.toContain('sign-in revoke failed')
   })
 
   it('setting this computer\'s clock back does not make a remote session longer', async () => {

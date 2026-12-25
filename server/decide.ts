@@ -481,8 +481,10 @@ export function createDecide(opts: DecideOptions): Decide {
     retire(s.githubToken, until)
     if (s.web?.refreshToken) retire(s.web.refreshToken, until)
     if (!signInSecret || !s.web) return reviewEnded
+    // GitHub refuses to revoke a token that already ended: nothing failed then.
+    const alive = Date.now() < s.web.tokenExpiresAt
     return Promise.all([reviewEnded, revokeToken(opts.fetch, { clientId: s.web.clientId, secret: signInSecret, accessToken: s.githubToken })])
-      .then(([, ok]) => { if (!ok && s.email !== null) opts.log?.('sign-in revoke failed') })
+      .then(([, ok]) => { if (!ok && alive && s.email !== null) opts.log?.('sign-in revoke failed') })
   }
 
   /**
@@ -1121,7 +1123,7 @@ export function createDecide(opts: DecideOptions): Decide {
     const b = await readJson(r)
     const err = isObj(b) && isObj(b.error) ? b.error : null
     const o = who ? ownerIn(r, b) : null
-    if (o === 'unknown') return json(res, 200, { viewer: 'unknown' })
+    if (o === 'unknown' && (r.ok || r.status === 422)) return json(res, 200, { viewer: 'unknown' })
     if (who && o === 'other') {
       await dropSession(id, at)
       return json(res, 200, { viewer: 'remote' }, notOwnerCookie(req, who))
