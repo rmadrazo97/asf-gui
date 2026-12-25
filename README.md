@@ -82,7 +82,8 @@ ASF_API_CONSOLE_TOKEN_FILE=~/.config/asf/instances/<name>/api-token-console pnpm
 ## Sign in to decide
 
 To decide on a plan (accept, adjust or cancel; the console labels the plan a brief), answer questions,
-or retry, close, kill, pause, resume or file a request, a person signs in with GitHub on this computer.
+or retry, close, kill, pause, resume or file a request, a person signs in with GitHub on this computer
+(the owner can also do it [from the remote address](#deciding-from-the-remote-address), when that is switched on).
 The factory, not the console, checks what that person may do.
 
 - **Device sign-in works today.** "Sign in to decide here" shows a short code to enter at GitHub.
@@ -101,7 +102,7 @@ flowchart LR
   C -->|read key| F[Factory API<br/>127.0.0.1:7461]
 ```
 
-Remote access is off by default and read-only. To turn it on, set up a Cloudflare Tunnel to the console's port and an
+Remote access is off by default, and view only unless you switch on `decisions` (below). To turn it on, set up a Cloudflare Tunnel to the console's port and an
 Access app on its hostname. Then copy `docs/console/remote.example.yaml` to
 `.factory/console/remote.yaml`, which git ignores:
 
@@ -116,8 +117,28 @@ approvedEmails:
 
 The console checks each remote request's Access token and email. Keep `approvedEmails` equal to
 the Access policy, and restart after a change. Remote viewers get 403 on decisions,
-run control, sync and sign-in. The factory API is never exposed. Planned: GitHub sign-in
-through the tunnel, replacing the email list.
+run control, sync and sign-in. The factory API is never exposed.
+
+### Deciding from the remote address
+
+Off by default. Switched on, the factory's owner can sign in with GitHub at the remote address, then decide, answer,
+retry, close, kill, pause, resume and file requests there. It takes two locks: the Cloudflare Access email check on
+every request, and a GitHub sign-in made at that same address. Everyone else stays view only.
+
+1. On the sign-in App's GitHub page, add the callback URL `https://<hostname>/_console/signin/callback`, with the
+   `hostname` of `remote.yaml`. Keep the `http://127.0.0.1/_console/signin/callback` one.
+2. Run `factory setup signin` if you have not: it writes the sign-in client secret file.
+3. Add `decisions: github-sign-in` to `.factory/console/remote.yaml`.
+4. Restart the console. The start line says that the owner may decide there. A value it does not know stops it.
+
+Do not add an Access bypass for the callback, or for any other path: the console refuses a request with no Access token.
+
+A remote sign-in lasts 8 hours at most, and works only at that address; one made on this computer works only here.
+Sync, an item's mocks and pull request reviews (approve, request changes) stay on this computer.
+
+What this risks: whoever holds a phone that is signed in can decide until the sign-in ends, so sign out, or restart the
+console, if you lose it. Cloudflare sees the traffic, the session cookie included. See
+[docs/security.md](docs/security.md#deciding-from-the-remote-address).
 
 ## What it is not
 

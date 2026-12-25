@@ -251,10 +251,11 @@ function asksItem(body: Buffer | null): boolean {
 }
 
 /**
- * Item reads a minute for each of `emails` Access emails while remote decisions are on: 480 for all of them together, so
- * under 1024 in any two minutes (the factory keeps that many nonces), and 120 at most for one.
+ * Item reads a minute for each of `emails` Access emails with no owner's session, while remote decisions are on: 400 for
+ * all of them together, so under 1024 (the nonces the factory keeps) in any two minutes, with room for the owner's own.
+ * The page reads an open item every 15 seconds: 4 a minute, and up to 40 for the run page of a very long log.
  */
-export const awayItemReads = (emails: number): number => Math.max(1, Math.min(120, Math.floor(480 / Math.max(1, emails))))
+export const awayItemReads = (emails: number): number => Math.max(1, Math.floor(400 / Math.max(1, emails)))
 
 /** Removes every occurrence of the token (or of each token in a list) from a text, as a last guard against an upstream echo. */
 export function redact(text: string, token: string | null | readonly (string | null)[]): string {
@@ -450,9 +451,10 @@ export function createProxyServer(opts: ProxyOptions): Server {
           send(res, status, JSON.stringify(who.ended ? ENDED_ANSWER : signInAnswer(SIGN_IN_TO_READ[pathname])))
           return status
         }
-        // Each item read makes the factory keep a decision nonce, 1024 at most: with decisions on at the remote address, the
-        // reads made there stay well under that, so no viewer can push out the nonce of a decision being sent.
-        if (method === 'POST' && pathname === '/v1/status' && access.email && opts.remote?.config.decisions && asksItem(body)
+        // Each item read makes the factory keep a decision nonce, 1024 at most: with decisions on at the remote address, what
+        // its viewers read stays under that, so none can push out the nonce of a decision being sent. The signed-in owner's
+        // own reads are not counted.
+        if (method === 'POST' && pathname === '/v1/status' && access.email && opts.remote?.config.decisions && asksItem(body) && !decide.signedIn(req, place)
           && !itemReads(access.email, awayItemReads(opts.remote.config.approvedEmails.length))) {
           send(res, 429, JSON.stringify({ error: 'too many item reads; try again in a minute' }))
           return 429
@@ -501,11 +503,11 @@ export function createProxyServer(opts: ProxyOptions): Server {
       if (pathname === CONSOLE_INFO_PATH && (method === 'GET' || method === 'HEAD')) {
         const apiPort = opts.apiPort ?? Number(new URL(opts.upstream ?? FACTORY_API).port)
         // A remote request also learns the verified email it was let in with, for the rail footer. The two App secrets
-        // are said as codes only (Security & access): only this server sees those files. `remoteDecisions` (remote only)
-        // says whether remote.yaml lets the owner sign in and decide there; the session route says who is signed in.
+        // are said as codes only (Security & access): only this server sees those files. `remoteDecisions: "on"`, at the
+        // remote address only: remote.yaml lets the owner sign in and decide there. Without the setting it is not there.
         const signIn = { web: opts.signInWeb ?? (opts.signInSecret ? 'on' : 'off') }
         const review = { secret: opts.reviewSecret ?? 'missing' }
-        send(res, 200, JSON.stringify(access.email ? { apiPort, email: access.email, signIn, review, remoteDecisions: typeof place === 'object' ? 'on' : 'off' } : { apiPort, signIn, review }))
+        send(res, 200, JSON.stringify(access.email ? { apiPort, email: access.email, signIn, review, ...(typeof place === 'object' ? { remoteDecisions: 'on' } : {}) } : { apiPort, signIn, review }))
         return 200
       }
       if (method === 'GET' || method === 'HEAD') return serveStatic(res, pathname, opts.distDir)

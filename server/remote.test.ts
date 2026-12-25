@@ -133,7 +133,7 @@ describe('remote hostname through Cloudflare Access', () => {
       expect(r.body).toContain('Factory Console')
       expect((await call(sock, '/', { host: `${HOSTNAME}:443`, 'cf-access-jwt-assertion': token })).status).toBe(200)
       const info = await call(sock, '/_console.json', { host: HOSTNAME, 'cf-access-jwt-assertion': token })
-      expect(JSON.parse(info.body)).toEqual({ apiPort: 7461, email: BOB, signIn: { web: 'off' }, review: { secret: 'missing' }, remoteDecisions: 'off' })
+      expect(JSON.parse(info.body)).toEqual({ apiPort: 7461, email: BOB, signIn: { web: 'off' }, review: { secret: 'missing' } })
       expect(logs.join('\n')).not.toContain(token)
     })
   })
@@ -230,7 +230,7 @@ describe('remote hostname through Cloudflare Access', () => {
         expect(r.body).not.toContain('Factory Console')
         const ok = await call(sock, '/_console.json', { host, [header]: value, 'cf-access-jwt-assertion': jwt(claims()) })
         expect(ok.status).toBe(200)
-        expect(JSON.parse(ok.body)).toEqual({ apiPort: 7461, email: ALICE, signIn: { web: 'off' }, review: { secret: 'missing' }, remoteDecisions: 'off' })
+        expect(JSON.parse(ok.body)).toEqual({ apiPort: 7461, email: ALICE, signIn: { web: 'off' }, review: { secret: 'missing' } })
       })
     }
   })

@@ -1001,7 +1001,8 @@ export function createDecide(opts: DecideOptions): Decide {
   /**
    * Who the person here is, from the factory's /v1/whoami with the console key, their GitHub token in
    * the header and `signedInAt` (only when signed in). Remote viewers get `{viewer: "remote"}` without a
-   * call, unless they are signed in there; one the factory does not name its owner is signed out. The answer carries only WhoamiView fields, and is reused for the same session for 15 s.
+   * call, unless they are signed in there; one the factory does not name its owner is signed out. The answer carries
+   * only WhoamiView fields, and is reused for the same session for 15 s.
    */
   async function whoami(req: IncomingMessage, res: ServerResponse, at: Place, raw: Buffer | null): Promise<number> {
     const who = awayAt(at)
