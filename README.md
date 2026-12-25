@@ -127,7 +127,8 @@ email, checked on every request, and the owner's GitHub sign-in made at that sam
 
 1. On the sign-in App's GitHub page, add the callback URL `https://<hostname>/_console/signin/callback`, with the
    `hostname` of `remote.yaml`. Keep the `http://127.0.0.1/_console/signin/callback` one.
-2. Run `factory setup signin` if you have not: it writes the sign-in client secret file.
+2. Run `factory setup signin` if you have not: it writes the sign-in client secret file. With `--url https://<hostname>` it
+   also prints the callback of step 1.
 3. Add this block to `.factory/console/remote.yaml`, with your own Access email, which must be in `approvedEmails` too:
 
    ```yaml
@@ -139,6 +140,7 @@ email, checked on every request, and the owner's GitHub sign-in made at that sam
 4. Restart the console. The start line says that the owner may decide there. A mistake in the block stops it.
 
 Do not add an Access bypass for the callback, or for any other path: the console refuses a request with no Access token.
+If GitHub sends you back to an Access login, the Access app's cookie is set to `SameSite=Strict`: set it to `Lax`.
 The tunnel must keep the hostname as the `Host` header. With the block there, the console also stops taking a request
 that came through any other proxy or tunnel as one from this computer.
 

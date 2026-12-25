@@ -79,8 +79,8 @@ There are two gates:
   control; only the four decisions become commands to copy.
 
 - `GET /_console/session`: `{decide: "off" | "signed-out" | "signed-in", decisions: "on" | "off", code?, reason?, expiresAt?}`.
-  `off` when the sign-in gate is closed: the request is remote, the console key file is missing (the reason names
-  the setting and path, never a value), or `/v1/config` has no `consoleSignIn`. `decisions` says whether the
+  `off` when the sign-in gate is closed: the request is remote (and not `ownerEmail`'s with remote decisions on), the console key file is
+  missing (the reason names the setting and path, never a value), or `/v1/config` has no `consoleSignIn`. `decisions` says whether the
   decision gate is open too (always `off` with `decide: "off"`). The config is read with the read key and reused for 15 s.
 - `POST /_console/signin/start`: starts GitHub's device flow with `consoleSignIn.clientId` and no scope
   (`https://github.com/login/device/code`). Answers `{userCode, verificationUri, expiresAt, interval}`;
@@ -106,7 +106,7 @@ redaction list, and sent only to GitHub (the code swap, the refresh and the revo
 its state, as `signIn: {web: "on" | "off" | "problem"}` (`problem`: the file is there but unsafe). The device sign-in keeps
 working beside it. Who may decide or act is unchanged: the factory decides that from the token, whichever flow made it.
 
-- `GET /_console/session` adds `signIn: "web"` when this request can use it: local, opened at
+- `GET /_console/session` adds `signIn: "web"` when this request can use it: from `ownerEmail` at the remote address with remote decisions on, or local, opened at
   `127.0.0.1:<the console's port>` (only 127.0.0.1 gets GitHub's any-port loopback rule, and the cookie only comes
   back to the host that set it; `localhost` gets the device sign-in).
 - `POST /_console/signin/web` (`{returnTo?}`, a same-origin path): behind the sign-in gate (403); 409 when this
@@ -114,13 +114,13 @@ working beside it. Who may decide or act is unchanged: the factory decides that 
   keeps them under a new random id set as a 10-minute pending cookie, and answers `{authorizeUrl}` (GitHub's
   `login/oauth/authorize` with `client_id`, `redirect_uri = http://127.0.0.1:<port>/_console/signin/callback`,
   `state`, `code_challenge`; no scope). The redirect is built from the bound port, never from the Host header.
-- `GET /_console/signin/callback`: local only (403). A fixed page: nothing from the request is read or echoed,
+- `GET /_console/signin/callback`: local, or `ownerEmail`'s at the remote address with remote decisions on (else 403). A fixed page: nothing from the request is read or echoed,
   and the log line is the path only. Its one script takes `code` and `state` from the address, removes them from
   the address bar and history, and posts them same origin to `finish`, so the `SameSite=Strict` cookie (not sent on
   GitHub's cross-site redirect) rides along. Headers: a CSP allowing only that script and style by hash and
   `connect-src 'self'`, `referrer-policy: same-origin` (so the POST guard still sees an Origin), `no-store`,
   `x-frame-options: DENY`.
-- `POST /_console/signin/finish` (`{code, state}`): local only. The pending cookie's flow is taken out before
+- `POST /_console/signin/finish` (`{code, state}`): the same requests as the callback. The pending cookie's flow is taken out before
   anything else, so a state is spent on its first answer, right or wrong (compared in constant time); an expired,
   unknown or replayed flow is 400, and leaves the cookie of a live session alone. With a fresh sign-in gate and the same client id, the code is swapped at
   `login/oauth/access_token` with the client secret, the exact verifier and the same `redirect_uri`. Signed in: a
@@ -156,7 +156,7 @@ working beside it. Who may decide or act is unchanged: the factory decides that 
   (unavailable, 502, a timeout, a malformed answer) gives `{viewer: "unknown"}`. A good answer is reused for 15 s
   for the same session only, and dropped on sign-in, sign-out and after every act or decide.
 - `POST /_console/act` `{action, input}`: run control for one item, pause and resume, and a new request. The
-  checks, in order: a remote request is
+  checks, in order: a remote request (but the owner's, with remote decisions on) is
   403 `run control is only possible on this computer`; no live session (expired sessions are dropped first) is
   401 `sign in again`; an input other than exactly `retry {key}`, `kill {key}`, `close {key, reason}` (reason
   one of `wrong`, `not-worth-it`, `duplicate`, `later`), `request {app, text, design?}` (text 1 to 8000 characters;
