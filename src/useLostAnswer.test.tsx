@@ -1,0 +1,128 @@
+// @vitest-environment jsdom
+// An action whose answer was lost: it may have been taken, so the page says that, reads again, and offers the same button
+// again only after a good read of the item that came later. Made-up names only.
+import { act, cleanup, fireEvent, render, renderHook } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { AppCard } from './apps/model.ts'
+import { DecideContext, sendAct, sendDecision, type DecideApi } from './decide.ts'
+import { WHOAMI_OWNER } from './fixtures/v1-inbox.ts'
+import type { ItemDetail } from './live.ts'
+import { toViewer } from './viewer.ts'
+import { LOST, readAt, useLostAnswer } from './useLostAnswer.ts'
+import { DecisionPanel } from './components/DecisionPanel.tsx'
+import { RunControl } from './components/inbox/RunControl.tsx'
+import { NewRequestDialog } from './components/shell/NewRequestDialog.tsx'
+
+afterEach(cleanup)
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
+const OWNER = toViewer({ decide: 'signed-in', decisions: 'on' }, { viewer: 'signed-in', whoami: WHOAMI_OWNER }, false)
+const BRIEF = { title: 'Round totals', intent: 'Round half up.', acceptance: ['10.005 shows 10.01'], questions: [], version: 1, status: 'draft', sha256: 'a'.repeat(64), acceptable: true }
+const SHOP: AppCard = {
+  id: 'shop', repo: 'example/shop', color: 'slate', related: [], state: 'idle',
+  counts: { forYou: null, running: 0, done7d: null, failed: null }, doneFloor: false, live: { kind: 'quiet', text: '' }, changedAt: null,
+}
+const drop = async (): Promise<Response> => { throw new TypeError('network connection was lost') }
+const maybe = async (f: () => Promise<Response>) => { const r = await sendAct(f, 'retry', { key: 'SHOP-1' }); return !r.ok && r.maybe === true }
+
+describe('which answers were lost', () => {
+  it('a dropped connection, a timeout, a gateway page, an unreadable 200 and a 502 with a code of its own', async () => {
+    expect(await maybe(drop)).toBe(true)
+    expect(await maybe(async () => { throw new DOMException('timed out', 'TimeoutError') })).toBe(true)
+    expect(await maybe(async () => json({ error: 'x' }, 504))).toBe(true)
+    expect(await maybe(async () => new Response('<html>Bad gateway</html>', { status: 502 }))).toBe(true)
+    expect(await maybe(async () => new Response('error code: 524', { status: 524 }))).toBe(true)
+    expect(await maybe(async () => new Response('<html>Log in</html>'))).toBe(true)
+    expect(await maybe(async () => json({ error: 'no answer came back', code: 'any-code' }, 502))).toBe(true)
+  })
+
+  it('never a refusal, an ended sign-in, an unavailable factory, or the 502 with no code', async () => {
+    for (const [body, status] of [[{ error: 'no' }, 422], [{ error: 'sign in again' }, 401], [{ error: 'x', code: 'not-owner' }, 403], [{ error: { code: 'unavailable' } }, 503],
+      [{ error: 'factory unreachable' }, 502], [{ error: { code: 'internal', message: 'x' } }, 500]] as const) expect(await maybe(async () => json(body, status))).toBe(false)
+  })
+
+  it('an action gives up waiting: its request carries a time limit', async () => {
+    const f = vi.fn(async (_url: string, _init?: RequestInit) => json({}))
+    await sendDecision(f, 'accept', {}, null)
+    expect(f.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal)
+  })
+})
+
+describe('useLostAnswer', () => {
+  it('holds while it reads, and after a read that failed, until a good read that came later', async () => {
+    let end = () => {}
+    const old = Date.now() - 1000
+    const { result, rerender } = renderHook(({ at }: { at: number | null }) => useLostAnswer(at), { initialProps: { at: old as number | null } })
+    expect(result.current).toMatchObject({ held: false, text: null })
+    act(() => { void result.current.lose(() => new Promise<void>(r => { end = r })) })
+    expect(result.current.held).toBe(true)
+    // A read asked for before the action can land now: it still waits for the one after.
+    rerender({ at: Date.now() + 5 })
+    expect(result.current.held).toBe(true)
+    rerender({ at: null })
+    await act(async () => { end() })
+    expect(result.current.held).toBe(true)
+    rerender({ at: Date.now() + 5 })
+    expect(result.current.held).toBe(false)
+    expect(result.current.text).toContain('check where it stands')
+  })
+
+  it('readAt: a stale read does not count', () => {
+    const ok = { state: 'ok', data: {}, at: 5 } as unknown as ItemDetail
+    expect(readAt(ok)).toBe(5)
+    expect(readAt({ ...ok, stale: true } as ItemDetail)).toBeNull()
+    expect(readAt({ state: 'loading' })).toBeUndefined()
+  })
+})
+
+describe('what the page does', () => {
+  it('accept: says it may have been done, never Done, and Accept needs the key again after the read', async () => {
+    const onSent = vi.fn(async () => {})
+    const ui = (at: number | null) => <DecisionPanel itemKey="SHOP-60" title="Round totals" state="triaged" wait="accept" brief={BRIEF as never} asked={[]} adjustShown fetcher={drop} onSent={onSent} readAt={at} />
+    const { container: c, rerender } = render(ui(1))
+    const key = () => c.querySelector<HTMLInputElement>('[data-confirm="accept"]')!
+    const accept = () => c.querySelector<HTMLButtonElement>('[data-send="accept"]')!
+    fireEvent.change(key(), { target: { value: 'SHOP-60' } })
+    await act(async () => { fireEvent.click(accept()) })
+    expect(c.querySelector('[data-answer-lost="reading"]')?.textContent).toContain(LOST)
+    expect(c.querySelector('[data-done]')).toBeNull()
+    expect(onSent).toHaveBeenCalledTimes(1)
+    fireEvent.change(key(), { target: { value: 'SHOP-60' } })
+    expect(accept().disabled).toBe(true)
+    rerender(ui(Date.now() + 5))
+    expect(accept().disabled).toBe(false)
+  })
+
+  it('retry: the button stays off until the item is read again', async () => {
+    const api: DecideApi = { session: { decide: 'signed-in', decisions: 'on' }, fetcher: drop, load: () => {}, reload: async () => {} }
+    const ui = (at: number, stale: boolean) => <DecideContext value={api}><RunControl action="retry" itemKey="SHOP-1" viewer={OWNER} now={Date.now()} onSent={async () => {}}
+      detail={{ state: 'ok', data: {}, at, stale } as unknown as ItemDetail} /></DecideContext>
+    const { container: c, rerender } = render(ui(1, false))
+    const open = () => c.querySelector<HTMLButtonElement>('[data-act-open="retry"]')!
+    fireEvent.click(open())
+    await act(async () => { fireEvent.click(c.querySelector('[data-act-send="retry"]')!) })
+    expect(c.textContent).toContain(LOST)
+    expect(open().disabled).toBe(true)
+    rerender(ui(Date.now() + 5, true))
+    expect(open().disabled).toBe(true)
+    rerender(ui(Date.now() + 5, false))
+    expect(open().disabled).toBe(false)
+  })
+
+  it('a new request: it may have been created, the text stays, and the Inbox is read before "Send it again"', async () => {
+    let end = () => {}
+    const onSent = vi.fn(() => new Promise<void>(r => { end = r }))
+    const api: DecideApi = { session: { decide: 'signed-in', decisions: 'on' }, fetcher: drop, load: () => {}, reload: async () => {} }
+    render(<DecideContext value={api}><NewRequestDialog open onOpenChange={() => {}} apps={[SHOP]} app={SHOP} viewer={OWNER} onSent={onSent} /></DecideContext>)
+    const send = () => document.querySelector<HTMLButtonElement>('[data-request-send]')!
+    fireEvent.change(document.querySelector('[data-request-dialog] textarea')!, { target: { value: 'Fix the total' } })
+    await act(async () => { fireEvent.click(send()) })
+    expect(document.querySelector('[data-request-error]')?.textContent).toContain('It may have been created all the same')
+    expect(document.querySelector('[data-request-check-inbox]')).toBeTruthy()
+    expect(send().disabled).toBe(true)
+    await act(async () => { end() })
+    expect(send().disabled).toBe(false)
+    expect(send().textContent).toBe('Send it again')
+    expect(document.querySelector<HTMLTextAreaElement>('[data-request-dialog] textarea')!.value).toBe('Fix the total')
+  })
+})

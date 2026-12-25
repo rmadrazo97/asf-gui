@@ -8,7 +8,7 @@ import { DecideContext } from '../decide.ts'
 import type { ConsoleData, Item, Need } from '../data.ts'
 import { CMD_KEY } from '../commands.ts'
 import {
-  BULK_CAP, bulkNote, deckEntries, deckId, GROUPS, standInTitle, inboxCount, inboxMatches, needHeading, needIdentity, orderNeeds, selectable, toInboxGroups, type GroupId,
+  answerHere, BULK_CAP, bulkNote, deckEntries, deckId, GROUPS, standInTitle, inboxCount, inboxMatches, needHeading, needIdentity, orderNeeds, selectable, toInboxGroups, type GroupId,
   type BulkResult, type InboxLine,
 } from '../inbox.ts'
 import { fetchItem, timed, toItem } from '../live.ts'
@@ -18,7 +18,7 @@ import { useItemDetail, type Fetch } from '../useItemDetail.ts'
 import { useNow } from '../useNow.ts'
 import { usePanelClose } from '../usePanelClose.ts'
 import { useWhoami } from '../useWhoami.ts'
-import { decidesHere, toViewer, type Viewer } from '../viewer.ts'
+import { decidesHere, toViewer, why, type Viewer } from '../viewer.ts'
 import { LoadingState } from './bui/loading-state.tsx'
 import { ShimmerBar } from './bui/shimmer.tsx'
 import { inboxBanners } from './inbox/banners.ts'
@@ -151,6 +151,10 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   const who = useWhoami(decide ? decide.session : null, viewOnly, decide?.fetcher)
   // Without the console's provider (no console server), nothing is done here: every action is a command to copy.
   const viewer: Viewer = decide ? toViewer(decide.session, who.whoami, viewOnly) : viewOnly ? { kind: 'remote' } : { kind: 'off', reason: 'Read-only here: copy the command' }
+  const repoOf = useAppRepo()
+  // A question the person can answer here says so, not "in your terminal".
+  const here = (n: Need | null | undefined) => n?.kind === 'question' && !why('answer', viewer, now, n.app ? repoOf(n.app) : null)
+  const lineHere = (l: InboxLine): InboxLine => (l.sentence && here(l.need) ? { ...l, sentence: answerHere(l.sentence) } : l)
   // whoami found the sign-in gone: useWhoami reads the session again, so sign-in is offered.
   // Requests with an action sent from here, until the reads after it land.
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set())
@@ -198,7 +202,6 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   const colors = useMemo(() => new Map(toApps(d, 0).map(a => [a.id, colorVars(a)])), [d])
   const styleOf = useCallback((a: string): CSSProperties => colors.get(a) ?? colorVars({ color: 'slate' }), [colors])
   const labelOf = useAppLabel()
-  const repoOf = useAppRepo()
   const apps = useMemo(() => [...new Set([...groups.needs, ...groups.failed, ...groups.blocked, ...groups.working, ...groups.done ?? []]
     .map(l => l.app).filter((a): a is string => !!a))].sort(), [groups])
   // The filter holds only while its app has rows: once it has none, the select may be gone, so nothing is filtered.
@@ -324,10 +327,10 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
     for (const l of [...inApp(groups.needs).filter(l => !l.info), ...inApp(groups.failed)]) {
       const id = deckId(l)
       const had = out.get(id)
-      if (had) { out.set(id, { ...had, lines: [...had.lines, l] }); continue }
+      if (had) { out.set(id, { ...had, lines: [...had.lines, lineHere(l)] }); continue }
       const keyed = CMD_KEY.test(l.key)
       out.set(id, {
-        id, lines: [l], itemKey: l.key,
+        id, lines: [lineHere(l)], itemKey: l.key,
         needs: keyed ? (needsWhy ? [] : d.needs.filter(n => n.key === l.key)) : l.need ? [l.need] : [],
         item: keyed ? listed.find(i => i.key === l.key) ?? null : null,
       })
@@ -382,7 +385,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   const rows = (id: GroupId, lines: InboxLine[]) => lines.length > 0 && (
     // Rows with the same identity are told apart by their position among each other.
     <ul className="ix-rows">{lines.map((l, i) => (
-      <InboxRow key={`${idOf(l)} ${lines.slice(0, i).filter(x => idOf(x) === idOf(l)).length}`} line={l} group={id} now={now} onOpen={() => open(l)}
+      <InboxRow key={`${idOf(l)} ${lines.slice(0, i).filter(x => idOf(x) === idOf(l)).length}`} line={lineHere(l)} group={id} now={now} onOpen={() => open(l)}
         pending={pending.has(l.key)} refused={refused[l.key] ?? null}
         check={canSelect && selectable(l) ? { checked: chosen.includes(l.key), disabled: chosen.length >= BULK_CAP, onToggle: () => toggle(l.key) } : undefined}
         selected={isOpen(l)} showApp={!app} app={app ?? null} appStyle={l.app ? styleOf(l.app) : undefined} />
@@ -468,7 +471,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
   // The open item's cards: its needs-you rows and its list row; decidesHere checks the same app repo the cards do.
   const openCardNeeds = openItem ? cardNeeds(openItem, openNeeds, detail) : []
   const openCardItem = openItem ? listed.find(i => i.key === openItem.key) ?? (probed?.key === openItem.key ? probed : null) : null
-  const pane = openItem && <ItemDetailPanel item={openItem} need={openNeed} detail={detail} explain={explain} paused={d.paused === true} now={now} onClose={onClose}
+  const pane = openItem && <ItemDetailPanel item={openItem} need={openNeed && here(openNeed) ? { ...openNeed, text: answerHere(openNeed.text) } : openNeed} detail={detail} explain={explain} paused={d.paused === true} now={now} onClose={onClose}
     expanded={expanded} onExpand={onExpand} inbox={{
       runHref, done, deciding: decidesHere(openCardNeeds, viewer, now, cardsRepo(openCardNeeds, openCardItem, repoOf)),
       cards: <ActionCards key={openItem.key} itemKey={openItem.key} needs={openCardNeeds} item={openCardItem} history={openHistory} env={env} />,

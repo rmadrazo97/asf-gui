@@ -11,7 +11,7 @@ import {
 import { RUN_PR_CONFLICT, WHOAMI_OWNER } from './fixtures/v1-inbox.ts'
 import { CARD_READY, REVIEW_KEY } from './fixtures/v1-review.ts'
 import { fetchConsoleInfo, REFRESH_MS, toNeed } from './live.ts'
-import { MOCKS_NOT_SHOWN, RemoteLimits, remotePlace } from './remote.ts'
+import { RemoteLimits, remotePlace } from './remote.ts'
 import { REMOTE_REVIEW, REMOTE_WORDS, toReviewCard } from './review.ts'
 import { useWhoami } from './useWhoami.ts'
 import { toViewer, why, type Viewer } from './viewer.ts'
@@ -229,7 +229,7 @@ describe('what is never served at the remote address', () => {
   it('mocks: nothing is read, and the line shows where the panel would be', () => {
     const f = vi.fn(async () => json({}, 403))
     const { container } = render(<RemoteLimits value><ItemMocks itemKey="SHOP-60" fetcher={f} /></RemoteLimits>)
-    expect(container.querySelector('[data-mocks-not-shown="panel"]')?.textContent).toMatch(new RegExp(`^${MOCKS_NOT_SHOWN.replace('.', '\\.')} .*open the console on the factory's computer\\.$`))
+    expect(container.querySelector('[data-mocks-not-shown="panel"]')?.textContent).toBe("Mocks are not shown here. See them on the factory's computer.")
     expect(f).not.toHaveBeenCalled()
   })
 
@@ -237,7 +237,7 @@ describe('what is never served at the remote address', () => {
     const { container, unmount } = render(<RemoteLimits value><Accept /></RemoteLimits>)
     for (const id of ['accept', 'adjust']) {
       const line = container.querySelector(`[data-mocks-not-shown="${id}"]`)!
-      expect(line.textContent).toContain(MOCKS_NOT_SHOWN)
+      expect(line.textContent).toBe("Mocks are not shown here. Check for them on the factory's computer before you accept.")
       expect(line.nextElementSibling?.querySelector(`[data-send="${id}"]`)).toBeTruthy()
     }
     unmount()

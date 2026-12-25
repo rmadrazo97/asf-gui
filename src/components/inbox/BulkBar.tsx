@@ -4,6 +4,7 @@ import { useAppRepo } from '../../apps/label.ts'
 import type { PersonReason } from '../../commands.ts'
 import { DecideContext, sendAct } from '../../decide.ts'
 import { bulkActions, BULK_CAP, type BulkResult, type InboxLine } from '../../inbox.ts'
+import { LOST } from '../../useLostAnswer.ts'
 import type { RunAct, Viewer } from '../../viewer.ts'
 import { SelectionActions, SelectionButton } from '../bui/selection-actions.tsx'
 import { Button } from '../ui/button.tsx'
@@ -78,9 +79,11 @@ export function BulkBar({ rows, viewer, now, note, onClear, onFinished, onBusy }
       const r = action === 'close' ? await sendAct(decide.fetcher, 'close', { key, reason: picked! }) : await sendAct(decide.fetcher, action, { key })
       if (r.ok) result.done.push(key)
       else {
-        result.refused[key] = r.message
+        result.refused[key] = r.maybe ? `${LOST} Check where it stands before you send it again.` : r.message
         // The sign-in ended on the server: nothing after this can go through either.
         if (r.ended) { void decide.reload(); break }
+        // Nor is there a point in going on while answers are lost.
+        if (r.maybe) break
       }
       setProgress({ done: result.done.length + Object.keys(result.refused).length, total: todo.length })
     }

@@ -37,5 +37,6 @@ export const RemoteLimits = createContext(false)
  * Where the mocks would be on the remote address, and beside each Accept there. On every item: neither the item's status
  * nor its events say whether it has a mock or a design, and the console server refuses the list of them there.
  */
-export const MOCKS_NOT_SHOWN = 'Mocks and your design are not shown here.'
-export const MOCKS_WHERE = "This page cannot tell whether this item has one. To see them, open the console on the factory's computer."
+export const MOCKS_NOT_SHOWN = 'Mocks are not shown here.'
+export const MOCKS_BEFORE_ACCEPT = "Check for them on the factory's computer before you accept."
+export const MOCKS_WHERE = "See them on the factory's computer."

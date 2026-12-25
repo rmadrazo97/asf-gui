@@ -9,7 +9,7 @@
 import { EyeIcon, Maximize2Icon, PencilLineIcon, XIcon } from 'lucide-react'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { DESIGN_KEPT_DAYS, defaultFetch, designExpired, fetchFlowText, probeVisual, probeVisualState, REQUEST_TAKES_DESIGN, splitVisuals, useItemVisuals, visualUrl, type Fetch, type VisualEntry } from '../../visualsApi.ts'
-import { MOCKS_NOT_SHOWN, MOCKS_WHERE, RemoteLimits } from '../../remote.ts'
+import { MOCKS_BEFORE_ACCEPT, MOCKS_NOT_SHOWN, MOCKS_WHERE, RemoteLimits } from '../../remote.ts'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog.tsx'
 import './itemMocks.css'
 
@@ -103,10 +103,10 @@ function Flow({ itemKey, v, f }: { itemKey: string; v: VisualEntry; f?: Fetch })
   )
 }
 
-/** On the remote address with deciding on: that no mock or design is shown there, and where to see them. Else nothing. */
+/** On the remote address with deciding on: that no mock (nor the person's own design) is shown there, and where to see them. Else nothing. */
 export function MocksNotShown({ at }: { at: 'panel' | 'accept' | 'adjust' }) {
   if (!useContext(RemoteLimits)) return null
-  return <p className="m-0 text-[13px] text-muted-foreground" data-mocks-not-shown={at}><b className="font-medium text-foreground">{MOCKS_NOT_SHOWN}</b> {MOCKS_WHERE}</p>
+  return <p className="m-0 text-[13px] text-muted-foreground" data-mocks-not-shown={at}>{MOCKS_NOT_SHOWN} {at === 'panel' ? MOCKS_WHERE : MOCKS_BEFORE_ACCEPT}</p>
 }
 
 /** The item's visuals; on the remote address, where the console server never serves them, the line that says so. */

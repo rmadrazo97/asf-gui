@@ -5,6 +5,7 @@
 import { LoaderCircleIcon, PauseIcon, PlayIcon, XIcon } from 'lucide-react'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { DecideContext, sendFactoryAct, unavailable } from '../../decide.ts'
+import { LOST } from '../../useLostAnswer.ts'
 import { whyPause, type Viewer } from '../../viewer.ts'
 import { Cmd } from '../CopyCommand.tsx'
 import { WhyLine } from '../inbox/RunControl.tsx'
@@ -97,6 +98,16 @@ export function PauseControl({ paused, viewer, onSent, only, now }: {
       await onSent?.().catch(() => {})
       setBusy(false)
       if (banner) handOff(button.current)
+      return
+    }
+    if (r.maybe) {
+      // The dialog closes, as the button behind it may now say the other thing.
+      setOpen(false)
+      const text = `${LOST} The header shows what the factory says now.`
+      if (notice) notice(text)
+      else setToast(text)
+      await onSent?.().catch(() => {})
+      setBusy(false)
       return
     }
     setBusy(false)

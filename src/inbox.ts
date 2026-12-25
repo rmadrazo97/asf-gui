@@ -577,6 +577,9 @@ export function briefAssumptions(brief: ItemBrief | null | undefined): string[] 
   return brief.assumptions.filter((a): a is string => typeof a === 'string' && !!a.trim())
 }
 
+/** A parked question's words where the person can answer on this page: src/live.ts names the terminal. */
+export const answerHere = (text: string): string => text.replace('answer in your terminal', 'answer here')
+
 /* ---------- design diagram ---------- */
 
 /** A usable diagram document, or null: missing root, version not 1, or not an object. */

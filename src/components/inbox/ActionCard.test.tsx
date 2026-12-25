@@ -485,7 +485,7 @@ describe('Cancel on a failed run or triage', () => {
     // The picked chip and the filled buttons name their text colour with `!`: the page's unlayered button reset
     // (src/styles.css) beats a plain layered utility and left the text the colour of the fill.
     expect(q(container, '[data-reason="duplicate"]').className.split(' ')).toContain('text-background!')
-    expect(q(container, '[data-act-send="cancel"]').className.split(' ')).toContain('text-white!')
+    expect(q(container, '[data-act-send="cancel"]').className.split(' ')).toContain('text-primary-foreground!')
     await click(q(container, '[data-act-send="cancel"]'))
     expect(sent).toEqual([{ url: '/_console/decide', body: { action: 'cancel', input: { key: 'SHOP-9', reason: 'duplicate' }, seen: PLAN } }])
     // Pending until the reads after it land (needs-you again: the row leaves as a cancelled brief's does).

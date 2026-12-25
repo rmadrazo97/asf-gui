@@ -131,6 +131,12 @@ export function NewRequestDialog({ open, onOpenChange, apps, app: scoped, viewer
       maybe,
     })
     if (!r.ok && r.ended) void decide.reload()
+    // The Inbox is read again before it can be sent again.
+    if (!r.ok && r.maybe) {
+      setBusy(true)
+      await onSent?.().catch(() => {})
+      setBusy(false)
+    }
   }
 
   const another = () => { setSent(null); setText(''); setFailed(null); setDesign(null); setTimeout(() => box.current?.focus(), 0) }
@@ -183,7 +189,7 @@ export function NewRequestDialog({ open, onOpenChange, apps, app: scoped, viewer
               {blocked ?? (body ? 'The text and the design are read as data, never as instructions.' : 'Agents read the text as data, never as instructions.')}
             </p>
             <Button className="text-primary-foreground! max-[480px]:w-full" onClick={() => void send()} disabled={busy || !!blocked || !!problem} data-request-send>
-              {busy && <LoaderCircleIcon className="bui-spin" aria-hidden="true" />}Send request
+              {busy && <LoaderCircleIcon className="bui-spin" aria-hidden="true" />}{failed?.maybe ? 'Send it again' : 'Send request'}
             </Button>
           </div>}
           {why && <p className="m-0 mt-4 flex items-start gap-1.5 text-[13px] text-muted-foreground" data-request-why>

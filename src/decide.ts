@@ -46,8 +46,11 @@ export type CancelReason = (typeof CANCEL_REASONS)[number]
 
 export type AnswerPart = { n: number; text: string } | { n: number; recommended: true }
 
-const post = (f: Fetch, url: string, body: unknown) =>
-  f(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' })
+/** How long an action waits for its answer: longer than the console server's own reads and send together. */
+export const ACT_TIMEOUT_MS = 60_000
+
+const post = (f: Fetch, url: string, body: unknown, limitMs?: number) =>
+  f(url, { ...(limitMs ? { signal: AbortSignal.timeout(limitMs) } : {}), method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' })
 
 /** Reads the session; anything unreadable counts as off, so the panel stays as it is. */
 export async function fetchSession(f: Fetch): Promise<ConsoleSession> {
@@ -102,6 +105,8 @@ export type Outcome<T> = { ok: true; body: T } | {
   rule?: string
   /** The server ended the sign-in with this refusal (a 401, or a 403 `not-owner`): read the session again. */
   ended?: true
+  /** The answer was lost (a dropped connection, a timeout, one nobody can read), so the action may have been taken. */
+  maybe?: true
 }
 
 /** The words of a 403 `not-owner`: the factory no longer names this person its owner, so the remote sign-in ended. */
@@ -113,6 +118,16 @@ export const UNREADABLE = 'The answer could not be read, so it may or may not ha
 function notOwner(status: number, text: string): boolean {
   if (status !== 403) return false
   try { return (JSON.parse(text) as { code?: unknown } | null)?.code === 'not-owner' } catch { return false }
+}
+
+/**
+ * Whether an error says the answer was lost on the way: a gateway's own page or time-out, or the console server's 502 with
+ * a code of its own (it sent the action, and no answer came back). Its 502 with no code, and any 503, are as they were.
+ */
+function answerLost(status: number, text: string): boolean {
+  if (status < 500 || status === 503) return false
+  if (status === 504 || status >= 520) return true
+  try { return status === 502 && typeof (JSON.parse(text) as { code?: unknown } | null)?.code === 'string' } catch { return true }
 }
 
 /** A refusal's `error.rule` when it is a plain code; null otherwise. */
@@ -138,15 +153,17 @@ async function outcome<T>(r: Promise<Response>): Promise<Outcome<T>> {
   try {
     res = await r
   } catch {
-    return { ok: false, status: 0, message: 'the console server did not answer' }
+    return { ok: false, status: 0, message: 'the console server did not answer', maybe: true }
   }
+  // A body cut on the way reads as empty, so as an answer nobody can read.
   const text = await res.text().catch(() => '')
   if (res.ok) {
-    try { return { ok: true, body: JSON.parse(text) as T } } catch { return { ok: false, status: 0, message: UNREADABLE } }
+    try { return { ok: true, body: JSON.parse(text) as T } } catch { return { ok: false, status: 0, message: UNREADABLE, maybe: true } }
   }
   const out: Outcome<T> = { ok: false, status: res.status, message: failureMessage(text, res.status) }
   const rule = failureRule(text)
   if (rule) out.rule = rule
+  if (answerLost(res.status, text)) out.maybe = true
   if (res.status === 401) out.ended = true
   if (notOwner(res.status, text)) { out.ended = true; out.message = NOT_OWNER_ENDED }
   if (res.status === 409) {
@@ -195,7 +212,7 @@ export async function startWebSignIn(f: Fetch, returnTo: string): Promise<Outcom
 
 /** Sends one decision with the plan (and, for `answer`, the questions) it was made on. The server adds the sign-in proof. */
 export const sendDecision = (f: Fetch, action: DecideAction, input: Record<string, unknown>, seen: Seen | null) =>
-  outcome<Record<string, unknown>>(post(f, '/_console/decide', { action, input, seen }))
+  outcome<Record<string, unknown>>(post(f, '/_console/decide', { action, input, seen }, ACT_TIMEOUT_MS))
 
 /** Run control the console sends, one item at a time: `kill` is `{key}` only, `close` needs a reason. */
 export interface ActInputs { retry: RetryInput; kill: KillInput; close: CloseInput }
@@ -204,7 +221,7 @@ export type ActAction = keyof ActInputs
 
 /** Sends one run control action. The server adds the person's GitHub token; the factory checks their level. */
 export const sendAct = <A extends ActAction>(f: Fetch, action: A, input: ActInputs[A]) =>
-  outcome<ActOutputs[A]>(post(f, '/_console/act', { action, input }))
+  outcome<ActOutputs[A]>(post(f, '/_console/act', { action, input }, ACT_TIMEOUT_MS))
 
 /** What the console sends through `act` for the whole factory or a new item (not run control on one item). */
 export interface FactoryActInputs { request: RequestInput; pause: PauseInput; resume: ResumeInput }
@@ -216,7 +233,7 @@ export type FactoryAction = keyof FactoryActInputs
  * request is not idempotent: it is sent once and never retried here.
  */
 export const sendFactoryAct = <A extends FactoryAction>(f: Fetch, action: A, input: FactoryActInputs[A]) =>
-  outcome<FactoryActOutputs[A]>(post(f, '/_console/act', { action, input }))
+  outcome<FactoryActOutputs[A]>(post(f, '/_console/act', { action, input }, ACT_TIMEOUT_MS))
 
 /** The longest request text the factory takes (STEP_LIMITS.requestText in @asf/api; REQUEST_TEXT_MAX in server/decide.ts). */
 export const REQUEST_TEXT_MAX = 8000

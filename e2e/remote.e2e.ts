@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { expect, test, type Page, type Route } from '@playwright/test'
-import { itemStatus } from './fixtures.ts'
+import { itemStatus, NEEDS, STATUS } from './fixtures.ts'
 import { overflowing } from './overflowing.ts'
 
 const NOW = new Date('2026-12-20T12:00:00.000Z')
@@ -31,14 +31,11 @@ const waiting = (state = 'triaged') => {
   return { ...s, item: { ...s.item, state, runState: null, waitKind: null, prNumber: null, prUrl: null, title: BRIEF.title }, brief: { ...BRIEF, status: state === 'triaged' ? 'draft' : 'accepted' }, run: null, step: null, events: [] }
 }
 
-/**
- * What the built page needs, and no more: narrower than the console server's own policy there. The one inline script is
- * index.html's theme script, by its hash; inline styles are the scroll lock of the dialogs.
- */
+/** The console server's policy at this address (PR 126). The one inline script is index.html's theme script, by its hash. */
 const policy = (html: string) => {
   const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`)
   expect(inline).toHaveLength(1)
-  return `default-src 'none'; script-src 'self' ${inline[0]}; connect-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
+  return `default-src 'none'; script-src 'self' ${inline[0]}; connect-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
 }
 
 const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
@@ -90,8 +87,11 @@ async function open(page: Page, hash: string, over: Partial<World> = {}, remoteD
     if (w.decide.status === 200) w.accepted = true
     return json(r, w.decide.body, w.decide.status)
   })
+  // Accepted: the row leaves needs-you and the item is queued, as the factory does.
+  await page.route('**/v1/needs-you', r => (w.accepted ? json(r, { ...NEEDS, rows: NEEDS.rows.filter(n => !('key' in n) || n.key !== KEY) }) : r.fallback()))
   await page.route('**/v1/status', r => {
     const body = r.request().postDataJSON() as { key?: string } | null
+    if (!body?.key && w.accepted) return json(r, { ...STATUS, items: [...STATUS.items.filter(i => i.key !== KEY), waiting('queued').item] })
     if (body?.key !== KEY) return r.fallback()
     return w.busy ? json(r, { error: 'too many item reads; try again in a minute' }, 429) : json(r, waiting(w.accepted ? 'queued' : 'triaged'))
   })
@@ -114,6 +114,21 @@ async function shot(page: Page, name: string, at?: string) {
   if (at) await page.locator(at).first().evaluate(e => e.scrollIntoView({ block: 'center' }))
   await page.screenshot({ path: join(dir, `remote-${name}-${page.viewportSize()!.width}.png`) })
 }
+
+/** The contrast of an element's text on its own fill, from the computed colours once no transition runs. */
+const contrast = (page: Page, sel: string) => page.locator(sel).first().evaluate(async el => {
+  await Promise.all(el.getAnimations().map(a => a.finished))
+  const px = (c: string) => {
+    const g = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d')!
+    g.fillStyle = c
+    g.fillRect(0, 0, 1, 1)
+    return [...g.getImageData(0, 0, 1, 1).data].slice(0, 3).map(v => v / 255).map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+  }
+  const lum = ([r, g, b]: number[]) => 0.2126 * r + 0.7152 * g + 0.0722 * b
+  const css = getComputedStyle(el)
+  const [a, b] = [lum(px(css.color)), lum(px(css.backgroundColor))].sort((x, y) => y - x)
+  return (a + 0.05) / (b + 0.05)
+})
 
 /** The visible controls smaller than 44 px (or, for fields, with text under 16 px, which iOS zooms into). */
 const small = (page: Page, scope: string) => page.evaluate(sel => {
@@ -165,16 +180,19 @@ for (const width of [390, 1280] as const) {
       await expect(accept).toBeVisible()
       await expect(page.locator('[data-banner="signed-out"], [data-banner="remote"]')).toHaveCount(0)
       await expect(page.locator(`[data-account-trigger="${phone ? 'top' : 'side'}"]`)).toBeVisible()
-      await expect(accept.locator('[data-mocks-not-shown="accept"]')).toContainText('Mocks and your design are not shown here.')
-      await expect(page.locator('[data-mocks-not-shown="panel"]')).toContainText("open the console on the factory's computer")
+      await expect(accept.locator('[data-mocks-not-shown="accept"]')).toContainText('Mocks are not shown here. Check for them on the factory\'s computer before you accept.')
+      await expect(page.locator('[data-mocks-not-shown="panel"]')).toHaveText("Mocks are not shown here. See them on the factory's computer.")
       await expect(accept.locator('[data-send="accept"]')).toBeDisabled()
       await accept.locator('[data-confirm="accept"]').fill(KEY)
       await fits(page, '[data-cards]', 'header.strip')
       await shot(page, 'owner-accept', '[data-send="accept"]')
+      expect(await contrast(page, '[data-send="accept"]')).toBeGreaterThanOrEqual(4.5)
       await accept.locator('[data-send="accept"]').click()
       await expect.poll(() => w.sent).toEqual([{ action: 'accept', input: { key: KEY, confirmKey: KEY, version: 1, sha256: BRIEF.sha256 }, seen: { version: 1, sha256: BRIEF.sha256 } }])
       await expect(page.locator('[data-send="accept"]')).toHaveCount(0)
-      await page.evaluate(() => scrollTo(0, 0))
+      await expect(page.locator('[data-said]')).toHaveText('Accepted. The factory takes it from here.')
+      await expect(page.locator('[data-said]')).toBeInViewport()
+      await expect(page.locator('[data-pane-kind]')).toHaveText('Queued')
       await shot(page, 'owner-accepted')
       expect(w.asked.filter(p => /_console\/(review|sync)/.test(p))).toEqual([])
       expect(w.errors).toEqual([])
@@ -187,6 +205,7 @@ for (const width of [390, 1280] as const) {
         await expect(page.locator('[data-sync]')).toHaveCount(0)
         if (banner) await expect(page.locator(`[data-banner="${banner}"] button`)).toBeVisible()
         else await expect(page.locator('[data-banner="signed-out"], [data-banner="remote"]')).toHaveCount(0)
+        await expect(page.locator('[data-need="question"] [data-sentence]').first()).toContainText(name === 'owner' ? 'answer here' : 'answer in your terminal')
         await fits(page, ...(banner ? [`[data-banner="${banner}"]`] : []), 'header.strip')
         await shot(page, name)
         expect(w.errors).toEqual([])
@@ -242,6 +261,47 @@ for (const width of [390, 1280] as const) {
       await shot(page, 'ended-item', '[data-decide="accept"]')
       expect(w.errors).toEqual([])
     })
+
+    for (const theme of ['light', 'dark'] as const) {
+      test(`Accept and Cancel read on their fill, ${theme}`, async ({ page }) => {
+        await page.addInitScript(t => localStorage.setItem('asf-console.theme', t), theme)
+        const w = await open(page, `#inbox/${KEY}`, { session: IN })
+        await page.locator('[data-confirm="accept"]').fill(KEY)
+        await page.locator('[data-cancel-open]').click()
+        await page.locator('[data-cancel-reason]').selectOption({ index: 1 })
+        const got = { accept: await contrast(page, '[data-send="accept"]'), cancel: await contrast(page, '[data-send="cancel"]') }
+        console.log(`contrast ${width} ${theme}: accept ${got.accept.toFixed(2)}, cancel ${got.cancel.toFixed(2)}`)
+        expect(Math.min(got.accept, got.cancel)).toBeGreaterThanOrEqual(4.5)
+        await shot(page, `owner-accept-${theme}`, '[data-send="accept"]')
+        expect(w.errors).toEqual([])
+      })
+    }
+
+    for (const lost of ['a dropped connection', 'a 502 with its own code'] as const) {
+      test(`the answer to Accept is lost (${lost}): it may have been done, and Accept waits for a new read`, async ({ page }) => {
+        const w = await open(page, `#inbox/${KEY}`, { session: IN, allow: ['502 /_console/decide', '429 /v1/status'], decide: { status: 502, body: { error: 'no answer came back', code: 'made-up-code' } } })
+        if (lost === 'a dropped connection') await page.route('**/_console/decide', r => r.abort('connectionreset'))
+        const key = page.locator('[data-confirm="accept"]')
+        await key.fill(KEY)
+        w.busy = true
+        await page.locator('[data-send="accept"]').click()
+        await expect(page.locator('[data-answer-lost="reading"]')).toContainText('The answer was lost, so this may have been done.')
+        await expect(page.locator('[data-said]')).toHaveCount(0)
+        await key.fill(KEY)
+        await expect(page.locator('[data-send="accept"]')).toBeDisabled()
+        await shot(page, 'lost', '[data-answer-lost]')
+        w.busy = false
+        await page.clock.runFor(16_000)
+        await expect(page.locator('[data-answer-lost="read"]')).toContainText('check where it stands')
+        await expect(page.locator('[data-send="accept"]')).toBeEnabled()
+        // The factory had taken it: the next read shows it.
+        w.accepted = true
+        await page.clock.runFor(16_000)
+        await expect(page.locator('[data-send="accept"]')).toHaveCount(0)
+        await expect(page.locator('[data-pane-kind]')).toHaveText('Queued')
+        expect(w.errors).toEqual([])
+      })
+    }
 
     test('the console restarted: whoami finds the sign-in gone, and the page asks to sign in again', async ({ page }) => {
       const w = await open(page, `#inbox/${KEY}`, { session: IN })
@@ -333,6 +393,11 @@ for (const width of [390, 1280] as const) {
       await expect(page.locator('[data-request-dialog]')).toBeVisible()
       await fits(page, '[data-request-dialog]')
       await shot(page, 'request')
+      // The preview of an attached design is a frame with its own policy, inside this one.
+      await page.locator('[data-request-dialog] input[type="file"]').setInputFiles({ name: 'mock.html', mimeType: 'text/html', buffer: Buffer.from('<style>h1{color:rgb(1,2,3)}</style><h1>Mock</h1>') })
+      const frame = page.frameLocator('[data-request-dialog] iframe')
+      await expect(frame.locator('h1')).toHaveCSS('color', 'rgb(1, 2, 3)')
+      await shot(page, 'request-design', '[data-request-dialog] iframe')
       expect(w.errors).toEqual([])
     })
 

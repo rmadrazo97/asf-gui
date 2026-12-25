@@ -1,5 +1,5 @@
-import { ExternalLinkIcon } from 'lucide-react'
-import { useContext, useState, type ReactNode } from 'react'
+import { CheckIcon, ExternalLinkIcon } from 'lucide-react'
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { HistoryRow } from '../../api.ts'
 import { cancelCommand, mergeCommand, retryCommand, safeCommand, statusCommand } from '../../commands.ts'
 import { ItemRepoContext, useItemRepo } from '../../access.ts'
@@ -11,6 +11,7 @@ import { cn } from '../../lib/utils.ts'
 import { EXTERNAL_REL, githubHref } from '../../links.ts'
 import type { ItemDetail } from '../../live.ts'
 import { ITEM_KEY } from '../../nav.ts'
+import { readAt } from '../../useLostAnswer.ts'
 import { why, type DecideAct, type Viewer } from '../../viewer.ts'
 import { AgentAsk } from '../bui/agent-ask.tsx'
 import { ApprovalCard, type CardStrip } from '../bui/approval-card.tsx'
@@ -37,6 +38,8 @@ export interface CardEnv {
   onSent: () => Promise<void>
   /** Reads the open item again (Reload). */
   onReload: () => Promise<void>
+  /** An action went through: says so above the cards, where it stays when the card it was sent from goes (ActionCards sets it). */
+  onDone?: (text: string) => void
   /** The Inbox's app scope: links stay in it. */
   app?: string | null
 }
@@ -93,7 +96,7 @@ function Decide({ itemKey, env, action, cancel = true }: { itemKey: string; env:
       {ended && <WhyLine why={w!} command={decideCommand(action, itemKey)} />}
       <DecisionPanel key={itemKey} itemKey={itemKey} title={d.title} state={d.state} wait={d.wait} brief={d.brief} asked={d.asked}
         adjustShown={d.adjustShown} fetcher={decide.fetcher} locked={ended} onSignedOut={decide.reload} run={d.run}
-        onSent={env.onSent} onReload={env.onReload} cancelShown={cancel} />
+        onSent={env.onSent} onReload={env.onReload} cancelShown={cancel} onDone={env.onDone} readAt={readAt(env.detail)} />
     </div>
   )
 }
@@ -112,7 +115,7 @@ function BriefCard({ need, env }: { need: Need; env: CardEnv }) {
       {raised && env.detail.state === 'ok' && !drafted
         ? <p className="m-0 text-[13px] text-muted-foreground" data-not-drafted>Triage has not drafted a plan yet</p>
         : <Decide itemKey={need.key} env={env} action="accept" cancel={!raised} />}
-      {raised && <RunControl action="close" itemKey={need.key} viewer={env.viewer} now={env.now} onSent={env.onSent} />}
+      {raised && <RunControl action="close" itemKey={need.key} viewer={env.viewer} now={env.now} detail={env.detail} onSent={env.onSent} onDone={env.onDone} />}
     </ApprovalCard>
   )
 }
@@ -231,14 +234,14 @@ function FailedCard({ need, env }: { need: Need; env: CardEnv }) {
           </>
         ) : need.prMerged ? (
           <>
-            <CancelControl itemKey={need.key} viewer={env.viewer} now={env.now} detail={env.detail} onSent={env.onSent} onReload={env.onReload} primary />
-            <RunControl action="retry" itemKey={need.key} viewer={env.viewer} now={env.now} onSent={env.onSent} link />
+            <CancelControl itemKey={need.key} viewer={env.viewer} now={env.now} detail={env.detail} onSent={env.onSent} onDone={env.onDone} onReload={env.onReload} primary />
+            <RunControl action="retry" itemKey={need.key} viewer={env.viewer} now={env.now} detail={env.detail} onSent={env.onSent} onDone={env.onDone} link />
             <p className="m-0 self-center text-[13px] text-muted-foreground" data-pr-merged>Its pull request merged anyway: cancel clears it.</p>
           </>
         ) : (
           <>
-            <RunControl action="retry" itemKey={need.key} viewer={env.viewer} now={env.now} onSent={env.onSent} primary label={triage ? 'Retry triage' : undefined} />
-            <CancelControl itemKey={need.key} viewer={env.viewer} now={env.now} detail={env.detail} onSent={env.onSent} onReload={env.onReload} link />
+            <RunControl action="retry" itemKey={need.key} viewer={env.viewer} now={env.now} detail={env.detail} onSent={env.onSent} onDone={env.onDone} primary label={triage ? 'Retry triage' : undefined} />
+            <CancelControl itemKey={need.key} viewer={env.viewer} now={env.now} detail={env.detail} onSent={env.onSent} onDone={env.onDone} onReload={env.onReload} link />
           </>
         )}
       </div>
@@ -259,7 +262,7 @@ function BlockedCard({ need, env }: { need: Need; env: CardEnv }) {
       <p className="m-0 text-[13px] text-muted-foreground" data-ends-by-expiry>
         {blocked ? 'It ends when you stop it, or when it expires.' : 'It goes on once a person with that level accepts it, or ends when it expires.'}
       </p>
-      <RunControl action="kill" itemKey={need.key} viewer={env.viewer} now={env.now} onSent={env.onSent} primary={blocked} />
+      <RunControl action="kill" itemKey={need.key} viewer={env.viewer} now={env.now} detail={env.detail} onSent={env.onSent} onDone={env.onDone} primary={blocked} />
     </ApprovalCard>
   )
 }
@@ -280,7 +283,7 @@ function WorkingCard({ item, env }: { item: Item; env: CardEnv }) {
       <ThinkingState heading={item.plain?.text ?? (current >= 0 ? `Step ${current + 1} of 6` : 'In progress')} steps={STEPS.map(([, w]) => w)}
         current={current} percent={item.progress?.percent ?? null} active={item.run === 'running'} />
       {onPerson && <div data-card-command><Cmd text={statusCommand(item.key)} /></div>}
-      {run ? <RunControl action="kill" itemKey={item.key} viewer={env.viewer} now={env.now} onSent={env.onSent} />
+      {run ? <RunControl action="kill" itemKey={item.key} viewer={env.viewer} now={env.now} detail={env.detail} onSent={env.onSent} onDone={env.onDone} />
         : !onPerson && <p className="m-0 text-[13px] text-muted-foreground">Nothing needed from you right now.</p>}
     </ApprovalCard>
   )
@@ -358,11 +361,16 @@ export function NeedCard({ need, env }: { need: Need; env: CardEnv }) {
  * working request's progress, a finished request's outcome, or the command to read where it stands. Signed out on this
  * computer, a Sign in button leads.
  */
-export function ActionCards({ itemKey, needs, item, history, env }: {
+export function ActionCards({ itemKey, needs, item, history, env: given }: {
   itemKey: string; needs: readonly Need[]; item: Item | null; history: HistoryRow | null; env: CardEnv
 }) {
   const decide = useContext(DecideContext)
   const repoOf = useAppRepo()
+  const [said, setSaid] = useState<string | null>(null)
+  const line = useRef<HTMLParagraphElement>(null)
+  // The card it was sent from shrinks or goes, so on a phone the page may be scrolled past this line.
+  useEffect(() => { if (said) line.current?.scrollIntoView?.({ block: 'center' }) }, [said])
+  const env: CardEnv = { ...given, onDone: setSaid }
   const ordered = cardOrder(needs)
   // The item's app repo, for a GitHub role check on its actions (only once the factory sends roles).
   const repo = cardsRepo(needs, item, repoOf)
@@ -381,6 +389,7 @@ export function ActionCards({ itemKey, needs, item, history, env }: {
     : !history && !!item && !ENDED.has(item.state) && !!item.run && ACTIVE_RUN.has(item.run)
   return (
     <ItemRepoContext value={repo}><div className="grid gap-3" data-cards>
+      {said && <p ref={line} role="status" className="m-0 flex items-center gap-2 rounded-md bg-ok-soft px-3 py-2.5 text-[14px] font-medium text-ok" data-said><CheckIcon className="size-4 shrink-0" aria-hidden="true" />{said}</p>}
       {/* A sign-in waiting for GitHub shows its code in the page's banner only, never in a card. */}
       {gated && env.viewer.kind === 'signed-out' && decide?.session && !decide.flow?.code && (
         <div className="grid gap-1.5" data-sign-in-cta>
