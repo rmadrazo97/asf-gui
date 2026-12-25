@@ -27,9 +27,19 @@ export interface RemoteConfig {
   }
   /** Emails allowed in, lower-cased. Must match the Access policy's allow list. */
   approvedEmails: string[]
+  /**
+   * `github-sign-in`: the factory's owner may sign in with GitHub, decide and act at the remote address (docs/security.md,
+   * "Deciding from the remote address"). Absent (or `off` in the file): the remote address is view only.
+   */
+  decisions?: typeof REMOTE_DECISIONS
 }
 
+/** The one value of `decisions` that turns remote decisions on. */
+export const REMOTE_DECISIONS = 'github-sign-in'
+
 export class RemoteConfigError extends Error {}
+/** `decisions` is set to something the console does not know, or cannot hold with this hostname: the console stops at start. */
+export class RemoteDecisionsError extends RemoteConfigError {}
 
 type Yaml = string | string[] | { [k: string]: Yaml }
 
@@ -81,10 +91,25 @@ export function parseSimpleYaml(text: string): { [k: string]: Yaml } {
 
 const str = (v: Yaml | undefined): string | null => typeof v === 'string' && v ? v : null
 
-/** Checks remote.yaml's content: hostname, access.teamDomain, access.aud and approvedEmails are all required. */
+const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/
+const DNS_NAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/
+
+/** `decisions`: absent or `off` is off, `github-sign-in` is on (a public DNS name only), anything else, empty included, is an error. */
+function decisionsOf(y: { [k: string]: Yaml }, hostname: string | undefined): typeof REMOTE_DECISIONS | null {
+  if (!('decisions' in y) || y.decisions === 'off') return null
+  if (y.decisions !== REMOTE_DECISIONS) throw new RemoteDecisionsError(`decisions must be ${REMOTE_DECISIONS} or off`)
+  // The sign-in callback and the Origin check are built from this name, so it is never this computer's own.
+  if (hostname && (!DNS_NAME.test(hostname) || IPV4.test(hostname) || hostname.endsWith('.localhost'))) {
+    throw new RemoteDecisionsError(`decisions: ${REMOTE_DECISIONS} needs a public host name in hostname`)
+  }
+  return REMOTE_DECISIONS
+}
+
+/** Checks remote.yaml's content: hostname, access.teamDomain, access.aud and approvedEmails are all required; decisions is not. */
 export function parseRemoteConfig(text: string): RemoteConfig {
   const y = parseSimpleYaml(text)
   const hostname = str(y.hostname)?.toLowerCase()
+  const decisions = decisionsOf(y, hostname)
   const access: { [k: string]: Yaml } = y.access && typeof y.access === 'object' && !Array.isArray(y.access) ? y.access : Object.create(null)
   const teamDomain = str(access.teamDomain)?.toLowerCase().replace(/^https:\/\//, '').replace(/\/+$/, '')
   const aud = str(access.aud)
@@ -96,7 +121,7 @@ export function parseRemoteConfig(text: string): RemoteConfig {
   }
   if (!aud) throw new RemoteConfigError('access.aud is missing')
   if (!emails.length) throw new RemoteConfigError('approvedEmails is missing or empty')
-  return { hostname, access: { teamDomain, aud }, approvedEmails: emails }
+  return { hostname, access: { teamDomain, aud }, approvedEmails: emails, ...(decisions ? { decisions } : {}) }
 }
 
 /** Reads remote.yaml; null when the file is absent (remote access off). Throws RemoteConfigError when it is invalid. */
@@ -111,20 +136,22 @@ export async function loadRemoteConfig(path: string): Promise<RemoteConfig | nul
   try {
     return parseRemoteConfig(text)
   } catch (e) {
-    throw new RemoteConfigError(`${path}: ${e instanceof Error ? e.message : String(e)}`)
+    const Problem = e instanceof RemoteDecisionsError ? RemoteDecisionsError : RemoteConfigError
+    throw new Problem(`${path}: ${e instanceof Error ? e.message : String(e)}`)
   }
 }
 
 /**
  * Remote access for the console at startup: on when the file exists and is valid, off (null) when it
- * is absent. An invalid file is warned about and also leaves remote access off.
+ * is absent. An invalid file is warned about and also leaves remote access off, except a `decisions` the console does
+ * not know: that is thrown (RemoteDecisionsError), so the console stops rather than guess.
  */
 export async function loadRemoteAccess(path: string, warn: (line: string) => void, opts: RemoteAccessOptions = {}): Promise<RemoteAccess | null> {
   try {
     const config = await loadRemoteConfig(path)
     return config ? createRemoteAccess(config, opts) : null
   } catch (e) {
-    if (!(e instanceof RemoteConfigError)) throw e
+    if (!(e instanceof RemoteConfigError) || e instanceof RemoteDecisionsError) throw e
     warn(`asf-gui: ${e.message}; remote access is off`)
     return null
   }

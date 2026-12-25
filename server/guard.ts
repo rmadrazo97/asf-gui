@@ -5,7 +5,8 @@
 // origins are built from the port it is bound to (5174 to 5199, or --port) plus 5174, where the Vite
 // dev server and `vite preview` serve the page. See docs/security.md.
 import type { IncomingMessage } from 'node:http'
-import type { RemoteAccess } from './remote.ts'
+import { REMOTE_DECISIONS, type RemoteAccess } from './remote.ts'
+import { awayRedirectUri } from './signin-web.ts'
 
 /** The port the Vite dev server and `vite preview` serve on; their pages POST through it, so it is always allowed. */
 export const DEV_PORT = 5174
@@ -118,6 +119,39 @@ export function isRemoteRequest(req: IncomingMessage, remote: RemoteAccess | nul
   if (!host || !remote) return false
   const name = host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.split(':')[0]
   return remote.isRemoteHost(name.toLowerCase())
+}
+
+/** A person at the remote address who may sign in with GitHub there: their verified Access email, and the sign-in's callback. */
+export interface Away { email: string; redirect: string }
+/** Where a request comes from: this computer, the remote address with sign-in (`Away`), or `remote`, which is view only. */
+export type Place = 'local' | 'remote' | Away
+
+/**
+ * The remote person who may sign in, decide and act on this request, or null: view only, as every remote request was.
+ * All of these hold: `decisions: github-sign-in` in remote.yaml; `email`, from the Access token verified on this very
+ * request (proxy.ts hostOk); a Host that is exactly the configured hostname, with no port, so a loopback Host with a
+ * cf-* header is never one; and on a POST, that hostname's own https Origin header (checkPostHeaders alone also takes
+ * the local origins, and a Referer).
+ */
+export function awayOf(req: IncomingMessage, remote: RemoteAccess | null | undefined, email: string | null): Away | null {
+  if (!remote || !email || remote.config.decisions !== REMOTE_DECISIONS) return null
+  const name = remote.config.hostname.toLowerCase()
+  if (req.headers.host?.toLowerCase() !== name) return null
+  if (req.method !== 'GET' && req.method !== 'HEAD' && req.headers.origin?.toLowerCase() !== `https://${name}`) return null
+  return { email, redirect: awayRedirectUri(name) }
+}
+
+/** Counts uses per key and clock minute: false once `max` are used. Callers use verified emails as keys, so it stays small. */
+export function createBudget(): (key: string, max: number) => boolean {
+  const used = new Map<string, { minute: number; n: number }>()
+  return (key, max) => {
+    const minute = Math.floor(Date.now() / 60_000)
+    const u = used.get(key)
+    if (!u || u.minute !== minute) { used.set(key, { minute, n: 1 }); return max > 0 }
+    if (u.n >= max) return false
+    u.n++
+    return true
+  }
 }
 
 const COOKIE_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/

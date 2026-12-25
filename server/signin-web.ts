@@ -9,7 +9,8 @@
 // origin, so the SameSite=Strict cookie rides along. The server swaps the code (client secret + the
 // exact verifier) for an access and a refresh token, keeps both in memory, refreshes before the access
 // token ends, and revokes the access token at sign-out (which also ends its refresh token).
-// Only 127.0.0.1 gets GitHub's any-port loopback rule, so the redirect is always http://127.0.0.1:<port>.
+// Only 127.0.0.1 gets GitHub's any-port loopback rule, so the redirect is always http://127.0.0.1:<port>; on the remote
+// address, with `decisions: github-sign-in` in remote.yaml, it is that hostname's own https callback, from the config.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { constants } from 'node:fs'
 import { open, type FileHandle } from 'node:fs/promises'
@@ -107,6 +108,9 @@ export function sameText(a: string, b: string): boolean {
 
 /** The redirect GitHub sends the browser back to: always 127.0.0.1 and the console's own port, never the Host header. */
 export const redirectUri = (port: number): string => `http://127.0.0.1:${port}${CALLBACK_PATH}`
+
+/** The remote address's redirect, from the hostname in remote.yaml, never the Host header. */
+export const awayRedirectUri = (hostname: string): string => `https://${hostname}${CALLBACK_PATH}`
 
 /** GitHub's authorize URL for this flow. No scope: the sign-in App has no permission, and its token proves who you are. */
 export function authorizeUrl(clientId: string, redirect: string, state: string, challenge: string): string {
