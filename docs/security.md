@@ -14,14 +14,15 @@ forwards the signed-in person's GitHub token, and the factory decides every acti
   - **On:** the person's GitHub role decides. App actions use the role on the app's repo, and factory-wide ones
     use the role on the control repo. Read, triage, write, maintain and admin roughly mean: see, ask for work,
     decide, pause or stop an app, and stop or undo anything. The factory's own runbook has the table.
-- **Who signs in where.** On this computer only (a remote request never decides or acts). The one-click GitHub
-  sign-in shows only on `http://127.0.0.1:<port>`. A page opened at `localhost` keeps the device-code sign-in.
+- **Who signs in where.** On this computer, and, with a `decisions` block in `remote.yaml`, the factory's owner at
+  the remote address (**Deciding from the remote address** below; without it a remote request never decides or acts). The one-click GitHub
+  sign-in shows on `http://127.0.0.1:<port>` and there. A page opened at `localhost` keeps the device-code sign-in.
 - **What the owner sets up once:**
   1. Run `factory setup signin`. It saves the sign-in App's client secret to `~/.config/asf/signin-client-secret`
      (0600).
   2. On the App's GitHub page, add the callback `http://127.0.0.1/_console/signin/callback`. Only `127.0.0.1` gets
      GitHub's any-port loopback rule, so the console may use any port.
-  3. Make the App public. It holds no permission on any repo, and the console signs people in on this computer only.
+  3. Make the App public. It holds no permission on any repo, and the console signs people in on this computer, and only the owner at the remote address.
   4. Restart the console, which reads the secret once at start.
   5. Last: merge `access.fromGitHub: true` in the control repo. That is not safe yet:
      - the factory must run a version whose `/v1/config` reports the switch (`access`). Until it does, the console takes the
@@ -32,7 +33,7 @@ forwards the signed-in person's GitHub token, and the factory decides every acti
      - the console passes on whoami's `roles` when the factory sends them, but its buttons do not read them yet;
      - `request`, `retry` and `close` still follow the control repo's level, for every app;
      - merge still needs the configured owner's approval;
-     - a decision still needs a sign-in under 8 hours old.
+     - the factory no longer checks how old a sign-in is.
 - **Merge** is never the console's: people approve and request changes on GitHub.
 
 ## POST routes
@@ -78,8 +79,8 @@ There are two gates:
   control; only the four decisions become commands to copy.
 
 - `GET /_console/session`: `{decide: "off" | "signed-out" | "signed-in", decisions: "on" | "off", code?, reason?, expiresAt?}`.
-  `off` when the sign-in gate is closed: the request is remote, the console key file is missing (the reason names
-  the setting and path, never a value), or `/v1/config` has no `consoleSignIn`. `decisions` says whether the
+  `off` when the sign-in gate is closed: the request is remote (and not `ownerEmail`'s with remote decisions on), the console key file is
+  missing (the reason names the setting and path, never a value), or `/v1/config` has no `consoleSignIn`. `decisions` says whether the
   decision gate is open too (always `off` with `decide: "off"`). The config is read with the read key and reused for 15 s.
 - `POST /_console/signin/start`: starts GitHub's device flow with `consoleSignIn.clientId` and no scope
   (`https://github.com/login/device/code`). Answers `{userCode, verificationUri, expiresAt, interval}`;
@@ -105,7 +106,7 @@ redaction list, and sent only to GitHub (the code swap, the refresh and the revo
 its state, as `signIn: {web: "on" | "off" | "problem"}` (`problem`: the file is there but unsafe). The device sign-in keeps
 working beside it. Who may decide or act is unchanged: the factory decides that from the token, whichever flow made it.
 
-- `GET /_console/session` adds `signIn: "web"` when this request can use it: local, opened at
+- `GET /_console/session` adds `signIn: "web"` when this request can use it: from `ownerEmail` at the remote address with remote decisions on, or local, opened at
   `127.0.0.1:<the console's port>` (only 127.0.0.1 gets GitHub's any-port loopback rule, and the cookie only comes
   back to the host that set it; `localhost` gets the device sign-in).
 - `POST /_console/signin/web` (`{returnTo?}`, a same-origin path): behind the sign-in gate (403); 409 when this
@@ -113,19 +114,19 @@ working beside it. Who may decide or act is unchanged: the factory decides that 
   keeps them under a new random id set as a 10-minute pending cookie, and answers `{authorizeUrl}` (GitHub's
   `login/oauth/authorize` with `client_id`, `redirect_uri = http://127.0.0.1:<port>/_console/signin/callback`,
   `state`, `code_challenge`; no scope). The redirect is built from the bound port, never from the Host header.
-- `GET /_console/signin/callback`: local only (403). A fixed page: nothing from the request is read or echoed,
+- `GET /_console/signin/callback`: local, or `ownerEmail`'s at the remote address with remote decisions on (else 403). A fixed page: nothing from the request is read or echoed,
   and the log line is the path only. Its one script takes `code` and `state` from the address, removes them from
   the address bar and history, and posts them same origin to `finish`, so the `SameSite=Strict` cookie (not sent on
   GitHub's cross-site redirect) rides along. Headers: a CSP allowing only that script and style by hash and
   `connect-src 'self'`, `referrer-policy: same-origin` (so the POST guard still sees an Origin), `no-store`,
   `x-frame-options: DENY`.
-- `POST /_console/signin/finish` (`{code, state}`): local only. The pending cookie's flow is taken out before
+- `POST /_console/signin/finish` (`{code, state}`): the same requests as the callback. The pending cookie's flow is taken out before
   anything else, so a state is spent on its first answer, right or wrong (compared in constant time); an expired,
-  unknown or replayed flow is 400. With a fresh sign-in gate and the same client id, the code is swapped at
+  unknown or replayed flow is 400, and leaves the cookie of a live session alone. With a fresh sign-in gate and the same client id, the code is swapped at
   `login/oauth/access_token` with the client secret, the exact verifier and the same `redirect_uri`. Signed in: a
   new session id, and the session lasts until the refresh token ends (about 6 months) or the console restarts.
-  `signedInAt` is the sign-in time and is not moved by a refresh, so a decision past the factory's 8-hour window
-  still needs a new sign-in (one redirect, no click, while the grant exists).
+  `signedInAt` is the sign-in time and is not moved by a refresh. The factory no longer checks its age, so a local web
+  session can decide for as long as it lasts; only a session made at the remote address ends after 8 hours.
 - **Refresh**: before a use, when the access token has under 5 minutes left, the server refreshes it with the
   secret (GitHub rotates both tokens). One refresh at a time per session. GitHub refusing the refresh token ends
   the session; GitHub unreachable keeps it to try again. Old tokens stay on the redaction list.
@@ -145,8 +146,8 @@ working beside it. Who may decide or act is unchanged: the factory decides that 
   session as signed in (no token, no name, no time). A page that opens signed out with the key there, and no Sign out
   in between, shows "Your GitHub sign-in ended." once and drops the key. Sign out drops it too. A whoami that answers
   signed out (a revoked grant) reads the session again on every page, not only the Inbox.
-- `POST /_console/whoami` (body `{}`, anything else is 400): who the person here is. A remote request gets
-  `{viewer: "remote"}` and the factory is not asked. Otherwise, behind the sign-in gate (403), the server posts
+- `POST /_console/whoami` (body `{}`, anything else is 400): who the person here is. A remote request with no
+  session made there gets `{viewer: "remote"}` and the factory is not asked. Otherwise, behind the sign-in gate (403), the server posts
   `/v1/whoami` with the console key, and only for a live session the person's GitHub token in the
   `x-asf-user-token` header and `{signedInAt}` in the body. It answers `{viewer: "signed-in" | "signed-out", whoami}`
   with only the WhoamiView fields of the schema, copied one by one and redacted. A factory 401 with rule
@@ -155,7 +156,7 @@ working beside it. Who may decide or act is unchanged: the factory decides that 
   (unavailable, 502, a timeout, a malformed answer) gives `{viewer: "unknown"}`. A good answer is reused for 15 s
   for the same session only, and dropped on sign-in, sign-out and after every act or decide.
 - `POST /_console/act` `{action, input}`: run control for one item, pause and resume, and a new request. The
-  checks, in order: a remote request is
+  checks, in order: a remote request (but the owner's, with remote decisions on) is
   403 `run control is only possible on this computer`; no live session (expired sessions are dropped first) is
   401 `sign in again`; an input other than exactly `retry {key}`, `kill {key}`, `close {key, reason}` (reason
   one of `wrong`, `not-worth-it`, `duplicate`, `later`), `request {app, text, design?}` (text 1 to 8000 characters;
@@ -305,9 +306,86 @@ text only, and "View review" links go through `githubHref` (GitHub addresses onl
 
 **Local only.** A request is local only when `hostOk` let it in with no email (a loopback Host and no
 Cloudflare header: any header whose name starts with `cf-`) and its Host is not the remote hostname. Every other request, the owner's on the
-remote address included, gets 403 `decisions are only possible on this computer` from each of these
+remote address included, unless **Deciding from the remote address** (next) lets it, gets 403 `decisions are only possible on this computer` from each of these
 routes (`sync is only possible on this computer` from sync, `run control is only possible on this computer`
 from act), `{viewer: "remote"}` from whoami, and `off` from the session route. Nothing is started or forwarded for it.
+
+### Deciding from the remote address
+
+This block in `.factory/console/remote.yaml` lets the factory's owner sign in, decide and act at the remote address:
+
+```yaml
+decisions:
+  signIn: github
+  ownerEmail: first.person@example.com
+```
+
+No block: view only for everyone, as above. With a `decisions` line in the file, any mistake in the file stops the console at start:
+wrong indentation, a missing, unknown or misspelt key or value, an
+`ownerEmail` that is not in `approvedEmails` and a `hostname` that is not a public DNS name. A misspelt `decisions` itself leaves
+it off, with a warning at start that names the key.
+
+**Every one of these must hold**, on the request itself (`awayOf` in `server/guard.ts`, then `server/decide.ts`); one missing
+or unknown is a refusal, and nothing is forwarded:
+
+1. The block is there, with the console key, the sign-in client secret and the factory's `consoleSignIn`.
+2. `Host` is exactly the configured hostname, with no port. A loopback Host with a `cf-*` header is still remote and never this.
+3. The Access token on this very request is valid and its email is `ownerEmail`. Everyone else in `approvedEmails` gets the
+   view-only answers above.
+4. A POST passed the POST guard, and its `Origin` is exactly `https://<hostname>`: not a local origin, not a `Referer`.
+5. The session cookie names a session made by the web sign-in at this address, by the same Access email. A session or a
+   pending sign-in made on this computer never works there, nor the reverse, and neither place can end the other's.
+6. Just before each decision or act, the factory's `/v1/whoami` (asked now, never from the console's own cache; the factory may
+   reuse its GitHub check of the token for up to 60 seconds, and checks the action itself live) names that person its
+   owner. Anyone else is 403 `not-owner`, and their session is ended and its token revoked; no clear answer is 503.
+
+**The sign-in** is the web sign-in above with `redirect_uri = https://<hostname>/_console/signin/callback`, from the config and never
+from the Host header. The device sign-in stays on this computer. Do not give the callback an Access bypass: with no Access
+token it is 403, as is every path. The session is made only after `/v1/whoami` named the owner; on any other answer the
+new token is revoked at once and there is no session. When the answer is not a clear one, `finish` is 503 `could-not-check` and leaves
+no cookie. When the factory says it is not the owner (`owner: false`, or its refusal `not-a-member`), `finish` answers `{state: "not-owner",
+code: "not-owner", returnTo}`, and for 10 minutes `session` says `signed-out` with `code: "not-owner"` in that browser. Its cookie then
+names a mark that holds no token and allows nothing, and a new sign-in works at once. A session lasts 8 hours at most, or until GitHub's
+token ends; its refresh token is dropped at sign-in, so it is never extended, and the 8 hours are also counted on a clock that setting this
+computer's time back does not move. At its end the token is revoked. A GitHub token with no `expires_in` (an OAuth App, or an App without expiring user
+tokens) is revoked and `finish` is 502 `no-expiry`. There is no idle limit. Signing out there also ends a finish still running.
+A finish that fails clears its cookie only when no newer sign-in got one meanwhile.
+
+**Its cookie** has its own name, `__Host-asf_console_remote`, so browsers take it only `Secure`, for this host and with `Path=/`.
+
+**Limits**, apart from this computer's: 10 sign-in starts and 10 finishes a minute (then 429), and 8 pending sign-ins, running
+finishes, sessions and `not-owner` marks. A new one ends the oldest remote one, its token revoked.
+
+**While the block is there**, the console also:
+
+- refuses (403) any request with more than one `Host`, `Origin`, `Referer`, `Content-Type` or Access token line, before any other check;
+- takes a POST only when its Origin belongs to its own Host: the remote origin with the remote Host, a local one with a local Host;
+- takes no request with a `forwarded`, `via`, `x-real-ip` or `x-forwarded-*` header as local, so another tunnel to the port is not this computer;
+- sends the page at the remote address with a CSP (its own scripts, the inline theme script by hash, requests to this
+  server only, images of its own or `data:`, Google's two font hosts, and nothing else: no plugin, `<base>`, form target or framing), and `frame-ancestors 'none'` on every other answer there;
+- reads the factory's config for the remote address apart from this computer's, so what is asked from there never makes a local request
+  wait or fail; after a failed read it asks again after 3 seconds at the earliest;
+- logs one line for each remote sign-in, decision and act (`remote accept <key> <status>`): never an email, a token or a code;
+- answers 502 `outcome-unknown` when a decision or an act was sent and the factory's answer did not arrive whole: it may have been taken.
+  Only a connection that was never made is `factory unreachable`.
+
+**What it reads**: with `access.fromGitHub` off, the same as any remote viewer (the read key, no person). On, reads go as the
+signed-in owner (needs-you with the titles of agent-raised rows too), and a request with no session is refused as before. `GET /_console.json` adds `remoteDecisions: "on"` for the owner's email.
+
+**Still on this computer only**, the signed-in owner included: Sync, an item's visuals, and the review routes.
+
+**What remains:**
+
+- A stolen phone that is signed in, with a live Access session, can decide until the session ends: 8 hours at most, however long it lies
+  unused. In this order: remove the `decisions` block, stop the console and start it again; take the email off the Access policy and
+  end the phone's Access session at Cloudflare; end its GitHub web session, then revoke the sign-in App under GitHub's Authorized GitHub Apps;
+  sign the phone out of the mail or login account Access uses. Not at the computer: start with the Access policy. Put things back only after
+  all of this. A restart ends every session, but with the block still there it does not stop a new sign-in, nor does revoking the App alone.
+- Cloudflare ends the TLS connection, so it sees the traffic, the session cookie and the sign-in code included, and could act with a live
+  session. The GitHub token never passes there.
+- Without such a phone, an attacker needs both `ownerEmail`'s Access login and the owner's GitHub account; another approved email is not
+  enough. If one mailbox opens both, that is one lock, so keep two-factor sign-in on the GitHub account.
+- Whoever passes Access as `ownerEmail` shares its limits and can keep the owner from signing in there. This computer is not affected.
 
 ## Mocks (an item's visuals)
 
@@ -389,7 +467,7 @@ the factory would not send shows no line, and nothing shows when the field is ab
 
 ## Session cookies
 
-The only cookie is `asf_console`, holding a random id (a pending sign-in or a session), never a token,
+The only cookie is `asf_console` (at the remote address, `__Host-asf_console_remote`), holding a random id (a pending sign-in or a session), never a token,
 key, device code or nonce. Every session cookie must come from `sessionCookie` or
 `sessionCookieFor` in `server/guard.ts`: `HttpOnly`, `SameSite=Strict`, `Path=/`, never a `Domain`,
 and `Secure` when served on the remote hostname (https). Local origins are plain http, where
@@ -410,7 +488,7 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
   factory under no file name, as either key. Remote requests get the CLI door's needs-you shape:
   the server drops the brief title of agent-raised rows, which only the console door adds.
   With `access.fromGitHub` on, remote viewers get nothing but `/v1/config`: a remote read names no person and sign-in is
-  local only, so the console refuses every other one (**Reads and people** below). The rest of this item is for the
+  local only (but for the owner, with remote decisions on), so the console refuses every other one (**Reads and people** below). The rest of this item is for the
   switch off.
   Every forwarded read goes to remote viewers too, the Context screen's `/v1/context/files` and
   `/v1/context/file` included: a person let in through Cloudflare Access reads the context files of
@@ -438,18 +516,21 @@ browsers drop `Secure` cookies, so local cookies do not get `Secure`.
   Remote viewers' item reads (`/v1/status {key}`) now go with the console door's key, which issues a decision nonce
   on every item read; the server strips it (`stripNonce`), so nothing leaks, but the factory keeps 1024 live nonces
   and evicts the oldest, so a remote viewer repeating item reads could evict the owner's pending nonce and make one
-  local decision fail with `bad-nonce` until the brief is shown again. Accepted for now; the factory follow-up for a
-  strictly read-only door token (no nonce) removes it. The
+  decision fail with `bad-nonce` until it is sent again. It can only block: a nonce is bound to its item, plan and person. While remote decisions are
+  on, the console closes this: the item reads of all remote viewers together are held to 400 a minute, shared equally by the
+  approved emails (429 past it, until the next minute; the signed-in owner's own are not counted), and a decision uses its
+  nonce within 20 seconds. An open item is read 4 times a minute, so 2 approved emails have room for 50 open items each.
+  While they are off it is accepted; the factory follow-up for a strictly read-only door token (no nonce) removes it. The
   server never reads or uses the CLI API token or the Slack tokens.
 - **Reads and people** (`readerOf` in `server/decide.ts`). With `access.fromGitHub` on, the factory cuts a read to what
   the named person may see, and gives a read with no person the full view. So once the
   config the console last could read says on, **no read leaves the console with no person** (until then, see
   **What this does not cover** below):
-  - **Named**: a local request with a live session goes with the console key and the person's GitHub token in
+  - **Named**: a request with a live session (local, or the owner's at the remote address) goes with the console key and the person's GitHub token in
     `x-asf-user-token` (refreshed first when a web sign-in is about to end). There is no fallback: a 401 or a refusal
     from the factory comes back as it is, and the read is not asked again with no person. A person GitHub no longer
     knows gets 401s until the next whoami (every 60 s) ends the sign-in.
-  - **Refused**: with no person (nobody signed in, no console key, or remote) the console answers 422
+  - **Refused**: with no person (nobody signed in, no console key, or remote with no session made there) the console answers 422
     `{error: {code: "refused", rule: "sign-in-again"}}` and sends nothing. This holds for every `/v1` read,
     `explain.json`, visuals and Sync (those two stay 403 when remote).
   - **Open**: only `/v1/config`, which says what sign-in needs, and the server's own `/v1/whoami`. Neither needs a

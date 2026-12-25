@@ -15,12 +15,13 @@
 // switch, a read that began with a session and lost it is a 401, never sent with no person (Reader in decide.ts).
 // Keys are read once at startup and never reach the browser, a response or a log line.
 // Every POST first passes the guard in guard.ts (Host, Origin or Referer, JSON only); see docs/security.md.
+import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { extname, normalize, resolve, sep } from 'node:path'
-import { createDecide, ENDED_ANSWER, redactSecrets, SESSION_COOKIE, signInAnswer, stripNonce, USER_TOKEN_HEADER, type Decide } from './decide.ts'
+import { AWAY_SIGN_IN, createDecide, ENDED_ANSWER, redactSecrets, signInAnswer, stripNonce, USER_TOKEN_HEADER, type Decide } from './decide.ts'
 import type { ReviewAppSecret } from './review-web.ts'
-import { checkPostHeaders, isRemoteRequest, jsonBodyOk, sessionCookieFor } from './guard.ts'
+import { awayOf, checkPostHeaders, createBudget, isRemoteRequest, jsonBodyOk, repeatsHeader, sessionCookieFor, viaProxy, type Place } from './guard.ts'
 import { type ReadKeyCheck, stripRaisedTitles } from './read-key.ts'
 import { JWT_HEADER, type RemoteAccess } from './remote.ts'
 import { createVisuals } from './visuals.ts'
@@ -208,7 +209,7 @@ export function hostOk(req: IncomingMessage, remote: RemoteAccess | null | undef
   if (!host) return { ok: false }
   const name = hostName(host)
   const loopback = LOOPBACK_HOSTS.has(name)
-  if (loopback && !viaCloudflare(req)) return { ok: true, email: null }
+  if (loopback && !viaCloudflare(req) && !viaProxy(req, remote)) return { ok: true, email: null }
   if (!remote || !(loopback || remote.isRemoteHost(name))) return { ok: false }
   const raw = req.headers[JWT_HEADER]
   return remote.verify(typeof raw === 'string' ? raw : undefined).then((email): Access => (email ? { ok: true, email } : { ok: false }))
@@ -218,6 +219,9 @@ function send(res: ServerResponse, status: number, body: string, type = 'applica
   res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
   res.end(body)
 }
+
+/** On every answer at the remote address with decisions on; the page and the callback page say more. */
+const NO_FRAMES = "frame-ancestors 'none'"
 
 const notFound = (res: ServerResponse) => send(res, 404, JSON.stringify({ error: 'not found' }))
 
@@ -242,6 +246,20 @@ export function asksRefresh(body: Buffer | null): boolean {
     return false
   }
 }
+
+/** True when a /v1/status body names an item (`key`): the factory then issues a decision nonce. */
+function asksItem(body: Buffer | null): boolean {
+  if (!body?.length) return false
+  const b: unknown = JSON.parse(body.toString('utf8'))
+  return !!b && typeof b === 'object' && 'key' in b
+}
+
+/**
+ * Item reads a minute for each of `emails` Access emails with no owner's session, while remote decisions are on: 400 for
+ * all of them together, so under 1024 (the nonces the factory keeps) in any two minutes, with room for the owner's own.
+ * The page reads an open item every 15 seconds: 4 a minute, and up to 40 for the run page of a very long log.
+ */
+export const awayItemReads = (emails: number): number => Math.max(1, Math.floor(400 / Math.max(1, emails)))
 
 /** Removes every occurrence of the token (or of each token in a list) from a text, as a last guard against an upstream echo. */
 export function redact(text: string, token: string | null | readonly (string | null)[]): string {
@@ -324,7 +342,12 @@ async function forward(
   return upstream.status
 }
 
-async function serveStatic(res: ServerResponse, pathname: string, distDir: string): Promise<number> {
+/** The page's own inline scripts (index.html's theme script) as CSP hashes. */
+const scriptHashes = (html: string): string =>
+  [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => ` 'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`).join('')
+
+/** `strict`: the remote address with decisions on, where the page may run its own scripts only, talk to this server only and be framed by nobody. */
+async function serveStatic(res: ServerResponse, pathname: string, distDir: string, strict = false): Promise<number> {
   const root = resolve(distDir)
   let rel: string
   try {
@@ -339,6 +362,7 @@ async function serveStatic(res: ServerResponse, pathname: string, distDir: strin
   try {
     const data = await readFile(file)
     res.writeHead(200, {
+      ...(strict && extname(file) === '.html' ? { 'content-security-policy': `default-src 'none'; script-src 'self'${scriptHashes(data.toString('utf8'))}; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; object-src 'none'; base-uri 'none'; form-action 'none'; ${NO_FRAMES}` } : {}),
       'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
       'x-content-type-options': 'nosniff',
       'cache-control': rel.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
@@ -360,17 +384,19 @@ export function createProxyServer(opts: ProxyOptions): Server {
     const a = server.address()
     return a !== null && typeof a === 'object' ? a.port : null
   }
+  const itemReads = createBudget()
   // Sign-in sessions and pending device flows live in this server's memory only: a restart forgets them.
   const decide: Decide = createDecide({
     token: opts.token, readKeyCheck: opts.readKeyCheck, consoleToken: opts.consoleToken ?? null, consoleTokenFile: opts.consoleTokenFile ?? null,
     upstream: opts.upstream ?? FACTORY_API, fetch: opts.fetch ?? fetch,
-    cookie: (req, value, maxAgeS) => sessionCookieFor(req, opts.remote, SESSION_COOKIE, value, maxAgeS),
+    cookie: (req, name, value, maxAgeS) => sessionCookieFor(req, opts.remote, name, value, maxAgeS),
     signInSecret: opts.signInSecret ?? null, port: () => boundPort(), reviewApp: opts.reviewApp ?? null, log,
+    remoteDecisions: !!opts.remote?.config.decider,
   })
   // An item's visuals (mocks), local only, with the console key and the person's token: see visuals.ts.
   const visuals = createVisuals({
     consoleToken: opts.consoleToken ?? null, upstream: opts.upstream ?? FACTORY_API, fetch: opts.fetch ?? fetch,
-    reader: req => decide.readerOf(req, true, { always: true }), secrets: () => decide.secrets(),
+    reader: req => decide.readerOf(req, 'local', { always: true }), secrets: () => decide.secrets(),
   })
   const server = createServer((req, res) => {
     const method = req.method ?? 'GET'
@@ -382,9 +408,16 @@ export function createProxyServer(opts: ProxyOptions): Server {
 
     const forbidden = () => { send(res, 403, JSON.stringify({ error: 'forbidden' })); done(403) }
 
+    const strict = !!opts.remote?.config.decider && isRemoteRequest(req, opts.remote)
+    if (strict) res.setHeader('content-security-policy', NO_FRAMES)
+
     const handle = async (access: { email: string | null }): Promise<number> => {
+      // Local only: a loopback Host with no Cloudflare header (hostOk gave no email) and not the remote hostname.
+      const local = access.email === null && !isRemoteRequest(req, opts.remote)
+      // Not local: view only, unless remote.yaml lets the owner decide there and this request may (awayOf).
+      const place: Place = local ? 'local' : awayOf(req, opts.remote, access.email) ?? 'remote'
       // Noted before anything is waited for: a read that arrived signed in never goes on with no person.
-      if (pathname.startsWith('/v1/') || pathname.startsWith('/_console/')) decide.arrived(req)
+      if (pathname.startsWith('/v1/') || pathname.startsWith('/_console/')) decide.arrived(req, place)
       // Every POST, whatever its route, passes the POST guard before any handler runs: its Host and
       // Origin (or Referer) are the console's own, and its body is application/json that parses.
       let body: Buffer<ArrayBuffer> | null = null
@@ -404,8 +437,6 @@ export function createProxyServer(opts: ProxyOptions): Server {
           return 400
         }
       }
-      // Local only: a loopback Host with no Cloudflare header (hostOk gave no email) and not the remote hostname.
-      const local = access.email === null && !isRemoteRequest(req, opts.remote)
       if (pathname === '/v1' || pathname.startsWith('/v1/')) {
         // A read never asks the factory to apply its config: that is Sync, local only (/_console/sync).
         if (pathname === '/v1/config' && method === 'POST' && asksRefresh(body)) {
@@ -427,12 +458,20 @@ export function createProxyServer(opts: ProxyOptions): Server {
          */
         const readerFor = async (patient = false): Promise<{ person: string | null; on: boolean | null } | number> => {
           const open = pathname === CONFIG_PATH
-          if (open && !(local && decide.signedIn(req))) return { person: null, on: null }
-          const who = await decide.readerOf(req, local, { always: PERSON_READS_OFF.has(pathname), patient })
+          if (open && !decide.signedIn(req, place)) return { person: null, on: null }
+          const who = await decide.readerOf(req, place, { always: local && PERSON_READS_OFF.has(pathname), patient })
           if (!who.ended && (who.person || !who.on || open)) return who
           const status = who.ended ? 401 : 422
-          send(res, status, JSON.stringify(who.ended ? ENDED_ANSWER : signInAnswer(SIGN_IN_TO_READ[pathname])))
+          send(res, status, JSON.stringify(who.ended ? ENDED_ANSWER : signInAnswer(typeof place === 'object' ? AWAY_SIGN_IN : SIGN_IN_TO_READ[pathname])))
           return status
+        }
+        // Each item read makes the factory keep a decision nonce, 1024 at most: with decisions on at the remote address, what
+        // its viewers read stays under that, so none can push out the nonce of a decision being sent. The signed-in owner's
+        // own reads are not counted.
+        if (method === 'POST' && pathname === '/v1/status' && access.email && opts.remote?.config.decider && asksItem(body) && !decide.signedIn(req, place)
+          && !itemReads(access.email, awayItemReads(opts.remote.config.approvedEmails.length))) {
+          send(res, 429, JSON.stringify({ error: 'too many item reads; try again in a minute' }))
+          return 429
         }
         if (method === 'POST' && ALLOWED_ACTIONS.has(pathname)) {
           const personRead = PERSON_READS.has(pathname)
@@ -472,19 +511,20 @@ export function createProxyServer(opts: ProxyOptions): Server {
         return 404
       }
       if (pathname.startsWith('/_console/')) {
-        const answered = decide.handle(req, res, pathname, method, local, body)
+        const answered = decide.handle(req, res, pathname, method, place, body)
         if (answered) return answered
       }
       if (pathname === CONSOLE_INFO_PATH && (method === 'GET' || method === 'HEAD')) {
         const apiPort = opts.apiPort ?? Number(new URL(opts.upstream ?? FACTORY_API).port)
         // A remote request also learns the verified email it was let in with, for the rail footer. The two App secrets
-        // are said as codes only (Security & access): only this server sees those files.
+        // are said as codes only (Security & access): only this server sees those files. `remoteDecisions: "on"`, at the
+        // remote address only: remote.yaml lets the owner sign in and decide there. Without the setting it is not there.
         const signIn = { web: opts.signInWeb ?? (opts.signInSecret ? 'on' : 'off') }
         const review = { secret: opts.reviewSecret ?? 'missing' }
-        send(res, 200, JSON.stringify(access.email ? { apiPort, email: access.email, signIn, review } : { apiPort, signIn, review }))
+        send(res, 200, JSON.stringify(access.email ? { apiPort, email: access.email, signIn, review, ...(typeof place === 'object' ? { remoteDecisions: 'on' } : {}) } : { apiPort, signIn, review }))
         return 200
       }
-      if (method === 'GET' || method === 'HEAD') return serveStatic(res, pathname, opts.distDir)
+      if (method === 'GET' || method === 'HEAD') return serveStatic(res, pathname, opts.distDir, strict)
       notFound(res)
       return 404
     }
@@ -494,6 +534,7 @@ export function createProxyServer(opts: ProxyOptions): Server {
       done(500)
     })
 
+    if (repeatsHeader(req, opts.remote)) { forbidden(); return }
     // Guard against DNS rebinding: only loopback host names, or the remote hostname with a valid Access token.
     const access = hostOk(req, opts.remote)
     if (access instanceof Promise) {

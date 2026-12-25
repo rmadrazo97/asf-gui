@@ -3,7 +3,9 @@
 // (retry, close, kill one item; pause and resume the factory), a new request, and Sync (the factory reads its control repo now). The console server holds every secret: the read key,
 // the console key, the GitHub token of each signed-in person and the pending device codes. The browser only ever
 // gets a random id in an HttpOnly cookie. Sessions live in memory only, so a restart signs everyone out.
-// Remote requests (the Cloudflare address, or anything carrying a Cloudflare header) never decide or act.
+// Remote requests (the Cloudflare address, or anything carrying a Cloudflare header) never decide or act, except, with a
+// `decisions` block in remote.yaml, the factory's owner after a GitHub web sign-in made there (`Away`, guard.ts):
+// the session is bound to the verified Access email, and the factory's whoami must name its owner before every action.
 // Two gates: the sign-in gate (local, the console key, the factory's consoleSignIn) lets a person sign
 // in, ask whoami and act; the decision gate adds the console in the factory's decisionDoors.
 // With the sign-in App's client secret file present, the console also offers GitHub's web sign-in (signin-web.ts):
@@ -13,26 +15,61 @@
 // See docs/security.md.
 import { createHash, randomBytes } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { createBudget, type Away, type Place } from './guard.ts'
 import type { ReadKeyCheck } from './read-key.ts'
 import {
   authorizeUrl, CALLBACK_HEADERS, CALLBACK_HTML, CALLBACK_PATH, exchangeCode, newState, pkcePair, redirectUri, REFRESH_EARLY_MS,
-  refreshToken, returnPath, revokeToken, sameText, tokenAnswer, WEB_FLOW_MS,
+  refreshToken, returnPath, revokeToken, sameText, tokenAnswer, WEB_FLOW_MS, type TokenAnswer,
 } from './signin-web.ts'
 import { createReview, redactTokenFields, type Review, type ReviewAppSecret } from './review-web.ts'
 
 export { redactTokenFields, TOKEN_FIELDS } from './review-web.ts'
 
 export const SESSION_COOKIE = 'asf_console'
+/** The remote address's own cookie, for the owner's sign-in there: browsers take a `__Host-` one only Secure, with Path=/ and no Domain. */
+export const AWAY_COOKIE = '__Host-asf_console_remote'
+/** The cookie read and set where a request comes from; a view-only remote request has none. */
+const cookieName = (at: Place): string | null => (at === 'local' ? SESSION_COOKIE : at === 'remote' ? null : AWAY_COOKIE)
 /** A sign-in lasts 8 hours, or less when GitHub's token expires earlier. */
 export const SESSION_MS = 8 * 60 * 60 * 1000
 /** How long the factory's /v1/config is reused for the sign-in checks. */
 export const CONFIG_CACHE_MS = 15_000
+/** After a config read for the remote address failed, how long it waits before it asks again. */
+export const AWAY_CONFIG_RETRY_MS = 3_000
 export const GITHUB_DEVICE_CODE_URL = 'https://github.com/login/device/code'
 export const GITHUB_TOKEN_URL = 'https://github.com/login/oauth/access_token'
 export const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
 export const REMOTE_REFUSED = 'decisions are only possible on this computer'
 export const SYNC_REMOTE_REFUSED = 'sync is only possible on this computer'
 export const ACT_REMOTE_REFUSED = 'run control is only possible on this computer'
+/** The code of a sign-in at the remote address by someone who is not the factory's owner: no session was made. */
+export const NOT_OWNER = 'not-owner'
+export const AWAY_NOT_OWNER = 'only the factory’s owner decides and acts from the remote address'
+/** At the remote address, when the factory cannot say who this is or its config cannot be read. Fixed: no path, no cause. */
+export const AWAY_UNKNOWN = 'the factory could not check who you are; try again'
+/** The code of that answer when a sign-in ends with it: no session was made and no cookie is left. */
+export const COULD_NOT_CHECK = 'could-not-check'
+/** The rule of the factory's whoami refusal (422 `refused`) for a person it does not know. Its other refusals say nothing about who it is. */
+const STRANGER_RULE = 'not-a-member'
+export const AWAY_UNAVAILABLE = 'the factory config could not be read'
+/** What the owner's own address says, signed out, while access.fromGitHub is on. */
+export const AWAY_SIGN_IN = 'sign in with GitHub to see this'
+/**
+ * The code (502) of a decision or an act at the remote address that was sent, but whose answer never fully came: the factory
+ * may have done it.
+ */
+export const OUTCOME_UNKNOWN = 'outcome-unknown'
+export const AWAY_OUTCOME_UNKNOWN = 'the factory’s answer did not arrive, and the action may have been taken; reload before you try again'
+/** The code (502) when GitHub's token for the remote address says no end: such a token is revoked, never kept. */
+export const NO_EXPIRY = 'no-expiry'
+export const AWAY_NO_EXPIRY = 'GitHub gave a sign-in that does not expire; turn on expiring user tokens for the sign-in App'
+export const AWAY_BUSY = 'too many sign-ins; try again in a minute'
+/** Web sign-in starts, and finishes, one Access email may make at the remote address in a minute. */
+export const AWAY_SIGNINS_PER_MIN = 10
+/** Pending sign-ins, live sessions and `not-owner` marks kept per Access email; a new one ends that email's oldest. */
+export const AWAY_MAX = 8
+/** How long a browser is told that its last sign-in was not the owner's (no token is kept for it). */
+export const NOT_OWNER_MS = 10 * 60 * 1000
 /** How long a whoami answer is reused for the same session. */
 export const WHOAMI_CACHE_MS = 15_000
 /**
@@ -74,7 +111,7 @@ export interface DecideOptions {
   upstream: string
   fetch: typeof fetch
   /** Builds the session cookie for this request (guard.ts sessionCookieFor). */
-  cookie: (req: IncomingMessage, value: string, maxAgeS?: number) => string
+  cookie: (req: IncomingMessage, name: string, value: string, maxAgeS?: number) => string
   /**
    * The sign-in App's client secret (signin-web.ts readSignInSecret), or null: no web sign-in, the device sign-in only.
    * Held in memory, on the redaction list, never logged or sent anywhere but GitHub's token and revoke endpoints.
@@ -87,16 +124,25 @@ export interface DecideOptions {
    * memory, on the redaction list, never logged or sent anywhere but GitHub's token and revoke endpoints.
    */
   reviewApp?: ReviewAppSecret | null
+  /** Whether remote.yaml lets the owner decide at the remote address (its `decisions` block). */
+  remoteDecisions?: boolean
   /** Log sink for codes only (review-web.ts says a failed revoke); never a token or a secret. */
   log?: (line: string) => void
 }
 
 interface Pending { clientId: string; deviceCode: string; interval: number; nextPollAt: number; expiresAt: number }
 /** A web sign-in waiting for GitHub to send the browser back. Single use: taken out before the code is swapped. */
-interface WebPending { clientId: string; state: string; verifier: string; redirect: string; returnTo: string; expiresAt: number }
+interface WebPending { clientId: string; state: string; verifier: string; redirect: string; returnTo: string; expiresAt: number; email: string | null }
 /** A web sign-in's tokens: the access token (githubToken) ends at tokenExpiresAt and is refreshed in memory before then. */
 interface WebTokens { clientId: string; refreshToken: string | null; tokenExpiresAt: number; refreshing: Promise<void> | null }
-interface Session { githubToken: string; signedInAt: number; expiresAt: number; web?: WebTokens }
+/**
+ * `email`: null on this computer; at the remote address, the verified Access email it was made with. It answers only there.
+ * `until` (remote only): its end on the monotonic clock, so setting this computer's clock back does not make it longer.
+ */
+interface Session { githubToken: string; signedInAt: number; expiresAt: number; web?: WebTokens; email: string | null; until?: number }
+/** Whether a session or a pending web sign-in was made where this request comes from, by the same Access email. */
+const madeAt = (x: { email: string | null }, at: Place): boolean => (at === 'local' ? x.email === null : at !== 'remote' && x.email === at.email)
+const awayAt = (at: Place): Away | null => (typeof at === 'object' ? at : null)
 type Gate = { ok: true; clientId: string; decisions: 'on' | 'off' } | { ok: false; code: OffCode; reason: string }
 
 /**
@@ -313,12 +359,13 @@ function json(res: ServerResponse, status: number, body: unknown, cookie?: strin
   return status
 }
 
-function cookieId(req: IncomingMessage): string | null {
+function cookieId(req: IncomingMessage, at: Place): string | null {
+  const wanted = cookieName(at)
   const raw = req.headers.cookie
   if (!raw) return null
   for (const part of raw.split(';')) {
     const [name, ...v] = part.trim().split('=')
-    if (name === SESSION_COOKIE) return v.join('=') || null
+    if (name === wanted) return v.join('=') || null
   }
   return null
 }
@@ -353,27 +400,36 @@ export interface Decide {
   /** Every secret the server holds now, for redacting any body sent to the browser. */
   secrets(): string[]
   /** Notes, when a request arrives, whether it has a live session (Reader's `ended`). */
-  arrived(req: IncomingMessage): void
-  /** Whether this request has a live session, or arrived with one. */
-  signedIn(req: IncomingMessage): boolean
+  arrived(req: IncomingMessage, at: Place): void
+  /** Whether this request has a live session made where it comes from, or arrived with one. */
+  signedIn(req: IncomingMessage, at: Place): boolean
   /** Who a read goes to the factory as; asked just before it is sent (see Reader). */
-  readerOf(req: IncomingMessage, local: boolean, how: ReaderHow): Promise<Reader>
+  readerOf(req: IncomingMessage, at: Place, how: ReaderHow): Promise<Reader>
   /** Answers a /_console/... route; null when the path is not one of them. */
-  handle(req: IncomingMessage, res: ServerResponse, pathname: string, method: string, local: boolean, body: Buffer | null): Promise<number> | null
+  handle(req: IncomingMessage, res: ServerResponse, pathname: string, method: string, at: Place, body: Buffer | null): Promise<number> | null
 }
 
-/** Most web sign-ins waiting for GitHub's redirect at once; a new start drops the oldest past this. */
+/** Most web sign-ins waiting for GitHub's redirect at once on this computer; a new start drops the oldest past this. */
 const WEB_PENDING_MAX = 32
 
 export function createDecide(opts: DecideOptions): Decide {
   const pending = new Map<string, Pending>()
   const webPending = new Map<string, WebPending>()
   const sessions = new Map<string, Session>()
+  // Browsers at the remote address whose last sign-in was not the owner's, by cookie id. No token is kept.
+  const notOwner = new Map<string, { email: string; expiresAt: number }>()
+  const withinBudget = createBudget()
+  // Finishes still running at the remote address, oldest first; one ended by a newer one makes no session.
+  const finishing = new Set<{ ended: boolean }>()
   const signInSecret = opts.signInSecret ?? null
   // Device codes after their flow ended and nonces already used, kept on the redaction list until they expire.
   const retired = new Map<string, number>()
   const retire = (value: string, until: number) => retired.set(value, Math.max(until, retired.get(value) ?? 0))
-  let config: { at: number; value: Promise<unknown> } | null = null
+  // The last config read, kept apart for the remote address while the owner may decide there: whatever is asked from there,
+  // and however it fails, this computer neither reuses it nor waits for it. `failedAt`: the read gave no config.
+  type Side = 'here' | 'away'
+  const configs: Record<Side, { at: number; value: Promise<unknown>; failedAt?: number } | null> = { here: null, away: null }
+  const sideOf = (at: Place): Side => (at !== 'local' && opts.remoteDecisions ? 'away' : 'here')
   // What the newest config that could be read said of access.fromGitHub, and which read that was: an older read that
   // answers late never replaces it. Kept while the config cannot be read; on is kept while the factory has none applied.
   let configReads = 0
@@ -387,15 +443,21 @@ export function createDecide(opts: DecideOptions): Decide {
     if (id) whoamiCache.delete(id)
   }
   // Dropped after every act or decide, refused or not, as the person's access may have changed.
-  const dropWhoami = (req: IncomingMessage) => {
-    forgetWhoami(cookieId(req))
-    whoamiCache.delete('')
+  const dropWhoami = (req: IncomingMessage, at: Place) => {
+    forgetWhoami(cookieId(req, at))
+    if (at === 'local') whoamiCache.delete('')
   }
 
   const prune = (now: number) => {
     for (const [id, p] of pending) if (now >= p.expiresAt) { retire(p.deviceCode, now + SESSION_MS); pending.delete(id) }
     for (const [id, w] of webPending) if (now >= w.expiresAt) webPending.delete(id)
-    for (const [id, s] of sessions) if (now >= s.expiresAt) { sessions.delete(id); forgetWhoami(id) }
+    for (const [id, s] of sessions) {
+      if (now < s.expiresAt && (s.until === undefined || performance.now() < s.until)) continue
+      // At the remote address the token can outlive the session, so it is revoked, not only forgotten.
+      if (s.email !== null) void dropSession(id, { email: s.email, redirect: '' })
+      else { sessions.delete(id); forgetWhoami(id) }
+    }
+    for (const [id, m] of notOwner) if (now >= m.expiresAt) notOwner.delete(id)
     for (const [v, until] of retired) if (now >= until) retired.delete(v)
   }
   const endFlow = (id: string) => {
@@ -414,8 +476,9 @@ export function createDecide(opts: DecideOptions): Decide {
    * Ends a session here and, when the client secret is held, revokes its access token at GitHub (which also ends its
    * refresh token). Best effort: the session is gone here whatever GitHub answers.
    */
-  const dropSession = (id: string | null): Promise<void> => {
+  const dropSession = (id: string | null, at: Place): Promise<void> => {
     const s = id ? sessions.get(id) : undefined
+    if (s && !madeAt(s, at)) return Promise.resolve()
     if (id) sessions.delete(id)
     forgetWhoami(id)
     // A review token of this session is revoked too, whatever kind of sign-in it was.
@@ -425,8 +488,27 @@ export function createDecide(opts: DecideOptions): Decide {
     retire(s.githubToken, until)
     if (s.web?.refreshToken) retire(s.web.refreshToken, until)
     if (!signInSecret || !s.web) return reviewEnded
-    return Promise.all([reviewEnded, revokeToken(opts.fetch, { clientId: s.web.clientId, secret: signInSecret, accessToken: s.githubToken })]).then(() => {})
+    // GitHub refuses to revoke a token that already ended: nothing failed then.
+    const alive = Date.now() < s.web.tokenExpiresAt
+    return Promise.all([reviewEnded, revokeToken(opts.fetch, { clientId: s.web.clientId, secret: signInSecret, accessToken: s.githubToken })])
+      .then(([, ok]) => { if (!ok && alive && s.email !== null) opts.log?.('sign-in revoke failed') })
   }
+
+  /**
+   * Ends the pending sign-in and the session under this request's cookie, only those made where it comes from: nothing at
+   * the remote address ends a sign-in or a session on this computer or of another Access email, nor the reverse.
+   */
+  const leave = (id: string | null, at: Place): Promise<void> => {
+    if (!id) return Promise.resolve()
+    const w = webPending.get(id)
+    if (w ? madeAt(w, at) : at === 'local') endFlow(id)
+    if (awayAt(at) && notOwner.get(id)?.email === awayAt(at)?.email) notOwner.delete(id)
+    const s = sessions.get(id)
+    return s || at === 'local' ? dropSession(id, at) : Promise.resolve()
+  }
+
+  /** The ids `map` keeps for one Access email, oldest first. */
+  const idsOf = (map: ReadonlyMap<string, { email: string | null }>, email: string | null) => [...map].filter(([, x]) => x.email === email).map(([id]) => id)
 
   /**
    * Refreshes a web session's access token in memory when it has less than REFRESH_EARLY_MS left. One refresh at a
@@ -473,28 +555,34 @@ export function createDecide(opts: DecideOptions): Decide {
   }
 
   /** The live session, its web token refreshed first when due. */
-  const freshSession = async (req: IncomingMessage): Promise<Session | null> => {
-    const s = liveSession(req)
-    const id = cookieId(req)
+  const freshSession = async (req: IncomingMessage, at: Place): Promise<Session | null> => {
+    const s = liveSession(req, at)
+    const id = cookieId(req, at)
     if (!s || !id) return null
     await refreshIfDue(id, s)
-    return liveSession(req)
+    return liveSession(req, at)
   }
 
-  /** The web sign-in's redirect for this request, or null: no secret, an unknown port, or not opened at 127.0.0.1:<port>. */
-  const webRedirect = (req: IncomingMessage, local: boolean): string | null => {
-    if (!signInSecret || !local) return null
+  /**
+   * The web sign-in's redirect for this request, or null: no secret, an unknown port, or not opened at 127.0.0.1:<port>.
+   * At the remote address it is that hostname's own, from remote.yaml.
+   */
+  const webRedirect = (req: IncomingMessage, at: Place): string | null => {
+    if (!signInSecret || at === 'remote') return null
+    if (at !== 'local') return at.redirect
     const port = opts.port?.() ?? null
     if (!port) return null
     // Only 127.0.0.1 gets GitHub's any-port rule, and the cookie only comes back to the host it was set on.
     return (req.headers.host ?? '').toLowerCase() === `127.0.0.1:${port}` ? redirectUri(port) : null
   }
 
-  const liveSession = (req: IncomingMessage): Session | null => {
+  /** The session under this request's cookie, only when it was made where the request comes from. Every use of a session starts here. */
+  const liveSession = (req: IncomingMessage, at: Place): Session | null => {
     const now = Date.now()
     prune(now)
-    const id = cookieId(req)
-    return id ? sessions.get(id) ?? null : null
+    const id = cookieId(req, at)
+    const s = id ? sessions.get(id) : undefined
+    return s && madeAt(s, at) ? s : null
   }
 
   const factory = (path: string, key: string, body: unknown, extra: Record<string, string> = {}) => opts.fetch(`${opts.upstream}${path}`, {
@@ -506,25 +594,29 @@ export function createDecide(opts: DecideOptions): Decide {
   })
 
   /** `fresh` skips the cache: a decision reads the factory's config again just before it is sent. */
-  const readConfig = (fresh = false): Promise<unknown> => {
+  const readConfig = (side: Side, fresh = false): Promise<unknown> => {
     const now = Date.now()
-    if (!fresh && config && now - config.at < CONFIG_CACHE_MS) return config.value
+    const last = configs[side]
+    const again = side === 'away' && last?.failedAt !== undefined && now - last.failedAt >= AWAY_CONFIG_RETRY_MS
+    if (!fresh && !again && last && now - last.at < CONFIG_CACHE_MS) return last.value
     const token = opts.token
     // The read key goes only once read-key.ts has found it names no person (as every forwarded read).
     const checked = opts.readKeyCheck ? opts.readKeyCheck().then(k => k.ok) : Promise.resolve(true)
     const value = token
       ? checked.then(ok => (ok ? factory('/v1/config', token, {}).then(r => (r.ok ? readJson(r) : null), () => null) : null))
       : Promise.resolve(null)
-    config = { at: now, value }
+    const asked: { at: number; value: Promise<unknown>; failedAt?: number } = { at: now, value }
+    configs[side] = asked
+    void value.then(cfg => { if (!isObj(cfg)) asked.failedAt = Date.now() })
     const read = ++configReads
     void value.then(cfg => { if (isObj(cfg) && read > (known?.read ?? 0)) known = { read, on: switchOn(cfg) || (nothingApplied(cfg) && known?.on === true) } })
     return value
   }
 
   /** The switch, from the cached config read (see SWITCH_WAIT_MS): true or false, or null when it is not known. */
-  const switchNow = async (patient: boolean): Promise<boolean | null> => {
-    const value = readConfig()
-    const left = (config?.at ?? 0) + SWITCH_WAIT_MS - Date.now()
+  const switchNow = async (side: Side, patient: boolean): Promise<boolean | null> => {
+    const value = readConfig(side)
+    const left = (configs[side]?.at ?? 0) + SWITCH_WAIT_MS - Date.now()
     let timer: ReturnType<typeof setTimeout> | undefined
     const cfg = patient ? await value : await Promise.race([
       value, new Promise<null>(done => { timer = setTimeout(() => done(null), Math.max(0, left)) }),
@@ -535,16 +627,16 @@ export function createDecide(opts: DecideOptions): Decide {
 
   // Requests that arrived with a live session (`arrived`).
   const cameSignedIn = new WeakSet<IncomingMessage>()
-  const signedIn = (req: IncomingMessage): boolean => cameSignedIn.has(req) || liveSession(req) !== null
+  const signedIn = (req: IncomingMessage, at: Place): boolean => cameSignedIn.has(req) || liveSession(req, at) !== null
 
-  const readerOf = async (req: IncomingMessage, local: boolean, how: ReaderHow): Promise<Reader> => {
-    // Sessions are this computer's only: a remote request names nobody, whatever cookie it carries.
-    const began = local && signedIn(req)
-    const on = await switchNow(how.patient === true)
+  const readerOf = async (req: IncomingMessage, at: Place, how: ReaderHow): Promise<Reader> => {
+    // A session names its person only where it was made: a view-only remote request names nobody, whatever cookie it carries.
+    const began = signedIn(req, at)
+    const on = await switchNow(sideOf(at), how.patient === true)
     if (!began) return { ended: false, person: null, on }
     const named = on === true || how.always === true
     // A web sign-in's token is refreshed first when it is about to end, as it goes with the read.
-    const s = named ? await freshSession(req) : liveSession(req)
+    const s = named ? await freshSession(req, at) : liveSession(req, at)
     if (!s) return { ended: true }
     return { ended: false, person: named ? s.githubToken : null, on }
   }
@@ -552,16 +644,26 @@ export function createDecide(opts: DecideOptions): Decide {
   /**
    * The sign-in gate: local, the console key and the factory's consoleSignIn. `decisions` says whether
    * the decision gate opens too (the console in decisionDoors); sign-in, whoami and act need only this one.
+   * At the remote address it also needs the web sign-in's client secret. Whatever is missing there, the answer is the
+   * view-only one: the reasons below name this computer's files.
    */
-  const gate = async (local: boolean, fresh = false): Promise<Gate> => {
-    if (!local) return { ok: false, code: 'remote', reason: REMOTE_REFUSED }
+  const gate = async (at: Place, fresh = false): Promise<Gate> => {
+    if (at === 'remote') return { ok: false, code: 'remote', reason: REMOTE_REFUSED }
+    if (at !== 'local') {
+      const g = signInSecret ? await signInGate('away', fresh) : null
+      if (g?.ok) return g
+      return g?.code === 'unavailable' ? { ok: false, code: 'unavailable', reason: AWAY_UNAVAILABLE } : { ok: false, code: 'remote', reason: REMOTE_REFUSED }
+    }
+    return signInGate('here', fresh)
+  }
+  const signInGate = async (side: Side, fresh: boolean): Promise<Gate> => {
     if (!opts.consoleToken) {
       return {
         ok: false, code: 'no-console-key',
         reason: `no console API key at ${opts.consoleTokenFile ?? 'the console token file'}; set --console-token-file or ASF_API_CONSOLE_TOKEN_FILE`,
       }
     }
-    const cfg = await readConfig(fresh)
+    const cfg = await readConfig(side, fresh)
     if (!isObj(cfg)) return { ok: false, code: 'unavailable', reason: 'the factory config could not be read' }
     const signIn = cfg.consoleSignIn
     if (!isObj(signIn) || typeof signIn.clientId !== 'string' || !CLIENT_ID.test(signIn.clientId) || (signIn.kind !== 'github-app' && signIn.kind !== 'oauth-app')) {
@@ -572,29 +674,29 @@ export function createDecide(opts: DecideOptions): Decide {
   }
 
   /** The decision gate: the sign-in gate and the console in the factory's decisionDoors. */
-  const decisionGate = async (local: boolean, fresh = false): Promise<Gate> => {
-    const g = await gate(local, fresh)
+  const decisionGate = async (at: Place, fresh = false): Promise<Gate> => {
+    const g = await gate(at, fresh)
     if (g.ok && g.decisions === 'off') return { ok: false, code: 'door-closed', reason: 'the factory takes no decisions from the console' }
     return g
   }
 
-  // Reviews from the console (review-web.ts): its sessions are these sessions, its gate the decision gate.
+  // Reviews from the console (review-web.ts), on this computer only: its sessions are the ones made here, its gate the decision gate.
   const review: Review = createReview({
     secret: opts.reviewApp ?? null, log: opts.log, consoleToken: opts.consoleToken, consoleTokenFile: opts.consoleTokenFile,
     upstream: opts.upstream, fetch: opts.fetch, tokenUrl: GITHUB_TOKEN_URL, port: () => opts.port?.() ?? null,
     session: async req => {
-      const s = await freshSession(req)
-      const id = cookieId(req)
+      const s = await freshSession(req, 'local')
+      const id = cookieId(req, 'local')
       return s && id ? { id, githubToken: s.githubToken } : null
     },
     alive: id => sessions.has(id),
     gate: async local => {
-      const g = await decisionGate(local, true)
+      const g = await decisionGate(local ? 'local' : 'remote', true)
       return g.ok ? { ok: true } : { ok: false, reason: g.reason }
     },
     secrets: () => secrets(),
     retire: (value, until) => retire(value, until),
-    dropWhoami: req => dropWhoami(req),
+    dropWhoami: req => dropWhoami(req, 'local'),
   })
 
   const github = (url: string, params: Record<string, string>) => opts.fetch(url, {
@@ -605,14 +707,75 @@ export function createDecide(opts: DecideOptions): Decide {
     redirect: 'error',
   })
 
-  const clearCookie = (req: IncomingMessage) => opts.cookie(req, '', 0)
+  // How many cookies each place was given: a finish that fails late must not take away one given meanwhile.
+  const given = { local: 0, away: 0 }
+  const givenAt = (at: Place): number => given[at === 'local' ? 'local' : 'away']
+  const setCookie = (req: IncomingMessage, at: Place, value: string, maxAgeS: number) => {
+    if (value) given[at === 'local' ? 'local' : 'away']++
+    return opts.cookie(req, cookieName(at) ?? SESSION_COOKIE, value, maxAgeS)
+  }
+  const clearCookie = (req: IncomingMessage, at: Place) => setCookie(req, at, '', 0)
+  /** Clears the cookie of a finish that failed, unless a newer sign-in got one since the finish began (`since`). */
+  const clearOwn = (req: IncomingMessage, at: Place, since: number) => (givenAt(at) === since ? clearCookie(req, at) : undefined)
 
-  async function session(req: IncomingMessage, res: ServerResponse, local: boolean): Promise<number> {
-    const g = await gate(local)
+  /** What a whoami answer says of a person at the remote address: only a clear yes is `owner`, only a clear no is `other`. */
+  const ownerIn = (r: Response, b: unknown): 'owner' | 'other' | 'ended' | 'unknown' => {
+    if (r.ok) {
+      const view = whoamiView(b)
+      return view?.owner === false ? 'other' : view?.owner === true && view.login !== null ? 'owner' : 'unknown'
+    }
+    const err = isObj(b) && isObj(b.error) ? b.error : null
+    if (r.status === 401 && err?.rule === 'user-token') return 'ended'
+    return r.status === 422 && err?.code === 'refused' && err.rule === STRANGER_RULE ? 'other' : 'unknown'
+  }
+
+  /** Who the factory says a GitHub token names, asked now, never from the cache: only `owner` may go on at the remote address. */
+  const askOwner = async (githubToken: string, signedInAt: number): Promise<'owner' | 'other' | 'ended' | 'unknown'> => {
+    const consoleToken = opts.consoleToken
+    if (!consoleToken) return 'unknown'
+    let r: Response
+    try {
+      r = await factory('/v1/whoami', consoleToken, { signedInAt: new Date(signedInAt).toISOString() }, { [USER_TOKEN_HEADER]: githubToken })
+    } catch {
+      return 'unknown'
+    }
+    return ownerIn(r, await readJson(r))
+  }
+
+  /** Marks this browser's last sign-in as not the owner's, and returns its cookie. */
+  const notOwnerCookie = (req: IncomingMessage, who: Away): string => {
+    const mine = idsOf(notOwner, who.email)
+    while (mine.length >= AWAY_MAX) notOwner.delete(mine.shift() as string)
+    const id = newId()
+    notOwner.set(id, { email: who.email, expiresAt: Date.now() + NOT_OWNER_MS })
+    return setCookie(req, who, id, NOT_OWNER_MS / 1000)
+  }
+
+  /**
+   * The last check before a decision or an act from the remote address: the factory names this session's person its owner,
+   * asked now. Null: go on. Else the status it answered with; anyone but the owner loses the session (and its token).
+   */
+  const refuseUnlessOwner = async (req: IncomingMessage, res: ServerResponse, s: Session, who: Away): Promise<number | null> => {
+    const o = await askOwner(s.githubToken, s.signedInAt)
+    // Signed out, or past its end, while the factory was asked.
+    if (liveSession(req, who) !== s) return json(res, 401, { error: 'sign in again' })
+    if (o === 'owner') return null
+    if (o === 'unknown') return json(res, 503, { error: AWAY_UNKNOWN })
+    await dropSession(cookieId(req, who), who)
+    return o === 'ended'
+      ? json(res, 401, { error: 'sign in again' }, clearCookie(req, who))
+      : json(res, 403, { error: AWAY_NOT_OWNER, code: NOT_OWNER }, notOwnerCookie(req, who))
+  }
+
+  async function session(req: IncomingMessage, res: ServerResponse, at: Place): Promise<number> {
+    const g = await gate(at)
     if (!g.ok) return json(res, 200, { decide: 'off', decisions: 'off', code: g.code, reason: g.reason })
-    const s = await freshSession(req)
+    const s = await freshSession(req, at)
     // `signIn: 'web'` only when this request can use the web sign-in; absent, the device sign-in as before.
-    const web = webRedirect(req, local) ? { signIn: 'web' } : {}
+    const web = webRedirect(req, at) ? { signIn: 'web' } : {}
+    const id = cookieId(req, at)
+    const mark = awayAt(at) && id ? notOwner.get(id) : undefined
+    if (!s && mark && mark.email === awayAt(at)?.email) return json(res, 200, { decide: 'signed-out', decisions: g.decisions, ...web, code: NOT_OWNER })
     return s
       ? json(res, 200, { decide: 'signed-in', decisions: g.decisions, expiresAt: new Date(s.expiresAt).toISOString(), ...web })
       : json(res, 200, { decide: 'signed-out', decisions: g.decisions, ...web })
@@ -622,34 +785,33 @@ export function createDecide(opts: DecideOptions): Decide {
    * Starts a web sign-in: a pending cookie, a fresh state and PKCE pair kept here, and GitHub's authorize URL for the
    * browser to open. Refused (409) when this request cannot use it; the device sign-in is still there.
    */
-  async function startWeb(req: IncomingMessage, res: ServerResponse, local: boolean, raw: Buffer | null): Promise<number> {
-    const g = await gate(local)
+  async function startWeb(req: IncomingMessage, res: ServerResponse, at: Place, raw: Buffer | null): Promise<number> {
+    const who = awayAt(at)
+    if (who && !withinBudget(`start ${who.email}`, AWAY_SIGNINS_PER_MIN)) return json(res, 429, { error: AWAY_BUSY })
+    const g = await gate(at)
     if (!g.ok) return json(res, 403, { error: g.reason })
-    const redirect = webRedirect(req, local)
+    const redirect = webRedirect(req, at)
     if (!redirect) return json(res, 409, { error: 'web sign-in is not set up here; use the device sign-in' })
     let body: unknown = null
     try { body = raw?.length ? JSON.parse(raw.toString('utf8')) : {} } catch { body = null }
     if (!isObj(body) || !onlyFields(body, ['returnTo'])) return json(res, 400, { error: 'signin/web takes {returnTo?}' })
-    const old = cookieId(req)
-    if (old) { endFlow(old); void dropSession(old) }
-    whoamiCache.delete('')
+    void leave(cookieId(req, at), at)
+    if (!who) whoamiCache.delete('')
     const { verifier, challenge } = pkcePair()
     const state = newState()
     const id = newId()
     const now = Date.now()
-    // Each start holds a pending entry for WEB_FLOW_MS; keep only the newest few.
-    while (webPending.size >= WEB_PENDING_MAX) {
-      const oldest = webPending.keys().next().value
-      if (oldest === undefined) break
-      webPending.delete(oldest)
-    }
-    webPending.set(id, { clientId: g.clientId, state, verifier, redirect, returnTo: returnPath(body.returnTo), expiresAt: now + WEB_FLOW_MS })
-    return json(res, 200, { authorizeUrl: authorizeUrl(g.clientId, redirect, state, challenge) }, opts.cookie(req, id, WEB_FLOW_MS / 1000))
+    // Each start holds a pending entry for WEB_FLOW_MS; keep only the newest few of this computer, or of this Access email.
+    const email = who?.email ?? null
+    const waiting = idsOf(webPending, email)
+    while (waiting.length >= (who ? AWAY_MAX : WEB_PENDING_MAX)) webPending.delete(waiting.shift() as string)
+    webPending.set(id, { clientId: g.clientId, state, verifier, redirect, returnTo: returnPath(body.returnTo), expiresAt: now + WEB_FLOW_MS, email })
+    return json(res, 200, { authorizeUrl: authorizeUrl(g.clientId, redirect, state, challenge) }, setCookie(req, at, id, WEB_FLOW_MS / 1000))
   }
 
   /** GitHub's redirect lands here: a fixed page that posts the code same origin. Nothing in the request is read or echoed. */
-  function callback(res: ServerResponse, local: boolean): number {
-    if (!local) return json(res, 403, { error: REMOTE_REFUSED })
+  function callback(res: ServerResponse, at: Place): number {
+    if (at === 'remote') return json(res, 403, { error: REMOTE_REFUSED })
     res.writeHead(200, { ...CALLBACK_HEADERS })
     res.end(CALLBACK_HTML)
     return 200
@@ -658,9 +820,13 @@ export function createDecide(opts: DecideOptions): Decide {
   /**
    * Finishes a web sign-in: the pending cookie's flow, its state matched (and spent, right or wrong), the code swapped
    * with the client secret and the exact verifier. Signed in: a new session cookie, and the path to go back to.
+   * At the remote address the flow must be this Access email's own, and the factory must name the person its owner before
+   * any session is made: anyone else's token is revoked at once and they go back to the page, view only (`not-owner`).
    */
-  async function finish(req: IncomingMessage, res: ServerResponse, local: boolean, raw: Buffer | null): Promise<number> {
-    if (!local) return json(res, 403, { error: REMOTE_REFUSED })
+  async function finish(req: IncomingMessage, res: ServerResponse, at: Place, raw: Buffer | null): Promise<number> {
+    if (at === 'remote') return json(res, 403, { error: REMOTE_REFUSED })
+    const who = awayAt(at)
+    if (who && !withinBudget(`finish ${who.email}`, AWAY_SIGNINS_PER_MIN)) return json(res, 429, { error: AWAY_BUSY })
     prune(Date.now())
     let body: unknown = null
     try { body = raw?.length ? JSON.parse(raw.toString('utf8')) : null } catch { body = null }
@@ -668,40 +834,98 @@ export function createDecide(opts: DecideOptions): Decide {
       || typeof body.state !== 'string' || !STATE.test(body.state)) {
       return json(res, 400, { error: 'malformed sign-in answer' })
     }
-    const id = cookieId(req)
+    const id = cookieId(req, at)
     const w = id ? webPending.get(id) : undefined
-    if (!id || !w) return json(res, 400, { error: 'this sign-in has expired; sign in again' }, clearCookie(req))
+    if (!id || !w || !madeAt(w, at)) {
+      // A cookie that came with this stays: a link to the callback page, from any site, must not sign anyone out, nor may a
+      // second finish that answers after the first one set the session's cookie.
+      return json(res, 400, { error: 'this sign-in has expired; sign in again' }, id ? undefined : clearCookie(req, at))
+    }
     // Single use: a state is spent on its first answer, right or wrong.
     webPending.delete(id)
-    if (!sameText(body.state, w.state)) return json(res, 400, { error: 'this sign-in did not start here; sign in again' }, clearCookie(req))
+    if (!sameText(body.state, w.state)) return json(res, 400, { error: 'this sign-in did not start here; sign in again' }, clearCookie(req, at))
+    const since = givenAt(at)
+    if (!who) return exchange(req, res, at, w, body.code, since)
+    const mine = { ended: false }
+    for (const f of finishing) if (finishing.size >= AWAY_MAX) { f.ended = true; finishing.delete(f) }
+    finishing.add(mine)
+    try {
+      return await exchange(req, res, at, w, body.code, since, mine)
+    } finally {
+      finishing.delete(mine)
+    }
+  }
+
+  /** The rest of `finish`, once the flow is taken out: the swap, then the session. `running`: this finish, at the remote address. */
+  async function exchange(req: IncomingMessage, res: ServerResponse, at: Place, w: WebPending, code: string, since: number, running?: { ended: boolean }): Promise<number> {
     const secret = signInSecret
-    const g = await gate(local, true)
-    if (!g.ok) return json(res, 403, { error: g.reason }, clearCookie(req))
-    if (!secret || g.clientId !== w.clientId) return json(res, 409, { error: 'the sign-in setup changed; sign in again' }, clearCookie(req))
-    const r = await exchangeCode(opts.fetch, GITHUB_TOKEN_URL, { clientId: w.clientId, secret, code: body.code, redirect: w.redirect, verifier: w.verifier })
-    const at = Date.now()
-    const t = await tokenAnswer(r, at)
+    const g = await gate(at, true)
+    if (!g.ok) return json(res, 403, { error: g.reason }, clearOwn(req, at, since))
+    if (!secret || g.clientId !== w.clientId) return json(res, 409, { error: 'the sign-in setup changed; sign in again' }, clearOwn(req, at, since))
+    const r = await exchangeCode(opts.fetch, GITHUB_TOKEN_URL, { clientId: w.clientId, secret, code, redirect: w.redirect, verifier: w.verifier })
+    const now = Date.now()
+    const t = await tokenAnswer(r, now)
     if (!t.ok) {
       return t.refused
-        ? json(res, 400, { error: 'GitHub refused the sign-in; sign in again' }, clearCookie(req))
-        : json(res, 502, { error: 'GitHub unreachable' }, clearCookie(req))
+        ? json(res, 400, { error: 'GitHub refused the sign-in; sign in again' }, clearOwn(req, at, since))
+        : json(res, 502, { error: 'GitHub unreachable' }, clearOwn(req, at, since))
     }
+    const who = awayAt(at)
+    if (who) return finishAway(req, res, who, w, secret, t, now, since, running)
     const expiresAt = t.refreshToken ? t.refreshExpiresAt : t.accessExpiresAt
     const sid = newId()
     sessions.set(sid, {
-      githubToken: t.accessToken, signedInAt: at, expiresAt,
+      email: null,
+      githubToken: t.accessToken, signedInAt: now, expiresAt,
       web: { clientId: w.clientId, refreshToken: t.refreshToken, tokenExpiresAt: t.accessExpiresAt, refreshing: null },
     })
     whoamiCache.clear()
     whoamiGen++
-    return json(res, 200, { state: 'signed-in', expiresAt: new Date(expiresAt).toISOString(), returnTo: w.returnTo }, opts.cookie(req, sid, (expiresAt - at) / 1000))
+    return json(res, 200, { state: 'signed-in', expiresAt: new Date(expiresAt).toISOString(), returnTo: w.returnTo }, setCookie(req, at, sid, (expiresAt - now) / 1000))
   }
 
-  async function start(req: IncomingMessage, res: ServerResponse, local: boolean): Promise<number> {
-    const g = await gate(local)
+  /**
+   * The end of a web sign-in at the remote address. The session lasts 8 hours at most, or less when GitHub's access token
+   * ends sooner, and is never refreshed: the refresh token is dropped here, and revoking the access token ends it too.
+   */
+  async function finishAway(req: IncomingMessage, res: ServerResponse, who: Away, w: WebPending, secret: string, t: TokenAnswer & { ok: true }, now: number, since: number, running?: { ended: boolean }): Promise<number> {
+    if (t.refreshToken) retire(t.refreshToken, now + SESSION_MS)
+    if (!t.dated) {
+      retire(t.accessToken, now + SESSION_MS)
+      if (!await revokeToken(opts.fetch, { clientId: w.clientId, secret, accessToken: t.accessToken })) opts.log?.('sign-in revoke failed')
+      opts.log?.(`remote sign-in ${NO_EXPIRY}`)
+      return json(res, 502, { state: NO_EXPIRY, code: NO_EXPIRY, error: AWAY_NO_EXPIRY }, clearOwn(req, who, since))
+    }
+    const o = running?.ended ? 'unknown' : await askOwner(t.accessToken, now)
+    if (o !== 'owner' || running?.ended) {
+      retire(t.accessToken, now + SESSION_MS)
+      if (!await revokeToken(opts.fetch, { clientId: w.clientId, secret, accessToken: t.accessToken })) opts.log?.('sign-in revoke failed')
+      opts.log?.(`remote sign-in ${o === 'other' ? NOT_OWNER : COULD_NOT_CHECK}`)
+      return o === 'other'
+        ? json(res, 200, { state: NOT_OWNER, code: NOT_OWNER, returnTo: w.returnTo }, givenAt(who) === since ? notOwnerCookie(req, who) : undefined)
+        : json(res, 503, { state: COULD_NOT_CHECK, code: COULD_NOT_CHECK, error: AWAY_UNKNOWN }, clearOwn(req, who, since))
+    }
+    opts.log?.('remote sign-in signed-in')
+    const mine = idsOf(sessions, who.email)
+    while (mine.length >= AWAY_MAX) void dropSession(mine.shift() as string, who)
+    const expiresAt = Math.min(now + SESSION_MS, t.accessExpiresAt)
+    const sid = newId()
+    sessions.set(sid, {
+      email: who.email, githubToken: t.accessToken, signedInAt: now, expiresAt, until: performance.now() + (expiresAt - now),
+      web: { clientId: w.clientId, refreshToken: null, tokenExpiresAt: t.accessExpiresAt, refreshing: null },
+    })
+    // Revoked at its end even when no request comes by then.
+    setTimeout(() => prune(Date.now()), expiresAt - now + 1000).unref()
+    return json(res, 200, { state: 'signed-in', expiresAt: new Date(expiresAt).toISOString(), returnTo: w.returnTo }, setCookie(req, who, sid, (expiresAt - now) / 1000))
+  }
+
+  async function start(req: IncomingMessage, res: ServerResponse, at: Place): Promise<number> {
+    // The device sign-in is this computer's only: its code is not bound to the browser that asked for it.
+    if (at !== 'local') return json(res, 403, { error: REMOTE_REFUSED })
+    const g = await gate(at)
     if (!g.ok) return json(res, 403, { error: g.reason })
-    const old = cookieId(req)
-    if (old) { endFlow(old); void dropSession(old) }
+    const old = cookieId(req, at)
+    void leave(old, at)
     forgetWhoami(old)
     whoamiCache.delete('')
     let r: Response
@@ -722,16 +946,16 @@ export function createDecide(opts: DecideOptions): Decide {
     pending.set(id, { clientId: g.clientId, deviceCode: b.device_code, interval, nextPollAt: now, expiresAt: now + expiresIn * 1000 })
     return json(res, 200, {
       userCode: b.user_code, verificationUri: b.verification_uri, expiresAt: new Date(now + expiresIn * 1000).toISOString(), interval,
-    }, opts.cookie(req, id, expiresIn))
+    }, setCookie(req, at, id, expiresIn))
   }
 
-  async function poll(req: IncomingMessage, res: ServerResponse, local: boolean): Promise<number> {
-    if (!local) return json(res, 403, { error: REMOTE_REFUSED })
+  async function poll(req: IncomingMessage, res: ServerResponse, place: Place): Promise<number> {
+    if (place !== 'local') return json(res, 403, { error: REMOTE_REFUSED })
     const now = Date.now()
     prune(now)
-    const id = cookieId(req)
+    const id = cookieId(req, 'local')
     const p = id ? pending.get(id) : undefined
-    if (!id || !p) return json(res, 200, { state: liveSession(req) ? 'signed-in' : 'expired' })
+    if (!id || !p) return json(res, 200, { state: liveSession(req, place) ? 'signed-in' : 'expired' })
     // GitHub asks for at most one poll per interval; an early poll stays pending without asking.
     if (now < p.nextPollAt) return json(res, 200, { state: 'pending' })
     let r: Response
@@ -747,10 +971,10 @@ export function createDecide(opts: DecideOptions): Decide {
       const ghExpiry = typeof b.expires_in === 'number' && b.expires_in > 0 ? at + b.expires_in * 1000 : Infinity
       const expiresAt = Math.min(at + SESSION_MS, ghExpiry)
       const sid = newId()
-      sessions.set(sid, { githubToken: b.access_token, signedInAt: at, expiresAt })
+      sessions.set(sid, { email: null, githubToken: b.access_token, signedInAt: at, expiresAt })
       whoamiCache.clear()
       whoamiGen++
-      return json(res, 200, { state: 'signed-in', expiresAt: new Date(expiresAt).toISOString() }, opts.cookie(req, sid, (expiresAt - at) / 1000))
+      return json(res, 200, { state: 'signed-in', expiresAt: new Date(expiresAt).toISOString() }, setCookie(req, 'local', sid, (expiresAt - at) / 1000))
     }
     const error = isObj(b) && typeof b.error === 'string' ? b.error : null
     if (error === 'authorization_pending') {
@@ -764,24 +988,49 @@ export function createDecide(opts: DecideOptions): Decide {
     }
     if (error === 'expired_token' || error === 'access_denied') {
       endFlow(id)
-      return json(res, 200, { state: error === 'expired_token' ? 'expired' : 'denied' }, clearCookie(req))
+      return json(res, 200, { state: error === 'expired_token' ? 'expired' : 'denied' }, clearCookie(req, 'local'))
     }
     return json(res, 502, { error: 'GitHub sign-in failed' })
   }
 
   /** Signs out here at once; a web sign-in's token is also revoked at GitHub (best effort, it ends the refresh token too). */
-  async function signout(req: IncomingMessage, res: ServerResponse, local: boolean): Promise<number> {
-    if (!local) return json(res, 403, { error: REMOTE_REFUSED })
-    const id = cookieId(req)
-    if (id) endFlow(id)
-    whoamiCache.delete('')
-    await dropSession(id)
-    return json(res, 200, { decide: 'signed-out' }, clearCookie(req))
+  async function signout(req: IncomingMessage, res: ServerResponse, at: Place): Promise<number> {
+    if (at === 'remote') return json(res, 403, { error: REMOTE_REFUSED })
+    if (at === 'local') whoamiCache.delete('')
+    // A finish still running there makes no session after this: all of them are the one owner's.
+    else for (const f of finishing) f.ended = true
+    const id = cookieId(req, at)
+    // On this computer it also voids a whoami still in flight, cookie or not.
+    await (id || at !== 'local' ? leave(id, at) : dropSession(null, at))
+    return json(res, 200, { decide: 'signed-out' }, clearCookie(req, at))
   }
 
-  async function decide(req: IncomingMessage, res: ServerResponse, local: boolean, raw: Buffer | null): Promise<number> {
-    if (!local) return json(res, 403, { error: REMOTE_REFUSED })
-    const s = await freshSession(req)
+  /** The factory's whole answer; null when it broke off at the remote address (on this computer the throw goes on, as before). */
+  const answerText = (r: Response, at: Place): Promise<string | null> => r.text().catch((e: unknown) => { if (at === 'local') throw e; return null })
+  // Only these mean that nothing was sent. A timeout, or a connection lost later, does not say.
+  const neverConnected = (e: unknown): boolean =>
+    e instanceof Error && isObj(e.cause) && typeof e.cause.code === 'string' && ['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT'].includes(e.cause.code)
+  const outcomeUnknown = (res: ServerResponse) => json(res, 502, { error: AWAY_OUTCOME_UNKNOWN, code: OUTCOME_UNKNOWN })
+
+  /** One log line for a decision or an act at the remote address: what, on which item, the status. Never who. */
+  const noted = async (at: Place, raw: Buffer | null, status: Promise<number>): Promise<number> => {
+    if (at === 'local' || at === 'remote') return status
+    let failed: unknown = null
+    // A throw is the proxy's own 500; it is noted all the same.
+    const code = await status.catch((e: unknown) => { failed = e ?? new Error('failed'); return 500 })
+    let body: unknown = null
+    try { body = JSON.parse(raw?.toString('utf8') ?? '') } catch { body = null }
+    const action = isObj(body) && typeof body.action === 'string' && /^[A-Za-z]{1,20}$/.test(body.action) ? body.action : 'unknown'
+    const key = isObj(body) && isObj(body.input) && typeof body.input.key === 'string' && KEY.test(body.input.key) ? body.input.key : '-'
+    opts.log?.(`remote ${action} ${key} ${code}`)
+    if (failed) throw failed
+    return code
+  }
+
+  async function decide(req: IncomingMessage, res: ServerResponse, at: Place, raw: Buffer | null): Promise<number> {
+    if (at === 'remote') return json(res, 403, { error: REMOTE_REFUSED })
+    const who = awayAt(at)
+    const s = await freshSession(req, at)
     if (!s) return json(res, 401, { error: 'sign in again' })
     let body: unknown = null
     try { body = raw?.length ? JSON.parse(raw.toString('utf8')) : null } catch { body = null }
@@ -795,10 +1044,12 @@ export function createDecide(opts: DecideOptions): Decide {
     if (!consoleToken) return json(res, 403, { error: `no console API key at ${opts.consoleTokenFile ?? 'the console token file'}` })
     // Sign-in being possible once is not enough: the factory may have dropped consoleSignIn or closed
     // the console door since. Check again, from a fresh /v1/config, before every decision.
-    const g = await decisionGate(local, true)
+    const g = await decisionGate(at, true)
     if (!g.ok) return json(res, 403, { error: g.reason })
+    const refused = who ? await refuseUnlessOwner(req, res, s, who) : null
+    if (refused !== null) return refused
     const key = input.key as string
-    dropWhoami(req)
+    dropWhoami(req, at)
 
     // The nonce and the live plan, read with the console key just before the decision. The read names the person,
     // whatever access.fromGitHub says: the factory binds the nonce to them, and with the switch on it takes no decision
@@ -840,17 +1091,21 @@ export function createDecide(opts: DecideOptions): Decide {
       }
     }
 
+    // At the remote address a sign-out that came while the plan was read still stops the decision.
+    if (who && liveSession(req, at) !== s) return json(res, 401, { error: 'sign in again' })
     let r: Response
     try {
       r = await factory(`/v1/${action}`, consoleToken, {
         ...input, userToken: s.githubToken, nonce, signedInAt: new Date(s.signedInAt).toISOString(),
       })
-    } catch {
-      return json(res, 502, { error: 'factory unreachable' })
+    } catch (e) {
+      return who && !neverConnected(e) ? outcomeUnknown(res) : json(res, 502, { error: 'factory unreachable' })
     } finally {
-      dropWhoami(req)
+      dropWhoami(req, at)
     }
-    const text = redactSecrets(stripNonce(await r.text()), [...secrets(), nonce])
+    const planned = await answerText(r, at)
+    if (planned === null) return outcomeUnknown(res)
+    const text = redactSecrets(stripNonce(planned), [...secrets(), nonce])
     res.writeHead(r.status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
     res.end(text)
     return r.status
@@ -859,18 +1114,21 @@ export function createDecide(opts: DecideOptions): Decide {
   /**
    * Who the person here is, from the factory's /v1/whoami with the console key, their GitHub token in
    * the header and `signedInAt` (only when signed in). Remote viewers get `{viewer: "remote"}` without a
-   * call. The answer carries only WhoamiView fields, and is reused for the same session for 15 s.
+   * call, unless they are signed in there; one the factory does not name its owner is signed out. The answer carries
+   * only WhoamiView fields, and is reused for the same session for 15 s.
    */
-  async function whoami(req: IncomingMessage, res: ServerResponse, local: boolean, raw: Buffer | null): Promise<number> {
-    if (!local) return json(res, 200, { viewer: 'remote' })
+  async function whoami(req: IncomingMessage, res: ServerResponse, at: Place, raw: Buffer | null): Promise<number> {
+    const who = awayAt(at)
+    if (at === 'remote' || (who && !liveSession(req, at))) return json(res, 200, { viewer: 'remote' })
     let body: unknown = null
     try { body = raw?.length ? JSON.parse(raw.toString('utf8')) : {} } catch { body = null }
     if (!isObj(body) || Object.keys(body).length > 0) return json(res, 400, { error: 'whoami takes {}' })
-    const g = await gate(local)
-    if (!g.ok) return g.code === 'unavailable' ? json(res, 200, { viewer: 'unknown' }) : json(res, 403, { error: g.reason })
+    const g = await gate(at)
+    if (!g.ok) return g.code === 'unavailable' ? json(res, 200, { viewer: 'unknown' }) : who ? json(res, 200, { viewer: 'remote' }) : json(res, 403, { error: g.reason })
     const consoleToken = opts.consoleToken as string
-    const s = await freshSession(req)
-    const id = s ? cookieId(req) ?? '' : ''
+    const s = await freshSession(req, at)
+    if (who && !s) return json(res, 200, { viewer: 'remote' })
+    const id = s ? cookieId(req, at) ?? '' : ''
     const now = Date.now()
     const hit = whoamiCache.get(id)
     if (hit && now - hit.at < WHOAMI_CACHE_MS) return json(res, 200, hit.body)
@@ -884,6 +1142,12 @@ export function createDecide(opts: DecideOptions): Decide {
     }
     const b = await readJson(r)
     const err = isObj(b) && isObj(b.error) ? b.error : null
+    const o = who ? ownerIn(r, b) : null
+    if (o === 'unknown' && (r.ok || r.status === 422)) return json(res, 200, { viewer: 'unknown' })
+    if (who && o === 'other') {
+      await dropSession(id, at)
+      return json(res, 200, { viewer: 'remote' }, notOwnerCookie(req, who))
+    }
     if (r.ok) {
       const view = whoamiView(b)
       if (!view) return json(res, 200, { viewer: 'unknown' })
@@ -896,7 +1160,7 @@ export function createDecide(opts: DecideOptions): Decide {
       // GitHub no longer takes this person's token: the sign-in is over.
       sessions.delete(id)
       forgetWhoami(id)
-      return json(res, 200, { viewer: 'signed-out' }, clearCookie(req))
+      return json(res, 200, { viewer: 'signed-out' }, clearCookie(req, at))
     }
     if (r.status === 422 && err?.code === 'refused') {
       const message = typeof err.message === 'string' ? redactSecrets(err.message, secrets()) : ''
@@ -907,15 +1171,16 @@ export function createDecide(opts: DecideOptions): Decide {
   }
 
   /**
-   * Run control (retry, kill or close one item; pause and resume) or a new request, on this computer
-   * only, for a live session, with the console key and the person's GitHub token in the header (never
-   * the body). The factory checks the person's level (`request` Propose, run control Build; owner only
-   * when no config is applied); its answer is passed on redacted. Checks, in order: remote 403, session
+   * Run control (retry, kill or close one item; pause and resume) or a new request, on this computer, or by the
+   * factory's owner signed in at the remote address (asked again just before), for a live session, with the console
+   * key and the person's GitHub token in the header (never the body). The factory checks the person's level (`request`
+   * Propose, run control Build; owner only when no config is applied); its answer is passed on redacted. Checks, in order: remote 403, session
    * 401, input 400, console key 403, a fresh sign-in gate 403; nothing is forwarded before all of them pass.
    */
-  async function act(req: IncomingMessage, res: ServerResponse, local: boolean, raw: Buffer | null): Promise<number> {
-    if (!local) return json(res, 403, { error: ACT_REMOTE_REFUSED })
-    const s = await freshSession(req)
+  async function act(req: IncomingMessage, res: ServerResponse, at: Place, raw: Buffer | null): Promise<number> {
+    if (at === 'remote') return json(res, 403, { error: ACT_REMOTE_REFUSED })
+    const who = awayAt(at)
+    const s = await freshSession(req, at)
     if (!s) return json(res, 401, { error: 'sign in again' })
     let body: unknown = null
     try { body = raw?.length ? JSON.parse(raw.toString('utf8')) : null } catch { body = null }
@@ -927,18 +1192,22 @@ export function createDecide(opts: DecideOptions): Decide {
     if (!input) return json(res, 400, { error: `malformed ${action} input` })
     const consoleToken = opts.consoleToken
     if (!consoleToken) return json(res, 403, { error: `no console API key at ${opts.consoleTokenFile ?? 'the console token file'}` })
-    const g = await gate(local, true)
+    const g = await gate(at, true)
     if (!g.ok) return json(res, 403, { error: g.reason })
-    dropWhoami(req)
+    const refused = who ? await refuseUnlessOwner(req, res, s, who) : null
+    if (refused !== null) return refused
+    dropWhoami(req, at)
     let r: Response
     try {
       r = await factory(`/v1/${action}`, consoleToken, input, { [USER_TOKEN_HEADER]: s.githubToken })
-    } catch {
-      return json(res, 502, { error: 'factory unreachable' })
+    } catch (e) {
+      return who && !neverConnected(e) ? outcomeUnknown(res) : json(res, 502, { error: 'factory unreachable' })
     } finally {
-      dropWhoami(req)
+      dropWhoami(req, at)
     }
-    const text = redactSecrets(await r.text(), secrets())
+    const answered = await answerText(r, at)
+    if (answered === null) return outcomeUnknown(res)
+    const text = redactSecrets(answered, secrets())
     res.writeHead(r.status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
     res.end(text)
     return r.status
@@ -951,11 +1220,11 @@ export function createDecide(opts: DecideOptions): Decide {
    * console door does not hold it yet) gives `{synced: false, refused: true}`; the answer carries only the applied
    * commit and the number of apps, never the config itself.
    */
-  async function sync(req: IncomingMessage, res: ServerResponse, local: boolean): Promise<number> {
-    if (!local) return json(res, 403, { error: SYNC_REMOTE_REFUSED })
+  async function sync(req: IncomingMessage, res: ServerResponse, at: Place): Promise<number> {
+    if (at !== 'local') return json(res, 403, { error: SYNC_REMOTE_REFUSED })
     const consoleToken = opts.consoleToken
     if (!consoleToken) return json(res, 200, { synced: false, refused: true, reason: `no console API key at ${opts.consoleTokenFile ?? 'the console token file'}` })
-    const who = await readerOf(req, local, { always: true })
+    const who = await readerOf(req, at, { always: true })
     if (who.ended) return json(res, 401, ENDED_ANSWER)
     if (who.on && !who.person) return json(res, 422, signInAnswer('sign in on this computer to sync'))
     let r: Response
@@ -975,7 +1244,7 @@ export function createDecide(opts: DecideOptions): Decide {
     }
     const b = await readJson(r)
     // A sync may have applied a new config, the switch included: the next read asks for it again.
-    config = null
+    configs.here = configs.away = null
     if (!r.ok) return json(res, 200, { synced: false, refused: true, status: r.status })
     const apps = isObj(b) && Array.isArray(b.apps) ? b.apps.length : null
     const applied = isObj(b) && typeof b.appliedCommit === 'string' && /^[0-9a-f]{7,64}$/.test(b.appliedCommit) ? b.appliedCommit : null
@@ -984,24 +1253,25 @@ export function createDecide(opts: DecideOptions): Decide {
 
   return {
     secrets,
-    arrived: req => { if (liveSession(req)) cameSignedIn.add(req) },
+    arrived: (req, at) => { if (liveSession(req, at)) cameSignedIn.add(req) },
     signedIn,
     readerOf,
-    handle(req, res, pathname, method, local, body) {
-      if (pathname === '/_console/session' && method === 'GET') return session(req, res, local)
+    handle(req, res, pathname, method, at, body) {
+      const local = at === 'local'
+      if (pathname === '/_console/session' && method === 'GET') return session(req, res, at)
       // The web sign-in's routes exist only with the client secret; without it they are not there at all (as before).
-      if (pathname === CALLBACK_PATH && method === 'GET' && signInSecret) return Promise.resolve(callback(res, local))
+      if (pathname === CALLBACK_PATH && method === 'GET' && signInSecret) return Promise.resolve(callback(res, at))
       if (pathname.startsWith('/_console/review/') && method === 'GET') return review.handle(req, res, pathname, method, local, body)
       if (method !== 'POST') return null
-      if (pathname === '/_console/signin/start') return start(req, res, local)
-      if (pathname === '/_console/signin/poll') return poll(req, res, local)
-      if (pathname === '/_console/signin/web' && signInSecret) return startWeb(req, res, local, body)
-      if (pathname === '/_console/signin/finish' && signInSecret) return finish(req, res, local, body)
-      if (pathname === '/_console/signout') return signout(req, res, local)
-      if (pathname === '/_console/decide') return decide(req, res, local, body)
-      if (pathname === '/_console/whoami') return whoami(req, res, local, body)
-      if (pathname === '/_console/act') return act(req, res, local, body)
-      if (pathname === '/_console/sync') return sync(req, res, local)
+      if (pathname === '/_console/signin/start') return start(req, res, at)
+      if (pathname === '/_console/signin/poll') return poll(req, res, at)
+      if (pathname === '/_console/signin/web' && signInSecret) return startWeb(req, res, at, body)
+      if (pathname === '/_console/signin/finish' && signInSecret) return finish(req, res, at, body)
+      if (pathname === '/_console/signout') return signout(req, res, at)
+      if (pathname === '/_console/decide') return noted(at, body, decide(req, res, at, body))
+      if (pathname === '/_console/whoami') return whoami(req, res, at, body)
+      if (pathname === '/_console/act') return noted(at, body, act(req, res, at, body))
+      if (pathname === '/_console/sync') return sync(req, res, at)
       if (pathname.startsWith('/_console/review/')) return review.handle(req, res, pathname, method, local, body)
       return null
     },
