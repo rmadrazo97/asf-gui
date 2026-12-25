@@ -340,11 +340,12 @@ on('B. each condition dropped alone', () => {
 
   it.each([
     ['another name', 'evil.example.test'], ['a longer name', `${HOSTNAME}.evil.test`], ['a sub-name', `a.${HOSTNAME}`], ['a prefix', `evil${HOSTNAME}`],
-    ['a trailing dot', `${HOSTNAME}.`], ['another port', `${HOSTNAME}:8443`], ['port 80', `${HOSTNAME}:80`], ['an empty port', `${HOSTNAME}:`], ['a user part', `x@${HOSTNAME}`],
+    ['a trailing dot', `${HOSTNAME}.`], ['another port', `${HOSTNAME}:8443`], ['port 443', `${HOSTNAME}:443`], ['port 80', `${HOSTNAME}:80`], ['an empty port', `${HOSTNAME}:`], ['a user part', `x@${HOSTNAME}`],
     ['a list', `${HOSTNAME}, 127.0.0.1`], ['a path', `${HOSTNAME}/`], ['no name', ''],
   ])('the Host: %s', async (what, host) => {
     const { b } = await remoteOwner()
     await bothRefused(b, what, { headers: { host } })
+    expect((await b.get('/_console/session', { headers: { host } })).body).not.toContain('signed-in')
   })
 
   it.each(BAD_JWTS)('an Access token %s', async (what, make) => {
@@ -726,6 +727,7 @@ on('C. local and remote never cross', () => {
       for (const cookie of [local.cookie, remote.cookie, `${local.cookie}; ${remote.cookie}`]) {
         for (const origin of [`http://${host}`, REMOTE_ORIGIN]) {
           await bothRefused(remote, `${host}, all Cloudflare headers`, { headers: { host, cookie, origin } })
+          expect((await remote.get('/_console/session', { headers: { host, cookie } })).body).not.toContain('signed-in')
           await refused(c, 'web sign-in', () => remote.post('/_console/signin/web', {}, { headers: { host, cookie: undefined, origin } }))
           await refused(c, 'device sign-in', () => remote.post('/_console/signin/start', {}, { headers: { host, cookie: undefined, origin } }))
         }
