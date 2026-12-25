@@ -10,7 +10,7 @@
 // exact verifier) for an access and a refresh token, keeps both in memory, refreshes before the access
 // token ends, and revokes the access token at sign-out (which also ends its refresh token).
 // Only 127.0.0.1 gets GitHub's any-port loopback rule, so the redirect is always http://127.0.0.1:<port>; on the remote
-// address, with `decisions: github-sign-in` in remote.yaml, it is that hostname's own https callback, from the config.
+// address, with a `decisions` block in remote.yaml, it is that hostname's own https callback, from the config.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { constants } from 'node:fs'
 import { open, type FileHandle } from 'node:fs/promises'
@@ -120,7 +120,8 @@ export function authorizeUrl(clientId: string, redirect: string, state: string, 
 
 /** What GitHub's token endpoint gave: the tokens and their lives, or why it refused. */
 export type TokenAnswer =
-  | { ok: true; accessToken: string; accessExpiresAt: number; refreshToken: string | null; refreshExpiresAt: number }
+  /** `dated`: GitHub said when the access token ends (else `accessExpiresAt` is 8 hours, assumed). */
+  | { ok: true; dated: boolean; accessToken: string; accessExpiresAt: number; refreshToken: string | null; refreshExpiresAt: number }
   | { ok: false; refused: boolean }
 
 const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x)
@@ -138,7 +139,8 @@ export async function tokenAnswer(r: Response | null, now: number): Promise<Toke
     const expiresIn = typeof b.expires_in === 'number' && b.expires_in > 0 ? b.expires_in * 1000 : ACCESS_LIFE_MS
     const refreshIn = typeof b.refresh_token_expires_in === 'number' && b.refresh_token_expires_in > 0 ? b.refresh_token_expires_in * 1000 : REFRESH_LIFE_MS
     return {
-      ok: true, accessToken: b.access_token, accessExpiresAt: now + expiresIn,
+      ok: true, dated: typeof b.expires_in === 'number' && Number.isFinite(b.expires_in) && b.expires_in > 0,
+      accessToken: b.access_token, accessExpiresAt: now + expiresIn,
       refreshToken: tokenOk(b.refresh_token) ? b.refresh_token : null, refreshExpiresAt: now + refreshIn,
     }
   }

@@ -145,7 +145,8 @@ match, it must be unexpired, and its email must be on the list. A request with a
 whatever its Host says.
 
 Remote viewers read the same allowlist with the read key while `access.fromGitHub` is off. On, they get only `config`, as
-they cannot sign in (the owner can, below). Needs-you loses the titles of rows an agent raised. Sign-in,
+they cannot sign in (the owner can, below). Needs-you loses the titles of rows an agent raised, for
+viewers: the owner signed in there while `access.fromGitHub` is on reads it as themselves, titles included. Sign-in,
 decisions, run control, Sync and visuals answer 403. A `decisions` block in `remote.yaml`, off by default, lets one
 Access email, the factory owner's, sign in with GitHub there, then decide and act (`security.md`, "Deciding from the
 remote address"); Sync, visuals and reviews stay 403. The email list lives in two places,

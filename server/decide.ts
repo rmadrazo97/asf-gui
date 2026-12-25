@@ -50,6 +50,17 @@ export const COULD_NOT_CHECK = 'could-not-check'
 /** The rule of the factory's whoami refusal (422 `refused`) for a person it does not know. Its other refusals say nothing about who it is. */
 const STRANGER_RULE = 'not-a-member'
 export const AWAY_UNAVAILABLE = 'the factory config could not be read'
+/** What the owner's own address says, signed out, while access.fromGitHub is on. */
+export const AWAY_SIGN_IN = 'sign in with GitHub to see this'
+/**
+ * The code (502) of a decision or an act at the remote address that was sent, but whose answer never fully came: the factory
+ * may have done it.
+ */
+export const OUTCOME_UNKNOWN = 'outcome-unknown'
+export const AWAY_OUTCOME_UNKNOWN = 'the factory’s answer did not arrive, and the action may have been taken; reload before you try again'
+/** The code (502) when GitHub's token for the remote address says no end: such a token is revoked, never kept. */
+export const NO_EXPIRY = 'no-expiry'
+export const AWAY_NO_EXPIRY = 'GitHub gave a sign-in that does not expire; turn on expiring user tokens for the sign-in App'
 export const AWAY_BUSY = 'too many sign-ins; try again in a minute'
 /** Web sign-in starts, and finishes, one Access email may make at the remote address in a minute. */
 export const AWAY_SIGNINS_PER_MIN = 10
@@ -120,8 +131,11 @@ interface Pending { clientId: string; deviceCode: string; interval: number; next
 interface WebPending { clientId: string; state: string; verifier: string; redirect: string; returnTo: string; expiresAt: number; email: string | null }
 /** A web sign-in's tokens: the access token (githubToken) ends at tokenExpiresAt and is refreshed in memory before then. */
 interface WebTokens { clientId: string; refreshToken: string | null; tokenExpiresAt: number; refreshing: Promise<void> | null }
-/** `email`: null on this computer; at the remote address, the verified Access email it was made with. It answers only there. */
-interface Session { githubToken: string; signedInAt: number; expiresAt: number; web?: WebTokens; email: string | null }
+/**
+ * `email`: null on this computer; at the remote address, the verified Access email it was made with. It answers only there.
+ * `until` (remote only): its end on the monotonic clock, so setting this computer's clock back does not make it longer.
+ */
+interface Session { githubToken: string; signedInAt: number; expiresAt: number; web?: WebTokens; email: string | null; until?: number }
 /** Whether a session or a pending web sign-in was made where this request comes from, by the same Access email. */
 const madeAt = (x: { email: string | null }, at: Place): boolean => (at === 'local' ? x.email === null : at !== 'remote' && x.email === at.email)
 const awayAt = (at: Place): Away | null => (typeof at === 'object' ? at : null)
@@ -407,7 +421,8 @@ export function createDecide(opts: DecideOptions): Decide {
   // Device codes after their flow ended and nonces already used, kept on the redaction list until they expire.
   const retired = new Map<string, number>()
   const retire = (value: string, until: number) => retired.set(value, Math.max(until, retired.get(value) ?? 0))
-  let config: { at: number; value: Promise<unknown> } | null = null
+  /** `failed`: the read gave no config. */
+  let config: { at: number; value: Promise<unknown>; failed?: true } | null = null
   // What the newest config that could be read said of access.fromGitHub, and which read that was: an older read that
   // answers late never replaces it. Kept while the config cannot be read; on is kept while the factory has none applied.
   let configReads = 0
@@ -429,7 +444,12 @@ export function createDecide(opts: DecideOptions): Decide {
   const prune = (now: number) => {
     for (const [id, p] of pending) if (now >= p.expiresAt) { retire(p.deviceCode, now + SESSION_MS); pending.delete(id) }
     for (const [id, w] of webPending) if (now >= w.expiresAt) webPending.delete(id)
-    for (const [id, s] of sessions) if (now >= s.expiresAt) { sessions.delete(id); forgetWhoami(id) }
+    for (const [id, s] of sessions) {
+      if (now < s.expiresAt && (s.until === undefined || performance.now() < s.until)) continue
+      // At the remote address the token can outlive the session, so it is revoked, not only forgotten.
+      if (s.email !== null) void dropSession(id, { email: s.email, redirect: '' })
+      else { sessions.delete(id); forgetWhoami(id) }
+    }
     for (const [id, m] of notOwner) if (now >= m.expiresAt) notOwner.delete(id)
     for (const [v, until] of retired) if (now >= until) retired.delete(v)
   }
@@ -461,7 +481,8 @@ export function createDecide(opts: DecideOptions): Decide {
     retire(s.githubToken, until)
     if (s.web?.refreshToken) retire(s.web.refreshToken, until)
     if (!signInSecret || !s.web) return reviewEnded
-    return Promise.all([reviewEnded, revokeToken(opts.fetch, { clientId: s.web.clientId, secret: signInSecret, accessToken: s.githubToken })]).then(() => {})
+    return Promise.all([reviewEnded, revokeToken(opts.fetch, { clientId: s.web.clientId, secret: signInSecret, accessToken: s.githubToken })])
+      .then(([, ok]) => { if (!ok && s.email !== null) opts.log?.('sign-in revoke failed') })
   }
 
   /**
@@ -573,7 +594,9 @@ export function createDecide(opts: DecideOptions): Decide {
     const value = token
       ? checked.then(ok => (ok ? factory('/v1/config', token, {}).then(r => (r.ok ? readJson(r) : null), () => null) : null))
       : Promise.resolve(null)
-    config = { at: now, value }
+    const asked: typeof config = { at: now, value }
+    config = asked
+    void value.then(cfg => { if (!isObj(cfg)) asked.failed = true })
     const read = ++configReads
     void value.then(cfg => { if (isObj(cfg) && read > (known?.read ?? 0)) known = { read, on: switchOn(cfg) || (nothingApplied(cfg) && known?.on === true) } })
     return value
@@ -616,7 +639,8 @@ export function createDecide(opts: DecideOptions): Decide {
   const gate = async (at: Place, fresh = false): Promise<Gate> => {
     if (at === 'remote') return { ok: false, code: 'remote', reason: REMOTE_REFUSED }
     if (at !== 'local') {
-      const g = signInSecret ? await gate('local', fresh) : null
+      // A config read that failed is not reused here: the next request asks again.
+      const g = signInSecret ? await gate('local', fresh || config?.failed === true) : null
       if (g?.ok) return g
       return g?.code === 'unavailable' ? { ok: false, code: 'unavailable', reason: AWAY_UNAVAILABLE } : { ok: false, code: 'remote', reason: REMOTE_REFUSED }
     }
@@ -673,6 +697,17 @@ export function createDecide(opts: DecideOptions): Decide {
   const setCookie = (req: IncomingMessage, at: Place, value: string, maxAgeS: number) => opts.cookie(req, cookieName(at) ?? SESSION_COOKIE, value, maxAgeS)
   const clearCookie = (req: IncomingMessage, at: Place) => setCookie(req, at, '', 0)
 
+  /** What a whoami answer says of a person at the remote address: only a clear yes is `owner`, only a clear no is `other`. */
+  const ownerIn = (r: Response, b: unknown): 'owner' | 'other' | 'ended' | 'unknown' => {
+    if (r.ok) {
+      const view = whoamiView(b)
+      return view?.owner === false ? 'other' : view?.owner === true && view.login !== null ? 'owner' : 'unknown'
+    }
+    const err = isObj(b) && isObj(b.error) ? b.error : null
+    if (r.status === 401 && err?.rule === 'user-token') return 'ended'
+    return r.status === 422 && err?.code === 'refused' && err.rule === STRANGER_RULE ? 'other' : 'unknown'
+  }
+
   /** Who the factory says a GitHub token names, asked now, never from the cache: only `owner` may go on at the remote address. */
   const askOwner = async (githubToken: string, signedInAt: number): Promise<'owner' | 'other' | 'ended' | 'unknown'> => {
     const consoleToken = opts.consoleToken
@@ -683,14 +718,7 @@ export function createDecide(opts: DecideOptions): Decide {
     } catch {
       return 'unknown'
     }
-    const b = await readJson(r)
-    if (r.ok) {
-      const view = whoamiView(b)
-      return view?.owner === false ? 'other' : view?.owner === true && view.login !== null ? 'owner' : 'unknown'
-    }
-    const err = isObj(b) && isObj(b.error) ? b.error : null
-    if (r.status === 401 && err?.rule === 'user-token') return 'ended'
-    return r.status === 422 && err?.code === 'refused' && err.rule === STRANGER_RULE ? 'other' : 'unknown'
+    return ownerIn(r, await readJson(r))
   }
 
   /** Marks this browser's last sign-in as not the owner's, and returns its cookie. */
@@ -788,8 +816,9 @@ export function createDecide(opts: DecideOptions): Decide {
     const id = cookieId(req, at)
     const w = id ? webPending.get(id) : undefined
     if (!id || !w || !madeAt(w, at)) {
-      // A link to the callback page, from any site, must not sign anyone out: a live session's cookie stays.
-      return json(res, 400, { error: 'this sign-in has expired; sign in again' }, liveSession(req, at) ? undefined : clearCookie(req, at))
+      // A cookie that came with this stays: a link to the callback page, from any site, must not sign anyone out, nor may a
+      // second finish that answers after the first one set the session's cookie.
+      return json(res, 400, { error: 'this sign-in has expired; sign in again' }, id ? undefined : clearCookie(req, at))
     }
     // Single use: a state is spent on its first answer, right or wrong.
     webPending.delete(id)
@@ -839,6 +868,12 @@ export function createDecide(opts: DecideOptions): Decide {
    */
   async function finishAway(req: IncomingMessage, res: ServerResponse, who: Away, w: WebPending, secret: string, t: TokenAnswer & { ok: true }, now: number, running?: { ended: boolean }): Promise<number> {
     if (t.refreshToken) retire(t.refreshToken, now + SESSION_MS)
+    if (!t.dated) {
+      retire(t.accessToken, now + SESSION_MS)
+      if (!await revokeToken(opts.fetch, { clientId: w.clientId, secret, accessToken: t.accessToken })) opts.log?.('sign-in revoke failed')
+      opts.log?.(`remote sign-in ${NO_EXPIRY}`)
+      return json(res, 502, { state: NO_EXPIRY, code: NO_EXPIRY, error: AWAY_NO_EXPIRY }, clearCookie(req, who))
+    }
     const o = running?.ended ? 'unknown' : await askOwner(t.accessToken, now)
     if (o !== 'owner' || running?.ended) {
       retire(t.accessToken, now + SESSION_MS)
@@ -854,9 +889,11 @@ export function createDecide(opts: DecideOptions): Decide {
     const expiresAt = Math.min(now + SESSION_MS, t.accessExpiresAt)
     const sid = newId()
     sessions.set(sid, {
-      email: who.email, githubToken: t.accessToken, signedInAt: now, expiresAt,
+      email: who.email, githubToken: t.accessToken, signedInAt: now, expiresAt, until: performance.now() + (expiresAt - now),
       web: { clientId: w.clientId, refreshToken: null, tokenExpiresAt: t.accessExpiresAt, refreshing: null },
     })
+    // Revoked at its end even when no request comes by then.
+    setTimeout(() => prune(Date.now()), expiresAt - now + 1000).unref()
     return json(res, 200, { state: 'signed-in', expiresAt: new Date(expiresAt).toISOString(), returnTo: w.returnTo }, setCookie(req, who, sid, (expiresAt - now) / 1000))
   }
 
@@ -938,21 +975,33 @@ export function createDecide(opts: DecideOptions): Decide {
   async function signout(req: IncomingMessage, res: ServerResponse, at: Place): Promise<number> {
     if (at === 'remote') return json(res, 403, { error: REMOTE_REFUSED })
     if (at === 'local') whoamiCache.delete('')
+    // A finish still running there makes no session after this: all of them are the one owner's.
+    else for (const f of finishing) f.ended = true
     const id = cookieId(req, at)
     // On this computer it also voids a whoami still in flight, cookie or not.
     await (id || at !== 'local' ? leave(id, at) : dropSession(null, at))
     return json(res, 200, { decide: 'signed-out' }, clearCookie(req, at))
   }
 
+  /** The factory's whole answer; null when it broke off at the remote address (on this computer the throw goes on, as before). */
+  const answerText = (r: Response, at: Place): Promise<string | null> => r.text().catch((e: unknown) => { if (at === 'local') throw e; return null })
+  // Only these mean that nothing was sent. A timeout, or a connection lost later, does not say.
+  const neverConnected = (e: unknown): boolean =>
+    e instanceof Error && isObj(e.cause) && typeof e.cause.code === 'string' && ['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT'].includes(e.cause.code)
+  const outcomeUnknown = (res: ServerResponse) => json(res, 502, { error: AWAY_OUTCOME_UNKNOWN, code: OUTCOME_UNKNOWN })
+
   /** One log line for a decision or an act at the remote address: what, on which item, the status. Never who. */
   const noted = async (at: Place, raw: Buffer | null, status: Promise<number>): Promise<number> => {
-    const code = await status
-    if (at === 'local' || at === 'remote') return code
+    if (at === 'local' || at === 'remote') return status
+    let failed: unknown = null
+    // A throw is the proxy's own 500; it is noted all the same.
+    const code = await status.catch((e: unknown) => { failed = e ?? new Error('failed'); return 500 })
     let body: unknown = null
     try { body = JSON.parse(raw?.toString('utf8') ?? '') } catch { body = null }
     const action = isObj(body) && typeof body.action === 'string' && /^[A-Za-z]{1,20}$/.test(body.action) ? body.action : 'unknown'
-    const key = isObj(body) && isObj(body.input) && typeof body.input.key === 'string' && /^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$/.test(body.input.key) ? body.input.key : '-'
+    const key = isObj(body) && isObj(body.input) && typeof body.input.key === 'string' && KEY.test(body.input.key) ? body.input.key : '-'
     opts.log?.(`remote ${action} ${key} ${code}`)
+    if (failed) throw failed
     return code
   }
 
@@ -1027,12 +1076,14 @@ export function createDecide(opts: DecideOptions): Decide {
       r = await factory(`/v1/${action}`, consoleToken, {
         ...input, userToken: s.githubToken, nonce, signedInAt: new Date(s.signedInAt).toISOString(),
       })
-    } catch {
-      return json(res, 502, { error: 'factory unreachable' })
+    } catch (e) {
+      return who && !neverConnected(e) ? outcomeUnknown(res) : json(res, 502, { error: 'factory unreachable' })
     } finally {
       dropWhoami(req, at)
     }
-    const text = redactSecrets(stripNonce(await r.text()), [...secrets(), nonce])
+    const planned = await answerText(r, at)
+    if (planned === null) return outcomeUnknown(res)
+    const text = redactSecrets(stripNonce(planned), [...secrets(), nonce])
     res.writeHead(r.status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
     res.end(text)
     return r.status
@@ -1069,13 +1120,15 @@ export function createDecide(opts: DecideOptions): Decide {
     }
     const b = await readJson(r)
     const err = isObj(b) && isObj(b.error) ? b.error : null
+    const o = who ? ownerIn(r, b) : null
+    if (o === 'unknown') return json(res, 200, { viewer: 'unknown' })
+    if (who && o === 'other') {
+      await dropSession(id, at)
+      return json(res, 200, { viewer: 'remote' }, notOwnerCookie(req, who))
+    }
     if (r.ok) {
       const view = whoamiView(b)
       if (!view) return json(res, 200, { viewer: 'unknown' })
-      if (who && view.owner !== true) {
-        await dropSession(id, at)
-        return json(res, 200, { viewer: 'remote' }, notOwnerCookie(req, who))
-      }
       const clean = JSON.parse(redactSecrets(JSON.stringify({ viewer: s ? 'signed-in' : 'signed-out', whoami: view }), secrets())) as unknown
       // Not when a drop came while the factory was asked, or the session ended meanwhile.
       if (gen === whoamiGen && (id === '' || sessions.has(id))) whoamiCache.set(id, { at: now, body: clean })
@@ -1087,11 +1140,6 @@ export function createDecide(opts: DecideOptions): Decide {
       forgetWhoami(id)
       return json(res, 200, { viewer: 'signed-out' }, clearCookie(req, at))
     }
-    if (who && r.status === 422 && err?.code === 'refused') {
-      if (err.rule !== STRANGER_RULE) return json(res, 200, { viewer: 'unknown' })
-      await dropSession(id, at)
-      return json(res, 200, { viewer: 'remote' }, notOwnerCookie(req, who))
-    }
     if (r.status === 422 && err?.code === 'refused') {
       const message = typeof err.message === 'string' ? redactSecrets(err.message, secrets()) : ''
       return json(res, 200, { viewer: 'no-access', message })
@@ -1102,9 +1150,9 @@ export function createDecide(opts: DecideOptions): Decide {
 
   /**
    * Run control (retry, kill or close one item; pause and resume) or a new request, on this computer, or by the
-   * factory's owner signed in at the remote address (asked again just before), for a live session, with the console key and the person's GitHub token in the header (never
-   * the body). The factory checks the person's level (`request` Propose, run control Build; owner only
-   * when no config is applied); its answer is passed on redacted. Checks, in order: remote 403, session
+   * factory's owner signed in at the remote address (asked again just before), for a live session, with the console
+   * key and the person's GitHub token in the header (never the body). The factory checks the person's level (`request`
+   * Propose, run control Build; owner only when no config is applied); its answer is passed on redacted. Checks, in order: remote 403, session
    * 401, input 400, console key 403, a fresh sign-in gate 403; nothing is forwarded before all of them pass.
    */
   async function act(req: IncomingMessage, res: ServerResponse, at: Place, raw: Buffer | null): Promise<number> {
@@ -1130,12 +1178,14 @@ export function createDecide(opts: DecideOptions): Decide {
     let r: Response
     try {
       r = await factory(`/v1/${action}`, consoleToken, input, { [USER_TOKEN_HEADER]: s.githubToken })
-    } catch {
-      return json(res, 502, { error: 'factory unreachable' })
+    } catch (e) {
+      return who && !neverConnected(e) ? outcomeUnknown(res) : json(res, 502, { error: 'factory unreachable' })
     } finally {
       dropWhoami(req, at)
     }
-    const text = redactSecrets(await r.text(), secrets())
+    const answered = await answerText(r, at)
+    if (answered === null) return outcomeUnknown(res)
+    const text = redactSecrets(answered, secrets())
     res.writeHead(r.status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
     res.end(text)
     return r.status

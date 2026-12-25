@@ -320,8 +320,10 @@ decisions:
   ownerEmail: first.person@example.com
 ```
 
-No block: view only for everyone, as above. A missing, unknown or misspelt key or value in it stops the console at start, as do an
-`ownerEmail` that is not in `approvedEmails` and a `hostname` that is not a public DNS name.
+No block: view only for everyone, as above. With a `decisions` line in the file, any mistake in the file stops the console at start:
+wrong indentation, a missing, unknown or misspelt key or value, an
+`ownerEmail` that is not in `approvedEmails` and a `hostname` that is not a public DNS name. A misspelt `decisions` itself leaves
+it off, with a warning at start that names the key.
 
 **Every one of these must hold**, on the request itself (`awayOf` in `server/guard.ts`, then `server/decide.ts`); one missing
 or unknown is a refusal, and nothing is forwarded:
@@ -333,7 +335,8 @@ or unknown is a refusal, and nothing is forwarded:
 4. A POST passed the POST guard, and its `Origin` is exactly `https://<hostname>`: not a local origin, not a `Referer`.
 5. The session cookie names a session made by the web sign-in at this address, by the same Access email. A session or a
    pending sign-in made on this computer never works there, nor the reverse, and neither place can end the other's.
-6. Just before each decision or act, the factory's `/v1/whoami` (asked now, never from the cache) names that person its
+6. Just before each decision or act, the factory's `/v1/whoami` (asked now, never from the console's own cache; the factory may
+   reuse its GitHub check of the token for up to 60 seconds, and checks the action itself live) names that person its
    owner. Anyone else is 403 `not-owner`, and their session is ended and its token revoked; no clear answer is 503.
 
 **The sign-in** is the web sign-in above with `redirect_uri = https://<hostname>/_console/signin/callback`, from the config and never
@@ -343,7 +346,9 @@ new token is revoked at once and there is no session. When the answer is not a c
 no cookie. When the factory says it is not the owner (`owner: false`, or its refusal `not-a-member`), `finish` answers `{state: "not-owner",
 code: "not-owner", returnTo}`, and for 10 minutes `session` says `signed-out` with `code: "not-owner"` in that browser. Its cookie then
 names a mark that holds no token and allows nothing, and a new sign-in works at once. A session lasts 8 hours at most, or until GitHub's
-token ends; its refresh token is dropped at sign-in, so it is never extended. There is no idle limit.
+token ends; its refresh token is dropped at sign-in, so it is never extended, and the 8 hours are also counted on a clock that setting this
+computer's time back does not move. At its end the token is revoked. A GitHub token with no `expires_in` (an OAuth App, or an App without expiring user
+tokens) is revoked and `finish` is 502 `no-expiry`. There is no idle limit. Signing out there also ends a finish still running.
 
 **Its cookie** has its own name, `__Host-asf_console_remote`, so browsers take it only `Secure`, for this host and with `Path=/`.
 
@@ -356,19 +361,22 @@ finishes, sessions and `not-owner` marks. A new one ends the oldest remote one, 
 - takes a POST only when its Origin belongs to its own Host: the remote origin with the remote Host, a local one with a local Host;
 - takes no request with a `forwarded`, `via`, `x-real-ip` or `x-forwarded-*` header as local, so another tunnel to the port is not this computer;
 - sends the page at the remote address with a CSP (its own scripts, the inline theme script by hash, requests to this
-  server only, Google's two font hosts, no plugin, no `<base>`, no framing), and `frame-ancestors 'none'` on every other answer there;
-- logs one line for each remote sign-in, decision and act (`remote accept <key> <status>`): never an email, a token or a code.
+  server only, images of its own or `data:`, Google's two font hosts, and nothing else: no plugin, `<base>`, form target or framing), and `frame-ancestors 'none'` on every other answer there;
+- logs one line for each remote sign-in, decision and act (`remote accept <key> <status>`): never an email, a token or a code;
+- answers 502 `outcome-unknown` when a decision or an act was sent and the factory's answer did not arrive whole: it may have been taken.
+  Only a connection that was never made is `factory unreachable`.
 
 **What it reads**: with `access.fromGitHub` off, the same as any remote viewer (the read key, no person). On, reads go as the
-signed-in owner, and a request with no session is refused as before. `GET /_console.json` adds `remoteDecisions: "on"` for the owner's email.
+signed-in owner (needs-you with the titles of agent-raised rows too), and a request with no session is refused as before. `GET /_console.json` adds `remoteDecisions: "on"` for the owner's email.
 
 **Still on this computer only**, the signed-in owner included: Sync, an item's visuals, and the review routes.
 
 **What remains:**
 
 - A stolen phone that is signed in, with a live Access session, can decide until the session ends: 8 hours at most, however long it lies
-  unused. In this order: end the phone's Access session at Cloudflare; end its GitHub web session; then revoke the sign-in App under
-  GitHub's Authorized GitHub Apps, or restart the console. A restart ends every session, but alone it does not stop a new sign-in.
+  unused. In this order: remove the `decisions` block, stop the console and start it again; sign the phone out of the mail or login account Access
+  uses, or take the email off the Access policy; end the phone's Access session at Cloudflare; end its GitHub web session; revoke the
+  sign-in App under GitHub's Authorized GitHub Apps. A restart ends every session, but with the block still there it does not stop a new sign-in.
 - Cloudflare ends the TLS connection, so it sees the traffic, the session cookie and the sign-in code included, and could act with a live
   session. The GitHub token never passes there.
 - Without such a phone, an attacker needs both `ownerEmail`'s Access login and the owner's GitHub account; another approved email is not

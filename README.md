@@ -137,7 +137,11 @@ email, checked on every request, and the owner's GitHub sign-in made at that sam
      ownerEmail: first.person@example.com
    ```
 
-4. Restart the console. The start line says that the owner may decide there. A mistake in the block stops it.
+4. Stop the console, then start it again. If the old one still runs, the new one takes the next free port, and the tunnel
+   keeps reaching the old one. The start line says that the owner may decide there; with the block in the file, any
+   mistake in the file stops the start.
+
+This is the server's part. The page's part is [#129](https://github.com/rmadrazo97/asf-gui/pull/129).
 
 Do not add an Access bypass for the callback, or for any other path: the console refuses a request with no Access token.
 If GitHub sends you back to an Access login, the Access app's cookie is set to `SameSite=Strict`: set it to `Lax`.
@@ -149,11 +153,14 @@ Sync, an item's mocks and pull request reviews (approve, request changes) stay o
 
 **If you lose a phone that is signed in,** whoever holds it can decide until the sign-in ends. Do this, in this order:
 
-1. End the phone's Access session at Cloudflare.
-2. End its GitHub web session (GitHub, Settings, Sessions).
-3. Revoke the sign-in App on GitHub (Settings, Applications, Authorized GitHub Apps), or restart the console.
+1. Remove the `decisions` block from `remote.yaml`, stop the console and start it again. Nobody can decide from there any more.
+2. Sign the phone out of the mail or login account that Access uses, or take your email off the Access policy.
+3. End the phone's Access session at Cloudflare.
+4. End its GitHub web session (GitHub, Settings, Sessions).
+5. Revoke the sign-in App on GitHub (Settings, Applications, Authorized GitHub Apps).
 
-A restart alone is not enough: a phone still signed in to Access and GitHub can sign in again. Cloudflare sees the traffic, the session cookie included. See
+Put the block back only after steps 2 to 5. A restart with the block still there is not enough: a phone still signed in
+to Access and GitHub can sign in again. Cloudflare sees the traffic, the session cookie included. See
 [docs/security.md](docs/security.md#deciding-from-the-remote-address).
 
 ## What it is not

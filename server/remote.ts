@@ -133,8 +133,13 @@ export function parseRemoteConfig(text: string): RemoteConfig {
   return { hostname, access: { teamDomain, aud }, approvedEmails: emails, ...(decider ? { decider } : {}) }
 }
 
-/** Reads remote.yaml; null when the file is absent (remote access off). Throws RemoteConfigError when it is invalid. */
-export async function loadRemoteConfig(path: string): Promise<RemoteConfig | null> {
+const KNOWN_KEYS = ['hostname', 'access', 'approvedEmails', 'decisions']
+
+/**
+ * Reads remote.yaml; null when the file is absent (remote access off). Throws RemoteConfigError when it is invalid. Top-level
+ * keys it does not know are ignored, and named in one warning: a misspelt `decisions` leaves remote decisions off.
+ */
+export async function loadRemoteConfig(path: string, warn: (line: string) => void = () => {}): Promise<RemoteConfig | null> {
   let text: string
   try {
     text = await readFile(path, 'utf8')
@@ -142,22 +147,28 @@ export async function loadRemoteConfig(path: string): Promise<RemoteConfig | nul
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
     throw new RemoteConfigError(`cannot read ${path}`)
   }
+  // Whoever wrote a `decisions` line meant it: a mistake anywhere in that file stops the start, not only in the block.
+  const meant = /^\s*["']?decisions\b/m.test(text)
   try {
-    return parseRemoteConfig(text)
+    const config = parseRemoteConfig(text)
+    if (meant && !config.decider) throw new RemoteConfigError('decisions must be a top-level key, at the start of its line')
+    const unknown = Object.keys(parseSimpleYaml(text)).filter(k => !KNOWN_KEYS.includes(k))
+    if (unknown.length) warn(`asf-gui: ${path}: ignored, not known: ${unknown.join(', ')} (known: ${KNOWN_KEYS.join(', ')})`)
+    return config
   } catch (e) {
-    const Problem = e instanceof RemoteDecisionsError ? RemoteDecisionsError : RemoteConfigError
+    const Problem = meant ? RemoteDecisionsError : RemoteConfigError
     throw new Problem(`${path}: ${e instanceof Error ? e.message : String(e)}`)
   }
 }
 
 /**
  * Remote access for the console at startup: on when the file exists and is valid, off (null) when it
- * is absent. An invalid file is warned about and also leaves remote access off, except a `decisions` block the console does
- * not know: that is thrown (RemoteDecisionsError), so the console stops rather than guess.
+ * is absent. An invalid file is warned about and also leaves remote access off, except one with a `decisions`
+ * line: that is thrown (RemoteDecisionsError), so the console stops rather than guess.
  */
 export async function loadRemoteAccess(path: string, warn: (line: string) => void, opts: RemoteAccessOptions = {}): Promise<RemoteAccess | null> {
   try {
-    const config = await loadRemoteConfig(path)
+    const config = await loadRemoteConfig(path, warn)
     return config ? createRemoteAccess(config, opts) : null
   } catch (e) {
     if (!(e instanceof RemoteConfigError) || e instanceof RemoteDecisionsError) throw e

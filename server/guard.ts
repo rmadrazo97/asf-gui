@@ -88,12 +88,15 @@ export function contentTypeOk(type: string | undefined): boolean {
   return params.every(p => p === '' || p === 'charset=utf-8' || p === 'charset="utf-8"')
 }
 
-/** Strict JSON parse of a request body: valid UTF-8 and valid JSON. An empty body counts as {}. */
+/**
+ * Strict JSON parse of a request body: valid UTF-8 and valid JSON. An empty body counts as {}. A byte-order mark is kept,
+ * so it is not JSON here either: the routes read the body without dropping it, and the factory might drop it.
+ */
 export function jsonBodyOk(body: Buffer): boolean {
   if (body.length === 0) return true
   let text: string
   try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(body)
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(body)
   } catch {
     return false
   }

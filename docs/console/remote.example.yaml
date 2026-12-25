@@ -12,7 +12,7 @@ approvedEmails:
   - second.person@example.com
 # Optional, off when absent: lets the factory's owner, and nobody else, sign in with GitHub at the
 # hostname above, then decide and act there. ownerEmail is the owner's Access email, one of
-# approvedEmails. A missing, unknown or misspelt line in the block stops the console at start.
+# approvedEmails. With the block there, any mistake in this file stops the console at start.
 # README.md, "Deciding from the remote address", has the steps to do first.
 # decisions:
 #   signIn: github

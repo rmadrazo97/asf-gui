@@ -19,7 +19,7 @@ import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { extname, normalize, resolve, sep } from 'node:path'
-import { createDecide, ENDED_ANSWER, redactSecrets, signInAnswer, stripNonce, USER_TOKEN_HEADER, type Decide } from './decide.ts'
+import { AWAY_SIGN_IN, createDecide, ENDED_ANSWER, redactSecrets, signInAnswer, stripNonce, USER_TOKEN_HEADER, type Decide } from './decide.ts'
 import type { ReviewAppSecret } from './review-web.ts'
 import { awayOf, checkPostHeaders, createBudget, isRemoteRequest, jsonBodyOk, repeatsHeader, sessionCookieFor, viaProxy, type Place } from './guard.ts'
 import { type ReadKeyCheck, stripRaisedTitles } from './read-key.ts'
@@ -362,7 +362,7 @@ async function serveStatic(res: ServerResponse, pathname: string, distDir: strin
   try {
     const data = await readFile(file)
     res.writeHead(200, {
-      ...(strict && extname(file) === '.html' ? { 'content-security-policy': `script-src 'self'${scriptHashes(data.toString('utf8'))}; connect-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; object-src 'none'; base-uri 'none'; ${NO_FRAMES}` } : {}),
+      ...(strict && extname(file) === '.html' ? { 'content-security-policy': `default-src 'none'; script-src 'self'${scriptHashes(data.toString('utf8'))}; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; object-src 'none'; base-uri 'none'; form-action 'none'; ${NO_FRAMES}` } : {}),
       'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
       'x-content-type-options': 'nosniff',
       'cache-control': rel.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
@@ -461,7 +461,7 @@ export function createProxyServer(opts: ProxyOptions): Server {
           const who = await decide.readerOf(req, place, { always: local && PERSON_READS_OFF.has(pathname), patient })
           if (!who.ended && (who.person || !who.on || open)) return who
           const status = who.ended ? 401 : 422
-          send(res, status, JSON.stringify(who.ended ? ENDED_ANSWER : signInAnswer(SIGN_IN_TO_READ[pathname])))
+          send(res, status, JSON.stringify(who.ended ? ENDED_ANSWER : signInAnswer(typeof place === 'object' ? AWAY_SIGN_IN : SIGN_IN_TO_READ[pathname])))
           return status
         }
         // Each item read makes the factory keep a decision nonce, 1024 at most: with decisions on at the remote address, what

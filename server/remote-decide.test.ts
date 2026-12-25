@@ -6,7 +6,9 @@ import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GH101 } from '../src/fixtures.ts'
 import { LIVE_CONFIG } from '../src/fixtures/v1-live.ts'
-import { AWAY_COOKIE, AWAY_MAX, AWAY_NOT_OWNER, AWAY_SIGNINS_PER_MIN, AWAY_UNKNOWN, GITHUB_TOKEN_URL, NOT_OWNER_MS, SESSION_MS } from './decide.ts'
+import {
+  AWAY_COOKIE, AWAY_MAX, AWAY_NO_EXPIRY, AWAY_NOT_OWNER, AWAY_OUTCOME_UNKNOWN, AWAY_SIGN_IN, AWAY_SIGNINS_PER_MIN, AWAY_UNKNOWN, GITHUB_TOKEN_URL, NOT_OWNER_MS, SESSION_MS,
+} from './decide.ts'
 import { awayItemReads, createProxyServer } from './proxy.ts'
 import { createRemoteAccess, loadRemoteAccess, parseRemoteConfig, RemoteDecisionsError, type RemoteConfig } from './remote.ts'
 import { GITHUB_API } from './signin-web.ts'
@@ -60,6 +62,10 @@ interface World {
   configDown: boolean
   token: Record<string, unknown>
   /** Runs while the factory answers whoami, or the plan read of a decision. */
+  /** GitHub's answer to a revoke. */
+  revoke: number
+  /** How the factory answers accept and retry: fully, or breaking off before or inside its answer. */
+  breaks: 'refused' | 'before' | 'inside' | null
   during: Partial<Record<'whoami' | 'plan', () => Promise<void>>>
 }
 let calls: Call[] = []
@@ -73,7 +79,7 @@ const stub: typeof fetch = async (input, init) => {
   const body = String(init?.body ?? '')
   calls.push({ url, user, body })
   if (url === GITHUB_TOKEN_URL) return reply({ access_token: secret('access', String(++minted)), expires_in: 28800, refresh_token: REFRESH, refresh_token_expires_in: 15897600, token_type: 'bearer', scope: '', ...world.token })
-  if (url === `${GITHUB_API}/applications/${CLIENT_ID}/token`) return new Response(null, { status: 204 })
+  if (url === `${GITHUB_API}/applications/${CLIENT_ID}/token`) return new Response(null, { status: world.revoke })
   if (url === `${UPSTREAM}/v1/config`) {
     if (world.configDown) throw new TypeError('fetch failed')
     return reply({
@@ -100,6 +106,11 @@ const stub: typeof fetch = async (input, init) => {
     if (user) await world.during.plan?.()
     return reply({ ...GH101, decisionNonce: NONCE })
   }
+  if (world.breaks && (url.endsWith('/v1/accept') || url.endsWith('/v1/retry'))) {
+    if (world.breaks === 'refused') throw new TypeError('fetch failed', { cause: Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }) })
+    if (world.breaks === 'before') throw new DOMException('timed out', 'TimeoutError')
+    return new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('{"ok"')); c.error(new Error('broke off')) } }))
+  }
   return reply({ ok: true })
 }
 
@@ -113,7 +124,7 @@ beforeAll(async () => {
 afterAll(async () => { await rm(tmp, { recursive: true, force: true }) })
 beforeEach(() => {
   calls = []
-  world = { whoami: 'owner', rolesOn: false, doors: ['cli', 'console'], signIn: true, configDown: false, token: {}, during: {} }
+  world = { whoami: 'owner', rolesOn: false, doors: ['cli', 'console'], signIn: true, configDown: false, token: {}, revoke: 204, breaks: null, during: {} }
 })
 afterEach(async () => {
   vi.useRealTimers()
@@ -160,7 +171,7 @@ async function send(p: Proxy, method: string, path: string, headers: Headers, bo
       })
     })
     req.on('error', fail)
-    req.end(body === undefined ? undefined : JSON.stringify(body))
+    req.end(body === undefined || Buffer.isBuffer(body) ? body : JSON.stringify(body))
   })
   p.replies.push(r)
   return r
@@ -218,6 +229,39 @@ describe('the setting', () => {
     expect((got as Error).message).toContain(file)
     expect((got as Error).message).toContain(why)
     expect(warned).toEqual([])
+  })
+
+  it.each([
+    ['the block indented by one space', (t: string) => t.replace('decisions:', ' decisions:')],
+    ['another mistake in a file with the block', (t: string) => t.replace('  aud: aud-1\n', '')],
+    ['the setting written inside `access`', (t: string) => t.replace(/decisions:\n(?: .*\n)*/, '').replace('  aud: aud-1\n', '  aud: aud-1\n  decisions: github\n')],
+    ['a line it cannot read', (t: string) => `${t}what is this\n`],
+  ])('%s stops the start', async (_, spoil) => {
+    const file = join(tmp, `spoilt-${n++}.yaml`)
+    const warned: string[] = []
+    await writeFile(file, spoil(yaml(ON)))
+    await expect(loadRemoteAccess(file, l => warned.push(l))).rejects.toBeInstanceOf(RemoteDecisionsError)
+    expect(warned).toEqual([])
+  })
+
+  it('a mistake in a file with no `decisions` line only warns, as before', async () => {
+    const file = join(tmp, `spoilt-${n++}.yaml`)
+    const warned: string[] = []
+    await writeFile(file, yaml('# decisions:\n').replace('  aud: aud-1\n', ''))
+    expect(await loadRemoteAccess(file, l => warned.push(l))).toBeNull()
+    expect(warned).toEqual([`asf-gui: ${file}: access.aud is missing; remote access is off`])
+  })
+
+  it('a top-level key it does not know is ignored, with one warning', async () => {
+    const file = join(tmp, `unknown-${n++}.yaml`)
+    await writeFile(file, yaml(`${ON.replace('decisions', 'decision')}other: x\n`))
+    const warned: string[] = []
+    const got = await loadRemoteAccess(file, l => warned.push(l))
+    expect(got?.config).not.toHaveProperty('decider')
+    expect(warned).toEqual([`asf-gui: ${file}: ignored, not known: decision, other (known: hostname, access, approvedEmails, decisions)`])
+    await writeFile(file, yaml(ON))
+    await loadRemoteAccess(file, l => warned.push(l))
+    expect(warned).toHaveLength(1)
   })
 
   it.each(['localhost', 'console.localhost', '127.0.0.1', '10.0.0.7', 'console', '-a.example.com'])('needs a public host name, not %s', host => {
@@ -514,7 +558,7 @@ describe('each lock on its own: with one missing, nothing is decided or done', (
     calls = []
     expect((await away(p, 'POST', '/_console/decide', ACCEPT, { cookie })).status).toBe(401)
     expect((await away(p, 'POST', '/_console/act', RETRY, { cookie })).status).toBe(401)
-    expect(calls).toEqual([])
+    expect(asked()).toEqual([])
   })
 
   it('a sign-out while whoami is read stops an act', async () => {
@@ -709,7 +753,12 @@ describe('reads at the remote address', () => {
     expect((await away(p, 'POST', '/v1/needs-you', {}, { cookie })).status).toBe(200)
     expect(asked()[0].user).toContain('access-')
     calls = []
-    expect((await away(p, 'POST', '/v1/needs-you', {})).status).toBe(422)
+    for (const path of ['/v1/needs-you', '/v1/access/people', '/v1/review/card']) {
+      const r = await away(p, 'POST', path, {})
+      expect([r.status, r.json.error]).toMatchObject([422, { message: AWAY_SIGN_IN, rule: 'sign-in-again' }])
+      expect(AWAY_SIGN_IN).not.toContain('this computer')
+    }
+    expect((await away(p, 'POST', '/v1/needs-you', {}, {}, VIEWER)).json.error).toMatchObject({ message: 'sign in on this computer to see this' })
     expect((await away(p, 'POST', '/v1/needs-you', {}, { cookie }, VIEWER)).status).toBe(422)
     expect(asked()).toEqual([])
   })
@@ -744,8 +793,8 @@ describe('the rest, with the setting on', () => {
     const page = `<!doctype html><script>var a = 1</script><script type="module" src="/a.js"></script>`
     await writeFile(join(tmp, 'dist', 'page.html'), page)
     const csp = (await away(p, 'GET', '/page.html')).headers['content-security-policy']
-    expect(csp).toBe(`script-src 'self' 'sha256-${createHash('sha256').update('var a = 1').digest('base64')}'; connect-src 'self'; `
-      + "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+    expect(csp).toBe(`default-src 'none'; script-src 'self' 'sha256-${createHash('sha256').update('var a = 1').digest('base64')}'; connect-src 'self'; img-src 'self' data:; `
+      + "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
     for (const r of [await away(p, 'GET', '/_console/session'), await away(p, 'POST', '/v1/status', {}), await away(p, 'GET', '/nothing'), await away(p, 'GET', '/', undefined, { 'cf-access-jwt-assertion': undefined })]) {
       expect(r.headers['content-security-policy']).toBe("frame-ancestors 'none'")
     }
@@ -772,5 +821,151 @@ describe('the shared code: a finish with no flow of its own', () => {
     const r = await local(p, 'POST', '/_console/signin/finish', { code: CODE, state: 'S'.repeat(43) }, { cookie })
     expect([r.status, r.headers['set-cookie']]).toEqual([400, undefined])
     expect(await session(p, cookie, local)).toMatchObject({ decide: 'signed-in' })
+  })
+
+  it.each([['remote', away], ['local', local]] as const)('%s: a second finish that answers late does not clear the first one\'s cookie', async (_, via) => {
+    const p = await start()
+    const f = await startWeb(p, via)
+    const finish = () => (via as Send)(p, 'POST', '/_console/signin/finish', { code: CODE, state: f.q.get('state') }, { cookie: f.cookie })
+    const first = await finish()
+    const second = await finish()
+    expect([first.status, second.status, second.headers['set-cookie']]).toEqual([200, 400, undefined])
+    expect(await session(p, cookieOf(first), via)).toMatchObject({ decide: 'signed-in' })
+  })
+})
+
+describe('the shared code: a body with a byte-order mark', () => {
+  it.each([['no remote.yaml', null], ['off', { ...CONFIG, decider: undefined }], ['on', CONFIG]])('%s: 400, and the factory is not asked', async (_, config) => {
+    const p = await start({ config })
+    const bom = (text: string) => Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(text)])
+    for (const [path, text] of [['/v1/config', '{"refresh":true}'], ['/v1/status', `{"key":"${KEY}"}`], ['/_console/act', '{}'], ['/v1/status', '']] as const) {
+      expect((await local(p, 'POST', path, bom(text))).status).toBe(400)
+      if (config) expect((await away(p, 'POST', path, bom(text), {}, VIEWER)).status).toBe(400)
+    }
+    expect(calls).toEqual([])
+  })
+})
+
+describe('when an answer does not come, or a session ends', () => {
+  it.each([['before', '/_console/decide', ACCEPT, 'accept'], ['inside', '/_console/decide', ACCEPT, 'accept'], ['before', '/_console/act', RETRY, 'retry'], ['inside', '/_console/act', RETRY, 'retry']] as const)(
+    'the factory breaks off %s its answer (%s): 502 outcome-unknown, and the log has its line', async (breaks, path, body, action) => {
+      const p = await start()
+      const cookie = await signIn(p)
+      world.breaks = breaks
+      const r = await away(p, 'POST', path, body, { cookie })
+      expect([r.status, r.json]).toEqual([502, { error: AWAY_OUTCOME_UNKNOWN, code: 'outcome-unknown' }])
+      expect(sent(`/v1/${action}`)).toHaveLength(1)
+      expect(p.logs).toContain(`remote ${action} ${KEY} 502`)
+      // On this computer the answer is as before.
+      const mine = await signIn(p, local)
+      expect((await local(p, 'POST', path, body, { cookie: mine })).json).not.toHaveProperty('code')
+    })
+
+  it.each([['/_console/decide', ACCEPT], ['/_console/act', RETRY]] as const)('%s: a connection never made is still `factory unreachable`', async (path, body) => {
+    const p = await start()
+    const cookie = await signIn(p)
+    world.breaks = 'refused'
+    const r = await away(p, 'POST', path, body, { cookie })
+    expect([r.status, r.json]).toEqual([502, { error: 'factory unreachable' }])
+  })
+
+  it('a remote session is never refreshed, near its token\'s end too', async () => {
+    const p = await start()
+    const cookie = await signIn(p)
+    const swaps = () => calls.filter(c => c.url === GITHUB_TOKEN_URL).length
+    expect(swaps()).toBe(1)
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + SESSION_MS - 60_000 })
+    expect((await away(p, 'POST', '/_console/act', RETRY, { cookie })).status).toBe(200)
+    expect(await session(p, cookie)).toMatchObject({ decide: 'signed-in' })
+    expect(swaps()).toBe(1)
+    vi.setSystemTime(Date.now() + 61_000)
+    expect(await session(p, cookie)).toMatchObject({ decide: 'signed-out' })
+    expect(swaps()).toBe(1)
+  })
+
+  it('a throw before the action is sent is logged too', async () => {
+    const p = await start()
+    const cookie = await signIn(p)
+    world.during.plan = async () => { throw new Error('x') }
+    expect((await away(p, 'POST', '/_console/decide', ACCEPT, { cookie })).status).toBe(502)
+    expect(p.logs).toContain(`remote accept ${KEY} 502`)
+  })
+
+  it('a remote sign-out ends the finish still running, whose token is revoked; a local one does not', async () => {
+    const p = await start()
+    for (const [via, status] of [[local, 200], [away, 503]] as const) {
+      let go = () => {}
+      const held = new Promise<void>(ok => { go = ok })
+      world.during.whoami = () => held
+      calls = []
+      const f = await startWeb(p)
+      const run = away(p, 'POST', '/_console/signin/finish', { code: CODE, state: f.q.get('state') }, { cookie: f.cookie })
+      await vi.waitFor(() => expect(sent('/v1/whoami')).toHaveLength(1))
+      expect((await (via as Send)(p, 'POST', '/_console/signout', {})).status).toBe(200)
+      go()
+      expect((await run).status).toBe(status)
+      expect(revoked()).toHaveLength(status === 200 ? 0 : 1)
+      world.during = {}
+    }
+  })
+
+  it('a remote session that reaches its end has its token revoked', async () => {
+    world.token = { expires_in: 100_000 }
+    const p = await start()
+    const cookie = await signIn(p)
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + SESSION_MS + 1000 })
+    expect(revoked()).toEqual([])
+    expect(await session(p, cookie)).toMatchObject({ decide: 'signed-out' })
+    await vi.waitFor(() => expect(revoked()).toHaveLength(1))
+  })
+
+  it('and that needs no request', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] })
+    const p = await start()
+    await signIn(p)
+    await vi.advanceTimersByTimeAsync(SESSION_MS + 2000)
+    expect(revoked()).toHaveLength(1)
+  })
+
+  it('setting this computer\'s clock back does not make a remote session longer', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'performance'] })
+    const from = Date.now()
+    const p = await start()
+    const cookie = await signIn(p)
+    vi.advanceTimersByTime(SESSION_MS - 60_000)
+    vi.setSystemTime(from)
+    expect(await session(p, cookie)).toMatchObject({ decide: 'signed-in' })
+    vi.advanceTimersByTime(120_000)
+    expect((await away(p, 'POST', '/_console/act', RETRY, { cookie })).status).toBe(401)
+    expect(sent('/v1/retry')).toEqual([])
+  })
+
+  it.each([undefined, 0, -1, '28800', null])('a GitHub token with expires_in %j is revoked, with no session', async expires_in => {
+    world.token = { expires_in }
+    const p = await start()
+    const f = await startWeb(p)
+    const r = await away(p, 'POST', '/_console/signin/finish', { code: CODE, state: f.q.get('state') }, { cookie: f.cookie })
+    expect([r.status, r.json]).toEqual([502, { state: 'no-expiry', code: 'no-expiry', error: AWAY_NO_EXPIRY }])
+    expect(revoked()).toHaveLength(1)
+    expect(sent('/v1/whoami')).toEqual([])
+    // On this computer it is as before.
+    await signIn(p, local)
+  })
+
+  it('a failed revoke at sign-out is logged, and the session ends all the same', async () => {
+    const p = await start()
+    const cookie = await signIn(p)
+    world.revoke = 500
+    await away(p, 'POST', '/_console/signout', {}, { cookie })
+    expect(p.logs).toContain('sign-in revoke failed')
+    expect(await session(p, cookie)).toMatchObject({ decide: 'signed-out' })
+  })
+
+  it('a failed config read is not kept: the next request asks again', async () => {
+    const p = await start()
+    world.configDown = true
+    expect(await session(p)).toMatchObject({ decide: 'off', code: 'unavailable' })
+    world.configDown = false
+    expect(await session(p)).toMatchObject({ decide: 'signed-out' })
   })
 })
