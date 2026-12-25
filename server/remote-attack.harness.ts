@@ -111,8 +111,10 @@ export class World {
   /** Whether the factory names the owner's token its owner. */
   ownerIsOwner = true
   /** What /v1/whoami answers instead of its normal answer. */
-  whoami: (() => Response) | null = null
+  whoami: (() => Response | Promise<Response>) | null = null
   config: (() => Response) | null = null
+  /** The factory's access.fromGitHub. */
+  fromGitHub = false
   /** The answer to a decision or act, in place of {ok: true}. */
   acted: ((call: Call) => Response) | null = null
   /** The next token answers' lives, in seconds; refresh null: no refresh token. */
@@ -182,11 +184,11 @@ export class World {
     throw new Error(`GitHub was asked for ${call.method} ${url.pathname}`)
   }
 
-  private factory(url: URL, call: Call): Response {
+  private factory(url: URL, call: Call): Response | Promise<Response> {
     const person = this.tokens.get(call.headers['x-asf-user-token'] ?? '')
     switch (url.pathname) {
       case '/v1/config':
-        return this.config ? this.config() : reply({ ...LIVE_CONFIG, consoleSignIn: { clientId: CLIENT_ID, kind: 'github-app' }, decisionDoors: { doors: ['cli', 'console'], origin: 'policy' } })
+        return this.config ? this.config() : reply({ ...LIVE_CONFIG, consoleSignIn: { clientId: CLIENT_ID, kind: 'github-app' }, decisionDoors: { doors: ['cli', 'console'], origin: 'policy' }, ...(this.fromGitHub ? { access: { fromGitHub: true } } : {}) })
       case '/v1/whoami':
         if (this.whoami) return this.whoami()
         if (!person) return reply({ login: null, level: null, owner: false, canDecide: false, canAct: false, decisionDoors: ['cli', 'console'] })

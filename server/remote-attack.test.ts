@@ -512,6 +512,39 @@ on('B. each condition dropped alone', () => {
     expect(json(await fresh.get('/_console/session')).decide).not.toBe('signed-in')
   })
 
+  it.each(['decide', 'act'] as const)('a sign-out while the factory is being asked stops the %s', async route => {
+    const { c, b } = await remoteOwner()
+    const cookie = b.cookie
+    const mark = c.world.calls.length
+    let answer = () => {}
+    c.world.whoami = () => new Promise(ok => {
+      answer = () => { ok(new Response(JSON.stringify({ login: 'someone', level: 'ship', owner: true, canDecide: true, canAct: true, decisionDoors: ['console'] }))) }
+    })
+    const going = b[route]()
+    await vi.waitFor(() => { expect(c.world.calls.slice(mark).map(x => x.path)).toContain('/v1/whoami') })
+    expect((await new Browser(c, 'remote').post('/_console/signout', {}, { headers: { cookie } })).status).toBe(200)
+    answer()
+    expect((await going).status).toBeGreaterThanOrEqual(400)
+    expect(c.world.forwarded(mark)).toEqual([])
+  })
+
+  it('with access.fromGitHub on, remote reads go as the signed-in owner, and as nobody else', async () => {
+    const c = await consoleWith()
+    c.world.fromGitHub = true
+    const b = new Browser(c, 'remote')
+    expect((await b.signIn()).status).toBe(200)
+    const token = [...c.world.tokens.keys()][0]
+    expect((await b.post('/v1/needs-you')).status).toBe(200)
+    expect(c.world.calls.at(-1)?.headers['x-asf-user-token']).toBe(token)
+    const bob = new Browser(c, 'remote', BOB)
+    for (const jar of [new Map<string, string>(), b.jar]) {
+      bob.jar = new Map(jar)
+      await refused(c, 'a read by another email', () => bob.post('/v1/needs-you'))
+      await refused(c, 'a person read by another email', () => bob.post('/v1/access/people'))
+    }
+    await refused(c, 'a read signed out', () => new Browser(c, 'remote').post('/v1/needs-you'))
+  })
+
   it('the factory config: no console sign-in, a closed door, or not readable', async () => {
     const { c, b } = await remoteOwner()
     later(16_000)
@@ -955,6 +988,21 @@ on('D. someone who is not the owner', () => {
     await bothRefused(b, 'not the owner')
     expect(json(await b.post('/_console/whoami'))).toEqual({ viewer: 'remote' })
     expect(c.world.calls.slice(mark).filter(x => JSON.stringify(x).includes(token) || [...c.world.tokens.keys()].some(t => JSON.stringify(x).includes(t)))).toEqual([])
+  })
+
+  it('a person the factory does not know is a stranger too, at finish and mid-session', async () => {
+    const unknown = () => new Response('{"error":{"code":"refused","message":"no access","rule":"not-a-member"}}', { status: 422 })
+    const { c, b } = await remoteOwner()
+    c.world.whoami = unknown
+    const r = await refused(c, 'decide', () => b.decide())
+    expect(r.status).toBe(403)
+    expect(json(r).code).toBe('not-owner')
+    const fresh = new Browser(c, 'remote')
+    expect(json(await fresh.signIn('stranger'))).toMatchObject({ state: 'not-owner', code: 'not-owner' })
+    c.world.whoami = null
+    expect(c.world.revoked.length).toBe(2)
+    await bothRefused(b, 'after the factory forgot them')
+    await bothRefused(fresh, 'a person the factory did not know')
   })
 
   it('the not-owner marker opens no route, even once the factory names them its owner', async () => {
