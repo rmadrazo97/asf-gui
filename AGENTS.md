@@ -9,13 +9,14 @@ Factory Console: a web console for one owner's local agentic software factory (t
 `http://127.0.0.1:7461`). It shows the factory's setup, state and work in progress: items, runs,
 agents, pull requests, configuration and health. See `docs/pitch.md`.
 
-It is read-only with three exceptions, all **on this computer only**: a person signed in with GitHub (device
+It is read-only with three exceptions, all **on this computer** (the remote address: see below): a person signed in with GitHub (device
 sign-in, 8 hours, in server memory) can make the owner's four decisions in the item panel (answer,
 accept, adjust and cancel) while the factory's `decisionDoors` holds `console`, and can retry, close
 or kill one item, pause or resume the factory, and file a request for an app (run control, at that
 person's level, which the factory checks; never `onboard`); and the header's
 Sync button asks the factory to read its control repo now (`/v1/config {"refresh": true}`). The
-remote (Cloudflare) address stays read-only for everyone.
+remote (Cloudflare) address is view only, except that with a `decisions` block in `remote.yaml` (off by
+default) the factory's owner may sign in with GitHub there, then decide and act.
 
 **It is not:** a way to change anything else (no merge, onboard, undo, replay, takeover, kill of an
 app or of everything, or config edit: show the CLI command to copy instead);
@@ -353,7 +354,9 @@ The factory's `/v1` answers are defined in `@asf/api`, which is in another repo.
   Never log, print, bundle or commit a token value.
 - The console server calls the factory only with its own key files (read key, console key), never the CLI API
   token or the Slack tokens. Decisions and run control are local only: a request with a Cloudflare header or the
-  remote Host never decides or acts, whoever sends it. A GitHub token from a web sign-in never leaves the server (no HTML, JS,
+  remote Host never decides or acts, unless `awayOf` (`server/guard.ts`) lets it: the setting on, the exact hostname
+  and Origin, an Access token verified on that request for the one `ownerEmail`, then a session made there whose
+  person the factory names its owner just before each action. Never treat remote traffic as local. A GitHub token from a web sign-in never leaves the server (no HTML, JS,
   local storage, URL or log). Session cookies: HttpOnly, SameSite=Strict, Path=/, no Domain, Secure on
   the remote host. See `docs/security.md`.
 - Loopback only: never bind `0.0.0.0` or another interface.

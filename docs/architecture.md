@@ -83,7 +83,7 @@ signed in and what they may do from `/_console/session` and `/_console/whoami`.
 | Read key | the console key, unless `--token-file` names another key the factory issued for the console | the server |
 | The CLI's owner token (`api-token`) | refused | nobody |
 | A person's GitHub token | server memory | the server; sent to the factory with each decision or action, and with reads while `access.fromGitHub` is on |
-| Session cookie `asf_console` | the browser | a random id, HttpOnly |
+| Session cookie `asf_console` (remote: `__Host-asf_console_remote`) | the browser | a random id, HttpOnly |
 | Sign-in client secret | an optional 0600 file | the server; sent only to GitHub |
 | Review App client secret | an optional 0600 file | checked at start, only its state kept (`/_console.json`) |
 
@@ -98,9 +98,9 @@ prints its mode: decisions on this computer, read-only when there is no console 
 | GitHub device flow | works today, once the factory has console sign-in set up | 8 hours, or less when GitHub's token ends sooner |
 | GitHub web flow with PKCE | off by default: needs the 0600 client-secret file, and a page open at exactly `127.0.0.1:<port>` | as long as GitHub's refresh token; the server refreshes the access token 5 minutes before it ends and revokes it at sign-out |
 
-Sessions live in server memory. A restart signs everyone out. The factory refuses a decision whose sign-in is older
-than 8 hours, so a person on a longer web session signs in again to decide. Sign-in needs a local request, a console
-key and a factory config that names a sign-in client.
+Sessions live in server memory. A restart signs everyone out. The factory no longer checks how old a sign-in is.
+Sign-in needs a console key, a factory config that names a sign-in client, and a local request, or the owner's at the
+remote address when `remote.yaml` has a `decisions` block (8 hours at most; see `security.md`).
 
 ## Decisions and run control
 
@@ -145,8 +145,11 @@ match, it must be unexpired, and its email must be on the list. A request with a
 whatever its Host says.
 
 Remote viewers read the same allowlist with the read key while `access.fromGitHub` is off. On, they get only `config`, as
-they cannot sign in. Needs-you loses the titles of rows an agent raised. Sign-in,
-decisions, run control, Sync and visuals answer 403. Remote decisions are planned. The email list lives in two places,
+they cannot sign in (the owner can, below). Needs-you loses the titles of rows an agent raised, for
+viewers: the owner signed in there while `access.fromGitHub` is on reads it as themselves, titles included. Sign-in,
+decisions, run control, Sync and visuals answer 403. A `decisions` block in `remote.yaml`, off by default, lets one
+Access email, the factory owner's, sign in with GitHub there, then decide and act (`security.md`, "Deciding from the
+remote address"); Sync, visuals and reviews stay 403. The email list lives in two places,
 the Access policy and `remote.yaml`, and a change needs a console restart.
 
 ## Screens

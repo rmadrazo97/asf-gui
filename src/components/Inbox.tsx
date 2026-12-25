@@ -550,7 +550,7 @@ export function Home({ d, now: fixedNow, fetcher, link = null, onLink, loaded = 
                 <BulkBar rows={chosenRows} viewer={viewer} now={now} note={bulkDone} onClear={clearSelection} onFinished={onBulk} onBusy={setBulkBusy} />
               </div>
             )}
-            {shut && <Said ref={line} text={shut} />}
+            {shut && <div className="mb-3"><Said ref={line} text={shut} /></div>}
             <div ref={list} tabIndex={-1} role="group" aria-label="Requests" onKeyDown={onListKey} className="ix-groups outline-none" data-list>
               {GROUPS.filter(([id]) => filter === 'all' || filter === id).flatMap(([id, label]) => [
                 group(id, label),

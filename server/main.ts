@@ -7,13 +7,13 @@
 import { fileURLToPath } from 'node:url'
 import { createProxyServer, HOST, readToken } from './proxy.ts'
 import { CONSOLE_KEY_REFUSED, createReadKeyCheck, gateKeys } from './read-key.ts'
-import { loadRemoteAccess } from './remote.ts'
+import { loadRemoteAccess, RemoteDecisionsError, type RemoteAccess } from './remote.ts'
 import { listenOnFreePort, resolveSettings, SettingsError, type Settings } from './settings.ts'
 import { readReviewSecret } from './review-web.ts'
 import { readSignInSecret } from './signin-web.ts'
 
 const fail = (e: unknown): never => {
-  if (e instanceof SettingsError) {
+  if (e instanceof SettingsError || e instanceof RemoteDecisionsError) {
     console.error(`asf-gui: ${e.message}`)
     process.exit(1)
   }
@@ -51,7 +51,17 @@ const reviewSecret = reviewApp ? 'ok' : reviewFile ? 'problem' : 'missing'
 
 // Remote access through Cloudflare Access is on only when .factory/console/remote.yaml exists and is valid.
 const remoteFile = fileURLToPath(new URL('../.factory/console/remote.yaml', import.meta.url))
-const remote = await loadRemoteAccess(remoteFile, line => console.warn(line))
+// Its `decisions` block lets the factory's owner, at its `ownerEmail`, sign in, decide and act there; a block it does not
+// know stops the console here. It needs the web sign-in, so without the client secret the remote address stays view only.
+let remote: RemoteAccess | null
+try {
+  remote = await loadRemoteAccess(remoteFile, line => console.warn(line))
+} catch (e) {
+  remote = fail(e)
+}
+const remoteDecides = !!remote?.config.decider
+if (remoteDecides && !signInSecret) console.warn('asf-gui: decisions from the remote address need the web sign-in (factory setup signin); it stays view only')
+if (remoteDecides && !consoleToken) console.warn('asf-gui: decisions from the remote address need the console API key; it stays view only')
 
 // Before any read goes with the read key, the factory is asked whether that key names a person; a key that acts as
 // the owner is refused, with the fix in the log line. Asked once now, so a refusal shows at start.
@@ -81,7 +91,7 @@ try {
   console.log(`asf-gui: serving http://${HOST}:${bound} ${consoleToken ? '(decisions on this computer)' : token ? '(read-only)' : '(no factory key: no data)'}`)
   if (signInSecret) console.log('asf-gui: GitHub web sign-in on (sign-in App client secret found)')
   if (reviewApp) console.log('asf-gui: reviews from the console on (review App client secret found)')
-  if (remote) console.log(`asf-gui: remote access on for ${remote.config.hostname} (Cloudflare Access)`)
+  if (remote) console.log(`asf-gui: remote access on for ${remote.config.hostname} (Cloudflare Access)${remoteDecides && signInSecret && consoleToken ? ', the owner may decide there after GitHub sign-in' : ''}`)
 } catch (e) {
   fail(e)
 }
