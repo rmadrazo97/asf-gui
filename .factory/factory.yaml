@@ -16,4 +16,4 @@ spec:
   lanes:
     development: { triggers: [request], agent: core:implementer, intake: core:triage, maxOpenPRs: 10 }
     attended: { triggers: [session], maxOpenPRs: 2 }
-  apps: {}
+  apps: { dreamhome: { repo: https://github.com/rmadrazo97/dreamhome-app } }
