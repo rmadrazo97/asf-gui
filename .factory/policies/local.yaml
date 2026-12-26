@@ -4,15 +4,31 @@ kind: Policy
 metadata: { name: local }
 spec:
   autopilot: true
-  # Fresh start (2026-12-21): no app is connected, so no app has an entry here. When an app comes back, add its
-  # entry by a pull request (until 2026-12-21 every app was { triggers: [request], reviews: optional }).
-  apps: { dreamhome: { triggers: [request] } }
+  # Owner (2026-12-26): agents run dreamhome, high-risk work included. A change merges with no person once its
+  # tests, factory/verify and the review agent's approval of that exact version all pass. GitHub's own rule on
+  # its main branch still decides: until the owner relaxes it there, every merge waits for the owner.
+  apps: { dreamhome: { triggers: [request], reviews: optional } }
+  # The owner's standing yes to plans. It replaces the rule autopilot adds (low and medium risk only), so an app
+  # added later needs its own entry here; without one, its plans wait for the owner.
+  autoAccept:
+    - app: dreamhome
+      routes: [direct, brief, spec]
+      requesters: [owner, owner-agent, follow-up]
+      expires: "2027-06-30"
+      maxRisk: high
+    # Other people with write access here: as autopilot had it, never high risk.
+    - app: dreamhome
+      routes: [direct, brief, spec]
+      requesters: [level:build]
+      expires: "2027-06-30"
+      maxRisk: medium
+  autoMergeMaxRisk: high
   # Owner (2026-12-20): agents may merge context-only pull requests (AGENTS.md, context/**) on their own once every guard holds.
   context: { autoMerge: true }
-  # Nothing merges by itself, in any app. Without this autoMerge entry, autopilot adds one that merges.
+  # Only the apps listed in autoMerge.apps may merge by themselves. Without this entry, autopilot adds one for all.
   mergeTiers:
-    approveMerge: { maxLines: 200, require: [factory/verify] }
-    autoMerge: { paths: ["**"], maxLines: 100, mode: report-only }
+    approveMerge: { maxLines: 400, require: [factory/verify] }
+    autoMerge: { apps: [dreamhome], paths: ["**"], maxLines: 400, require: [code-health], mode: agent-reviewed }
   ceilings: { maxTurns: 200, timeoutMinutes: 180, maxOpenPRs: 10, models: [tier/coding-mid] }
   dataBoundaries: { deny: [".env*", "secrets/**"] }
   packs: { allow: ["https://github.com/rmadrazo97/agentic-software-factory"] }
