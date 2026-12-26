@@ -13,9 +13,15 @@ spec:
   autoAccept:
     - app: dreamhome
       routes: [direct, brief, spec]
-      requesters: [owner, owner-agent, follow-up, level:ship, level:build]
+      requesters: [owner, owner-agent, follow-up]
       expires: "2027-06-30"
       maxRisk: high
+    # Other people with write access here: as autopilot had it, never high risk.
+    - app: dreamhome
+      routes: [direct, brief, spec]
+      requesters: [level:build]
+      expires: "2027-06-30"
+      maxRisk: medium
   autoMergeMaxRisk: high
   # Owner (2026-12-20): agents may merge context-only pull requests (AGENTS.md, context/**) on their own once every guard holds.
   context: { autoMerge: true }
