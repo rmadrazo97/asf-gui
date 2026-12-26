@@ -6,7 +6,7 @@ spec:
   autopilot: true
   # Fresh start (2026-12-21): no app is connected, so no app has an entry here. When an app comes back, add its
   # entry by a pull request (until 2026-12-21 every app was { triggers: [request], reviews: optional }).
-  apps: {}
+  apps: { dreamhome: { triggers: [request] } }
   # Owner (2026-12-20): agents may merge context-only pull requests (AGENTS.md, context/**) on their own once every guard holds.
   context: { autoMerge: true }
   # Nothing merges by itself, in any app. Without this autoMerge entry, autopilot adds one that merges.
