@@ -10,6 +10,6 @@ Run these, as the onboarding scripts found them, in this order. A change must ad
 
 ## Baseline at onboarding
 
-- Build: passed.
+- Build: not run (no build command detected).
 - Tests failing in all three runs: 1. Flaky (quarantined, never deleted): 0.
 - Level proposed: 2.

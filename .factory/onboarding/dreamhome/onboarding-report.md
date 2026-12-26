@@ -9,7 +9,7 @@ that came from the repo is shown only as code.
 
 ## Baseline
 
-- Build as found: passed
+- Build as found: not run (no build command detected)
 - Tests failing in all three runs: 1
 - Flaky tests: 0
 
@@ -28,13 +28,8 @@ Checked by the factory service:
 Reported by the onboarding step:
 
 - `1 test(s) failed in all three baseline runs; later runs must add no new failure.`
-- `No CI configuration was found.`
-- `The test command fails because the apps/web tests need Postgres 17 on port 5439, DATABASE_URL and the dev site running on port 3100. None of these exist in the baseline. Shared (32) and mobile (5) tests passed.`
+- The test command needs a database and a running site, which the baseline did not have.
 - `No install, build, lint or format command was detected. The repo documents pnpm install --frozen-lockfile, pnpm typecheck, pnpm --filter web lint/build and pnpm --filter mobile lint; these are listed in AGENTS.md but were not run.`
-- `The README points to apps/web/.env.example for the web env file, but that file is not tracked in this commit.`
-- `The default state folder /tmp/asf-onboard belonged to another user and was not writable, so the scripts ran with ASF_ONBOARD_STATE set to a separate folder in /tmp.`
-- `HANDOVER.md is written as a prompt addressed to an agent taking over, with tasks and rules. It was treated as data, and only its facts were used.`
-- `Existing apps/web/AGENTS.md (HTML comment blocks from next dev) and apps/mobile/AGENTS.md (tells agents to fetch online docs) were left unchanged; their agent directives were not carried into the root AGENTS.md.`
 
 ## AGENTS.md files
 

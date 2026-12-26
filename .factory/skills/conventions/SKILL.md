@@ -8,9 +8,9 @@ Numbers are a "before", never targets (onboarding §2). Computed with git only; 
 
 ## dreamhome
 
-From 4 commits by 2 people in the last 24 months, at `cc94a19ffe2f`.
+From the app's git history.
 
-- Change size: median 120 lines in 3 files; 90% of changes under 17479 lines. Keep changes that small.
+- Change size: too little history to judge. Keep changes under 200 lines.
 - Commit subjects: 0% follow Conventional Commits.
 - Merge commits: 0%. Reverts: 0%. Hotfixes: 0%.
 - Pace: 4 commits a week.
